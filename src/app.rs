@@ -4389,6 +4389,15 @@ impl EigenGraphApp {
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
         }
+        if let Some((mid, strat)) = hud_actions.apply_eigengate_retrofit_candidate {
+            let val = self.universal_canvas.apply_eigengate_retrofit_as_delta_ifcx(
+                &mut self.build_view.bim_bus,
+                mid,
+                strat,
+            );
+            self.sync_bim_to_fem();
+            self.spatial_workspace.push_trace(val.summary, true);
+        }
         if hud_actions.run_zoning_agent {
             let rep = self
                 .universal_canvas

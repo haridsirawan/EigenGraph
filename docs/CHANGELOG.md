@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.0 (5/10)]
+## [Unreleased — Next: v0.9.0 (6/10)]
+
+### Update 6/10 (`v0.8.9.6` -> `v0.9.0`) — 1-Click Apply Retrofit (`Delta .ifcx` + `EigenGate -> EigenFlow` Validation) & Unified `Export` Ribbon Tab Beside `Industrialization`
+- **1-Click Retrofit Delta Application & Before/After Validation (`src/core/{eigengate.rs, mod.rs}`, `src/views/universal_canvas/mod.rs`, `src/app.rs`, `src/views/spatial_workspace/{drawers.rs, types.rs, commands.rs}`)**:
+  - Added [`RetrofitDeltaValidationReport`](src/core/eigengate.rs) and [`apply_eigengate_retrofit_to_bim`](src/core/eigengate.rs) supporting `SectionUpgrade25Pct`, `SectionUpgrade50Pct`, and `AddParallelTieOrBrace` (including structural `EG-TieBrace` member insertion).
+  - Added [`UniversalCanvasState::apply_eigengate_retrofit_as_delta_ifcx`](src/views/universal_canvas/mod.rs) stacking a sparse non-destructive `EngineeringOverlay` delta into `ifcx_stage_stack`, registering a comparative variant in `ifcx_variant_set`, and running Before/After EigenGate + EigenFlow Cascade validation.
+  - Added `"Apply Delta"` buttons beside `"Test P1"`, an inline **Before -> After Delta Validation** scorecard with `Open IFCX Stack` / `Variant Matrix` shortcuts in [`EigenFlow Studio`](src/views/spatial_workspace/drawers.rs), and `/apply-retrofit`.
+- **Unified `Export` Ribbon Hub Beside `Industrialization` (`src/views/spatial_workspace/{types.rs, ribbon_ui.rs, island_ui.rs, commands.rs}`)**:
+  - Added `RibbonCategoryTab::Export` (`AppIcon::UploadImport`) immediately to the right of `Industrialization` on Row A (11 category icons total, `deck_w >= 795.0`) and `/export-tab`.
+  - Consolidated all scattered IFCX, `.eigen.json`, Stage/Variant (`.ifcx`/`.csv`/`.tex`), Analysis IFCX, Archival Pure-Vector Sheets (`S-000`, `S-100`, `S-103`, `S-104`, `S-114`–`S-118`), and BBS/CutList/Permit exports into 5 clean groups under `RibbonCategoryTab::Export`.
+- **Verification**: Updated `test_v0862` for 11 Ribbon tabs and added [`test_v0896_retrofit_delta_validation_and_unified_export_ribbon_tab`](src/views/spatial_workspace/tests.rs) verifying non-destructive Retrofit Delta rollback, Before/After cascade metrics, and zero horizontal overflow across Desktop, Tablet, and Mobile.
 
 ### Update 5/10 (`v0.8.9.5` -> `v0.9.0`) — IFCX Variant Sets (`eigengraph::ifcx::variant_set`), 1-Click 3D Design Switching & Research Benchmark Matrix (`.ifcx` / `.csv` / `.tex`)
 - **IFCX Variant Sets Core Engine (`src/core/{ifcx.rs, mod.rs}`)**:

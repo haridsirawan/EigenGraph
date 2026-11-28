@@ -277,6 +277,8 @@ pub struct UniversalCanvasState {
     pub ifcx_stage_stack: crate::core::ifcx::IfcxStageStack,
     // Update v0.8.9.5 (5/10 -> v0.9.0): IFCX Variant Sets & Comparative Research Matrix
     pub ifcx_variant_set: crate::core::ifcx::IfcxVariantSet,
+    // Update v0.8.9.6 (6/10 -> v0.9.0): Last EigenGate -> EigenFlow Retrofit Delta Validation
+    pub last_retrofit_delta_validation: Option<crate::core::RetrofitDeltaValidationReport>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -489,6 +491,7 @@ impl Default for UniversalCanvasState {
             visibility_graphics: VisibilityGraphicsState::default(),
             ifcx_stage_stack: crate::core::ifcx::IfcxStageStack::default(),
             ifcx_variant_set: crate::core::ifcx::IfcxVariantSet::default(),
+            last_retrofit_delta_validation: None,
         }
     }
 }
@@ -3678,6 +3681,110 @@ impl UniversalCanvasState {
     pub fn export_variant_set_latex(&mut self, bim_project: &BimProject) -> String {
         self.ensure_ifcx_variant_baseline(bim_project);
         self.ifcx_variant_set.to_comparison_latex()
+    }
+
+    /// Applies an EigenGate Sensitivity Advisor retrofit candidate directly to `bim_bus`,
+    /// captures the sparse modification as a non-destructive `EngineeringOverlay` delta layer inside
+    /// `ifcx_stage_stack`, registers a new variant inside `ifcx_variant_set`, and runs
+    /// Before/After EigenGate + EigenFlow Cascade validation.
+    pub fn apply_eigengate_retrofit_as_delta_ifcx(
+        &mut self,
+        bim_bus: &mut crate::core::BimCommandBus,
+        member_id: usize,
+        strategy: crate::core::RetrofitStrategyKind,
+    ) -> crate::core::RetrofitDeltaValidationReport {
+        self.sync_ifcx_base_layer(&bim_bus.project);
+        self.ensure_ifcx_variant_baseline(&bim_bus.project);
+
+        let before = crate::core::ifcx::evaluate_bim_variant_metrics(&bim_bus.project);
+        let ref_doc = self
+            .ifcx_stage_stack
+            .compose_active_stage()
+            .to_composed_document("retrofit_ref");
+
+        bim_bus.undo_stack.push(bim_bus.project.clone());
+        if bim_bus.undo_stack.len() > 64 {
+            bim_bus.undo_stack.remove(0);
+        }
+        bim_bus.redo_stack.clear();
+        let action_desc =
+            crate::core::apply_eigengate_retrofit_to_bim(&mut bim_bus.project, member_id, strategy);
+        bim_bus.revision = bim_bus.revision.saturating_add(1);
+
+        let after = crate::core::ifcx::evaluate_bim_variant_metrics(&bim_bus.project);
+
+        let geo = (self.ground_origin_lat_lon.0, self.ground_origin_lat_lon.1, 0.0);
+        let cur_doc = crate::core::ifcx::IfcxDocument::from_bim_project(
+            &bim_bus.project,
+            Some(geo),
+            0.0,
+            None,
+            None,
+            None,
+        );
+        let delta_idx = self.ifcx_stage_stack.layers.len();
+        let delta_doc = crate::core::ifcx::IfcxStageStack::compute_delta_document(
+            &ref_doc,
+            &cur_doc,
+            &format!("retrofit_delta_{delta_idx}"),
+        );
+        let delta_node_count = delta_doc.data.len();
+        let layer_name = format!("Retrofit #{member_id} ({})", strategy.label());
+        let delta_layer_id = self.ifcx_stage_stack.push_layer(
+            layer_name.clone(),
+            crate::core::ifcx::IfcxStageLayerKind::EngineeringOverlay,
+            delta_doc,
+        );
+        let variant_id = self.ifcx_variant_set.add_or_update_variant(
+            layer_name,
+            &action_desc,
+            &cur_doc,
+            after.clone(),
+        );
+
+        let ef_rep = crate::core::eigenflow::evaluate_eigenflow_studio(
+            &bim_bus.project,
+            None,
+            &self.eigenflow_config,
+        );
+        self.last_eigenflow_report = Some(ef_rep);
+        self.last_eigengate_sensitivity =
+            crate::core::EigenGateEngine::evaluate_sensitivity_and_retrofit_advisor(
+                &bim_bus.project.to_structural_model(),
+            )
+            .ok();
+
+        let delta_eg = after.min_eigengate - before.min_eigengate;
+        let summary = format!(
+            "Applied Retrofit #{member_id} ({}) -> Layer '{delta_layer_id}' ({delta_node_count} Δn) | Min EG {:.3}->{:.3} ({delta_eg:+.3}) | Cascade {} -> {}",
+            strategy.label(),
+            before.min_eigengate,
+            after.min_eigengate,
+            before.cascade_verdict,
+            after.cascade_verdict
+        );
+        let report = crate::core::RetrofitDeltaValidationReport {
+            target_member_id: member_id,
+            target_member_name: action_desc,
+            strategy,
+            delta_layer_id,
+            delta_node_count,
+            variant_id,
+            before_min_eigengate: before.min_eigengate,
+            after_min_eigengate: after.min_eigengate,
+            delta_min_eigengate: delta_eg,
+            before_max_dcr_pct: before.max_dcr_pct,
+            after_max_dcr_pct: after.max_dcr_pct,
+            before_cascade_verdict: before.cascade_verdict,
+            after_cascade_verdict: after.cascade_verdict,
+            before_cascade_failed: before.cascade_failed_elements,
+            after_cascade_failed: after.cascade_failed_elements,
+            before_cascade_damage_pct: before.cascade_damage_ratio_pct,
+            after_cascade_damage_pct: after.cascade_damage_ratio_pct,
+            summary,
+        };
+        self.last_retrofit_delta_validation = Some(report.clone());
+        report
     }
 
     /// Renders the unified canvas-first drawing workspace for the active sidebar module.

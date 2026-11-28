@@ -2498,6 +2498,7 @@ impl SpatialWorkspaceState {
         });
 
         ui.add_space(4.0);
+        let mut open_stack_subtab: Option<usize> = None;
         Self::width_first_pair(ui, deck_w, two_col, |ui, is_left, col_w| {
             theme.glass_subpill_frame(9, Margin::symmetric(8, 6)).show(ui, |ui| {
                 let inner_w = (col_w - 20.0).max(150.0);
@@ -2509,6 +2510,7 @@ impl SpatialWorkspaceState {
                     let active_wave = universal_canvas.eigenflow_active_cascade_wave;
                     let mut set_wave_opt: Option<usize> = None;
                     let mut test_elem_opt: Option<usize> = None;
+                    let mut apply_cand_opt: Option<(usize, crate::core::RetrofitStrategyKind)> = None;
                     let Some(rep) = universal_canvas.last_eigenflow_report.clone() else {
                         ui.label(RichText::new("Evaluating EigenFlow Non-Linear Studio...").size(9.5).color(theme.text_muted));
                         return;
@@ -2759,6 +2761,19 @@ impl SpatialWorkspaceState {
                                     {
                                         test_elem_opt = Some(c.member_id);
                                     }
+                                    if Self::glass_pill_button(
+                                        ui,
+                                        theme,
+                                        Some(AppIcon::CheckCircle),
+                                        "Apply Delta",
+                                        false,
+                                        theme.accent_green,
+                                        "Apply candidate directly to BIM as a non-destructive Delta .ifcx + Before/After EigenFlow validation",
+                                    )
+                                    .clicked()
+                                    {
+                                        apply_cand_opt = Some((c.member_id, c.strategy));
+                                    }
                                 });
                             }
                         } else {
@@ -2767,6 +2782,84 @@ impl SpatialWorkspaceState {
                                     .size(8.8)
                                     .color(theme.text_muted),
                             );
+                        }
+                        if let Some(ref val) = universal_canvas.last_retrofit_delta_validation {
+                            ui.add_space(4.0);
+                            Frame::new()
+                                .fill(theme.accent_green.gamma_multiply(0.10))
+                                .corner_radius(CornerRadius::same(7))
+                                .stroke(Stroke::new(1.0, theme.accent_green.gamma_multiply(0.65)))
+                                .inner_margin(Margin::same(6))
+                                .show(ui, |ui| {
+                                    ui.set_max_width((inner_w - 14.0).max(120.0));
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Before -> After Delta Validation: #{} ({}) -> '{}' ({} Δn)",
+                                            val.target_member_id,
+                                            val.strategy.label(),
+                                            val.delta_layer_id,
+                                            val.delta_node_count
+                                        ))
+                                        .size(8.8)
+                                        .strong()
+                                        .color(theme.accent_green),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Min EG: {:.3} -> {:.3} ({:+.3}) | Max DCR: {:.1}% -> {:.1}%",
+                                            val.before_min_eigengate,
+                                            val.after_min_eigengate,
+                                            val.delta_min_eigengate,
+                                            val.before_max_dcr_pct,
+                                            val.after_max_dcr_pct
+                                        ))
+                                        .size(8.4)
+                                        .monospace()
+                                        .color(theme.text_primary),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Cascade: {} ({} fail, {:.0}%) -> {} ({} fail, {:.0}%)",
+                                            val.before_cascade_verdict,
+                                            val.before_cascade_failed,
+                                            val.before_cascade_damage_pct,
+                                            val.after_cascade_verdict,
+                                            val.after_cascade_failed,
+                                            val.after_cascade_damage_pct
+                                        ))
+                                        .size(8.4)
+                                        .monospace()
+                                        .color(theme.accent_blue),
+                                    );
+                                    ui.horizontal_wrapped(|ui| {
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            Some(AppIcon::Layers),
+                                            "Open IFCX Stack",
+                                            false,
+                                            theme.accent_blue,
+                                            "Inspect or mute this Retrofit Delta inside Project Browser -> IFCX Stack",
+                                        )
+                                        .clicked()
+                                        {
+                                            open_stack_subtab = Some(0);
+                                        }
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            Some(AppIcon::Layers),
+                                            "Variant Matrix",
+                                            false,
+                                            theme.accent_green,
+                                            "Compare Baseline vs Retrofit inside Variant Sets",
+                                        )
+                                        .clicked()
+                                        {
+                                            open_stack_subtab = Some(1);
+                                        }
+                                    });
+                                });
                         }
                     }
                     if let Some(w_idx) = set_wave_opt {
@@ -2778,9 +2871,16 @@ impl SpatialWorkspaceState {
                         actions.run_eigenflow_studio = true;
                         universal_canvas.eigenflow_overlay_visible = true;
                     }
+                    if let Some((mid, strat)) = apply_cand_opt {
+                        actions.apply_eigengate_retrofit_candidate = Some((mid, strat));
+                    }
                 });
             });
         });
+        if let Some(sub) = open_stack_subtab {
+            self.ifcx_stack_subtab = sub;
+            self.open_project_browser_drawer(2);
+        }
     }
 
     /// Phase 84 (`v0.8.4`): Width-first Dynamic Island drawer for Extreme Events Studio

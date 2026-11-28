@@ -536,7 +536,7 @@ impl SpatialWorkspaceState {
                         RibbonCategoryTab::Modeling
                     }
                     DynamicIslandStudioTab::GisAndSite => RibbonCategoryTab::Planning,
-                    DynamicIslandStudioTab::CadAndExport => RibbonCategoryTab::Drafting,
+                    DynamicIslandStudioTab::CadAndExport => RibbonCategoryTab::Export,
                 };
                 self.mobile_deck_pinned = true;
             }

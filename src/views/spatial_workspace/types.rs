@@ -145,10 +145,11 @@ pub enum RibbonCategoryTab {
     Safety,
     Construction,
     Industrialization,
+    Export,
 }
 
 impl RibbonCategoryTab {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Planning,
         Self::Drafting,
         Self::Modeling,
@@ -159,6 +160,7 @@ impl RibbonCategoryTab {
         Self::Safety,
         Self::Construction,
         Self::Industrialization,
+        Self::Export,
     ];
 
     pub fn label(self) -> &'static str {
@@ -173,6 +175,7 @@ impl RibbonCategoryTab {
             Self::Safety => "Safety",
             Self::Construction => "Construction",
             Self::Industrialization => "Industrialization",
+            Self::Export => "Export",
         }
     }
 
@@ -188,6 +191,7 @@ impl RibbonCategoryTab {
             Self::Safety => AppIcon::Shield,
             Self::Construction => AppIcon::Recycle,
             Self::Industrialization => AppIcon::Cpu,
+            Self::Export => AppIcon::UploadImport,
         }
     }
 
@@ -203,6 +207,7 @@ impl RibbonCategoryTab {
             Self::Safety => NavigationPillar::SafetyHealth,
             Self::Construction => NavigationPillar::LeanConstruction,
             Self::Industrialization => NavigationPillar::IndustrializedAutomation,
+            Self::Export => NavigationPillar::ReportPublishing,
         }
     }
 }
@@ -3535,6 +3540,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Document,
     },
     SlashCommandSpec {
+        cmd: "/apply-retrofit",
+        category: "Analysis",
+        description: "Apply top EigenGate Sensitivity retrofit candidate as non-destructive Delta .ifcx + Before/After validation",
+        icon: AppIcon::CheckCircle,
+    },
+    SlashCommandSpec {
+        cmd: "/export-tab",
+        category: "Export",
+        description: "Switch Ribbon to the unified Export hub tab beside Industrialization",
+        icon: AppIcon::UploadImport,
+    },
+    SlashCommandSpec {
         cmd: "/export-drafting-ifcx",
         category: "Export",
         description: "Export IFCX 2D drafting layers, sketch entities & VG view (.ifcx)",
@@ -3780,6 +3797,8 @@ pub struct SpatialHudActions {
     pub export_variant_set_ifcx: bool,
     pub export_variant_csv: bool,
     pub export_variant_latex: bool,
+    // Update v0.8.9.6 (6/10 -> v0.9.0): 1-Click Retrofit Delta Application
+    pub apply_eigengate_retrofit_candidate: Option<(usize, crate::core::RetrofitStrategyKind)>,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4278,5 +4297,8 @@ impl SpatialHudActions {
         self.export_variant_set_ifcx |= other.export_variant_set_ifcx;
         self.export_variant_csv |= other.export_variant_csv;
         self.export_variant_latex |= other.export_variant_latex;
+        if other.apply_eigengate_retrofit_candidate.is_some() {
+            self.apply_eigengate_retrofit_candidate = other.apply_eigengate_retrofit_candidate;
+        }
     }
 }

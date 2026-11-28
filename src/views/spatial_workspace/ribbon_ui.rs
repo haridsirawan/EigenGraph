@@ -538,8 +538,8 @@ impl SpatialWorkspaceState {
             build_view.bim_bus.project.project_name.clone()
         };
 
-        // Row A: Quick-Access Icons + 10 Icon-Only AEC Category Tabs beside Properties + Right Utilities
-        if deck_w >= 760.0 {
+        // Row A: Quick-Access Icons + 11 Icon-Only AEC & Export Category Tabs beside Properties + Right Utilities
+        if deck_w >= 795.0 {
             ui.horizontal(|ui| {
                 ui.set_max_width(deck_w);
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
@@ -1705,20 +1705,6 @@ impl SpatialWorkspaceState {
                         universal_canvas.synthesize_full_living_coastal_city();
                         actions.fit_camera = true;
                     }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::SaveDisk,
-                        "Export City",
-                        false,
-                        theme.accent_blue,
-                        "Export unified Living City IFCX bundle (IfcSite + IfcRoad + IfcBridge + IfcSpatialZone + IfcBuilding + SHA-256)",
-                    )
-                    .clicked()
-                    {
-                        let _ = universal_canvas
-                            .export_living_city_ifcx_bundle(&build_view.bim_bus.project);
-                    }
                 });
                 Self::ribbon_group(ui, theme, "Zoning & Brief", |ui| {
                     if Self::ribbon_tool_tile(
@@ -1968,19 +1954,6 @@ impl SpatialWorkspaceState {
                         universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
                         self.open_project_browser_drawer(2);
                     }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::Document,
-                        "Draft .ifcx",
-                        false,
-                        theme.accent_green,
-                        "Export IFCX 2D drafting layers, sketch entities & visible BIM categories (.ifcx)",
-                    )
-                    .clicked()
-                    {
-                        actions.export_drafting_ifcx = true;
-                    }
                 });
                 Self::ribbon_group(ui, theme, "Sheets & Diff", |ui| {
                     if Self::ribbon_tool_tile(
@@ -1995,71 +1968,6 @@ impl SpatialWorkspaceState {
                     .clicked()
                     {
                         self.active_overlay_pillar = Some(NavigationPillar::ParametricDED);
-                    }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::Document,
-                        "Brief S-115",
-                        false,
-                        theme.accent_green,
-                        "Export Archival A3 Sheet S-115 Feasibility Brief (.svg)",
-                    )
-                    .clicked()
-                    {
-                        actions.export_feasibility_s115 = true;
-                    }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::Book,
-                        "Index S-000",
-                        false,
-                        theme.accent_green,
-                        "Export Master Engineering Dossier Drawing Index S-000 (.svg)",
-                    )
-                    .clicked()
-                    {
-                        actions.export_master_dossier_svg = true;
-                    }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::Wrench,
-                        "MEP S-116",
-                        false,
-                        theme.accent_blue,
-                        "Export Archival A3 Sheet S-116 Building MEP Systems Annex (.svg)",
-                    )
-                    .clicked()
-                    {
-                        actions.export_mep_s116 = true;
-                    }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::AlertTriangle,
-                        "Clash S-117",
-                        false,
-                        theme.accent_orange,
-                        "Export Archival A3 Sheet S-117 3D Clash & BCF 2.1 Coordination Annex (.svg)",
-                    )
-                    .clicked()
-                    {
-                        actions.export_clash_s117 = true;
-                    }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::Layers,
-                        "City S-118",
-                        false,
-                        theme.accent_green,
-                        "Export Archival A3 Sheet S-118 Subsurface Utilities & Smart Intersections Annex (.svg)",
-                    )
-                    .clicked()
-                    {
-                        actions.export_city_infra_s118 = true;
                     }
                     if Self::ribbon_tool_tile(
                         ui,
@@ -2546,19 +2454,6 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
-                        AppIcon::Document,
-                        "Sheet S-114",
-                        false,
-                        theme.accent_green,
-                        "Export 4D/5D/6D Construction Sequence Sheet S-114 (.svg)",
-                    )
-                    .clicked()
-                    {
-                        actions.export_construction_svg = true;
-                    }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
                         AppIcon::SlidersPanel,
                         "4D Sheet",
                         self.active_overlay_pillar == Some(NavigationPillar::TimeScheduling),
@@ -2690,19 +2585,6 @@ impl SpatialWorkspaceState {
                     {
                         actions.toggle_solar_3d = true;
                     }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::SaveDisk,
-                        "Solar IFCX",
-                        false,
-                        theme.accent_green,
-                        "Export non-destructive eigengraph::design::solar_ottv IFCX",
-                    )
-                    .clicked()
-                    {
-                        actions.export_solar_ifcx = true;
-                    }
                 });
                 Self::ribbon_group(ui, theme, "Daylight & Interior", |ui| {
                     if Self::ribbon_tool_tile(
@@ -2745,19 +2627,6 @@ impl SpatialWorkspaceState {
                     .clicked()
                     {
                         actions.toggle_daylight_3d = true;
-                    }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::SaveDisk,
-                        "Lux IFCX",
-                        false,
-                        theme.accent_blue,
-                        "Export non-destructive eigengraph::design::daylight_interior IFCX",
-                    )
-                    .clicked()
-                    {
-                        actions.export_daylight_ifcx = true;
                     }
                 });
                 Self::ribbon_group(ui, theme, "Carbon LCA", |ui| {
@@ -3084,19 +2953,6 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
-                        AppIcon::Wrench,
-                        "Shop S-103",
-                        false,
-                        theme.accent_green,
-                        "Export A3 Sheet S-103 Pure-Vector Rebar BBS & Field QA/QC Shop Annex",
-                    )
-                    .clicked()
-                    {
-                        actions.export_shop_drawing_svg = true;
-                    }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
                         AppIcon::Bot,
                         "AI Firm",
                         self.active_overlay_pillar == Some(NavigationPillar::AiAgent),
@@ -3123,15 +2979,18 @@ impl SpatialWorkspaceState {
                             Some(NavigationPillar::IndustrializedAutomation);
                     }
                 });
-                Self::ribbon_group(ui, theme, "IFCX & Export", |ui| {
+            }
+
+            RibbonCategoryTab::Export => {
+                Self::ribbon_group(ui, theme, "Core IFCX & Archive", |ui| {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
                         AppIcon::Cube3D,
-                        "Export IFCX",
+                        "BIM .ifcx",
                         false,
                         theme.accent_blue,
-                        "Export georeferenced IFCX (IFC 5 JSON ECS) site layer",
+                        "Export georeferenced IFCX (IFC 5 JSON ECS) site & BIM layer",
                     )
                     .clicked()
                     {
@@ -3141,7 +3000,7 @@ impl SpatialWorkspaceState {
                         ui,
                         theme,
                         AppIcon::Globe,
-                        "Earth IFCX",
+                        "Earth .ifcx",
                         false,
                         theme.accent_green,
                         "Export composed Living Earth Globe + Site IFCX graph",
@@ -3153,15 +3012,369 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::Layers,
+                        "VG .ifcx",
+                        false,
+                        theme.accent_blue,
+                        "Export Visibility/Graphics (VG) filtered IFCX view (.ifcx)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_vg_filtered_ifcx = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Pencil,
+                        "Draft .ifcx",
+                        false,
+                        theme.accent_green,
+                        "Export IFCX 2D drafting layers, sketch entities & visible BIM (.ifcx)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_drafting_ifcx = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Building,
+                        "City .ifcx",
+                        false,
+                        theme.accent_blue,
+                        "Export unified Living City IFCX bundle (Site + Road + Bridge + Zone + Building)",
+                    )
+                    .clicked()
+                    {
+                        let _ = universal_canvas
+                            .export_living_city_ifcx_bundle(&build_view.bim_bus.project);
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::SaveDisk,
                         "Save JSON",
                         false,
                         theme.accent_blue,
-                        "Export .eigen.json workspace archive",
+                        "Export .eigen.json unified workspace archive",
                     )
                     .clicked()
                     {
                         actions.export_archive = true;
+                    }
+                });
+                Self::ribbon_group(ui, theme, "Stage & Variants", |ui| {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Layers,
+                        "Flatten .ifcx",
+                        false,
+                        theme.accent_blue,
+                        "Export composed active IFCX stage layers into a flattened .ifcx",
+                    )
+                    .clicked()
+                    {
+                        actions.export_flattened_ifcx = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Document,
+                        "Stage Delta",
+                        false,
+                        theme.accent_orange,
+                        "Export active IFCX stage layer / sparse delta (.ifcx)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_delta_ifcx = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Layers,
+                        "Variants .ifcx",
+                        false,
+                        theme.accent_green,
+                        "Export single-file multi-variant IFCX document (.ifcx)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_variant_set_ifcx = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Document,
+                        "Variant CSV",
+                        false,
+                        theme.accent_blue,
+                        "Export comparative Variant Set engineering metrics (.csv)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_variant_csv = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Document,
+                        "Variant LaTeX",
+                        false,
+                        theme.accent_orange,
+                        "Export publication-ready LaTeX booktabs Variant Set table (.tex)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_variant_latex = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::CheckCircle,
+                        "Collab .ifcx",
+                        false,
+                        theme.accent_green,
+                        "Export signed collaborative .ifcx-bundle.json handover package",
+                    )
+                    .clicked()
+                    {
+                        actions.export_collab_bundle_ifcx = true;
+                    }
+                });
+                Self::ribbon_group(ui, theme, "Analysis IFCX", |ui| {
+                    for (icon, lbl, accent, tip, kind) in [
+                        (
+                            AppIcon::Shield,
+                            "Retrofit .ifcx",
+                            theme.accent_green,
+                            "Export automated structural retrofit Delta .ifcx",
+                            0u8,
+                        ),
+                        (
+                            AppIcon::Bolt,
+                            "EigenFlow",
+                            theme.accent_blue,
+                            "Export eigengraph::eigenflow non-linear cascade .ifcx",
+                            1,
+                        ),
+                        (
+                            AppIcon::AlertTriangle,
+                            "Cascade",
+                            theme.accent_red,
+                            "Export Two-Stage CRC progressive collapse .ifcx",
+                            2,
+                        ),
+                        (
+                            AppIcon::Target,
+                            "SSI .ifcx",
+                            theme.accent_orange,
+                            "Export subsurface geotechnical SSI .ifcx",
+                            3,
+                        ),
+                        (
+                            AppIcon::Wrench,
+                            "MEP .ifcx",
+                            theme.accent_blue,
+                            "Export eigengraph::mep::systems 4-discipline MEP .ifcx",
+                            4,
+                        ),
+                        (
+                            AppIcon::AlertTriangle,
+                            "Clash .ifcx",
+                            theme.accent_orange,
+                            "Export 3D Clash & BCF guardrail .ifcx",
+                            5,
+                        ),
+                        (
+                            AppIcon::SectionCut,
+                            "Utilities",
+                            theme.accent_blue,
+                            "Export subsurface urban utilities .ifcx",
+                            6,
+                        ),
+                        (
+                            AppIcon::Compass,
+                            "Junctions",
+                            theme.accent_green,
+                            "Export smart road intersections & HCM LOS .ifcx",
+                            7,
+                        ),
+                        (
+                            AppIcon::Sun,
+                            "Solar .ifcx",
+                            theme.accent_orange,
+                            "Export eigengraph::design::solar_ottv .ifcx",
+                            8,
+                        ),
+                        (
+                            AppIcon::Sun,
+                            "Lux .ifcx",
+                            theme.accent_blue,
+                            "Export eigengraph::design::daylight_interior .ifcx",
+                            9,
+                        ),
+                        (
+                            AppIcon::CheckCircle,
+                            "QA/QC .ifcx",
+                            theme.accent_green,
+                            "Export Field QA/QC & Rebar BBS .ifcx",
+                            10,
+                        ),
+                    ] {
+                        if Self::ribbon_tool_tile(ui, theme, icon, lbl, false, accent, tip).clicked()
+                        {
+                            match kind {
+                                0 => actions.export_retrofit_delta_ifcx = true,
+                                1 => actions.export_eigenflow_ifcx = true,
+                                2 => actions.export_crc_cascade_ifcx = true,
+                                3 => actions.export_subsurface_ssi_ifcx = true,
+                                4 => actions.export_mep_ifcx = true,
+                                5 => actions.export_clash_ifcx = true,
+                                6 => actions.export_urban_utilities_ifcx = true,
+                                7 => actions.export_intersections_ifcx = true,
+                                8 => actions.export_solar_ifcx = true,
+                                9 => actions.export_daylight_ifcx = true,
+                                _ => actions.export_field_qaqc_ifcx = true,
+                            }
+                        }
+                    }
+                });
+                Self::ribbon_group(ui, theme, "Vector Sheets (SVG)", |ui| {
+                    for (icon, lbl, accent, tip, sheet_idx) in [
+                        (
+                            AppIcon::Book,
+                            "Index S-000",
+                            theme.accent_green,
+                            "Export Master Engineering Dossier Drawing Index S-000 (.svg)",
+                            0u8,
+                        ),
+                        (
+                            AppIcon::Document,
+                            "Dossier S-100",
+                            theme.accent_blue,
+                            "Export Archival A3 Pure-Vector Calculation Dossier S-100 (.svg)",
+                            1,
+                        ),
+                        (
+                            AppIcon::Wrench,
+                            "Shop S-103",
+                            theme.accent_green,
+                            "Export A3 Sheet S-103 Pure-Vector Rebar BBS & Field QA/QC (.svg)",
+                            2,
+                        ),
+                        (
+                            AppIcon::Bolt,
+                            "EigenFlow S-104",
+                            theme.accent_orange,
+                            "Export A3 Sheet S-104 EigenFlow Non-Linear & Cascade Annex (.svg)",
+                            3,
+                        ),
+                        (
+                            AppIcon::Clock,
+                            "4D/6D S-114",
+                            theme.accent_green,
+                            "Export 4D/5D/6D Construction Sequence Sheet S-114 (.svg)",
+                            4,
+                        ),
+                        (
+                            AppIcon::Document,
+                            "Brief S-115",
+                            theme.accent_blue,
+                            "Export Archival A3 Sheet S-115 Feasibility Brief (.svg)",
+                            5,
+                        ),
+                        (
+                            AppIcon::Wrench,
+                            "MEP S-116",
+                            theme.accent_blue,
+                            "Export Archival A3 Sheet S-116 Building MEP Systems Annex (.svg)",
+                            6,
+                        ),
+                        (
+                            AppIcon::AlertTriangle,
+                            "Clash S-117",
+                            theme.accent_orange,
+                            "Export Archival A3 Sheet S-117 3D Clash & BCF 2.1 Annex (.svg)",
+                            7,
+                        ),
+                        (
+                            AppIcon::Layers,
+                            "City S-118",
+                            theme.accent_green,
+                            "Export Archival A3 Sheet S-118 Urban Utilities & Intersections (.svg)",
+                            8,
+                        ),
+                    ] {
+                        if Self::ribbon_tool_tile(ui, theme, icon, lbl, false, accent, tip).clicked()
+                        {
+                            match sheet_idx {
+                                0 => actions.export_master_dossier_svg = true,
+                                1 => actions.export_vector_dossier_svg = true,
+                                2 => actions.export_shop_drawing_svg = true,
+                                3 => actions.export_eigenflow_svg = true,
+                                4 => actions.export_construction_svg = true,
+                                5 => actions.export_feasibility_s115 = true,
+                                6 => actions.export_mep_s116 = true,
+                                7 => actions.export_clash_s117 = true,
+                                _ => actions.export_city_infra_s118 = true,
+                            }
+                        }
+                    }
+                });
+                Self::ribbon_group(ui, theme, "Data & Reports", |ui| {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Document,
+                        "BBS .csv",
+                        false,
+                        theme.accent_blue,
+                        "Export Rebar Bending Schedule (.csv)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_bbs_csv = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Document,
+                        "CutList .csv",
+                        false,
+                        theme.accent_green,
+                        "Export 1D Stock-Bar Cut-List Optimization (.csv)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_cutlist_csv = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Shield,
+                        "Permit .svg",
+                        false,
+                        theme.accent_blue,
+                        "Export Regulatory Permit Compliance Annex (.svg)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_permit_annex_svg = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Printer,
+                        "Report Sheet",
+                        self.active_overlay_pillar == Some(NavigationPillar::ReportPublishing),
+                        theme.accent_green,
+                        "Open 11. Report & Dossier Export workspace sheet",
+                    )
+                    .clicked()
+                    {
+                        self.active_overlay_pillar = Some(NavigationPillar::ReportPublishing);
                     }
                 });
             }

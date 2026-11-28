@@ -595,6 +595,30 @@ pub struct EigenGateSensitivityReport {
     pub summary_verdict: String,
 }
 
+/// Before-vs-after validation scorecard produced when applying an EigenGate retrofit candidate
+/// as a non-destructive `Delta .ifcx` layer and re-running EigenGate + EigenFlow Cascade.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetrofitDeltaValidationReport {
+    pub target_member_id: usize,
+    pub target_member_name: String,
+    pub strategy: RetrofitStrategyKind,
+    pub delta_layer_id: String,
+    pub delta_node_count: usize,
+    pub variant_id: String,
+    pub before_min_eigengate: f64,
+    pub after_min_eigengate: f64,
+    pub delta_min_eigengate: f64,
+    pub before_max_dcr_pct: f64,
+    pub after_max_dcr_pct: f64,
+    pub before_cascade_verdict: String,
+    pub after_cascade_verdict: String,
+    pub before_cascade_failed: usize,
+    pub after_cascade_failed: usize,
+    pub before_cascade_damage_pct: f64,
+    pub after_cascade_damage_pct: f64,
+    pub summary: String,
+}
+
 // -----------------------------------------------------------------------------
 // 5. OFFICIAL EIGENGATE ENGINE: SHERMAN-MORRISON RANK-1 UPDATE & FAST EVALUATOR
 // -----------------------------------------------------------------------------
@@ -1449,6 +1473,160 @@ pub struct N1SimulationReport {
     pub post_nodal_displacements: Vec<[f64; 3]>,
     pub newly_critical_fem_ids: Vec<usize>,
     pub residual_eigengate: f64,
+}
+
+/// Applies an EigenGate Sensitivity Advisor retrofit candidate directly to `BimProject`
+/// (`SectionUpgrade25Pct`, `SectionUpgrade50Pct`, or `AddParallelTieOrBrace`) and returns
+/// a concise engineering action summary.
+pub fn apply_eigengate_retrofit_to_bim(
+    project: &mut crate::core::bim::BimProject,
+    member_id: usize,
+    strategy: RetrofitStrategyKind,
+) -> String {
+    use crate::core::bim::{BimElementKind, BimRun, RunCategory, RunJustify};
+
+    let (_, map) = project.to_structural_model_with_map();
+    let target = map
+        .iter()
+        .find(|(fem_id, _, _)| *fem_id == member_id)
+        .map(|(_, kind, bim_id)| (*kind, *bim_id));
+
+    let tag = match strategy {
+        RetrofitStrategyKind::SectionUpgrade25Pct => "[EG+25%]",
+        RetrofitStrategyKind::SectionUpgrade50Pct => "[EG+50%]",
+        RetrofitStrategyKind::AddParallelTieOrBrace => "[EG+Tie]",
+    };
+
+    match target {
+        Some((BimElementKind::Column, bim_id)) => {
+            if let Some(col_idx) = project.columns.iter().position(|c| c.id == bim_id) {
+                let scale = match strategy {
+                    RetrofitStrategyKind::SectionUpgrade25Pct => 1.12,
+                    RetrofitStrategyKind::SectionUpgrade50Pct => 1.225,
+                    RetrofitStrategyKind::AddParallelTieOrBrace => 1.10,
+                };
+                let (col_pos, base_lvl, col_name, new_w, new_d) = {
+                    let col = &mut project.columns[col_idx];
+                    col.width_mm = (col.width_mm * scale).round().min(1800.0);
+                    col.depth_mm = (col.depth_mm * scale).round().min(1800.0);
+                    if !col.profile_name.contains(tag) {
+                        col.profile_name = format!("{} {tag}", col.profile_name);
+                    }
+                    (col.pos, col.base_level_id, col.name.clone(), col.width_mm, col.depth_mm)
+                };
+                if strategy == RetrofitStrategyKind::AddParallelTieOrBrace {
+                    if let Some(peer) = project
+                        .columns
+                        .iter()
+                        .filter(|c| c.id != bim_id && c.base_level_id == base_lvl)
+                        .min_by(|a, b| {
+                            let da = (a.pos.0 - col_pos.0).hypot(a.pos.1 - col_pos.1);
+                            let db = (b.pos.0 - col_pos.0).hypot(b.pos.1 - col_pos.1);
+                            da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                        })
+                    {
+                        let next_id = project.runs.iter().map(|r| r.id).max().unwrap_or(0) + 1;
+                        let brace_lvl = project
+                            .levels
+                            .iter()
+                            .find(|l| l.id != base_lvl)
+                            .map(|l| l.id)
+                            .unwrap_or(base_lvl);
+                        project.runs.push(BimRun {
+                            id: next_id,
+                            name: format!("EG-Tie C{bim_id}"),
+                            category: RunCategory::StructuralBrace,
+                            level_id: brace_lvl,
+                            start: col_pos,
+                            end: peer.pos,
+                            start_offset_mm: 0.0,
+                            end_offset_mm: -1200.0,
+                            justify: RunJustify::Centre,
+                            profile_name: "EG-TieBrace".to_string(),
+                            width_mm: 220.0,
+                            depth_mm: 220.0,
+                            is_round: false,
+                            is_wf_profile: false,
+                            system_name: "EigenGate Retrofit".to_string(),
+                        });
+                    }
+                }
+                return format!(
+                    "{col_name} ({strategy:?}) -> {new_w:.0}x{new_d:.0} mm {tag}"
+                );
+            }
+        }
+        Some((BimElementKind::Run, bim_id)) => {
+            if let Some(run_idx) = project.runs.iter().position(|r| r.id == bim_id) {
+                let (w_scale, d_scale) = match strategy {
+                    RetrofitStrategyKind::SectionUpgrade25Pct => (1.09, 1.15),
+                    RetrofitStrategyKind::SectionUpgrade50Pct => (1.20, 1.25),
+                    RetrofitStrategyKind::AddParallelTieOrBrace => (1.06, 1.12),
+                };
+                let cloned_tie = {
+                    let run = &mut project.runs[run_idx];
+                    run.width_mm = (run.width_mm * w_scale).round().min(1500.0);
+                    run.depth_mm = (run.depth_mm * d_scale).round().min(1800.0);
+                    if !run.profile_name.contains(tag) {
+                        run.profile_name = format!("{} {tag}", run.profile_name);
+                    }
+                    let mut tie = run.clone();
+                    tie.category = RunCategory::StructuralBrace;
+                    tie.start_offset_mm -= 280.0;
+                    tie.end_offset_mm -= 280.0;
+                    tie.width_mm = 220.0;
+                    tie.depth_mm = 220.0;
+                    tie.profile_name = "EG-TieBrace".to_string();
+                    tie.system_name = "EigenGate Retrofit".to_string();
+                    tie
+                };
+                if strategy == RetrofitStrategyKind::AddParallelTieOrBrace {
+                    let next_id = project.runs.iter().map(|r| r.id).max().unwrap_or(0) + 1;
+                    let mut tie = cloned_tie;
+                    tie.id = next_id;
+                    tie.name = format!("EG-Tie B{bim_id}");
+                    project.runs.push(tie);
+                }
+                let run = &project.runs[run_idx];
+                return format!(
+                    "{} -> {:.0}x{:.0} mm {tag}",
+                    run.name, run.width_mm, run.depth_mm
+                );
+            }
+        }
+        Some((BimElementKind::Wall, bim_id)) => {
+            if let Some(wall) = project.walls.iter_mut().find(|w| w.id == bim_id) {
+                let scale = match strategy {
+                    RetrofitStrategyKind::SectionUpgrade25Pct => 1.25,
+                    RetrofitStrategyKind::SectionUpgrade50Pct => 1.50,
+                    RetrofitStrategyKind::AddParallelTieOrBrace => 1.20,
+                };
+                wall.thickness_mm = (wall.thickness_mm * scale).round().min(1000.0);
+                return format!("{} thickness -> {:.0} mm {tag}", wall.name, wall.thickness_mm);
+            }
+        }
+        _ => {}
+    }
+
+    // Fallback: strengthen primary lowest-story columns deterministically.
+    let base_lvl_id = project.levels.first().map(|l| l.id).unwrap_or(0);
+    let scale = match strategy {
+        RetrofitStrategyKind::SectionUpgrade25Pct => 1.12,
+        RetrofitStrategyKind::SectionUpgrade50Pct => 1.225,
+        RetrofitStrategyKind::AddParallelTieOrBrace => 1.15,
+    };
+    let mut touched = 0usize;
+    for col in &mut project.columns {
+        if col.base_level_id == base_lvl_id || touched == 0 {
+            col.width_mm = (col.width_mm * scale).round().min(1800.0);
+            col.depth_mm = (col.depth_mm * scale).round().min(1800.0);
+            if !col.profile_name.contains(tag) {
+                col.profile_name = format!("{} {tag}", col.profile_name);
+            }
+            touched += 1;
+        }
+    }
+    format!("Strengthened {touched} base columns {tag}")
 }
 
 // -----------------------------------------------------------------------------

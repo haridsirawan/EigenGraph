@@ -6055,7 +6055,7 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0862_smart_layered_ribbon_dynamic_island() {
-        assert_eq!(RibbonCategoryTab::ALL.len(), 10);
+        assert_eq!(RibbonCategoryTab::ALL.len(), 11);
         let expected_labels = [
             "Planning",
             "Drafting",
@@ -6067,6 +6067,7 @@ use crate::theme::MacTheme;
             "Safety",
             "Construction",
             "Industrialization",
+            "Export",
         ];
         for (tab, exp) in RibbonCategoryTab::ALL.iter().zip(expected_labels.iter()) {
             assert_eq!(tab.label(), *exp);
@@ -9161,6 +9162,155 @@ use crate::theme::MacTheme;
             assert!(
                 spatial.hud_rects[0].right() <= win_w + 1.0,
                 "Variant Sets overflowed @ {win_w}x{win_h}: {:?}",
+                spatial.hud_rects[0]
+            );
+        }
+    }
+
+    #[test]
+    fn test_v0896_retrofit_delta_validation_and_unified_export_ribbon_tab() {
+        // 1. Export tab sits right beside Industrialization & slash commands dispatch cleanly
+        let all_tabs = RibbonCategoryTab::ALL;
+        assert_eq!(all_tabs.len(), 11);
+        assert_eq!(all_tabs[9], RibbonCategoryTab::Industrialization);
+        assert_eq!(all_tabs[10], RibbonCategoryTab::Export);
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/apply-retrofit"));
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/export-tab"));
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let _ = spatial.execute_spatial_input(
+            "/export-tab",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(spatial.active_ribbon_tab, RibbonCategoryTab::Export);
+
+        // 2. /apply-retrofit dispatches candidate action & opens EigenFlow Studio Tab 2
+        let act_ret = spatial.execute_spatial_input(
+            "/apply-retrofit",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_ret.apply_eigengate_retrofit_candidate.is_some());
+        assert!(spatial.eigenflow_drawer_open);
+        assert_eq!(spatial.eigenflow_drawer_tab, 2);
+
+        // 3. Apply Retrofit Candidate as non-destructive Delta .ifcx + Before/After validation
+        let (mid, _strat) = act_ret
+            .apply_eigengate_retrofit_candidate
+            .expect("candidate");
+        let orig_col_w = build.bim_bus.project.columns[0].width_mm;
+        let val = canvas.apply_eigengate_retrofit_as_delta_ifcx(
+            &mut build.bim_bus,
+            mid,
+            crate::core::RetrofitStrategyKind::SectionUpgrade50Pct,
+        );
+        assert!(val.before_min_eigengate > 0.0);
+        assert!(val.after_min_eigengate > 0.0);
+        assert!(val.delta_node_count > 0);
+        assert!(!val.before_cascade_verdict.is_empty());
+        assert!(!val.after_cascade_verdict.is_empty());
+        assert!(canvas.last_retrofit_delta_validation.is_some());
+        assert!(canvas
+            .ifcx_stage_stack
+            .layers
+            .iter()
+            .any(|l| l.id == val.delta_layer_id
+                && l.kind == crate::core::ifcx::IfcxStageLayerKind::EngineeringOverlay));
+        assert!(canvas
+            .ifcx_variant_set
+            .variants
+            .iter()
+            .any(|v| v.id == val.variant_id));
+
+        // Muting the Retrofit Delta layer and applying stage reverts to baseline dimensions cleanly
+        assert!(canvas.ifcx_stage_stack.toggle_mute(&val.delta_layer_id));
+        let _ = canvas
+            .apply_composed_ifcx_stage_to_bim(&mut build.bim_bus)
+            .expect("apply stage after muting retrofit delta");
+        assert!(
+            (build.bim_bus.project.columns[0].width_mm - orig_col_w).abs() < 1e-6,
+            "Muting retrofit delta should restore baseline column width {orig_col_w}, got {}",
+            build.bim_bus.project.columns[0].width_mm
+        );
+
+        // 4. Responsive zero-overflow check for Export Ribbon tab & EigenFlow Retrofit Studio
+        let theme = theme_helper_for_test();
+        for (win_w, win_h) in [(1440.0_f32, 900.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            // Export Ribbon tab
+            spatial.close_focus_layer_return_to_ribbon();
+            spatial.active_ribbon_tab = RibbonCategoryTab::Export;
+            spatial.mobile_deck_pinned = true;
+            let ctx1 = egui::Context::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx1.run_ui(raw, |ui| {
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(spatial.hud_rects.len(), 1);
+            assert!(
+                spatial.hud_rects[0].right() <= win_w + 1.0,
+                "Export Ribbon overflowed @ {win_w}x{win_h}: {:?}",
+                spatial.hud_rects[0]
+            );
+
+            // EigenFlow Cascade & Retrofit Studio Tab 2 with Validation Scorecard
+            spatial.open_eigenflow_drawer(2);
+            let ctx2 = egui::Context::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx2.run_ui(raw, |ui| {
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(spatial.hud_rects.len(), 1);
+            assert!(
+                spatial.hud_rects[0].right() <= win_w + 1.0,
+                "EigenFlow Retrofit Studio overflowed @ {win_w}x{win_h}: {:?}",
                 spatial.hud_rects[0]
             );
         }

@@ -83,9 +83,10 @@ pub use solver::{
     SecondOrderStabilityResult, SecondOrderStabilitySolver,
 };
 pub use eigengate::{
-    EigenGateEngine, EigenGateRetrofitCandidate, EigenGateSensitivityReport, KinematicGuardReport,
-    MemberRedundancyResult, N1SimulationReport, N2PairRedundancyResult,
-    N2WoodburyScreeningReport, RedundancyAssessment, RetrofitStrategyKind,
+    apply_eigengate_retrofit_to_bim, EigenGateEngine, EigenGateRetrofitCandidate,
+    EigenGateSensitivityReport, KinematicGuardReport, MemberRedundancyResult, N1SimulationReport,
+    N2PairRedundancyResult, N2WoodburyScreeningReport, RedundancyAssessment,
+    RetrofitDeltaValidationReport, RetrofitStrategyKind,
 };
 pub use parametric::{ParametricEngine, ParametricFormula};
 pub use interop::{

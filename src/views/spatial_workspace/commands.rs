@@ -4899,6 +4899,36 @@ impl SpatialWorkspaceState {
                     actions.export_variant_latex = true;
                     self.push_trace("Exported IFCX Variant Set LaTeX table (.tex)", true);
                 }
+                "/apply-retrofit" => {
+                    if universal_canvas.last_eigengate_sensitivity.is_none() {
+                        universal_canvas.last_eigengate_sensitivity =
+                            crate::core::EigenGateEngine::evaluate_sensitivity_and_retrofit_advisor(
+                                &build_view.bim_bus.project.to_structural_model(),
+                            )
+                            .ok();
+                    }
+                    let (mid, strat) = universal_canvas
+                        .last_eigengate_sensitivity
+                        .as_ref()
+                        .and_then(|s| s.candidates.first())
+                        .map(|c| (c.member_id, c.strategy))
+                        .unwrap_or((1, crate::core::RetrofitStrategyKind::SectionUpgrade25Pct));
+                    actions.apply_eigengate_retrofit_candidate = Some((mid, strat));
+                    self.open_eigenflow_drawer(2);
+                    self.push_trace(
+                        format!(
+                            "Applying EigenGate retrofit candidate #{mid} ({}) as Delta .ifcx",
+                            strat.label()
+                        ),
+                        true,
+                    );
+                }
+                "/export-tab" | "/export-hub" => {
+                    self.active_ribbon_tab = RibbonCategoryTab::Export;
+                    self.close_focus_layer_return_to_ribbon();
+                    self.mobile_deck_pinned = true;
+                    self.push_trace("Switched to unified Export Ribbon tab", true);
+                }
                 "/bylayer" => {
                     universal_canvas.visibility_graphics.color_by_layer =
                         !universal_canvas.visibility_graphics.color_by_layer;
