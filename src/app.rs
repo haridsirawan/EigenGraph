@@ -4398,6 +4398,78 @@ impl EigenGraphApp {
             self.sync_bim_to_fem();
             self.spatial_workspace.push_trace(val.summary, true);
         }
+        if hud_actions.export_sweep_ifcx {
+            let ifcx_json = self
+                .universal_canvas
+                .export_experiment_sweep_ifcx(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_sweep.ifcx");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &ifcx_json,
+                "application/json;charset=utf-8",
+            ) {
+                Ok(dest) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Exported Experiment Sweep .ifcx -> {dest}"), true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_sweep_csv {
+            let csv = self
+                .universal_canvas
+                .export_experiment_sweep_csv(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_sweep.csv");
+            match crate::core::web_bridge::save_text_file(&fname, &csv, "text/csv;charset=utf-8") {
+                Ok(dest) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Exported Experiment Sweep CSV -> {dest}"), true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_sweep_latex {
+            let tex = self
+                .universal_canvas
+                .export_experiment_sweep_latex(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_sweep.tex");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &tex,
+                "application/x-tex;charset=utf-8",
+            ) {
+                Ok(dest) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Exported Experiment Sweep LaTeX -> {dest}"), true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_sweep_svg {
+            let svg = self
+                .universal_canvas
+                .export_experiment_sweep_svg(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_sweep_chart.svg");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &svg,
+                "image/svg+xml;charset=utf-8",
+            ) {
+                Ok(dest) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Exported Experiment Sweep Chart -> {dest}"), true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
         if hud_actions.run_zoning_agent {
             let rep = self
                 .universal_canvas
@@ -5391,6 +5463,9 @@ impl EigenGraphApp {
                     }
                     if let Some(vs) = doc.extract_variant_set() {
                         self.universal_canvas.ifcx_variant_set = vs;
+                    }
+                    if let Some(sw) = doc.extract_experiment_sweep() {
+                        self.universal_canvas.last_experiment_sweep = Some(sw);
                     }
                     if self.universal_canvas.ifcx_stage_stack.is_empty() {
                         self.universal_canvas

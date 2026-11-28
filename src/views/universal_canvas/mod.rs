@@ -279,6 +279,9 @@ pub struct UniversalCanvasState {
     pub ifcx_variant_set: crate::core::ifcx::IfcxVariantSet,
     // Update v0.8.9.6 (6/10 -> v0.9.0): Last EigenGate -> EigenFlow Retrofit Delta Validation
     pub last_retrofit_delta_validation: Option<crate::core::RetrofitDeltaValidationReport>,
+    // Update v0.8.9.7 (7/10 -> v0.9.0): Parametric Experiment Sweep Runner
+    pub experiment_sweep_config: crate::core::ExperimentSweepConfig,
+    pub last_experiment_sweep: Option<crate::core::ExperimentSweepReport>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -492,6 +495,8 @@ impl Default for UniversalCanvasState {
             ifcx_stage_stack: crate::core::ifcx::IfcxStageStack::default(),
             ifcx_variant_set: crate::core::ifcx::IfcxVariantSet::default(),
             last_retrofit_delta_validation: None,
+            experiment_sweep_config: crate::core::ExperimentSweepConfig::default(),
+            last_experiment_sweep: None,
         }
     }
 }
@@ -3785,6 +3790,61 @@ impl UniversalCanvasState {
         };
         self.last_retrofit_delta_validation = Some(report.clone());
         report
+    }
+
+    /// Runs the configured Parametric Experiment Sweep across the active BIM project and caches it.
+    pub fn run_experiment_sweep(
+        &mut self,
+        bim_project: &BimProject,
+    ) -> crate::core::ExperimentSweepReport {
+        let rep = crate::core::run_parametric_experiment_sweep(
+            bim_project,
+            &self.experiment_sweep_config,
+        );
+        self.last_experiment_sweep = Some(rep.clone());
+        rep
+    }
+
+    pub fn export_experiment_sweep_ifcx(&mut self, bim_project: &BimProject) -> String {
+        let rep = match self.last_experiment_sweep.clone() {
+            Some(r) => r,
+            None => self.run_experiment_sweep(bim_project),
+        };
+        let geo = (self.ground_origin_lat_lon.0, self.ground_origin_lat_lon.1, 0.0);
+        let base_doc = crate::core::ifcx::IfcxDocument::from_bim_project(
+            bim_project,
+            Some(geo),
+            0.0,
+            None,
+            None,
+            None,
+        );
+        let composed = rep.to_ifcx_document(&base_doc);
+        serde_json::to_string_pretty(&composed).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    pub fn export_experiment_sweep_csv(&mut self, bim_project: &BimProject) -> String {
+        let rep = match self.last_experiment_sweep.clone() {
+            Some(r) => r,
+            None => self.run_experiment_sweep(bim_project),
+        };
+        rep.to_csv()
+    }
+
+    pub fn export_experiment_sweep_latex(&mut self, bim_project: &BimProject) -> String {
+        let rep = match self.last_experiment_sweep.clone() {
+            Some(r) => r,
+            None => self.run_experiment_sweep(bim_project),
+        };
+        rep.to_latex()
+    }
+
+    pub fn export_experiment_sweep_svg(&mut self, bim_project: &BimProject) -> String {
+        let rep = match self.last_experiment_sweep.clone() {
+            Some(r) => r,
+            None => self.run_experiment_sweep(bim_project),
+        };
+        rep.to_svg_chart()
     }
 
     /// Renders the unified canvas-first drawing workspace for the active sidebar module.

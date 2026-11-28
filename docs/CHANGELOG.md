@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.0 (6/10)]
+## [Unreleased — Next: v0.9.0 (7/10)]
+
+### Update 7/10 (`v0.8.9.7` -> `v0.9.0`) — Parametric Experiment Sweep Runner (`eigengraph::ifcx::experiment_sweep`), Live Sensitivity Curve & Publication Exports (`.ifcx` / `.csv` / `.tex` / `.svg`)
+- **Parametric Experiment Sweep Core Engine (`src/core/{ifcx.rs, mod.rs}`)**:
+  - Registered `ns::EG_EXPERIMENT_SWEEP` (`"eigengraph::ifcx::experiment_sweep"`), [`ExperimentSweepParameter`](src/core/ifcx.rs) (`ColumnSizeScale`, `BeamDepthScale`, `DamageRetentionLambda`, `SlabThicknessMm`), [`ExperimentSweepConfig`](src/core/ifcx.rs), [`ExperimentSweepPoint`](src/core/ifcx.rs), [`ExperimentSweepReport`](src/core/ifcx.rs), and [`run_parametric_experiment_sweep`](src/core/ifcx.rs) with [`evaluate_bim_variant_metrics_with_lambda`](src/core/ifcx.rs).
+  - Implemented `to_ifcx_document`, `extract_experiment_sweep`, `to_csv`, `to_latex` (`booktabs`), and pure-vector SHA-256-sealed `to_svg_chart` (0% raster).
+- **Universal Canvas, `Sweep` Sub-Tab, Export Hub & Slash Commands (`src/views/universal_canvas/mod.rs`, `src/app.rs`, `src/views/spatial_workspace/{types.rs, commands.rs, drawers.rs, ribbon_ui.rs}`)**:
+  - Added the `Sweep` sub-tab (`Layer Stack | Variant Sets | Sweep`) inside `Project Browser -> IFCX Stack` featuring parameter presets, `Start`/`End`/`Steps` controls, `Run Sweep`, live dual-curve `Min EigenGate` vs `Max DCR%` plot, and per-step ledger.
+  - Consolidated `Sweep .ifcx`, `Sweep CSV`, `Sweep LaTeX`, and `Sweep Chart` into `RibbonCategoryTab::Export -> Data & Reports`, wired file saving + `.ifcx` auto-import hydration in `src/app.rs`, and added `/sweep`, `/sweep-ifcx`, `/sweep-csv`, `/sweep-latex`, and `/sweep-svg`.
+- **Verification**: Added [`test_v0897_parametric_experiment_sweep_ifcx_exports_and_responsive_ui`](src/views/spatial_workspace/tests.rs) verifying `ColumnSizeScale` & `DamageRetentionLambda` sweeps, IFCX round-trip, CSV/LaTeX/SVG outputs, and zero horizontal overflow across Desktop, Tablet, and Mobile.
 
 ### Update 6/10 (`v0.8.9.6` -> `v0.9.0`) — 1-Click Apply Retrofit (`Delta .ifcx` + `EigenGate -> EigenFlow` Validation) & Unified `Export` Ribbon Tab Beside `Industrialization`
 - **1-Click Retrofit Delta Application & Before/After Validation (`src/core/{eigengate.rs, mod.rs}`, `src/views/universal_canvas/mod.rs`, `src/app.rs`, `src/views/spatial_workspace/{drawers.rs, types.rs, commands.rs}`)**:

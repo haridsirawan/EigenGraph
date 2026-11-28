@@ -3366,6 +3366,58 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::Bolt,
+                        "Sweep .ifcx",
+                        false,
+                        theme.accent_blue,
+                        "Export Parametric Experiment Sweep dataset (.ifcx)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_sweep_ifcx = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Document,
+                        "Sweep CSV",
+                        false,
+                        theme.accent_green,
+                        "Export Parametric Experiment Sweep table (.csv)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_sweep_csv = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Document,
+                        "Sweep LaTeX",
+                        false,
+                        theme.accent_orange,
+                        "Export Parametric Experiment Sweep LaTeX booktabs table (.tex)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_sweep_latex = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Printer,
+                        "Sweep Chart",
+                        false,
+                        theme.accent_green,
+                        "Export pure-vector Experiment Sweep dual-curve chart (.svg)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_sweep_svg = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::Printer,
                         "Report Sheet",
                         self.active_overlay_pillar == Some(NavigationPillar::ReportPublishing),

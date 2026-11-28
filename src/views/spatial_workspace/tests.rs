@@ -9315,3 +9315,179 @@ use crate::theme::MacTheme;
             );
         }
     }
+
+    #[test]
+    fn test_v0897_parametric_experiment_sweep_ifcx_exports_and_responsive_ui() {
+        // 1. Slash commands registration
+        for cmd in [
+            "/sweep",
+            "/sweep-ifcx",
+            "/sweep-csv",
+            "/sweep-latex",
+            "/sweep-svg",
+        ] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "Missing slash command {cmd}"
+            );
+        }
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // 2. 3-step ColumnSizeScale sweep via /sweep
+        canvas.experiment_sweep_config = crate::core::ExperimentSweepConfig {
+            parameter: crate::core::ExperimentSweepParameter::ColumnSizeScale,
+            start_value: 0.85,
+            end_value: 1.25,
+            steps: 3,
+        };
+        let _ = spatial.execute_spatial_input(
+            "/sweep",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(spatial.project_browser_drawer_open);
+        assert_eq!(spatial.project_browser_tab, 2);
+        assert_eq!(spatial.ifcx_stack_subtab, 2);
+
+        let rep = canvas
+            .last_experiment_sweep
+            .as_ref()
+            .expect("cached sweep report")
+            .clone();
+        assert_eq!(rep.points.len(), 3);
+        assert!(rep.points[0].metrics.concrete_volume_m3 < rep.points[2].metrics.concrete_volume_m3);
+        for pt in &rep.points {
+            assert!(pt.metrics.min_eigengate > 0.0);
+            assert!(pt.metrics.fundamental_period_t1_s > 0.0);
+        }
+        assert!(rep.best_eigengate_idx < 3);
+        assert!(rep.lowest_carbon_idx < 3);
+
+        // 3. 3-step DamageRetentionLambda sweep
+        canvas.experiment_sweep_config = crate::core::ExperimentSweepConfig {
+            parameter: crate::core::ExperimentSweepParameter::DamageRetentionLambda,
+            start_value: 0.0,
+            end_value: 0.80,
+            steps: 3,
+        };
+        let lam_rep = canvas.run_experiment_sweep(&build.bim_bus.project);
+        assert_eq!(lam_rep.points.len(), 3);
+
+        // 4. IFCX round-trip + CSV + LaTeX + Pure-Vector SVG Chart
+        let act_ifcx = spatial.execute_spatial_input(
+            "/sweep-ifcx",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_ifcx.export_sweep_ifcx);
+        assert!(
+            spatial
+                .execute_spatial_input(
+                    "/sweep-csv",
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components
+                )
+                .export_sweep_csv
+        );
+        assert!(
+            spatial
+                .execute_spatial_input(
+                    "/sweep-latex",
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components
+                )
+                .export_sweep_latex
+        );
+        assert!(
+            spatial
+                .execute_spatial_input(
+                    "/sweep-svg",
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components
+                )
+                .export_sweep_svg
+        );
+
+        let sweep_ifcx = canvas.export_experiment_sweep_ifcx(&build.bim_bus.project);
+        assert!(sweep_ifcx.contains(crate::core::ifcx::ns::EG_EXPERIMENT_SWEEP));
+        let parsed = crate::core::ifcx::IfcxDocument::parse(&sweep_ifcx).expect("sweep IFCX");
+        let extracted = parsed.extract_experiment_sweep().expect("extracted sweep");
+        assert_eq!(extracted.points.len(), 3);
+
+        let csv = canvas.export_experiment_sweep_csv(&build.bim_bus.project);
+        assert!(csv.starts_with("step,parameter,value,unit,min_eigengate"));
+        assert_eq!(csv.lines().count(), 4);
+
+        let tex = canvas.export_experiment_sweep_latex(&build.bim_bus.project);
+        assert!(tex.contains("\\begin{table}"));
+        assert!(tex.contains("\\toprule"));
+        assert!(tex.contains("\\bottomrule"));
+
+        let svg = canvas.export_experiment_sweep_svg(&build.bim_bus.project);
+        assert!(svg.contains("<svg"));
+        assert!(svg.contains("<polyline"));
+        assert!(!svg.contains("<image"));
+        assert!(svg.contains("SHA-256:"));
+
+        // 5. Responsive check for Sweep Sub-Tab & Export Ribbon Tab across Desktop, Tablet, Mobile
+        let theme = theme_helper_for_test();
+        for (win_w, win_h) in [(1440.0_f32, 900.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            spatial.ifcx_stack_subtab = 2;
+            spatial.open_project_browser_drawer(2);
+            let ctx = egui::Context::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(spatial.hud_rects.len(), 1);
+            assert!(
+                spatial.hud_rects[0].right() <= win_w + 1.0,
+                "Sweep Sub-Tab overflowed @ {win_w}x{win_h}: {:?}",
+                spatial.hud_rects[0]
+            );
+        }
+    }

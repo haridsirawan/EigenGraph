@@ -4929,6 +4929,28 @@ impl SpatialWorkspaceState {
                     self.mobile_deck_pinned = true;
                     self.push_trace("Switched to unified Export Ribbon tab", true);
                 }
+                "/sweep" | "/experiment-sweep" => {
+                    let rep = universal_canvas.run_experiment_sweep(&build_view.bim_bus.project);
+                    self.ifcx_stack_subtab = 2;
+                    self.open_project_browser_drawer(2);
+                    self.push_trace(rep.summary, true);
+                }
+                "/sweep-ifcx" => {
+                    actions.export_sweep_ifcx = true;
+                    self.push_trace("Exported Parametric Experiment Sweep (.ifcx)", true);
+                }
+                "/sweep-csv" => {
+                    actions.export_sweep_csv = true;
+                    self.push_trace("Exported Parametric Experiment Sweep (.csv)", true);
+                }
+                "/sweep-latex" => {
+                    actions.export_sweep_latex = true;
+                    self.push_trace("Exported Parametric Experiment Sweep LaTeX (.tex)", true);
+                }
+                "/sweep-svg" => {
+                    actions.export_sweep_svg = true;
+                    self.push_trace("Exported Experiment Sweep pure-vector chart (.svg)", true);
+                }
                 "/bylayer" => {
                     universal_canvas.visibility_graphics.color_by_layer =
                         !universal_canvas.visibility_graphics.color_by_layer;

@@ -92,6 +92,7 @@ pub mod ns {
     pub const EG_DRAFTING_SKETCH_2D: &str = "eigengraph::drafting::sketch_2d";
     pub const EG_LAYER_STACK: &str = "eigengraph::ifcx::layer_stack";
     pub const EG_VARIANT_SET: &str = "eigengraph::ifcx::variant_set";
+    pub const EG_EXPERIMENT_SWEEP: &str = "eigengraph::ifcx::experiment_sweep";
     pub const EG_RETROFIT: &str = "eigengraph::bim::retrofit_delta";
     pub const EG_CASCADE_CRC: &str = "eigengraph::analysis::crc_cascade";
     pub const EG_GEOTECH_STRATIGRAPHY: &str = "eigengraph::geotech::stratigraphy";
@@ -642,6 +643,10 @@ impl IfcxDocument {
             ns::EG_VARIANT_SET.to_string(),
             json!({ "value": { "dataType": "Object", "spec": "EigenGraph v0.9.0 IFCX Variant Sets (Multi-Option Controlled Research Experiments & Comparative Metrics)" } }),
         );
+        schemas.insert(
+            ns::EG_EXPERIMENT_SWEEP.to_string(),
+            json!({ "value": { "dataType": "Object", "spec": "EigenGraph v0.9.0 Parametric Experiment Sweep Matrix & Sensitivity Dataset" } }),
+        );
         Self {
             header: IfcxHeader {
                 id: id.into(),
@@ -795,6 +800,29 @@ impl IfcxDocument {
             None
         } else {
             Some(vs)
+        }
+    }
+
+    /// Extracts an embedded [`ExperimentSweepReport`] (`eigengraph::ifcx::experiment_sweep`).
+    pub fn extract_experiment_sweep(&self) -> Option<ExperimentSweepReport> {
+        let candidate = self
+            .data
+            .iter()
+            .find(|n| {
+                n.path == "/earth/ifcx/experiment_sweep"
+                    && n.attributes.contains_key(ns::EG_EXPERIMENT_SWEEP)
+            })
+            .or_else(|| {
+                self.data
+                    .iter()
+                    .find(|n| n.attributes.contains_key(ns::EG_EXPERIMENT_SWEEP))
+            })?;
+        let val = candidate.attributes.get(ns::EG_EXPERIMENT_SWEEP)?;
+        let rep: ExperimentSweepReport = serde_json::from_value(val.clone()).ok()?;
+        if rep.points.is_empty() {
+            None
+        } else {
+            Some(rep)
         }
     }
 }
@@ -1270,6 +1298,14 @@ pub struct IfcxVariantMetrics {
 /// Evaluates a `BimProject` across EigenGate redundancy, LRFD DCR%, EigenFlow sequential cascade,
 /// SNI 1726 modal period `T1`, and concrete/steel cost & embodied carbon quantities.
 pub fn evaluate_bim_variant_metrics(bim: &BimProject) -> IfcxVariantMetrics {
+    evaluate_bim_variant_metrics_with_lambda(bim, 0.0)
+}
+
+/// Evaluates a `BimProject` with an explicit EigenFlow `stiffness_retention_lambda` (`0.0..=0.90`).
+pub fn evaluate_bim_variant_metrics_with_lambda(
+    bim: &BimProject,
+    stiffness_retention_lambda: f64,
+) -> IfcxVariantMetrics {
     let model = bim.to_structural_model();
     let element_count = model.elements.len();
 
@@ -1286,11 +1322,11 @@ pub fn evaluate_bim_variant_metrics(bim: &BimProject) -> IfcxVariantMetrics {
             Err(_) => (0.0, 0.0, 0.0),
         };
 
-    let cascade = crate::core::eigenflow::evaluate_eigenflow_cascade(
-        bim,
-        None,
-        &crate::core::eigenflow::EigenFlowConfig::default(),
-    );
+    let ef_cfg = crate::core::eigenflow::EigenFlowConfig {
+        stiffness_retention_lambda: stiffness_retention_lambda.clamp(0.0, 0.90),
+        ..crate::core::eigenflow::EigenFlowConfig::default()
+    };
+    let cascade = crate::core::eigenflow::evaluate_eigenflow_cascade(bim, None, &ef_cfg);
     let cascade_verdict = match cascade.verdict {
         crate::core::eigenflow::EigenFlowCascadeVerdict::Arrested => "Arrested",
         crate::core::eigenflow::EigenFlowCascadeVerdict::PartialCollapse => "PartialCollapse",
@@ -1644,6 +1680,447 @@ impl IfcxVariantSet {
         }
         tex.push_str("\\bottomrule\n\\end{tabular}\n\\end{table}\n");
         tex
+    }
+}
+
+/// Parametric dimension or damage parameter swept in [`run_parametric_experiment_sweep`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum ExperimentSweepParameter {
+    #[default]
+    ColumnSizeScale,
+    BeamDepthScale,
+    DamageRetentionLambda,
+    SlabThicknessMm,
+}
+
+impl ExperimentSweepParameter {
+    pub const ALL: [Self; 4] = [
+        Self::ColumnSizeScale,
+        Self::BeamDepthScale,
+        Self::DamageRetentionLambda,
+        Self::SlabThicknessMm,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ColumnSizeScale => "Column Size Scale",
+            Self::BeamDepthScale => "Beam Depth Scale",
+            Self::DamageRetentionLambda => "EigenFlow Damage Retention (lambda)",
+            Self::SlabThicknessMm => "Slab Thickness (mm)",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::ColumnSizeScale => "Col Scale",
+            Self::BeamDepthScale => "Beam Depth",
+            Self::DamageRetentionLambda => "Lambda",
+            Self::SlabThicknessMm => "Slab mm",
+        }
+    }
+
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::ColumnSizeScale | Self::BeamDepthScale => "x",
+            Self::DamageRetentionLambda => "lambda",
+            Self::SlabThicknessMm => "mm",
+        }
+    }
+
+    pub fn default_range(self) -> (f64, f64) {
+        match self {
+            Self::ColumnSizeScale | Self::BeamDepthScale => (0.85, 1.35),
+            Self::DamageRetentionLambda => (0.0, 0.80),
+            Self::SlabThicknessMm => (120.0, 240.0),
+        }
+    }
+}
+
+/// Configuration for a deterministic Parametric Experiment Sweep run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentSweepConfig {
+    pub parameter: ExperimentSweepParameter,
+    pub start_value: f64,
+    pub end_value: f64,
+    pub steps: usize,
+}
+
+impl Default for ExperimentSweepConfig {
+    fn default() -> Self {
+        Self {
+            parameter: ExperimentSweepParameter::ColumnSizeScale,
+            start_value: 0.85,
+            end_value: 1.35,
+            steps: 5,
+        }
+    }
+}
+
+/// Single evaluated sample point inside an [`ExperimentSweepReport`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ExperimentSweepPoint {
+    pub step_index: usize,
+    pub parameter_value: f64,
+    pub metrics: IfcxVariantMetrics,
+}
+
+/// Complete parametric sensitivity dataset produced by [`run_parametric_experiment_sweep`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct ExperimentSweepReport {
+    pub project_name: String,
+    pub config: ExperimentSweepConfig,
+    pub points: Vec<ExperimentSweepPoint>,
+    pub best_eigengate_idx: usize,
+    pub lowest_carbon_idx: usize,
+    pub summary: String,
+}
+
+/// Runs a deterministic multi-step Parametric Experiment Sweep across `config.parameter`
+/// and evaluates EigenGate, LRFD DCR%, EigenFlow Cascade, modal period `T1`, cost, and carbon.
+pub fn run_parametric_experiment_sweep(
+    base_bim: &BimProject,
+    config: &ExperimentSweepConfig,
+) -> ExperimentSweepReport {
+    let steps = config.steps.clamp(2, 12);
+    let mut norm_cfg = config.clone();
+    norm_cfg.steps = steps;
+    let mut points = Vec::with_capacity(steps);
+
+    for i in 0..steps {
+        let t = i as f64 / (steps - 1) as f64;
+        let val = config.start_value + t * (config.end_value - config.start_value);
+        let mut cloned = base_bim.clone();
+        let metrics = match config.parameter {
+            ExperimentSweepParameter::ColumnSizeScale => {
+                let s = val.clamp(0.4, 2.5);
+                for col in &mut cloned.columns {
+                    col.width_mm = (col.width_mm * s).round().min(1800.0);
+                    col.depth_mm = (col.depth_mm * s).round().min(1800.0);
+                }
+                evaluate_bim_variant_metrics_with_lambda(&cloned, 0.0)
+            }
+            ExperimentSweepParameter::BeamDepthScale => {
+                let s = val.clamp(0.4, 2.5);
+                for run in &mut cloned.runs {
+                    if run.category == RunCategory::StructuralBeam {
+                        run.depth_mm = (run.depth_mm * s).round().min(1800.0);
+                    }
+                }
+                evaluate_bim_variant_metrics_with_lambda(&cloned, 0.0)
+            }
+            ExperimentSweepParameter::SlabThicknessMm => {
+                let thk = val.clamp(80.0, 500.0);
+                for slab in &mut cloned.slabs {
+                    slab.thickness_mm = thk;
+                }
+                evaluate_bim_variant_metrics_with_lambda(&cloned, 0.0)
+            }
+            ExperimentSweepParameter::DamageRetentionLambda => {
+                evaluate_bim_variant_metrics_with_lambda(&cloned, val.clamp(0.0, 0.90))
+            }
+        };
+        points.push(ExperimentSweepPoint {
+            step_index: i,
+            parameter_value: val,
+            metrics,
+        });
+    }
+
+    let best_eigengate_idx = points
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| {
+            a.metrics
+                .min_eigengate
+                .partial_cmp(&b.metrics.min_eigengate)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+    let lowest_carbon_idx = points
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| {
+            a.metrics
+                .embodied_carbon_tco2e
+                .partial_cmp(&b.metrics.embodied_carbon_tco2e)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
+        .map(|(i, _)| i)
+        .unwrap_or(0);
+
+    let best_pt = &points[best_eigengate_idx];
+    let summary = format!(
+        "{} sweep ({:.2}..{:.2} {}, {} steps): Peak Min EG {:.3} @ {:.2}{} | Min Carbon {:.1} tCO2e",
+        config.parameter.short_label(),
+        config.start_value,
+        config.end_value,
+        config.parameter.unit(),
+        steps,
+        best_pt.metrics.min_eigengate,
+        best_pt.parameter_value,
+        config.parameter.unit(),
+        points[lowest_carbon_idx].metrics.embodied_carbon_tco2e,
+    );
+
+    ExperimentSweepReport {
+        project_name: base_bim.project_name.clone(),
+        config: norm_cfg,
+        points,
+        best_eigengate_idx,
+        lowest_carbon_idx,
+        summary,
+    }
+}
+
+impl ExperimentSweepReport {
+    /// Composes the sweep report onto `base_doc` under `/earth/ifcx/experiment_sweep`.
+    pub fn to_ifcx_document(&self, base_doc: &IfcxDocument) -> IfcxDocument {
+        let mut ov = IfcxDocument::new(&format!("{}_experiment_sweep", base_doc.header.id));
+        let mut attrs = BTreeMap::new();
+        attrs.insert(
+            ns::BSI_CLASS.to_string(),
+            json!({ "code": "IfcAnnotation", "version": "IFC5-IFCX" }),
+        );
+        attrs.insert(
+            ns::BSI_PROP.to_string(),
+            json!({
+                "name": format!("Parametric Experiment Sweep ({})", self.config.parameter.label()),
+                "parameter": self.config.parameter.short_label(),
+                "steps": self.points.len(),
+                "summary": self.summary,
+            }),
+        );
+        attrs.insert(
+            ns::EG_EXPERIMENT_SWEEP.to_string(),
+            serde_json::to_value(self).unwrap_or_else(|_| json!({})),
+        );
+        ov.data.push(IfcxNode {
+            path: "/earth/ifcx/experiment_sweep".to_string(),
+            children: BTreeMap::new(),
+            inherits: BTreeMap::new(),
+            attributes: attrs,
+        });
+        IfcxStage::compose(&[base_doc.clone(), ov])
+            .to_composed_document(&format!("{}_experiment_sweep", base_doc.header.id))
+    }
+
+    pub fn to_csv(&self) -> String {
+        let mut csv = String::from(
+            "step,parameter,value,unit,min_eigengate,avg_eigengate,max_dcr_pct,cascade_verdict,cascade_waves,cascade_failed,damage_ratio_pct,t1_s,concrete_m3,steel_ton,cost_usd,carbon_tco2e\n",
+        );
+        let p_lbl = self.config.parameter.short_label();
+        let unit = self.config.parameter.unit();
+        for pt in &self.points {
+            let m = &pt.metrics;
+            csv.push_str(&format!(
+                "{},{},{:.4},{},{:.4},{:.4},{:.2},{},{},{},{:.2},{:.4},{:.2},{:.2},{:.2},{:.2}\n",
+                pt.step_index + 1,
+                p_lbl,
+                pt.parameter_value,
+                unit,
+                m.min_eigengate,
+                m.avg_eigengate,
+                m.max_dcr_pct,
+                m.cascade_verdict,
+                m.cascade_waves,
+                m.cascade_failed_elements,
+                m.cascade_damage_ratio_pct,
+                m.fundamental_period_t1_s,
+                m.concrete_volume_m3,
+                m.steel_tonnage,
+                m.estimated_cost_usd,
+                m.embodied_carbon_tco2e,
+            ));
+        }
+        csv
+    }
+
+    pub fn to_latex(&self) -> String {
+        fn esc_tex(s: &str) -> String {
+            s.replace('\\', "\\textbackslash{}")
+                .replace('_', "\\_")
+                .replace('%', "\\%")
+                .replace('&', "\\&")
+        }
+        let mut tex = String::new();
+        tex.push_str("\\begin{table}[htbp]\n\\centering\n");
+        tex.push_str(&format!(
+            "\\caption{{Parametric Experiment Sweep: {} ({})}}\n",
+            esc_tex(self.config.parameter.label()),
+            esc_tex(&self.project_name),
+        ));
+        tex.push_str("\\label{tab:ifcx_experiment_sweep}\n");
+        tex.push_str("\\begin{tabular}{rrrrlrrr}\n\\toprule\n");
+        tex.push_str(&format!(
+            "Step & Value ({}) & Min EG & Max DCR (\\%) & Cascade & $T_1$ (s) & Cost (USD) & Carbon (tCO$_2$e) \\\\\n\\midrule\n",
+            esc_tex(self.config.parameter.unit())
+        ));
+        for pt in &self.points {
+            let m = &pt.metrics;
+            tex.push_str(&format!(
+                "{} & {:.3} & {:.3} & {:.1} & {} & {:.3} & {:.0} & {:.1} \\\\\n",
+                pt.step_index + 1,
+                pt.parameter_value,
+                m.min_eigengate,
+                m.max_dcr_pct,
+                esc_tex(&m.cascade_verdict),
+                m.fundamental_period_t1_s,
+                m.estimated_cost_usd,
+                m.embodied_carbon_tco2e,
+            ));
+        }
+        tex.push_str("\\bottomrule\n\\end{tabular}\n\\end{table}\n");
+        tex
+    }
+
+    /// Generates a 100% pure-vector dual-curve sensitivity chart (`960x440` SVG, 0% raster)
+    /// plotting `Min EigenGate (ARI)` vs `Max DCR (%)` with a SHA-256 verification seal.
+    pub fn to_svg_chart(&self) -> String {
+        use std::fmt::Write as _;
+
+        let (w, h) = (960.0_f64, 440.0_f64);
+        let (gx, gy, gw, gh) = (86.0_f64, 72.0_f64, 770.0_f64, 290.0_f64);
+
+        let mut svg = String::with_capacity(8192);
+        let _ = writeln!(
+            svg,
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" font-family="ui-sans-serif, -apple-system, sans-serif">
+<rect x="0" y="0" width="{w}" height="{h}" fill="#0b1427"/>
+<rect x="18" y="16" width="{:.0}" height="{:.0}" rx="10" fill="#101c34" stroke="#2b4963" stroke-width="1.2"/>
+<text x="36" y="42" font-size="15" font-weight="bold" fill="#d0ebe1">EigenGraph Parametric Experiment Sweep — {}</text>
+<text x="924" y="42" font-size="11" text-anchor="end" fill="#5b92a5">{}</text>"##,
+            w - 36.0,
+            h - 32.0,
+            self.config.parameter.label(),
+            self.summary.replace('<', "&lt;").replace('>', "&gt;")
+        );
+
+        // Plot frame & horizontal gridlines
+        let _ = writeln!(
+            svg,
+            r##"<rect x="{gx:.1}" y="{gy:.1}" width="{gw:.1}" height="{gh:.1}" fill="#0b1427" stroke="#2b4963" stroke-width="1.0"/>"##
+        );
+        for k in 0..=4 {
+            let yy = gy + gh * (k as f64 / 4.0);
+            let _ = writeln!(
+                svg,
+                r##"<line x1="{gx:.1}" y1="{yy:.1}" x2="{:.1}" y2="{yy:.1}" stroke="#1e354d" stroke-dasharray="4 4"/>"##,
+                gx + gw
+            );
+        }
+
+        if !self.points.is_empty() {
+            let n = self.points.len();
+            let eg_min = self
+                .points
+                .iter()
+                .map(|p| p.metrics.min_eigengate)
+                .fold(f64::INFINITY, f64::min)
+                .min(0.0);
+            let eg_max = self
+                .points
+                .iter()
+                .map(|p| p.metrics.min_eigengate)
+                .fold(f64::NEG_INFINITY, f64::max)
+                .max(eg_min + 0.1);
+            let dcr_min = self
+                .points
+                .iter()
+                .map(|p| p.metrics.max_dcr_pct)
+                .fold(f64::INFINITY, f64::min)
+                .min(0.0);
+            let dcr_max = self
+                .points
+                .iter()
+                .map(|p| p.metrics.max_dcr_pct)
+                .fold(f64::NEG_INFINITY, f64::max)
+                .max(dcr_min + 10.0);
+
+            let mut eg_poly = String::new();
+            let mut dcr_poly = String::new();
+
+            for (idx, pt) in self.points.iter().enumerate() {
+                let frac = if n <= 1 {
+                    0.5
+                } else {
+                    idx as f64 / (n - 1) as f64
+                };
+                let px = gx + frac * gw;
+                let eg_norm = ((pt.metrics.min_eigengate - eg_min) / (eg_max - eg_min).max(1e-6))
+                    .clamp(0.0, 1.0);
+                let dcr_norm = ((pt.metrics.max_dcr_pct - dcr_min) / (dcr_max - dcr_min).max(1e-6))
+                    .clamp(0.0, 1.0);
+                let py_eg = gy + gh * (1.0 - eg_norm);
+                let py_dcr = gy + gh * (1.0 - dcr_norm);
+                let _ = write!(eg_poly, "{px:.1},{py_eg:.1} ");
+                let _ = write!(dcr_poly, "{px:.1},{py_dcr:.1} ");
+
+                let _ = writeln!(
+                    svg,
+                    r##"<text x="{px:.1}" y="{:.1}" font-size="10" text-anchor="middle" fill="#94a3b8">{:.2}{}</text>"##,
+                    gy + gh + 18.0,
+                    pt.parameter_value,
+                    self.config.parameter.unit()
+                );
+            }
+
+            let _ = writeln!(
+                svg,
+                r##"<polyline fill="none" stroke="#10b981" stroke-width="2.6" points="{eg_poly}"/>
+<polyline fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-dasharray="6 4" points="{dcr_poly}"/>"##
+            );
+
+            for (idx, pt) in self.points.iter().enumerate() {
+                let frac = if n <= 1 {
+                    0.5
+                } else {
+                    idx as f64 / (n - 1) as f64
+                };
+                let px = gx + frac * gw;
+                let eg_norm = ((pt.metrics.min_eigengate - eg_min) / (eg_max - eg_min).max(1e-6))
+                    .clamp(0.0, 1.0);
+                let dcr_norm = ((pt.metrics.max_dcr_pct - dcr_min) / (dcr_max - dcr_min).max(1e-6))
+                    .clamp(0.0, 1.0);
+                let py_eg = gy + gh * (1.0 - eg_norm);
+                let py_dcr = gy + gh * (1.0 - dcr_norm);
+                let _ = writeln!(
+                    svg,
+                    r##"<circle cx="{px:.1}" cy="{py_eg:.1}" r="4.5" fill="#10b981" stroke="#0b1427" stroke-width="1.2"/>
+<circle cx="{px:.1}" cy="{py_dcr:.1}" r="4.0" fill="#f59e0b" stroke="#0b1427" stroke-width="1.2"/>"##
+                );
+            }
+
+            let _ = writeln!(
+                svg,
+                r##"<text x="{:.1}" y="{:.1}" font-size="10" text-anchor="end" fill="#10b981">{eg_max:.2}</text>
+<text x="{:.1}" y="{:.1}" font-size="10" text-anchor="end" fill="#10b981">{eg_min:.2}</text>
+<text x="{:.1}" y="{:.1}" font-size="10" fill="#f59e0b">{dcr_max:.0}%</text>
+<text x="{:.1}" y="{:.1}" font-size="10" fill="#f59e0b">{dcr_min:.0}%</text>"##,
+                gx - 8.0,
+                gy + 10.0,
+                gx - 8.0,
+                gy + gh,
+                gx + gw + 8.0,
+                gy + 10.0,
+                gx + gw + 8.0,
+                gy + gh,
+            );
+        }
+
+        let seal = crate::core::interop::Sha256Hasher::digest(svg.as_bytes());
+        let mut seal_hex = String::with_capacity(16);
+        for b in &seal[..8] {
+            let _ = write!(seal_hex, "{b:02x}");
+        }
+        let _ = writeln!(
+            svg,
+            r##"<text x="36" y="408" font-size="10.5" fill="#10b981">● Min EigenGate (ARI)</text>
+<text x="196" y="408" font-size="10.5" fill="#f59e0b">◆ Max LRFD DCR (%)</text>
+<text x="924" y="408" font-size="9.5" text-anchor="end" fill="#5b92a5">0% Raster • SHA-256: {seal_hex}</text>
+</svg>"##
+        );
+        svg
     }
 }
 
@@ -3426,6 +3903,8 @@ fn classify_ifcx_node_layer(node: &IfcxNode) -> String {
         "IFCX Stage Stack".to_string()
     } else if node.attributes.contains_key(ns::EG_VARIANT_SET) {
         "IFCX Variant Sets".to_string()
+    } else if node.attributes.contains_key(ns::EG_EXPERIMENT_SWEEP) {
+        "IFCX Experiment Sweep".to_string()
     } else if node.attributes.contains_key(ns::EG_MASTER_DOSSIER_INDEX) {
         "Master Dossier Index".to_string()
     } else if node.attributes.contains_key(ns::EG_CONSTRUCTION_4D5D6D) {

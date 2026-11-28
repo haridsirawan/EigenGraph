@@ -3552,6 +3552,36 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::UploadImport,
     },
     SlashCommandSpec {
+        cmd: "/sweep",
+        category: "Analysis",
+        description: "Run Parametric Experiment Sweep (Column/Beam/Lambda/Slab) & plot sensitivity curve",
+        icon: AppIcon::Bolt,
+    },
+    SlashCommandSpec {
+        cmd: "/sweep-ifcx",
+        category: "Export",
+        description: "Export Parametric Experiment Sweep dataset as IFCX (.ifcx)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/sweep-csv",
+        category: "Export",
+        description: "Export Parametric Experiment Sweep table (.csv)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/sweep-latex",
+        category: "Export",
+        description: "Export Parametric Experiment Sweep LaTeX booktabs table (.tex)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/sweep-svg",
+        category: "Export",
+        description: "Export pure-vector Experiment Sweep dual-curve chart (.svg)",
+        icon: AppIcon::Printer,
+    },
+    SlashCommandSpec {
         cmd: "/export-drafting-ifcx",
         category: "Export",
         description: "Export IFCX 2D drafting layers, sketch entities & VG view (.ifcx)",
@@ -3799,6 +3829,11 @@ pub struct SpatialHudActions {
     pub export_variant_latex: bool,
     // Update v0.8.9.6 (6/10 -> v0.9.0): 1-Click Retrofit Delta Application
     pub apply_eigengate_retrofit_candidate: Option<(usize, crate::core::RetrofitStrategyKind)>,
+    // Update v0.8.9.7 (7/10 -> v0.9.0): Parametric Experiment Sweep Exports
+    pub export_sweep_ifcx: bool,
+    pub export_sweep_csv: bool,
+    pub export_sweep_latex: bool,
+    pub export_sweep_svg: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4300,5 +4335,9 @@ impl SpatialHudActions {
         if other.apply_eigengate_retrofit_candidate.is_some() {
             self.apply_eigengate_retrofit_candidate = other.apply_eigengate_retrofit_candidate;
         }
+        self.export_sweep_ifcx |= other.export_sweep_ifcx;
+        self.export_sweep_csv |= other.export_sweep_csv;
+        self.export_sweep_latex |= other.export_sweep_latex;
+        self.export_sweep_svg |= other.export_sweep_svg;
     }
 }

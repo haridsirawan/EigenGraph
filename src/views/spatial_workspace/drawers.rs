@@ -9803,7 +9803,11 @@ impl SpatialWorkspaceState {
                 ui.horizontal_wrapped(|ui| {
                     ui.set_max_width(pane_w);
                     ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
-                    for (sub_idx, sub_lbl) in [(0usize, "Layer Stack"), (1usize, "Variant Sets")] {
+                    for (sub_idx, sub_lbl) in [
+                        (0usize, "Layer Stack"),
+                        (1usize, "Variant Sets"),
+                        (2usize, "Sweep"),
+                    ] {
                         if Self::glass_pill_button(
                             ui,
                             theme,
@@ -10092,6 +10096,234 @@ impl SpatialWorkspaceState {
                             self.push_trace(format!("Saved IFCX variant '{vid}'"), true);
                         }
                     });
+                } else if self.ifcx_stack_subtab == 2 {
+                    // Sub-tab 2: Parametric Experiment Sweep Runner & Live Sensitivity Curve
+                    ui.horizontal_wrapped(|ui| {
+                        ui.set_max_width(pane_w);
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
+                        for param in crate::core::ExperimentSweepParameter::ALL {
+                            let active = universal_canvas.experiment_sweep_config.parameter == param;
+                            if Self::glass_pill_button(
+                                ui,
+                                theme,
+                                None,
+                                param.short_label(),
+                                active,
+                                theme.accent_blue,
+                                param.label(),
+                            )
+                            .clicked()
+                            {
+                                universal_canvas.experiment_sweep_config.parameter = param;
+                                let (s0, s1) = param.default_range();
+                                universal_canvas.experiment_sweep_config.start_value = s0;
+                                universal_canvas.experiment_sweep_config.end_value = s1;
+                            }
+                        }
+                    });
+                    ui.add_space(3.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.set_max_width(pane_w);
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
+                        let cfg = &mut universal_canvas.experiment_sweep_config;
+                        ui.label(RichText::new("Start:").size(8.6).color(theme.text_muted));
+                        ui.add(
+                            egui::DragValue::new(&mut cfg.start_value)
+                                .range(0.0..=500.0)
+                                .speed(0.02),
+                        );
+                        ui.label(RichText::new("End:").size(8.6).color(theme.text_muted));
+                        ui.add(
+                            egui::DragValue::new(&mut cfg.end_value)
+                                .range(0.0..=500.0)
+                                .speed(0.02),
+                        );
+                        ui.label(RichText::new("Steps:").size(8.6).color(theme.text_muted));
+                        let mut steps_u32 = cfg.steps.clamp(2, 12) as u32;
+                        if ui
+                            .add(egui::DragValue::new(&mut steps_u32).range(2..=12))
+                            .changed()
+                        {
+                            cfg.steps = steps_u32 as usize;
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Bolt),
+                            "Run Sweep",
+                            false,
+                            theme.accent_green,
+                            "Run deterministic Parametric Experiment Sweep across active BIM",
+                        )
+                        .clicked()
+                        {
+                            let rep = universal_canvas
+                                .run_experiment_sweep(&build_view.bim_bus.project);
+                            self.push_trace(rep.summary, true);
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Document),
+                            "Sweep .ifcx",
+                            false,
+                            theme.accent_blue,
+                            "Export Experiment Sweep dataset inside IFCX (.ifcx)",
+                        )
+                        .clicked()
+                        {
+                            actions.export_sweep_ifcx = true;
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Document),
+                            "CSV",
+                            false,
+                            theme.accent_blue,
+                            "Export Experiment Sweep dataset (.csv)",
+                        )
+                        .clicked()
+                        {
+                            actions.export_sweep_csv = true;
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Document),
+                            "LaTeX",
+                            false,
+                            theme.accent_orange,
+                            "Export Experiment Sweep LaTeX booktabs table (.tex)",
+                        )
+                        .clicked()
+                        {
+                            actions.export_sweep_latex = true;
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Printer),
+                            "Chart .svg",
+                            false,
+                            theme.accent_green,
+                            "Export pure-vector Experiment Sweep dual-curve chart (.svg)",
+                        )
+                        .clicked()
+                        {
+                            actions.export_sweep_svg = true;
+                        }
+                    });
+
+                    if let Some(ref rep) = universal_canvas.last_experiment_sweep {
+                        ui.add_space(3.0);
+                        ui.label(
+                            RichText::new(&rep.summary)
+                                .size(8.6)
+                                .strong()
+                                .color(theme.accent_green),
+                        );
+                        let plot_w = (pane_w - 8.0).max(140.0);
+                        let (plot_rect, _) = ui.allocate_exact_size(
+                            Vec2::new(plot_w, 104.0),
+                            egui::Sense::hover(),
+                        );
+                        let painter = ui.painter_at(plot_rect);
+                        painter.rect_filled(
+                            plot_rect,
+                            CornerRadius::same(6),
+                            theme.bg_card.gamma_multiply(0.55),
+                        );
+                        let pad = plot_rect.shrink2(Vec2::new(10.0, 10.0));
+                        let n = rep.points.len();
+                        if n >= 2 && pad.width() > 8.0 && pad.height() > 8.0 {
+                            let eg_min = rep
+                                .points
+                                .iter()
+                                .map(|p| p.metrics.min_eigengate)
+                                .fold(f64::INFINITY, f64::min)
+                                .min(0.0);
+                            let eg_max = rep
+                                .points
+                                .iter()
+                                .map(|p| p.metrics.min_eigengate)
+                                .fold(f64::NEG_INFINITY, f64::max)
+                                .max(eg_min + 0.1);
+                            let dcr_min = rep
+                                .points
+                                .iter()
+                                .map(|p| p.metrics.max_dcr_pct)
+                                .fold(f64::INFINITY, f64::min)
+                                .min(0.0);
+                            let dcr_max = rep
+                                .points
+                                .iter()
+                                .map(|p| p.metrics.max_dcr_pct)
+                                .fold(f64::NEG_INFINITY, f64::max)
+                                .max(dcr_min + 10.0);
+                            let mut eg_pts = Vec::with_capacity(n);
+                            let mut dcr_pts = Vec::with_capacity(n);
+                            for (i, pt) in rep.points.iter().enumerate() {
+                                let x = pad.left() + (i as f32 / (n - 1) as f32) * pad.width();
+                                let eg_t = ((pt.metrics.min_eigengate - eg_min)
+                                    / (eg_max - eg_min).max(1e-6))
+                                    .clamp(0.0, 1.0) as f32;
+                                let dcr_t = ((pt.metrics.max_dcr_pct - dcr_min)
+                                    / (dcr_max - dcr_min).max(1e-6))
+                                    .clamp(0.0, 1.0) as f32;
+                                eg_pts.push(egui::Pos2::new(x, pad.bottom() - eg_t * pad.height()));
+                                dcr_pts.push(egui::Pos2::new(x, pad.bottom() - dcr_t * pad.height()));
+                            }
+                            painter.add(egui::Shape::line(
+                                eg_pts.clone(),
+                                Stroke::new(2.0, theme.accent_green),
+                            ));
+                            painter.add(egui::Shape::line(
+                                dcr_pts.clone(),
+                                Stroke::new(1.6, theme.accent_orange),
+                            ));
+                            for p in eg_pts {
+                                painter.circle_filled(p, 3.0, theme.accent_green);
+                            }
+                            for p in dcr_pts {
+                                painter.circle_filled(p, 2.5, theme.accent_orange);
+                            }
+                        }
+
+                        ui.add_space(3.0);
+                        ScrollArea::vertical()
+                            .id_salt("ifcx_sweep_points")
+                            .max_height(130.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.set_max_width(pane_w);
+                                for pt in &rep.points {
+                                    let m = &pt.metrics;
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "#{} {:.2}{} -> EG {:.3} | DCR {:.1}% | {} | T1 {:.2}s | {:.1} tCO2e",
+                                            pt.step_index + 1,
+                                            pt.parameter_value,
+                                            rep.config.parameter.unit(),
+                                            m.min_eigengate,
+                                            m.max_dcr_pct,
+                                            m.cascade_verdict,
+                                            m.fundamental_period_t1_s,
+                                            m.embodied_carbon_tco2e,
+                                        ))
+                                        .size(8.4)
+                                        .monospace()
+                                        .color(theme.text_primary),
+                                    );
+                                }
+                            });
+                    } else {
+                        ui.label(
+                            RichText::new("Select parameter range and click Run Sweep to generate experimental curve.")
+                                .size(8.8)
+                                .color(theme.text_muted),
+                        );
+                    }
                 } else {
                 // Sub-tab 0: Interactive USD-Style IFCX Multi-Layer Stage Stack
                 if universal_canvas.ifcx_stage_stack.is_empty() {
