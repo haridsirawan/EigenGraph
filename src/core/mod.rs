@@ -414,6 +414,7 @@ pub use gis::city_promotion::{
 };
 pub use ifcx::{
     IfcxDraftingEntity2D, IfcxDraftingLayer, IfcxDraftingShape2D, IfcxDraftingSketchOverlay,
+    IfcxStageLayerEntry, IfcxStageLayerKind, IfcxStageStack,
 };
 
 

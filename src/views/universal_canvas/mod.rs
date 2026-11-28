@@ -273,6 +273,8 @@ pub struct UniversalCanvasState {
     pub last_promotion_summary: Option<crate::core::gis::CityToBimPromotionSummary>,
     // Update v0.8.8.1 (1/10 -> v0.8.9): Unified Visibility/Graphics (VG) & 2D CAD Layers
     pub visibility_graphics: VisibilityGraphicsState,
+    // Update v0.8.9.4 (4/10 -> v0.9.0): Interactive USD-Style IFCX Multi-Layer Stage Stack
+    pub ifcx_stage_stack: crate::core::ifcx::IfcxStageStack,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -483,6 +485,7 @@ impl Default for UniversalCanvasState {
             last_intersection_report: None,
             last_promotion_summary: None,
             visibility_graphics: VisibilityGraphicsState::default(),
+            ifcx_stage_stack: crate::core::ifcx::IfcxStageStack::default(),
         }
     }
 }
@@ -2749,6 +2752,7 @@ impl UniversalCanvasState {
             urban_utilities_config: self.urban_utilities_config.clone(),
             intersection_config: self.intersection_config.clone(),
             visibility_graphics: self.visibility_graphics.clone(),
+            ifcx_stage_stack: self.ifcx_stage_stack.clone(),
             sha256_seal: String::new(),
         }
     }
@@ -2918,6 +2922,7 @@ impl UniversalCanvasState {
         self.last_intersection_report = None;
         self.last_promotion_summary = None;
         self.visibility_graphics = archive.visibility_graphics;
+        self.ifcx_stage_stack = archive.ifcx_stage_stack;
         if self.collab_state.config.risk_heatmap_visible {
             let _ = self.refresh_district_risk_field(bim_project, members);
         } else {
@@ -3336,6 +3341,170 @@ impl UniversalCanvasState {
     /// combining visible BIM categories and visible 2D CAD drafting layers/entities.
     pub fn export_drafting_ifcx(&self, bim_project: &BimProject) -> String {
         self.export_vg_filtered_ifcx(bim_project)
+    }
+
+    /// Seeds or refreshes the base `"base_bim"` layer inside [`Self::ifcx_stage_stack`].
+    pub fn sync_ifcx_base_layer(&mut self, bim_project: &BimProject) {
+        let geo = (self.ground_origin_lat_lon.0, self.ground_origin_lat_lon.1, 0.0);
+        let base_doc = crate::core::ifcx::IfcxDocument::from_bim_project(
+            bim_project,
+            Some(geo),
+            0.0,
+            None,
+            None,
+            None,
+        );
+        self.ifcx_stage_stack.ensure_base_layer(base_doc);
+    }
+
+    /// Captures the sparse delta between the currently composed active IFCX stage and the live
+    /// BIM + 2D drafting state as a new non-destructive `UserDelta` layer.
+    pub fn capture_ifcx_delta_layer(
+        &mut self,
+        bim_project: &BimProject,
+        custom_name: Option<&str>,
+    ) -> (String, usize) {
+        if self.ifcx_stage_stack.is_empty() {
+            self.sync_ifcx_base_layer(bim_project);
+        }
+        let ref_doc = self
+            .ifcx_stage_stack
+            .compose_active_stage()
+            .to_composed_document("stage_ref");
+        let geo = (self.ground_origin_lat_lon.0, self.ground_origin_lat_lon.1, 0.0);
+        let cur_base = crate::core::ifcx::IfcxDocument::from_bim_project(
+            bim_project,
+            Some(geo),
+            0.0,
+            None,
+            None,
+            None,
+        );
+        let cur_doc = if !self.entities.is_empty() {
+            let drafting_ov = self.build_ifcx_drafting_overlay(false);
+            crate::core::ifcx::IfcxStage::compose_with_drafting_sketch_overlay(
+                &cur_base,
+                &drafting_ov,
+            )
+        } else {
+            cur_base
+        };
+
+        let delta_idx = self.ifcx_stage_stack.layers.len();
+        let layer_name = custom_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("User Delta #{delta_idx}"));
+        let delta_id = format!("delta_{delta_idx}");
+        let delta_doc = crate::core::ifcx::IfcxStageStack::compute_delta_document(
+            &ref_doc,
+            &cur_doc,
+            &delta_id,
+        );
+        let changed_nodes = delta_doc.data.len();
+        let id = self.ifcx_stage_stack.push_layer(
+            layer_name,
+            crate::core::ifcx::IfcxStageLayerKind::UserDelta,
+            delta_doc,
+        );
+        (id, changed_nodes)
+    }
+
+    /// Captures all 2D drafting layers & sketch entities as a standalone composable `Drafting2D` layer.
+    pub fn capture_drafting_2d_stage_layer(&mut self, custom_name: Option<&str>) -> (String, usize) {
+        let base = crate::core::ifcx::IfcxDocument::new("drafting_2d_layer");
+        let drafting_ov = self.build_ifcx_drafting_overlay(false);
+        let ent_count = drafting_ov.entities.len();
+        let doc =
+            crate::core::ifcx::IfcxStage::compose_with_drafting_sketch_overlay(&base, &drafting_ov);
+        let idx = self.ifcx_stage_stack.layers.len();
+        let layer_name = custom_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("2D Drafting #{idx}"));
+        let id = self.ifcx_stage_stack.push_layer(
+            layer_name,
+            crate::core::ifcx::IfcxStageLayerKind::Drafting2D,
+            doc,
+        );
+        (id, ent_count)
+    }
+
+    /// Stacks an external or imported `.ifcx` document onto the active stage stack as a non-destructive reference layer.
+    pub fn stack_external_ifcx_layer(
+        &mut self,
+        name: &str,
+        doc: crate::core::ifcx::IfcxDocument,
+    ) -> String {
+        self.ifcx_stage_stack.push_layer(
+            name,
+            crate::core::ifcx::IfcxStageLayerKind::ExternalReference,
+            doc,
+        )
+    }
+
+    /// Composes all unmuted stage layers bottom-to-top and applies the resolved BIM & 2D drafting state
+    /// transactionally onto `bim_bus` (pushing an Undo snapshot).
+    pub fn apply_composed_ifcx_stage_to_bim(
+        &mut self,
+        bim_bus: &mut crate::core::BimCommandBus,
+    ) -> Result<String, String> {
+        if self.ifcx_stage_stack.is_empty() {
+            self.sync_ifcx_base_layer(&bim_bus.project);
+        }
+        let active = self.ifcx_stage_stack.active_layer_count();
+        let total = self.ifcx_stage_stack.layers.len();
+        let composed = self
+            .ifcx_stage_stack
+            .export_flattened_document("composed_stage");
+        let node_count = composed.data.len();
+        let raw = serde_json::to_string(&composed)
+            .map_err(|e| format!("Failed to serialize composed IFCX stage: {e}"))?;
+        let (proj, _, _, _, _) = crate::core::ifcx::IfcxDocument::parse_to_bim_project_with_geo(
+            &raw,
+            "composed_stage.ifcx",
+            "composed_stage.ifcx",
+        )?;
+
+        bim_bus.undo_stack.push(bim_bus.project.clone());
+        if bim_bus.undo_stack.len() > 64 {
+            bim_bus.undo_stack.remove(0);
+        }
+        bim_bus.redo_stack.clear();
+        bim_bus.project = proj;
+        bim_bus.revision = bim_bus.revision.saturating_add(1);
+
+        if let Some(drafting_ov) = composed.extract_drafting_sketch_overlay() {
+            self.apply_ifcx_drafting_overlay(&drafting_ov);
+        }
+
+        Ok(format!(
+            "Applied IFCX Stage ({active}/{total} active layers, {node_count} nodes)"
+        ))
+    }
+
+    /// Exports all unmuted stage layers flattened into a single `.ifcx` with layer stack manifest.
+    pub fn export_flattened_stage_ifcx(&mut self, bim_project: &BimProject) -> String {
+        if self.ifcx_stage_stack.is_empty() {
+            self.sync_ifcx_base_layer(bim_project);
+        }
+        let doc = self
+            .ifcx_stage_stack
+            .export_flattened_document("eigengraph_flattened_stage");
+        serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Exports only the active stage layer / sparse delta `.ifcx` document.
+    pub fn export_active_layer_delta_ifcx(&mut self, bim_project: &BimProject) -> String {
+        if self.ifcx_stage_stack.is_empty() {
+            self.sync_ifcx_base_layer(bim_project);
+        }
+        match self.ifcx_stage_stack.export_active_delta_document() {
+            Some(doc) => serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".to_string()),
+            None => "{}".to_string(),
+        }
     }
 
     /// Renders the unified canvas-first drawing workspace for the active sidebar module.

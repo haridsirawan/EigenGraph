@@ -8830,7 +8830,12 @@ impl SpatialWorkspaceState {
                         theme.text_primary,
                         true,
                     );
-                    for (idx, lbl) in [(0usize, "Model Tree"), (1usize, "Layers / VG"), (2usize, "Vault")] {
+                    for (idx, lbl) in [
+                        (0usize, "Model Tree"),
+                        (1usize, "Layers / VG"),
+                        (2usize, "IFCX Stack"),
+                        (3usize, "Vault"),
+                    ] {
                         if Self::glass_pill_button(
                             ui,
                             theme,
@@ -9693,8 +9698,378 @@ impl SpatialWorkspaceState {
                     }
                 });
             }
+            2 => {
+                // Tab 2: Interactive USD-Style IFCX Multi-Layer Stage Stack
+                if universal_canvas.ifcx_stage_stack.is_empty() {
+                    universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
+                }
+                let active_cnt = universal_canvas.ifcx_stage_stack.active_layer_count();
+                let total_cnt = universal_canvas.ifcx_stage_stack.layers.len();
+                let composed_nodes = universal_canvas
+                    .ifcx_stage_stack
+                    .compose_active_stage()
+                    .node_count();
+
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_max_width(pane_w);
+                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
+                    icons::pill_badge(
+                        ui,
+                        AppIcon::Layers,
+                        format!("{active_cnt}/{total_cnt} Layers · {composed_nodes} Nodes"),
+                        theme.accent_blue,
+                    );
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Plus),
+                        "+ Delta",
+                        false,
+                        theme.accent_green,
+                        "Capture sparse delta between composed IFCX stage and current BIM + 2D edits",
+                    )
+                    .clicked()
+                    {
+                        let (lid, n) = universal_canvas
+                            .capture_ifcx_delta_layer(&build_view.bim_bus.project, None);
+                        self.push_trace(
+                            format!("Captured IFCX delta layer '{lid}' ({n} changed nodes)"),
+                            true,
+                        );
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Pencil),
+                        "+ 2D Layer",
+                        false,
+                        theme.accent_blue,
+                        "Capture 2D drafting layers & sketch entities as an IFCX stage layer",
+                    )
+                    .clicked()
+                    {
+                        let (lid, n) = universal_canvas.capture_drafting_2d_stage_layer(None);
+                        self.push_trace(
+                            format!("Captured 2D drafting IFCX layer '{lid}' ({n} entities)"),
+                            true,
+                        );
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        None,
+                        "Unmute All",
+                        active_cnt == total_cnt,
+                        theme.accent_blue,
+                        "Unmute all IFCX stage layers",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.ifcx_stage_stack.unmute_all();
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::CheckCircle),
+                        "Apply Stack",
+                        false,
+                        theme.accent_green,
+                        "Compose unmuted IFCX stage layers and apply to active BIM & FEM",
+                    )
+                    .clicked()
+                    {
+                        match universal_canvas
+                            .apply_composed_ifcx_stage_to_bim(&mut build_view.bim_bus)
+                        {
+                            Ok(msg) => {
+                                actions.sync_fem_and_earth = true;
+                                self.push_trace(msg, true);
+                            }
+                            Err(err) => self.push_trace(err, false),
+                        }
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Document),
+                        "Flatten .ifcx",
+                        false,
+                        theme.accent_blue,
+                        "Export all unmuted stage layers flattened into one .ifcx with stack manifest",
+                    )
+                    .clicked()
+                    {
+                        actions.export_flattened_ifcx = true;
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Document),
+                        "Delta .ifcx",
+                        false,
+                        theme.accent_orange,
+                        "Export only the currently selected IFCX layer / sparse delta (.ifcx)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_delta_ifcx = true;
+                    }
+                });
+
+                ui.add_space(3.0);
+                enum StageLayerAction {
+                    Select(String),
+                    ToggleMute(String),
+                    Solo(String),
+                    ToggleLock(String),
+                    MoveUp(String),
+                    MoveDown(String),
+                    CycleOpacity(String),
+                    Delete(String),
+                }
+                let mut pending_action: Option<StageLayerAction> = None;
+                let active_id = universal_canvas.ifcx_stage_stack.active_layer_id.clone();
+
+                ScrollArea::vertical()
+                    .id_salt("ifcx_stage_stack_list")
+                    .max_height(200.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        ui.set_max_width(pane_w);
+                        let layer_indices: Vec<usize> =
+                            (0..total_cnt).rev().collect();
+                        for idx in layer_indices {
+                            let layer = &universal_canvas.ifcx_stage_stack.layers[idx];
+                            let is_active = layer.id == active_id;
+                            let [ar, ag, ab] = layer.kind.accent_rgb();
+                            let kind_col = Color32::from_rgb(ar, ag, ab);
+                            let card_stroke = if is_active {
+                                Stroke::new(1.1, kind_col.gamma_multiply(0.85))
+                            } else {
+                                Stroke::new(0.8, theme.border_subtle.gamma_multiply(0.55))
+                            };
+                            let card_fill = if layer.muted {
+                                theme.bg_card.gamma_multiply(0.18)
+                            } else if is_active {
+                                kind_col.gamma_multiply(0.10)
+                            } else {
+                                theme.bg_card.gamma_multiply(0.32)
+                            };
+                            Frame::new()
+                                .fill(card_fill)
+                                .corner_radius(CornerRadius::same(7))
+                                .stroke(card_stroke)
+                                .inner_margin(Margin::same(5))
+                                .show(ui, |ui| {
+                                    ui.set_max_width((pane_w - 14.0).max(120.0));
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
+                                        ui.label(
+                                            RichText::new(format!("L{idx}"))
+                                                .size(8.8)
+                                                .strong()
+                                                .color(theme.text_muted),
+                                        );
+                                        icons::pill_badge(
+                                            ui,
+                                            AppIcon::Layers,
+                                            layer.kind.short_tag(),
+                                            kind_col,
+                                        );
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            None,
+                                            &format!("{} ({}n)", layer.name, layer.node_count()),
+                                            is_active,
+                                            kind_col,
+                                            layer.kind.label(),
+                                        )
+                                        .clicked()
+                                        {
+                                            pending_action =
+                                                Some(StageLayerAction::Select(layer.id.clone()));
+                                        }
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            None,
+                                            if layer.muted { "Muted" } else { "Live" },
+                                            !layer.muted,
+                                            if layer.muted {
+                                                theme.text_muted
+                                            } else {
+                                                theme.accent_green
+                                            },
+                                            "Mute or unmute this IFCX layer in stage composition",
+                                        )
+                                        .clicked()
+                                        {
+                                            pending_action =
+                                                Some(StageLayerAction::ToggleMute(layer.id.clone()));
+                                        }
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            None,
+                                            "Solo",
+                                            !layer.muted && active_cnt == 1,
+                                            theme.accent_blue,
+                                            "Solo this IFCX layer (click again to unmute all)",
+                                        )
+                                        .clicked()
+                                        {
+                                            pending_action =
+                                                Some(StageLayerAction::Solo(layer.id.clone()));
+                                        }
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            Some(AppIcon::Lock),
+                                            if layer.locked { "Locked" } else { "Lock" },
+                                            layer.locked,
+                                            theme.accent_orange,
+                                            "Lock or unlock this IFCX stage layer",
+                                        )
+                                        .clicked()
+                                        {
+                                            pending_action =
+                                                Some(StageLayerAction::ToggleLock(layer.id.clone()));
+                                        }
+                                        if idx + 1 < total_cnt
+                                            && Self::glass_pill_button(
+                                                ui,
+                                                theme,
+                                                None,
+                                                "Up",
+                                                false,
+                                                theme.accent_blue,
+                                                "Raise override priority (stronger override)",
+                                            )
+                                            .clicked()
+                                        {
+                                            pending_action =
+                                                Some(StageLayerAction::MoveUp(layer.id.clone()));
+                                        }
+                                        if idx > 0
+                                            && Self::glass_pill_button(
+                                                ui,
+                                                theme,
+                                                None,
+                                                "Dn",
+                                                false,
+                                                theme.text_secondary,
+                                                "Lower override priority",
+                                            )
+                                            .clicked()
+                                        {
+                                            pending_action =
+                                                Some(StageLayerAction::MoveDown(layer.id.clone()));
+                                        }
+                                        let pct = (layer.ghost_opacity * 100.0).round() as u32;
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            None,
+                                            &format!("{pct}%"),
+                                            layer.ghost_opacity < 0.99,
+                                            theme.accent_blue,
+                                            "Cycle layer ghost opacity (100% -> 60% -> 30%)",
+                                        )
+                                        .clicked()
+                                        {
+                                            pending_action = Some(
+                                                StageLayerAction::CycleOpacity(layer.id.clone()),
+                                            );
+                                        }
+                                        if !layer.locked
+                                            && total_cnt > 1
+                                            && Self::glass_pill_button(
+                                                ui,
+                                                theme,
+                                                Some(AppIcon::Close),
+                                                "Del",
+                                                false,
+                                                theme.accent_red,
+                                                "Remove this IFCX layer from the stage stack",
+                                            )
+                                            .clicked()
+                                        {
+                                            pending_action =
+                                                Some(StageLayerAction::Delete(layer.id.clone()));
+                                        }
+                                    });
+                                });
+                            ui.add_space(2.0);
+                        }
+                    });
+
+                if let Some(act) = pending_action {
+                    match act {
+                        StageLayerAction::Select(id) => {
+                            universal_canvas.ifcx_stage_stack.active_layer_id = id;
+                        }
+                        StageLayerAction::ToggleMute(id) => {
+                            universal_canvas.ifcx_stage_stack.toggle_mute(&id);
+                        }
+                        StageLayerAction::Solo(id) => {
+                            universal_canvas.ifcx_stage_stack.solo_layer(&id);
+                        }
+                        StageLayerAction::ToggleLock(id) => {
+                            universal_canvas.ifcx_stage_stack.toggle_lock(&id);
+                        }
+                        StageLayerAction::MoveUp(id) => {
+                            universal_canvas.ifcx_stage_stack.move_layer_up(&id);
+                        }
+                        StageLayerAction::MoveDown(id) => {
+                            universal_canvas.ifcx_stage_stack.move_layer_down(&id);
+                        }
+                        StageLayerAction::CycleOpacity(id) => {
+                            universal_canvas.ifcx_stage_stack.cycle_ghost_opacity(&id);
+                        }
+                        StageLayerAction::Delete(id) => {
+                            universal_canvas.ifcx_stage_stack.remove_layer(&id);
+                        }
+                    }
+                }
+
+                ui.add_space(3.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_max_width(pane_w);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_ifcx_layer_name)
+                            .desired_width((pane_w - 125.0).max(80.0))
+                            .hint_text("New delta layer name..."),
+                    );
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Plus),
+                        "+ Capture Delta",
+                        false,
+                        theme.accent_green,
+                        "Capture current edits into a named non-destructive IFCX delta layer",
+                    )
+                    .clicked()
+                    {
+                        let custom = self.new_ifcx_layer_name.trim().to_string();
+                        let name_opt = if custom.is_empty() {
+                            None
+                        } else {
+                            Some(custom.as_str())
+                        };
+                        let (lid, n) = universal_canvas
+                            .capture_ifcx_delta_layer(&build_view.bim_bus.project, name_opt);
+                        self.new_ifcx_layer_name.clear();
+                        self.push_trace(
+                            format!("Captured IFCX delta layer '{lid}' ({n} changed nodes)"),
+                            true,
+                        );
+                    }
+                });
+            }
             _ => {
-                // Tab 2: Vault Workspace Files
+                // Tab 3: Vault Workspace Files
                 let vault_act = self.render_vault_workspace_bar(
                     ui,
                     theme,

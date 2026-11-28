@@ -3475,6 +3475,30 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {
+        cmd: "/ifcx-stack",
+        category: "Workspace",
+        description: "Open Interactive IFCX Multi-Layer Stage Stack (Mute, Solo, Reorder, Delta & Flatten)",
+        icon: AppIcon::Layers,
+    },
+    SlashCommandSpec {
+        cmd: "/delta-layer",
+        category: "Drafting",
+        description: "Capture current model edits as a non-destructive IFCX Delta layer",
+        icon: AppIcon::Plus,
+    },
+    SlashCommandSpec {
+        cmd: "/flatten-ifcx",
+        category: "Export",
+        description: "Export composed active IFCX stage layers into a flattened .ifcx",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/stage-delta-ifcx",
+        category: "Export",
+        description: "Export the currently selected IFCX stage layer / delta (.ifcx)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
         cmd: "/export-drafting-ifcx",
         category: "Export",
         description: "Export IFCX 2D drafting layers, sketch entities & VG view (.ifcx)",
@@ -3713,6 +3737,9 @@ pub struct SpatialHudActions {
     pub export_drafting_ifcx: bool,
     // Update v0.8.8.3 (3/10 -> v0.8.9): VG-Filtered IFCX View Snapshot
     pub export_vg_filtered_ifcx: bool,
+    // Update v0.8.9.4 (4/10 -> v0.9.0): Interactive IFCX Multi-Layer Stage Stack Exports
+    pub export_flattened_ifcx: bool,
+    pub export_delta_ifcx: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4206,5 +4233,7 @@ impl SpatialHudActions {
         self.export_city_infra_s118 |= other.export_city_infra_s118;
         self.export_drafting_ifcx |= other.export_drafting_ifcx;
         self.export_vg_filtered_ifcx |= other.export_vg_filtered_ifcx;
+        self.export_flattened_ifcx |= other.export_flattened_ifcx;
+        self.export_delta_ifcx |= other.export_delta_ifcx;
     }
 }

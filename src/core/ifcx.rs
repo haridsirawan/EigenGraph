@@ -90,6 +90,7 @@ pub mod ns {
     pub const EG_MASTER_DOSSIER_INDEX: &str = "eigengraph::governance::master_dossier_index";
     pub const EG_VISIBILITY_GRAPHICS: &str = "eigengraph::view::visibility_graphics";
     pub const EG_DRAFTING_SKETCH_2D: &str = "eigengraph::drafting::sketch_2d";
+    pub const EG_LAYER_STACK: &str = "eigengraph::ifcx::layer_stack";
     pub const EG_RETROFIT: &str = "eigengraph::bim::retrofit_delta";
     pub const EG_CASCADE_CRC: &str = "eigengraph::analysis::crc_cascade";
     pub const EG_GEOTECH_STRATIGRAPHY: &str = "eigengraph::geotech::stratigraphy";
@@ -632,6 +633,10 @@ impl IfcxDocument {
             ns::EG_DRAFTING_SKETCH_2D.to_string(),
             json!({ "value": { "dataType": "Object", "spec": "EigenGraph v0.9.0 IFCX-Native 2D Drafting Layers, ByLayer Styling & Sketch Entities" } }),
         );
+        schemas.insert(
+            ns::EG_LAYER_STACK.to_string(),
+            json!({ "value": { "dataType": "Object", "spec": "EigenGraph v0.9.0 Interactive Multi-Layer IFCX Stage Stack & Non-Destructive Composition Manifest" } }),
+        );
         Self {
             header: IfcxHeader {
                 id: id.into(),
@@ -811,6 +816,409 @@ pub struct IfcxDraftingSketchOverlay {
     pub layers: Vec<IfcxDraftingLayer>,
     #[serde(default)]
     pub entities: Vec<IfcxDraftingEntity2D>,
+}
+
+fn default_layer_opacity() -> f32 {
+    1.0
+}
+
+/// Role classification for an individual layer inside a USD-style [`IfcxStageStack`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum IfcxStageLayerKind {
+    #[default]
+    BaseModel,
+    Drafting2D,
+    CityContext,
+    EngineeringOverlay,
+    UserDelta,
+    ExternalReference,
+}
+
+impl IfcxStageLayerKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::BaseModel => "Base BIM Model",
+            Self::Drafting2D => "2D Drafting Sketch",
+            Self::CityContext => "City & Site Context",
+            Self::EngineeringOverlay => "Engineering Overlay",
+            Self::UserDelta => "User Delta",
+            Self::ExternalReference => "External IFCX Reference",
+        }
+    }
+
+    pub fn short_tag(self) -> &'static str {
+        match self {
+            Self::BaseModel => "BASE",
+            Self::Drafting2D => "2D",
+            Self::CityContext => "CITY",
+            Self::EngineeringOverlay => "OVLY",
+            Self::UserDelta => "DELTA",
+            Self::ExternalReference => "REF",
+        }
+    }
+
+    pub fn accent_rgb(self) -> [u8; 3] {
+        match self {
+            Self::BaseModel => [56, 189, 248],
+            Self::Drafting2D => [52, 211, 153],
+            Self::CityContext => [251, 191, 36],
+            Self::EngineeringOverlay => [167, 139, 250],
+            Self::UserDelta => [34, 197, 94],
+            Self::ExternalReference => [244, 114, 182],
+        }
+    }
+}
+
+/// Single composable `.ifcx` layer entry inside an interactive [`IfcxStageStack`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IfcxStageLayerEntry {
+    pub id: String,
+    pub name: String,
+    pub kind: IfcxStageLayerKind,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default = "default_layer_opacity")]
+    pub ghost_opacity: f32,
+    pub document: IfcxDocument,
+}
+
+impl IfcxStageLayerEntry {
+    pub fn node_count(&self) -> usize {
+        self.document.data.len()
+    }
+}
+
+/// Interactive USD-style non-destructive IFCX stage stack ordered bottom-to-top by override priority
+/// (`index 0` = lowest priority base, `last` = highest priority override).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct IfcxStageStack {
+    #[serde(default)]
+    pub layers: Vec<IfcxStageLayerEntry>,
+    #[serde(default)]
+    pub active_layer_id: String,
+}
+
+impl IfcxStageStack {
+    pub fn is_empty(&self) -> bool {
+        self.layers.is_empty()
+    }
+
+    pub fn active_layer_count(&self) -> usize {
+        self.layers.iter().filter(|l| !l.muted).count()
+    }
+
+    /// Seeds `"base_bim"` when empty, or refreshes it ONLY while it is the sole unlocked layer
+    /// so stacked user deltas and muted-delta rollbacks are never overwritten.
+    pub fn ensure_base_layer(&mut self, base_doc: IfcxDocument) {
+        if self.layers.is_empty() {
+            self.layers.push(IfcxStageLayerEntry {
+                id: "base_bim".to_string(),
+                name: "Base BIM Model".to_string(),
+                kind: IfcxStageLayerKind::BaseModel,
+                muted: false,
+                locked: false,
+                ghost_opacity: 1.0,
+                document: base_doc,
+            });
+            self.active_layer_id = "base_bim".to_string();
+        } else if self.layers.len() == 1 && self.layers[0].id == "base_bim" && !self.layers[0].locked
+        {
+            self.layers[0].document = base_doc;
+        }
+    }
+
+    /// Appends a new layer at the top override priority and marks it active, returning its unique slug ID.
+    pub fn push_layer(
+        &mut self,
+        name: impl Into<String>,
+        kind: IfcxStageLayerKind,
+        document: IfcxDocument,
+    ) -> String {
+        let display_name = name.into();
+        let raw_slug: String = display_name
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let slug = raw_slug.trim_matches('_');
+        let base_id = if slug.is_empty() {
+            "layer".to_string()
+        } else {
+            slug.to_string()
+        };
+        let mut id = base_id.clone();
+        let mut suffix = 2usize;
+        while self.layers.iter().any(|l| l.id == id) {
+            id = format!("{base_id}_{suffix}");
+            suffix += 1;
+        }
+        self.layers.push(IfcxStageLayerEntry {
+            id: id.clone(),
+            name: display_name,
+            kind,
+            muted: false,
+            locked: false,
+            ghost_opacity: 1.0,
+            document,
+        });
+        self.active_layer_id = id.clone();
+        id
+    }
+
+    pub fn toggle_mute(&mut self, layer_id: &str) -> bool {
+        if let Some(layer) = self.layers.iter_mut().find(|l| l.id == layer_id) {
+            layer.muted = !layer.muted;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Solos `layer_id`; calling `solo_layer` again when it is already the sole unmuted layer unmutes all.
+    pub fn solo_layer(&mut self, layer_id: &str) -> bool {
+        if !self.layers.iter().any(|l| l.id == layer_id) {
+            return false;
+        }
+        let already_solo = self
+            .layers
+            .iter()
+            .all(|l| (l.id == layer_id && !l.muted) || (l.id != layer_id && l.muted));
+        if already_solo {
+            self.unmute_all();
+        } else {
+            for l in &mut self.layers {
+                l.muted = l.id != layer_id;
+            }
+        }
+        true
+    }
+
+    pub fn unmute_all(&mut self) {
+        for l in &mut self.layers {
+            l.muted = false;
+        }
+    }
+
+    pub fn toggle_lock(&mut self, layer_id: &str) -> bool {
+        if let Some(layer) = self.layers.iter_mut().find(|l| l.id == layer_id) {
+            layer.locked = !layer.locked;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Moves `layer_id` one step higher in override priority (`idx -> idx + 1`).
+    pub fn move_layer_up(&mut self, layer_id: &str) -> bool {
+        let Some(idx) = self.layers.iter().position(|l| l.id == layer_id) else {
+            return false;
+        };
+        if idx + 1 >= self.layers.len() {
+            return false;
+        }
+        self.layers.swap(idx, idx + 1);
+        true
+    }
+
+    /// Moves `layer_id` one step lower in override priority (`idx -> idx - 1`).
+    pub fn move_layer_down(&mut self, layer_id: &str) -> bool {
+        let Some(idx) = self.layers.iter().position(|l| l.id == layer_id) else {
+            return false;
+        };
+        if idx == 0 {
+            return false;
+        }
+        self.layers.swap(idx, idx - 1);
+        true
+    }
+
+    pub fn cycle_ghost_opacity(&mut self, layer_id: &str) -> Option<f32> {
+        let layer = self.layers.iter_mut().find(|l| l.id == layer_id)?;
+        let next = if layer.ghost_opacity > 0.8 {
+            0.6
+        } else if layer.ghost_opacity > 0.45 {
+            0.3
+        } else {
+            1.0
+        };
+        layer.ghost_opacity = next;
+        Some(next)
+    }
+
+    pub fn set_layer_opacity(&mut self, layer_id: &str, opacity: f32) -> bool {
+        if let Some(layer) = self.layers.iter_mut().find(|l| l.id == layer_id) {
+            layer.ghost_opacity = opacity.clamp(0.15, 1.0);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn remove_layer(&mut self, layer_id: &str) -> bool {
+        if self.layers.len() <= 1 {
+            return false;
+        }
+        let Some(idx) = self.layers.iter().position(|l| l.id == layer_id) else {
+            return false;
+        };
+        if self.layers[idx].locked {
+            return false;
+        }
+        self.layers.remove(idx);
+        if self.active_layer_id == layer_id || !self.layers.iter().any(|l| l.id == self.active_layer_id)
+        {
+            self.active_layer_id = self
+                .layers
+                .last()
+                .map(|l| l.id.clone())
+                .unwrap_or_default();
+        }
+        true
+    }
+
+    /// Extracts a minimal sparse delta [`IfcxDocument`] containing only added or modified nodes/attributes
+    /// between `base` and `current`.
+    pub fn compute_delta_document(
+        base: &IfcxDocument,
+        current: &IfcxDocument,
+        delta_id: &str,
+    ) -> IfcxDocument {
+        let mut base_map: HashMap<&str, &IfcxNode> = HashMap::with_capacity(base.data.len());
+        for node in &base.data {
+            base_map.insert(node.path.as_str(), node);
+        }
+
+        let mut delta = IfcxDocument::new(delta_id);
+        delta.imports.push(IfcxImport {
+            uri: format!("eigengraph://layers/{}.ifcx", base.header.id),
+            integrity: None,
+            role: Some("delta-base".to_string()),
+        });
+
+        for cur_node in &current.data {
+            match base_map.get(cur_node.path.as_str()) {
+                None => {
+                    delta.data.push(cur_node.clone());
+                }
+                Some(base_node) => {
+                    let mut diff_children = BTreeMap::new();
+                    for (ck, cv) in &cur_node.children {
+                        if base_node.children.get(ck) != Some(cv) {
+                            diff_children.insert(ck.clone(), cv.clone());
+                        }
+                    }
+                    let mut diff_inherits = BTreeMap::new();
+                    for (ik, iv) in &cur_node.inherits {
+                        if base_node.inherits.get(ik) != Some(iv) {
+                            diff_inherits.insert(ik.clone(), iv.clone());
+                        }
+                    }
+                    let mut diff_attrs = BTreeMap::new();
+                    for (ak, av) in &cur_node.attributes {
+                        if base_node.attributes.get(ak) != Some(av) {
+                            diff_attrs.insert(ak.clone(), av.clone());
+                        }
+                    }
+                    if !diff_children.is_empty()
+                        || !diff_inherits.is_empty()
+                        || !diff_attrs.is_empty()
+                    {
+                        if !diff_attrs.contains_key(ns::BSI_CLASS) {
+                            if let Some(cls) = cur_node.attributes.get(ns::BSI_CLASS) {
+                                diff_attrs.insert(ns::BSI_CLASS.to_string(), cls.clone());
+                            }
+                        }
+                        delta.data.push(IfcxNode {
+                            path: cur_node.path.clone(),
+                            children: diff_children,
+                            inherits: diff_inherits,
+                            attributes: diff_attrs,
+                        });
+                    }
+                }
+            }
+        }
+        delta
+    }
+
+    /// Composes all unmuted layers in bottom-to-top priority order.
+    pub fn compose_active_stage(&self) -> IfcxStage {
+        let mut stage = IfcxStage::default();
+        for layer in &self.layers {
+            if !layer.muted {
+                stage.apply_layer(&layer.document);
+            }
+        }
+        stage
+    }
+
+    /// Flattens all active layers into a self-contained `.ifcx` document stamped with an
+    /// `eigengraph::ifcx::layer_stack` manifest node at `/earth/ifcx/layer_stack`.
+    pub fn export_flattened_document(&self, id: &str) -> IfcxDocument {
+        let mut doc = self.compose_active_stage().to_composed_document(id);
+        let manifest_layers: Vec<Value> = self
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(priority_idx, l)| {
+                json!({
+                    "priorityIndex": priority_idx,
+                    "id": l.id,
+                    "name": l.name,
+                    "kind": l.kind.short_tag(),
+                    "muted": l.muted,
+                    "locked": l.locked,
+                    "ghostOpacity": l.ghost_opacity,
+                    "nodeCount": l.node_count(),
+                })
+            })
+            .collect();
+
+        let mut attrs = BTreeMap::new();
+        attrs.insert(
+            ns::BSI_CLASS.to_string(),
+            json!({ "code": "IfcAnnotation", "version": "IFC5-IFCX" }),
+        );
+        attrs.insert(
+            ns::BSI_PROP.to_string(),
+            json!({
+                "name": "EigenGraph IFCX Stage Stack Manifest",
+                "activeLayerCount": self.active_layer_count(),
+                "totalLayerCount": self.layers.len(),
+                "activeLayerId": self.active_layer_id,
+            }),
+        );
+        attrs.insert(
+            ns::EG_LAYER_STACK.to_string(),
+            json!({
+                "activeLayerId": self.active_layer_id,
+                "activeLayerCount": self.active_layer_count(),
+                "totalLayerCount": self.layers.len(),
+                "layers": manifest_layers,
+            }),
+        );
+        doc.data.retain(|n| n.path != "/earth/ifcx/layer_stack");
+        doc.data.push(IfcxNode {
+            path: "/earth/ifcx/layer_stack".to_string(),
+            children: BTreeMap::new(),
+            inherits: BTreeMap::new(),
+            attributes: attrs,
+        });
+        doc
+    }
+
+    /// Exports the currently active layer (falling back to top unmuted, then last layer).
+    pub fn export_active_delta_document(&self) -> Option<IfcxDocument> {
+        self.layers
+            .iter()
+            .find(|l| l.id == self.active_layer_id)
+            .or_else(|| self.layers.iter().rev().find(|l| !l.muted))
+            .or_else(|| self.layers.last())
+            .map(|l| l.document.clone())
+    }
 }
 
 // =============================================================================
@@ -2588,6 +2996,8 @@ fn classify_ifcx_node_layer(node: &IfcxNode) -> String {
         "Visibility/Graphics View".to_string()
     } else if node.attributes.contains_key(ns::EG_DRAFTING_SKETCH_2D) {
         "2D Drafting & Sketch Layers".to_string()
+    } else if node.attributes.contains_key(ns::EG_LAYER_STACK) {
+        "IFCX Stage Stack".to_string()
     } else if node.attributes.contains_key(ns::EG_MASTER_DOSSIER_INDEX) {
         "Master Dossier Index".to_string()
     } else if node.attributes.contains_key(ns::EG_CONSTRUCTION_4D5D6D) {

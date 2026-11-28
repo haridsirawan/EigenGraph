@@ -1957,6 +1957,20 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::Layers,
+                        "IFCX Stack",
+                        self.project_browser_drawer_open && self.project_browser_tab == 2,
+                        theme.accent_green,
+                        "Open Interactive IFCX Multi-Layer Stage Stack (Mute, Solo, Reorder & Delta)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
+                        self.open_project_browser_drawer(2);
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::Document,
                         "Draft .ifcx",
                         false,

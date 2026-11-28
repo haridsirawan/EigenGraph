@@ -847,6 +847,8 @@ pub struct UnifiedWorkspaceArchive {
     pub intersection_config: crate::core::gis::CityIntersectionConfig,
     #[serde(default)]
     pub visibility_graphics: VisibilityGraphicsState,
+    #[serde(default)]
+    pub ifcx_stage_stack: crate::core::ifcx::IfcxStageStack,
     pub sha256_seal: String,
 }
 

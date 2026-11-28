@@ -8751,3 +8751,222 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v0894_ifcx_multi_layer_stage_stack_delta_composition_and_responsive_ui() {
+        // 1. Slash commands registration & execution
+        for cmd in ["/ifcx-stack", "/delta-layer", "/flatten-ifcx", "/stage-delta-ifcx"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "Missing slash command {cmd}"
+            );
+        }
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let _ = spatial.execute_spatial_input(
+            "/ifcx-stack",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(spatial.project_browser_drawer_open);
+        assert_eq!(spatial.project_browser_tab, 2);
+        assert_eq!(canvas.ifcx_stage_stack.layers.len(), 1);
+        assert_eq!(canvas.ifcx_stage_stack.layers[0].id, "base_bim");
+
+        let act_flat = spatial.execute_spatial_input(
+            "/flatten-ifcx",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_flat.export_flattened_ifcx);
+
+        let act_delta = spatial.execute_spatial_input(
+            "/stage-delta-ifcx",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_delta.export_delta_ifcx);
+
+        // 2. Non-destructive sparse delta capture, mute/solo/reorder/opacity/lock, and apply-stack rollback
+        let col_id = build.bim_bus.project.columns[0].id;
+        let orig_w = build.bim_bus.project.columns[0].width_mm;
+        let resized_w = orig_w + 150.0;
+        build.bim_bus.project.columns[0].width_mm = resized_w;
+
+        let (delta_id, changed_nodes) =
+            canvas.capture_ifcx_delta_layer(&build.bim_bus.project, Some("Column Retrofit Delta"));
+        assert!(changed_nodes > 0, "Expected non-empty sparse delta");
+        assert!(
+            changed_nodes < canvas.ifcx_stage_stack.layers[0].node_count(),
+            "Sparse delta ({changed_nodes}) must have fewer nodes than full base ({})",
+            canvas.ifcx_stage_stack.layers[0].node_count()
+        );
+        assert_eq!(canvas.ifcx_stage_stack.layers.len(), 2);
+
+        // Capture a 2D drafting layer too
+        let _eid = canvas.commit_parametric_2d_line(5.0, 0.0, "D", "Drafting");
+        let (draft_id, ent_cnt) = canvas.capture_drafting_2d_stage_layer(Some("Grid Sketch"));
+        assert_eq!(ent_cnt, 1);
+        assert_eq!(canvas.ifcx_stage_stack.layers.len(), 3);
+
+        // Solo / Mute / Reorder / Opacity / Lock checks
+        assert!(canvas.ifcx_stage_stack.solo_layer(&delta_id));
+        assert_eq!(canvas.ifcx_stage_stack.active_layer_count(), 1);
+        assert!(canvas.ifcx_stage_stack.solo_layer(&delta_id)); // toggles back to unmuted all
+        assert_eq!(canvas.ifcx_stage_stack.active_layer_count(), 3);
+
+        assert!(canvas.ifcx_stage_stack.move_layer_up(&delta_id));
+        assert_eq!(canvas.ifcx_stage_stack.layers[2].id, delta_id);
+        assert!(canvas.ifcx_stage_stack.move_layer_down(&delta_id));
+        assert_eq!(canvas.ifcx_stage_stack.layers[1].id, delta_id);
+
+        assert_eq!(
+            canvas.ifcx_stage_stack.cycle_ghost_opacity(&draft_id),
+            Some(0.6)
+        );
+        assert_eq!(
+            canvas.ifcx_stage_stack.cycle_ghost_opacity(&draft_id),
+            Some(0.3)
+        );
+        assert!(canvas.ifcx_stage_stack.toggle_lock(&draft_id));
+        assert!(!canvas.ifcx_stage_stack.remove_layer(&draft_id)); // locked layer protected
+
+        // Mute delta -> apply composed stage -> reverts column width to base L0
+        assert!(canvas.ifcx_stage_stack.toggle_mute(&delta_id));
+        let msg_reverted = canvas
+            .apply_composed_ifcx_stage_to_bim(&mut build.bim_bus)
+            .expect("apply stage with muted delta");
+        assert!(msg_reverted.contains("2/3 active layers"));
+        let col_after_mute = build
+            .bim_bus
+            .project
+            .columns
+            .iter()
+            .find(|c| c.id == col_id)
+            .expect("column");
+        assert!(
+            (col_after_mute.width_mm - orig_w).abs() < 1e-6,
+            "Expected base width {orig_w}, got {}",
+            col_after_mute.width_mm
+        );
+
+        // Unmute delta -> apply composed stage -> restores delta L1 width
+        assert!(canvas.ifcx_stage_stack.toggle_mute(&delta_id));
+        let msg_applied = canvas
+            .apply_composed_ifcx_stage_to_bim(&mut build.bim_bus)
+            .expect("apply stage with active delta");
+        assert!(msg_applied.contains("3/3 active layers"));
+        let col_after_unmute = build
+            .bim_bus
+            .project
+            .columns
+            .iter()
+            .find(|c| c.id == col_id)
+            .expect("column");
+        assert!(
+            (col_after_unmute.width_mm - resized_w).abs() < 1e-6,
+            "Expected delta width {resized_w}, got {}",
+            col_after_unmute.width_mm
+        );
+
+        // Flattened & active delta exports + archive round-trip
+        let flattened = canvas.export_flattened_stage_ifcx(&build.bim_bus.project);
+        assert!(flattened.contains(crate::core::ifcx::ns::EG_LAYER_STACK));
+        let flat_doc = crate::core::ifcx::IfcxDocument::parse(&flattened).expect("flattened IFCX");
+        assert!(flat_doc
+            .data
+            .iter()
+            .any(|n| n.path == "/earth/ifcx/layer_stack"));
+
+        canvas.ifcx_stage_stack.active_layer_id = delta_id.clone();
+        let delta_json = canvas.export_active_layer_delta_ifcx(&build.bim_bus.project);
+        let delta_doc = crate::core::ifcx::IfcxDocument::parse(&delta_json).expect("delta IFCX");
+        assert_eq!(delta_doc.data.len(), changed_nodes);
+
+        let ws = crate::views::universal_canvas::WorkspaceCanvasSettings {
+            theme_mode: crate::theme::ThemeMode::ProDark,
+            canvas_height_ratio: 0.82,
+            freeze_by_default: true,
+            show_grid: true,
+            snap_to_grid: true,
+            grid_spacing_mm: 500.0,
+            show_bim_base_layer: true,
+            show_domain_overlay: true,
+            sync_all_layers: true,
+            show_floating_inspector: false,
+            show_ai_copilot: false,
+            unit_system: "SI".to_string(),
+            design_standard: "SNI".to_string(),
+            solver_threads: 4,
+            enable_svd_guard: true,
+            enable_anti_leakage: true,
+        };
+        let archive = canvas.build_unified_archive(&build.bim_bus.project, &members, &[], ws);
+        let archive_json = archive.to_pretty_json().expect("archive json");
+        let mut restored_canvas = UniversalCanvasState::default();
+        let mut restored_bim = BimProject::empty();
+        let mut restored_m = Vec::new();
+        let mut restored_v = Vec::new();
+        restored_canvas
+            .apply_unified_archive(
+                &archive_json,
+                &mut restored_bim,
+                &mut restored_m,
+                &mut restored_v,
+            )
+            .expect("restore archive");
+        assert_eq!(restored_canvas.ifcx_stage_stack.layers.len(), 3);
+
+        // 3. Responsive check for Project Browser Tab 2 (IFCX Stack) across Desktop, Tablet, Mobile
+        let theme = theme_helper_for_test();
+        for (win_w, win_h) in [(1440.0_f32, 900.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            spatial.open_project_browser_drawer(2);
+            let ctx = egui::Context::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(spatial.hud_rects.len(), 1);
+            assert!(
+                spatial.hud_rects[0].right() <= win_w + 1.0,
+                "IFCX Stack overflowed @ {win_w}x{win_h}: {:?}",
+                spatial.hud_rects[0]
+            );
+        }
+    }

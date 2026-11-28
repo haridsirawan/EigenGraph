@@ -4834,6 +4834,28 @@ impl SpatialWorkspaceState {
                     actions.export_vg_filtered_ifcx = true;
                     self.push_trace("Exported VG-filtered IFCX view (.ifcx)", true);
                 }
+                "/ifcx-stack" | "/layers-stack" => {
+                    universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
+                    self.open_project_browser_drawer(2);
+                    self.push_trace("Opened IFCX Multi-Layer Stage Stack", true);
+                }
+                "/delta-layer" | "/layer-delta" => {
+                    let (lid, n) = universal_canvas
+                        .capture_ifcx_delta_layer(&build_view.bim_bus.project, None);
+                    self.open_project_browser_drawer(2);
+                    self.push_trace(
+                        format!("Captured IFCX delta layer '{lid}' ({n} changed nodes)"),
+                        true,
+                    );
+                }
+                "/flatten-ifcx" => {
+                    actions.export_flattened_ifcx = true;
+                    self.push_trace("Exported flattened composed IFCX stage (.ifcx)", true);
+                }
+                "/stage-delta-ifcx" | "/stack-delta-ifcx" => {
+                    actions.export_delta_ifcx = true;
+                    self.push_trace("Exported active IFCX stage layer / delta (.ifcx)", true);
+                }
                 "/bylayer" => {
                     universal_canvas.visibility_graphics.color_by_layer =
                         !universal_canvas.visibility_graphics.color_by_layer;

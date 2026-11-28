@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.0 (3/10)]
+## [Unreleased — Next: v0.9.0 (4/10)]
+
+### Update 4/10 (`v0.8.9.4` -> `v0.9.0`) — Interactive IFCX Multi-Layer Stage Stack (USD-Style Composition, Sparse Delta Capture, Mute/Solo/Reorder & Flatten/Delta Export)
+- **IFCX Multi-Layer Stage Stack Core (`src/core/{ifcx.rs, mod.rs}`)**:
+  - Registered `ns::EG_LAYER_STACK` (`"eigengraph::ifcx::layer_stack"`), [`IfcxStageLayerKind`](src/core/ifcx.rs) (`BaseModel`, `Drafting2D`, `CityContext`, `EngineeringOverlay`, `UserDelta`, `ExternalReference`), [`IfcxStageLayerEntry`](src/core/ifcx.rs), and [`IfcxStageStack`](src/core/ifcx.rs) with `ensure_base_layer`, `push_layer`, `toggle_mute`, `solo_layer`, `unmute_all`, `toggle_lock`, `move_layer_up`/`move_layer_down`, `cycle_ghost_opacity`, `remove_layer` (lock-protected), [`IfcxStageStack::compute_delta_document`](src/core/ifcx.rs), `compose_active_stage`, `export_flattened_document`, and `export_active_delta_document`.
+- **Universal Canvas Stage Stack & `.eigen.json` Persistence (`src/views/universal_canvas/{types.rs, mod.rs}`, `src/app.rs`)**:
+  - Added `ifcx_stage_stack` to [`UniversalCanvasState`](src/views/universal_canvas/mod.rs) and [`UnifiedWorkspaceArchive`](src/views/universal_canvas/types.rs), with `sync_ifcx_base_layer`, `capture_ifcx_delta_layer`, `capture_drafting_2d_stage_layer`, `stack_external_ifcx_layer`, `apply_composed_ifcx_stage_to_bim`, `export_flattened_stage_ifcx`, and `export_active_layer_delta_ifcx`.
+  - Wired `export_flattened_ifcx` / `export_delta_ifcx` file saves and automatic external `.ifcx` layer stacking in `src/app.rs`.
+- **Project Browser `IFCX Stack` Tab, Ribbon Tile & Slash Commands (`src/views/spatial_workspace/{mod.rs, types.rs, commands.rs, ribbon_ui.rs, drawers.rs}`)**:
+  - Added Tab `2` (`IFCX Stack`) inside `Project Browser` (moving `Vault` to Tab `3`) featuring `+ Delta`, `+ 2D Layer`, `Unmute All`, `Apply Stack`, `Flatten .ifcx`, `Delta .ifcx`, priority-ordered `L{idx}` layer cards (`Live`/`Muted`, `Solo`, `Lock`, `Up`/`Dn`, ghost opacity `100%`/`60%`/`30%`, `Del`), and named delta capture.
+  - Added the `"IFCX Stack"` tile in `Drafting -> Layers` and `/ifcx-stack`, `/delta-layer`, `/flatten-ifcx`, `/stage-delta-ifcx` slash commands.
+- **Verification**: Added [`test_v0894_ifcx_multi_layer_stage_stack_delta_composition_and_responsive_ui`](src/views/spatial_workspace/tests.rs) verifying sparse delta capture, mute/unmute BIM rollback, flatten/delta exports, `.eigen.json` persistence, and zero horizontal overflow across Desktop, Tablet, and Mobile.
 
 ### Update 3/10 (`v0.8.9.3` -> `v0.9.0`) — IFCX-Native 2D Drafting & Layer Schema (`eigengraph::drafting::sketch_2d`), Spatial DXF Retirement, Row A Icon Spacing & IFCX-First Policy
 - **IFCX-Native 2D Drafting & Layer Schema (`src/core/{ifcx.rs, mod.rs}`, `src/views/universal_canvas/mod.rs`, `src/app.rs`)**:

@@ -4294,6 +4294,44 @@ impl EigenGraphApp {
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
         }
+        if hud_actions.export_flattened_ifcx {
+            let ifcx_json = self
+                .universal_canvas
+                .export_flattened_stage_ifcx(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_flattened_stage.ifcx");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &ifcx_json,
+                "application/json;charset=utf-8",
+            ) {
+                Ok(dest) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Exported flattened IFCX stage -> {dest}"), true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_delta_ifcx {
+            let ifcx_json = self
+                .universal_canvas
+                .export_active_layer_delta_ifcx(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_delta_layer.ifcx");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &ifcx_json,
+                "application/json;charset=utf-8",
+            ) {
+                Ok(dest) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Exported active IFCX delta layer -> {dest}"), true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
         if hud_actions.run_zoning_agent {
             let rep = self
                 .universal_canvas
@@ -5284,6 +5322,14 @@ impl EigenGraphApp {
                     if let Some(drafting_ov) = doc.extract_drafting_sketch_overlay() {
                         self.universal_canvas
                             .apply_ifcx_drafting_overlay(&drafting_ov);
+                    }
+                    if self.universal_canvas.ifcx_stage_stack.is_empty() {
+                        self.universal_canvas
+                            .ifcx_stage_stack
+                            .ensure_base_layer(doc);
+                    } else {
+                        self.universal_canvas
+                            .stack_external_ifcx_layer(display_label, doc);
                     }
                 }
                 self.universal_canvas.active_world_project_rel_path = Some(rel_path.to_string());

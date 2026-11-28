@@ -213,6 +213,7 @@ pub struct SpatialWorkspaceState {
     pub project_browser_split_properties: bool,
     pub properties_drawer_open: bool,
     pub new_cad_layer_name: String,
+    pub new_ifcx_layer_name: String,
 }
 
 impl Default for SpatialWorkspaceState {
@@ -369,6 +370,7 @@ impl Default for SpatialWorkspaceState {
             project_browser_split_properties: true,
             properties_drawer_open: false,
             new_cad_layer_name: String::new(),
+            new_ifcx_layer_name: String::new(),
         }
     }
 }
@@ -877,10 +879,10 @@ impl SpatialWorkspaceState {
         self.city_hub_drawer_open = true;
     }
 
-    /// Idempotently opens the Unified `Project Browser` drawer (`0` = Model Tree, `1` = Layers / VG, `2` = Vault).
+    /// Idempotently opens the Unified `Project Browser` drawer (`0` = Model Tree, `1` = Layers / VG, `2` = IFCX Stack, `3` = Vault).
     pub fn open_project_browser_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.project_browser_tab = tab.min(2);
+        self.project_browser_tab = tab.min(3);
         self.project_browser_drawer_open = true;
     }
 
