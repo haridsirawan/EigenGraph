@@ -4332,6 +4332,63 @@ impl EigenGraphApp {
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
         }
+        if hud_actions.export_variant_set_ifcx {
+            let ifcx_json = self
+                .universal_canvas
+                .export_variant_set_ifcx(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_variant_set.ifcx");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &ifcx_json,
+                "application/json;charset=utf-8",
+            ) {
+                Ok(dest) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Exported IFCX Variant Set -> {dest}"), true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_variant_csv {
+            let csv = self
+                .universal_canvas
+                .export_variant_set_csv(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_variants_benchmark.csv");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &csv,
+                "text/csv;charset=utf-8",
+            ) {
+                Ok(dest) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Exported Variant Set CSV -> {dest}"), true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_variant_latex {
+            let tex = self
+                .universal_canvas
+                .export_variant_set_latex(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_variants_table.tex");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &tex,
+                "application/x-tex;charset=utf-8",
+            ) {
+                Ok(dest) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Exported Variant Set LaTeX -> {dest}"), true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
         if hud_actions.run_zoning_agent {
             let rep = self
                 .universal_canvas
@@ -5322,6 +5379,9 @@ impl EigenGraphApp {
                     if let Some(drafting_ov) = doc.extract_drafting_sketch_overlay() {
                         self.universal_canvas
                             .apply_ifcx_drafting_overlay(&drafting_ov);
+                    }
+                    if let Some(vs) = doc.extract_variant_set() {
+                        self.universal_canvas.ifcx_variant_set = vs;
                     }
                     if self.universal_canvas.ifcx_stage_stack.is_empty() {
                         self.universal_canvas

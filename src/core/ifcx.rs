@@ -91,6 +91,7 @@ pub mod ns {
     pub const EG_VISIBILITY_GRAPHICS: &str = "eigengraph::view::visibility_graphics";
     pub const EG_DRAFTING_SKETCH_2D: &str = "eigengraph::drafting::sketch_2d";
     pub const EG_LAYER_STACK: &str = "eigengraph::ifcx::layer_stack";
+    pub const EG_VARIANT_SET: &str = "eigengraph::ifcx::variant_set";
     pub const EG_RETROFIT: &str = "eigengraph::bim::retrofit_delta";
     pub const EG_CASCADE_CRC: &str = "eigengraph::analysis::crc_cascade";
     pub const EG_GEOTECH_STRATIGRAPHY: &str = "eigengraph::geotech::stratigraphy";
@@ -637,6 +638,10 @@ impl IfcxDocument {
             ns::EG_LAYER_STACK.to_string(),
             json!({ "value": { "dataType": "Object", "spec": "EigenGraph v0.9.0 Interactive Multi-Layer IFCX Stage Stack & Non-Destructive Composition Manifest" } }),
         );
+        schemas.insert(
+            ns::EG_VARIANT_SET.to_string(),
+            json!({ "value": { "dataType": "Object", "spec": "EigenGraph v0.9.0 IFCX Variant Sets (Multi-Option Controlled Research Experiments & Comparative Metrics)" } }),
+        );
         Self {
             header: IfcxHeader {
                 id: id.into(),
@@ -767,6 +772,29 @@ impl IfcxDocument {
             None
         } else {
             Some(ov)
+        }
+    }
+
+    /// Extracts an embedded [`IfcxVariantSet`] (`eigengraph::ifcx::variant_set`) from this IFCX graph.
+    pub fn extract_variant_set(&self) -> Option<IfcxVariantSet> {
+        let candidate = self
+            .data
+            .iter()
+            .find(|n| {
+                n.path == "/earth/ifcx/variant_sets/active"
+                    && n.attributes.contains_key(ns::EG_VARIANT_SET)
+            })
+            .or_else(|| {
+                self.data
+                    .iter()
+                    .find(|n| n.attributes.contains_key(ns::EG_VARIANT_SET))
+            })?;
+        let val = candidate.attributes.get(ns::EG_VARIANT_SET)?;
+        let vs: IfcxVariantSet = serde_json::from_value(val.clone()).ok()?;
+        if vs.variants.is_empty() {
+            None
+        } else {
+            Some(vs)
         }
     }
 }
@@ -1218,6 +1246,404 @@ impl IfcxStageStack {
             .or_else(|| self.layers.iter().rev().find(|l| !l.muted))
             .or_else(|| self.layers.last())
             .map(|l| l.document.clone())
+    }
+}
+
+/// Deterministic structural, dynamic, cascade, and sustainability metrics evaluated for a variant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct IfcxVariantMetrics {
+    pub element_count: usize,
+    pub min_eigengate: f64,
+    pub avg_eigengate: f64,
+    pub max_dcr_pct: f64,
+    pub cascade_verdict: String,
+    pub cascade_waves: usize,
+    pub cascade_failed_elements: usize,
+    pub cascade_damage_ratio_pct: f64,
+    pub fundamental_period_t1_s: f64,
+    pub concrete_volume_m3: f64,
+    pub steel_tonnage: f64,
+    pub estimated_cost_usd: f64,
+    pub embodied_carbon_tco2e: f64,
+}
+
+/// Evaluates a `BimProject` across EigenGate redundancy, LRFD DCR%, EigenFlow sequential cascade,
+/// SNI 1726 modal period `T1`, and concrete/steel cost & embodied carbon quantities.
+pub fn evaluate_bim_variant_metrics(bim: &BimProject) -> IfcxVariantMetrics {
+    let model = bim.to_structural_model();
+    let element_count = model.elements.len();
+
+    let (min_eigengate, avg_eigengate, max_dcr_pct) =
+        match EigenGateEngine::evaluate_redundancy_fast(&model) {
+            Ok(rep) => {
+                let dcr = rep
+                    .member_results
+                    .iter()
+                    .map(|m| m.utilization_initial * 100.0)
+                    .fold(0.0_f64, f64::max);
+                (rep.min_system_eigengate, rep.average_eigengate, dcr)
+            }
+            Err(_) => (0.0, 0.0, 0.0),
+        };
+
+    let cascade = crate::core::eigenflow::evaluate_eigenflow_cascade(
+        bim,
+        None,
+        &crate::core::eigenflow::EigenFlowConfig::default(),
+    );
+    let cascade_verdict = match cascade.verdict {
+        crate::core::eigenflow::EigenFlowCascadeVerdict::Arrested => "Arrested",
+        crate::core::eigenflow::EigenFlowCascadeVerdict::PartialCollapse => "PartialCollapse",
+        crate::core::eigenflow::EigenFlowCascadeVerdict::GlobalMechanism => "GlobalMechanism",
+    }
+    .to_string();
+
+    let max_h_m = bim
+        .levels
+        .iter()
+        .map(|l| l.elevation_mm * 0.001)
+        .fold(3.5_f64, f64::max)
+        .clamp(3.5, 300.0);
+    let spectrum = crate::core::modal::Sni1726Spectrum::new(
+        crate::core::modal::SiteClass::SD,
+        0.85,
+        0.35,
+        8.0,
+        1.0,
+    );
+    let fundamental_period_t1_s = crate::core::modal::ModalEngine::analyze(&model, 3, spectrum)
+        .ok()
+        .map(|r| r.fundamental_period_s)
+        .filter(|t| t.is_finite() && *t > 1e-4)
+        .unwrap_or_else(|| 0.073 * max_h_m.powf(0.75));
+
+    let mut concrete_volume_m3 = 0.0_f64;
+    for col in &bim.columns {
+        let h_mm = (bim.level_elevation(col.top_level_id) - bim.level_elevation(col.base_level_id))
+            .abs()
+            .max(1000.0);
+        concrete_volume_m3 += (col.width_mm * 1e-3) * (col.depth_mm * 1e-3) * (h_mm * 1e-3);
+    }
+    for run in &bim.runs {
+        let dx = run.end.0 - run.start.0;
+        let dy = run.end.1 - run.start.1;
+        let dz = run.end_offset_mm - run.start_offset_mm;
+        let len_m = (dx * dx + dy * dy + dz * dz).sqrt() * 1e-3;
+        concrete_volume_m3 += (run.width_mm * 1e-3) * (run.depth_mm * 1e-3) * len_m;
+    }
+    for wall in &bim.walls {
+        let dx = wall.end.0 - wall.start.0;
+        let dy = wall.end.1 - wall.start.1;
+        let len_m = (dx * dx + dy * dy).sqrt() * 1e-3;
+        let h_m = match wall.top_level_id {
+            Some(tid) => (bim.level_elevation(tid) - bim.level_elevation(wall.base_level_id))
+                .abs()
+                .max(1000.0)
+                * 1e-3,
+            None => wall.unconnected_height_mm.max(1000.0) * 1e-3,
+        };
+        concrete_volume_m3 += len_m * (wall.thickness_mm * 1e-3) * h_m;
+    }
+    for slab in &bim.slabs {
+        let area_m2 = crate::core::geom::area(&slab.boundary).abs() * 1e-6;
+        concrete_volume_m3 += area_m2 * (slab.thickness_mm * 1e-3);
+    }
+    for ft in &bim.footings {
+        concrete_volume_m3 +=
+            (ft.width_mm * 1e-3) * (ft.length_mm * 1e-3) * (ft.thickness_mm * 1e-3);
+    }
+
+    let steel_tonnage = concrete_volume_m3 * 0.145;
+    let estimated_cost_usd = concrete_volume_m3 * 480.0 + steel_tonnage * 1450.0;
+    let embodied_carbon_tco2e = concrete_volume_m3 * 0.34 + steel_tonnage * 1.85;
+
+    IfcxVariantMetrics {
+        element_count,
+        min_eigengate,
+        avg_eigengate,
+        max_dcr_pct,
+        cascade_verdict,
+        cascade_waves: cascade.waves.len(),
+        cascade_failed_elements: cascade.total_failed_elements,
+        cascade_damage_ratio_pct: cascade.damage_ratio_pct,
+        fundamental_period_t1_s,
+        concrete_volume_m3,
+        steel_tonnage,
+        estimated_cost_usd,
+        embodied_carbon_tco2e,
+    }
+}
+
+/// Single design option stored as a sparse IFCX delta + physics scorecard inside an [`IfcxVariantSet`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IfcxVariantOption {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub notes: String,
+    pub delta_document: IfcxDocument,
+    #[serde(default)]
+    pub metrics: IfcxVariantMetrics,
+}
+
+impl IfcxVariantOption {
+    pub fn delta_node_count(&self) -> usize {
+        self.delta_document.data.len()
+    }
+}
+
+/// Controlled multi-option experimental design matrix stored inside a single `.ifcx` graph
+/// (`eigengraph::ifcx::variant_set`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IfcxVariantSet {
+    pub name: String,
+    pub base_document: Option<IfcxDocument>,
+    #[serde(default)]
+    pub active_variant_id: String,
+    #[serde(default)]
+    pub variants: Vec<IfcxVariantOption>,
+}
+
+impl Default for IfcxVariantSet {
+    fn default() -> Self {
+        Self {
+            name: "StructuralVariants".to_string(),
+            base_document: None,
+            active_variant_id: String::new(),
+            variants: Vec::new(),
+        }
+    }
+}
+
+impl IfcxVariantSet {
+    pub fn is_empty(&self) -> bool {
+        self.variants.is_empty()
+    }
+
+    pub fn ensure_baseline(&mut self, base_doc: IfcxDocument, metrics: IfcxVariantMetrics) {
+        if self.variants.is_empty() {
+            self.base_document = Some(base_doc);
+            self.variants.push(IfcxVariantOption {
+                id: "baseline".to_string(),
+                name: "Baseline".to_string(),
+                notes: "Controlled reference baseline BIM".to_string(),
+                delta_document: IfcxDocument::new("variant_baseline"),
+                metrics,
+            });
+            self.active_variant_id = "baseline".to_string();
+        }
+    }
+
+    pub fn add_or_update_variant(
+        &mut self,
+        name: impl Into<String>,
+        notes: impl Into<String>,
+        full_variant_doc: &IfcxDocument,
+        metrics: IfcxVariantMetrics,
+    ) -> String {
+        let display_name = name.into();
+        let notes_str = notes.into();
+        let raw_slug: String = display_name
+            .trim()
+            .to_ascii_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let cleaned = raw_slug.trim_matches('_');
+        let mut id = if cleaned.is_empty() {
+            "variant".to_string()
+        } else {
+            cleaned.to_string()
+        };
+
+        if self.base_document.is_none() {
+            self.base_document = Some(full_variant_doc.clone());
+        }
+        let base_ref = self.base_document.as_ref().expect("seeded base_document");
+
+        if let Some(existing) = self.variants.iter_mut().find(|v| v.id == id) {
+            existing.name = display_name;
+            existing.notes = notes_str;
+            existing.delta_document = IfcxStageStack::compute_delta_document(
+                base_ref,
+                full_variant_doc,
+                &format!("variant_{id}"),
+            );
+            existing.metrics = metrics;
+            self.active_variant_id = id.clone();
+            return id;
+        }
+
+        let base_id = id.clone();
+        let mut suffix = 2usize;
+        while self.variants.iter().any(|v| v.id == id) {
+            id = format!("{base_id}_{suffix}");
+            suffix += 1;
+        }
+        let delta_document = IfcxStageStack::compute_delta_document(
+            base_ref,
+            full_variant_doc,
+            &format!("variant_{id}"),
+        );
+        self.variants.push(IfcxVariantOption {
+            id: id.clone(),
+            name: display_name,
+            notes: notes_str,
+            delta_document,
+            metrics,
+        });
+        self.active_variant_id = id.clone();
+        id
+    }
+
+    pub fn compose_variant_document(&self, variant_id: &str) -> Option<IfcxDocument> {
+        let base = self.base_document.as_ref()?;
+        let var = self.variants.iter().find(|v| v.id == variant_id)?;
+        Some(
+            IfcxStage::compose(&[base.clone(), var.delta_document.clone()])
+                .to_composed_document(&format!("variant_{variant_id}")),
+        )
+    }
+
+    pub fn remove_variant(&mut self, variant_id: &str) -> bool {
+        if variant_id == "baseline" || self.variants.len() <= 1 {
+            return false;
+        }
+        let Some(idx) = self.variants.iter().position(|v| v.id == variant_id) else {
+            return false;
+        };
+        self.variants.remove(idx);
+        if self.active_variant_id == variant_id
+            || !self.variants.iter().any(|v| v.id == self.active_variant_id)
+        {
+            self.active_variant_id = self
+                .variants
+                .first()
+                .map(|v| v.id.clone())
+                .unwrap_or_default();
+        }
+        true
+    }
+
+    /// Packs the active composed variant together with the full multi-variant delta registry
+    /// inside a single `.ifcx` document under `/earth/ifcx/variant_sets/active`.
+    pub fn compose_into_ifcx_document(&self, doc_id: &str) -> IfcxDocument {
+        let mut doc = self
+            .compose_variant_document(&self.active_variant_id)
+            .or_else(|| self.base_document.clone())
+            .unwrap_or_else(|| IfcxDocument::new(doc_id));
+        doc.header.id = doc_id.to_string();
+
+        let mut attrs = BTreeMap::new();
+        attrs.insert(
+            ns::BSI_CLASS.to_string(),
+            json!({ "code": "IfcAnnotation", "version": "IFC5-IFCX" }),
+        );
+        attrs.insert(
+            ns::BSI_PROP.to_string(),
+            json!({
+                "name": self.name,
+                "activeVariantId": self.active_variant_id,
+                "variantCount": self.variants.len(),
+            }),
+        );
+        attrs.insert(
+            ns::EG_VARIANT_SET.to_string(),
+            serde_json::to_value(self).unwrap_or_else(|_| json!({})),
+        );
+        doc.data
+            .retain(|n| n.path != "/earth/ifcx/variant_sets/active");
+        doc.data.push(IfcxNode {
+            path: "/earth/ifcx/variant_sets/active".to_string(),
+            children: BTreeMap::new(),
+            inherits: BTreeMap::new(),
+            attributes: attrs,
+        });
+        doc
+    }
+
+    pub fn to_comparison_csv(&self) -> String {
+        let mut csv = String::from(
+            "variant_id,name,elements,min_eigengate,avg_eigengate,max_dcr_pct,cascade_verdict,cascade_waves,cascade_failed,damage_ratio_pct,t1_s,concrete_m3,steel_ton,cost_usd,carbon_tco2e,delta_nodes,delta_eigengate,delta_cost_pct,delta_carbon_pct\n",
+        );
+        let base_m = self.variants.first().map(|v| &v.metrics);
+        for v in &self.variants {
+            let m = &v.metrics;
+            let (d_eg, d_cost_pct, d_carb_pct) = if let Some(b) = base_m {
+                let eg = m.min_eigengate - b.min_eigengate;
+                let cost = if b.estimated_cost_usd > 1e-6 {
+                    ((m.estimated_cost_usd - b.estimated_cost_usd) / b.estimated_cost_usd) * 100.0
+                } else {
+                    0.0
+                };
+                let carb = if b.embodied_carbon_tco2e > 1e-6 {
+                    ((m.embodied_carbon_tco2e - b.embodied_carbon_tco2e)
+                        / b.embodied_carbon_tco2e)
+                        * 100.0
+                } else {
+                    0.0
+                };
+                (eg, cost, carb)
+            } else {
+                (0.0, 0.0, 0.0)
+            };
+            let safe_name = v.name.replace(',', " ");
+            csv.push_str(&format!(
+                "{},{},{},{:.4},{:.4},{:.2},{},{},{},{:.2},{:.4},{:.2},{:.2},{:.2},{:.2},{},{:+.4},{:+.2},{:+.2}\n",
+                v.id,
+                safe_name,
+                m.element_count,
+                m.min_eigengate,
+                m.avg_eigengate,
+                m.max_dcr_pct,
+                v.metrics.cascade_verdict,
+                m.cascade_waves,
+                m.cascade_failed_elements,
+                m.cascade_damage_ratio_pct,
+                m.fundamental_period_t1_s,
+                m.concrete_volume_m3,
+                m.steel_tonnage,
+                m.estimated_cost_usd,
+                m.embodied_carbon_tco2e,
+                v.delta_node_count(),
+                d_eg,
+                d_cost_pct,
+                d_carb_pct
+            ));
+        }
+        csv
+    }
+
+    pub fn to_comparison_latex(&self) -> String {
+        fn esc_tex(s: &str) -> String {
+            s.replace('\\', "\\textbackslash{}")
+                .replace('_', "\\_")
+                .replace('%', "\\%")
+                .replace('&', "\\&")
+        }
+        let mut tex = String::new();
+        tex.push_str("\\begin{table}[htbp]\n\\centering\n");
+        tex.push_str("\\caption{IFCX Variant Set Comparative Structural \\& Sustainability Matrix}\n");
+        tex.push_str("\\label{tab:ifcx_variant_matrix}\n");
+        tex.push_str("\\begin{tabular}{llrrrrrrr}\n\\toprule\n");
+        tex.push_str("Variant & Cascade & Min EG & Max DCR (\\%) & $T_1$ (s) & Concrete (m$^3$) & Cost (USD) & Carbon (tCO$_2$e) & $\\Delta$Nodes \\\\\n\\midrule\n");
+        for v in &self.variants {
+            let m = &v.metrics;
+            tex.push_str(&format!(
+                "{} & {} & {:.3} & {:.1} & {:.3} & {:.1} & {:.0} & {:.1} & {} \\\\\n",
+                esc_tex(&v.name),
+                esc_tex(&m.cascade_verdict),
+                m.min_eigengate,
+                m.max_dcr_pct,
+                m.fundamental_period_t1_s,
+                m.concrete_volume_m3,
+                m.estimated_cost_usd,
+                m.embodied_carbon_tco2e,
+                v.delta_node_count(),
+            ));
+        }
+        tex.push_str("\\bottomrule\n\\end{tabular}\n\\end{table}\n");
+        tex
     }
 }
 
@@ -2998,6 +3424,8 @@ fn classify_ifcx_node_layer(node: &IfcxNode) -> String {
         "2D Drafting & Sketch Layers".to_string()
     } else if node.attributes.contains_key(ns::EG_LAYER_STACK) {
         "IFCX Stage Stack".to_string()
+    } else if node.attributes.contains_key(ns::EG_VARIANT_SET) {
+        "IFCX Variant Sets".to_string()
     } else if node.attributes.contains_key(ns::EG_MASTER_DOSSIER_INDEX) {
         "Master Dossier Index".to_string()
     } else if node.attributes.contains_key(ns::EG_CONSTRUCTION_4D5D6D) {

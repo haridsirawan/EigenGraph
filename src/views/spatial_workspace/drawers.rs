@@ -9699,7 +9699,301 @@ impl SpatialWorkspaceState {
                 });
             }
             2 => {
-                // Tab 2: Interactive USD-Style IFCX Multi-Layer Stage Stack
+                // Tab 2: Interactive USD-Style IFCX Multi-Layer Stage Stack & Variant Sets
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_max_width(pane_w);
+                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
+                    for (sub_idx, sub_lbl) in [(0usize, "Layer Stack"), (1usize, "Variant Sets")] {
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Layers),
+                            sub_lbl,
+                            self.ifcx_stack_subtab == sub_idx,
+                            theme.accent_green,
+                            &format!("Switch to {sub_lbl}"),
+                        )
+                        .clicked()
+                        {
+                            self.ifcx_stack_subtab = sub_idx;
+                        }
+                    }
+                });
+                ui.add_space(3.0);
+
+                if self.ifcx_stack_subtab == 1 {
+                    universal_canvas.ensure_ifcx_variant_baseline(&build_view.bim_bus.project);
+                    let var_cnt = universal_canvas.ifcx_variant_set.variants.len();
+                    let active_var_id = universal_canvas
+                        .ifcx_variant_set
+                        .active_variant_id
+                        .clone();
+                    let active_var_name = universal_canvas
+                        .ifcx_variant_set
+                        .variants
+                        .iter()
+                        .find(|v| v.id == active_var_id)
+                        .map(|v| v.name.clone())
+                        .unwrap_or_else(|| "Baseline".to_string());
+
+                    ui.horizontal_wrapped(|ui| {
+                        ui.set_max_width(pane_w);
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
+                        icons::pill_badge(
+                            ui,
+                            AppIcon::Layers,
+                            format!("{var_cnt} Variants · Active: {active_var_name}"),
+                            theme.accent_blue,
+                        );
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Plus),
+                            "+ Capture",
+                            false,
+                            theme.accent_green,
+                            "Capture current BIM + 2D drafting state as an evaluated IFCX variant",
+                        )
+                        .clicked()
+                        {
+                            let vname = format!("Option #{var_cnt}");
+                            let vid = universal_canvas.capture_ifcx_variant(
+                                &build_view.bim_bus.project,
+                                &vname,
+                                "Captured user design option",
+                            );
+                            self.push_trace(format!("Captured IFCX variant '{vid}'"), true);
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Bolt),
+                            "+ Research Suite",
+                            false,
+                            theme.accent_blue,
+                            "Generate controlled 5-option structural research suite against Baseline",
+                        )
+                        .clicked()
+                        {
+                            let total = universal_canvas
+                                .generate_research_variant_suite(&build_view.bim_bus.project);
+                            self.push_trace(
+                                format!("Generated {total}-option IFCX Research Variant Suite"),
+                                true,
+                            );
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Document),
+                            "Variants .ifcx",
+                            false,
+                            theme.accent_green,
+                            "Export all variants + deltas inside 1 single .ifcx file",
+                        )
+                        .clicked()
+                        {
+                            actions.export_variant_set_ifcx = true;
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Document),
+                            "CSV",
+                            false,
+                            theme.accent_blue,
+                            "Export comparative Variant Set research metrics (.csv)",
+                        )
+                        .clicked()
+                        {
+                            actions.export_variant_csv = true;
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Document),
+                            "LaTeX",
+                            false,
+                            theme.accent_orange,
+                            "Export publication-ready LaTeX booktabs table (.tex)",
+                        )
+                        .clicked()
+                        {
+                            actions.export_variant_latex = true;
+                        }
+                    });
+
+                    ui.add_space(3.0);
+                    let mut switch_var_id: Option<String> = None;
+                    let mut delete_var_id: Option<String> = None;
+
+                    ScrollArea::vertical()
+                        .id_salt("ifcx_variant_set_list")
+                        .max_height(200.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_max_width(pane_w);
+                            for var in &universal_canvas.ifcx_variant_set.variants {
+                                let is_active = var.id == active_var_id;
+                                let m = &var.metrics;
+                                let verdict_col = match m.cascade_verdict.as_str() {
+                                    "Arrested" => theme.accent_green,
+                                    "PartialCollapse" => theme.accent_orange,
+                                    _ => theme.accent_red,
+                                };
+                                let card_stroke = if is_active {
+                                    Stroke::new(1.1, theme.accent_green.gamma_multiply(0.85))
+                                } else {
+                                    Stroke::new(0.8, theme.border_subtle.gamma_multiply(0.55))
+                                };
+                                let card_fill = if is_active {
+                                    theme.accent_green.gamma_multiply(0.10)
+                                } else {
+                                    theme.bg_card.gamma_multiply(0.32)
+                                };
+                                Frame::new()
+                                    .fill(card_fill)
+                                    .corner_radius(CornerRadius::same(7))
+                                    .stroke(card_stroke)
+                                    .inner_margin(Margin::same(5))
+                                    .show(ui, |ui| {
+                                        ui.set_max_width((pane_w - 14.0).max(120.0));
+                                        ui.horizontal_wrapped(|ui| {
+                                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
+                                            ui.label(
+                                                RichText::new(&var.name)
+                                                    .size(9.8)
+                                                    .strong()
+                                                    .color(if is_active {
+                                                        theme.accent_green
+                                                    } else {
+                                                        theme.text_primary
+                                                    }),
+                                            );
+                                            if Self::glass_pill_button(
+                                                ui,
+                                                theme,
+                                                Some(AppIcon::Cube3D),
+                                                if is_active { "Active" } else { "Switch 3D" },
+                                                is_active,
+                                                theme.accent_green,
+                                                &var.notes,
+                                            )
+                                            .clicked()
+                                            {
+                                                switch_var_id = Some(var.id.clone());
+                                            }
+                                            if var.id != "baseline"
+                                                && var_cnt > 1
+                                                && Self::glass_pill_button(
+                                                    ui,
+                                                    theme,
+                                                    Some(AppIcon::Close),
+                                                    "Del",
+                                                    false,
+                                                    theme.accent_red,
+                                                    "Remove variant from IFCX Variant Set",
+                                                )
+                                                .clicked()
+                                            {
+                                                delete_var_id = Some(var.id.clone());
+                                            }
+                                            icons::pill_badge(
+                                                ui,
+                                                AppIcon::CheckCircle,
+                                                format!("EG {:.2}", m.min_eigengate),
+                                                theme.accent_blue,
+                                            );
+                                            icons::pill_badge(
+                                                ui,
+                                                AppIcon::Target,
+                                                format!("DCR {:.1}%", m.max_dcr_pct),
+                                                if m.max_dcr_pct > 100.0 {
+                                                    theme.accent_red
+                                                } else {
+                                                    theme.accent_green
+                                                },
+                                            );
+                                            icons::pill_badge(
+                                                ui,
+                                                AppIcon::Bolt,
+                                                format!(
+                                                    "{} ({}w)",
+                                                    m.cascade_verdict, m.cascade_waves
+                                                ),
+                                                verdict_col,
+                                            );
+                                            icons::pill_badge(
+                                                ui,
+                                                AppIcon::Clock,
+                                                format!("T1 {:.2}s", m.fundamental_period_t1_s),
+                                                theme.text_secondary,
+                                            );
+                                            icons::pill_badge(
+                                                ui,
+                                                AppIcon::BoxPackage,
+                                                format!(
+                                                    "${:.0}k · {:.1}tCO2e · Δ{}n",
+                                                    m.estimated_cost_usd * 0.001,
+                                                    m.embodied_carbon_tco2e,
+                                                    var.delta_node_count()
+                                                ),
+                                                theme.accent_orange,
+                                            );
+                                        });
+                                    });
+                                ui.add_space(2.0);
+                            }
+                        });
+
+                    if let Some(vid) = switch_var_id {
+                        match universal_canvas.switch_ifcx_variant(&vid, &mut build_view.bim_bus) {
+                            Ok(msg) => {
+                                actions.sync_fem_and_earth = true;
+                                self.push_trace(msg, true);
+                            }
+                            Err(err) => self.push_trace(err, false),
+                        }
+                    } else if let Some(vid) = delete_var_id {
+                        universal_canvas.ifcx_variant_set.remove_variant(&vid);
+                    }
+
+                    ui.add_space(3.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.set_max_width(pane_w);
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.new_ifcx_variant_name)
+                                .desired_width((pane_w - 125.0).max(80.0))
+                                .hint_text("New variant name..."),
+                        );
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Plus),
+                            "+ Save Variant",
+                            false,
+                            theme.accent_green,
+                            "Save current model as a named variant inside this IFCX Variant Set",
+                        )
+                        .clicked()
+                        {
+                            let custom = self.new_ifcx_variant_name.trim().to_string();
+                            let vname = if custom.is_empty() {
+                                format!("Option #{var_cnt}")
+                            } else {
+                                custom
+                            };
+                            let vid = universal_canvas.capture_ifcx_variant(
+                                &build_view.bim_bus.project,
+                                &vname,
+                                "Saved from Project Browser",
+                            );
+                            self.new_ifcx_variant_name.clear();
+                            self.push_trace(format!("Saved IFCX variant '{vid}'"), true);
+                        }
+                    });
+                } else {
+                // Sub-tab 0: Interactive USD-Style IFCX Multi-Layer Stage Stack
                 if universal_canvas.ifcx_stage_stack.is_empty() {
                     universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
                 }
@@ -10067,6 +10361,7 @@ impl SpatialWorkspaceState {
                         );
                     }
                 });
+                }
             }
             _ => {
                 // Tab 3: Vault Workspace Files

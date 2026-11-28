@@ -3499,6 +3499,42 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Document,
     },
     SlashCommandSpec {
+        cmd: "/variants",
+        category: "Workspace",
+        description: "Open IFCX Variant Sets & Controlled Comparative Research Matrix",
+        icon: AppIcon::Layers,
+    },
+    SlashCommandSpec {
+        cmd: "/variant-suite",
+        category: "Analysis",
+        description: "Generate controlled 5-option structural research Variant Set inside IFCX",
+        icon: AppIcon::Bolt,
+    },
+    SlashCommandSpec {
+        cmd: "/variant-capture",
+        category: "Drafting",
+        description: "Capture current BIM state as a new evaluated IFCX design variant",
+        icon: AppIcon::Plus,
+    },
+    SlashCommandSpec {
+        cmd: "/variant-ifcx",
+        category: "Export",
+        description: "Export single-file multi-variant IFCX document (.ifcx)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/variant-csv",
+        category: "Export",
+        description: "Export comparative Variant Set engineering metrics table (.csv)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/variant-latex",
+        category: "Export",
+        description: "Export publication-ready LaTeX booktabs Variant Set table (.tex)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
         cmd: "/export-drafting-ifcx",
         category: "Export",
         description: "Export IFCX 2D drafting layers, sketch entities & VG view (.ifcx)",
@@ -3740,6 +3776,10 @@ pub struct SpatialHudActions {
     // Update v0.8.9.4 (4/10 -> v0.9.0): Interactive IFCX Multi-Layer Stage Stack Exports
     pub export_flattened_ifcx: bool,
     pub export_delta_ifcx: bool,
+    // Update v0.8.9.5 (5/10 -> v0.9.0): IFCX Variant Sets & Research Exports
+    pub export_variant_set_ifcx: bool,
+    pub export_variant_csv: bool,
+    pub export_variant_latex: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4235,5 +4275,8 @@ impl SpatialHudActions {
         self.export_vg_filtered_ifcx |= other.export_vg_filtered_ifcx;
         self.export_flattened_ifcx |= other.export_flattened_ifcx;
         self.export_delta_ifcx |= other.export_delta_ifcx;
+        self.export_variant_set_ifcx |= other.export_variant_set_ifcx;
+        self.export_variant_csv |= other.export_variant_csv;
+        self.export_variant_latex |= other.export_variant_latex;
     }
 }

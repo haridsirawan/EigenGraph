@@ -8970,3 +8970,198 @@ use crate::theme::MacTheme;
             );
         }
     }
+
+    #[test]
+    fn test_v0895_ifcx_variant_sets_research_matrix_exports_and_responsive_ui() {
+        // 1. Slash commands registration & dispatch
+        for cmd in [
+            "/variants",
+            "/variant-suite",
+            "/variant-capture",
+            "/variant-ifcx",
+            "/variant-csv",
+            "/variant-latex",
+        ] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "Missing slash command {cmd}"
+            );
+        }
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let orig_col_w = build.bim_bus.project.columns[0].width_mm;
+
+        let _ = spatial.execute_spatial_input(
+            "/variant-suite",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(spatial.project_browser_drawer_open);
+        assert_eq!(spatial.project_browser_tab, 2);
+        assert_eq!(spatial.ifcx_stack_subtab, 1);
+        assert_eq!(canvas.ifcx_variant_set.variants.len(), 5);
+
+        // 2. Verify real deterministic physics metrics & sparse delta nodes
+        for v in &canvas.ifcx_variant_set.variants {
+            assert!(v.metrics.element_count > 0);
+            assert!(v.metrics.min_eigengate > 0.0);
+            assert!(v.metrics.fundamental_period_t1_s > 0.0);
+            assert!(v.metrics.concrete_volume_m3 > 0.0);
+            assert!(!v.metrics.cascade_verdict.is_empty());
+            if v.id != "baseline" {
+                assert!(
+                    v.delta_node_count() > 0,
+                    "Variant '{}' expected non-empty sparse delta",
+                    v.id
+                );
+            }
+        }
+
+        // 3. 1-click 3D variant switching & rollback to baseline
+        let cols_var_id = canvas
+            .ifcx_variant_set
+            .variants
+            .iter()
+            .find(|v| v.name.contains("Cols +100"))
+            .expect("Cols +100mm variant")
+            .id
+            .clone();
+        let sw_msg = canvas
+            .switch_ifcx_variant(&cols_var_id, &mut build.bim_bus)
+            .expect("switch variant");
+        assert!(sw_msg.contains("Cols +100"));
+        assert!((build.bim_bus.project.columns[0].width_mm - (orig_col_w + 100.0)).abs() < 1e-6);
+
+        let _ = canvas
+            .switch_ifcx_variant("baseline", &mut build.bim_bus)
+            .expect("switch back to baseline");
+        assert!((build.bim_bus.project.columns[0].width_mm - orig_col_w).abs() < 1e-6);
+
+        // 4. Single-file multi-variant .ifcx round-trip + CSV & LaTeX research exports
+        let act_ifcx = spatial.execute_spatial_input(
+            "/variant-ifcx",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_ifcx.export_variant_set_ifcx);
+        let act_csv = spatial.execute_spatial_input(
+            "/variant-csv",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_csv.export_variant_csv);
+        let act_tex = spatial.execute_spatial_input(
+            "/variant-latex",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_tex.export_variant_latex);
+
+        let variant_ifcx = canvas.export_variant_set_ifcx(&build.bim_bus.project);
+        assert!(variant_ifcx.contains(crate::core::ifcx::ns::EG_VARIANT_SET));
+        let parsed = crate::core::ifcx::IfcxDocument::parse(&variant_ifcx).expect("variant IFCX");
+        let extracted = parsed.extract_variant_set().expect("extracted variant set");
+        assert_eq!(extracted.variants.len(), 5);
+
+        let csv = canvas.export_variant_set_csv(&build.bim_bus.project);
+        assert!(csv.starts_with("variant_id,name,elements,min_eigengate"));
+        assert_eq!(csv.lines().count(), 6);
+
+        let tex = canvas.export_variant_set_latex(&build.bim_bus.project);
+        assert!(tex.contains("\\begin{table}"));
+        assert!(tex.contains("\\toprule"));
+        assert!(tex.contains("\\bottomrule"));
+
+        // 5. .eigen.json archive persistence
+        let ws = crate::views::universal_canvas::WorkspaceCanvasSettings {
+            theme_mode: crate::theme::ThemeMode::ProDark,
+            canvas_height_ratio: 0.82,
+            freeze_by_default: true,
+            show_grid: true,
+            snap_to_grid: true,
+            grid_spacing_mm: 500.0,
+            show_bim_base_layer: true,
+            show_domain_overlay: true,
+            sync_all_layers: true,
+            show_floating_inspector: false,
+            show_ai_copilot: false,
+            unit_system: "SI".to_string(),
+            design_standard: "SNI".to_string(),
+            solver_threads: 4,
+            enable_svd_guard: true,
+            enable_anti_leakage: true,
+        };
+        let archive = canvas.build_unified_archive(&build.bim_bus.project, &members, &[], ws);
+        let archive_json = archive.to_pretty_json().expect("archive json");
+        let mut restored_canvas = UniversalCanvasState::default();
+        let mut restored_bim = BimProject::empty();
+        let mut restored_m = Vec::new();
+        let mut restored_v = Vec::new();
+        restored_canvas
+            .apply_unified_archive(
+                &archive_json,
+                &mut restored_bim,
+                &mut restored_m,
+                &mut restored_v,
+            )
+            .expect("restore archive");
+        assert_eq!(restored_canvas.ifcx_variant_set.variants.len(), 5);
+
+        // 6. Responsive check for Project Browser Tab 2 -> Variant Sets across Desktop, Tablet, Mobile
+        let theme = theme_helper_for_test();
+        for (win_w, win_h) in [(1440.0_f32, 900.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            spatial.ifcx_stack_subtab = 1;
+            spatial.open_project_browser_drawer(2);
+            let ctx = egui::Context::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(spatial.hud_rects.len(), 1);
+            assert!(
+                spatial.hud_rects[0].right() <= win_w + 1.0,
+                "Variant Sets overflowed @ {win_w}x{win_h}: {:?}",
+                spatial.hud_rects[0]
+            );
+        }
+    }

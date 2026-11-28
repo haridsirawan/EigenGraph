@@ -275,6 +275,8 @@ pub struct UniversalCanvasState {
     pub visibility_graphics: VisibilityGraphicsState,
     // Update v0.8.9.4 (4/10 -> v0.9.0): Interactive USD-Style IFCX Multi-Layer Stage Stack
     pub ifcx_stage_stack: crate::core::ifcx::IfcxStageStack,
+    // Update v0.8.9.5 (5/10 -> v0.9.0): IFCX Variant Sets & Comparative Research Matrix
+    pub ifcx_variant_set: crate::core::ifcx::IfcxVariantSet,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -486,6 +488,7 @@ impl Default for UniversalCanvasState {
             last_promotion_summary: None,
             visibility_graphics: VisibilityGraphicsState::default(),
             ifcx_stage_stack: crate::core::ifcx::IfcxStageStack::default(),
+            ifcx_variant_set: crate::core::ifcx::IfcxVariantSet::default(),
         }
     }
 }
@@ -2753,6 +2756,7 @@ impl UniversalCanvasState {
             intersection_config: self.intersection_config.clone(),
             visibility_graphics: self.visibility_graphics.clone(),
             ifcx_stage_stack: self.ifcx_stage_stack.clone(),
+            ifcx_variant_set: self.ifcx_variant_set.clone(),
             sha256_seal: String::new(),
         }
     }
@@ -2923,6 +2927,7 @@ impl UniversalCanvasState {
         self.last_promotion_summary = None;
         self.visibility_graphics = archive.visibility_graphics;
         self.ifcx_stage_stack = archive.ifcx_stage_stack;
+        self.ifcx_variant_set = archive.ifcx_variant_set;
         if self.collab_state.config.risk_heatmap_visible {
             let _ = self.refresh_district_risk_field(bim_project, members);
         } else {
@@ -3505,6 +3510,174 @@ impl UniversalCanvasState {
             Some(doc) => serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".to_string()),
             None => "{}".to_string(),
         }
+    }
+
+    /// Seeds the baseline variant inside [`Self::ifcx_variant_set`] when empty.
+    pub fn ensure_ifcx_variant_baseline(&mut self, bim_project: &BimProject) {
+        if self.ifcx_variant_set.is_empty() {
+            let geo = (self.ground_origin_lat_lon.0, self.ground_origin_lat_lon.1, 0.0);
+            let base_doc = crate::core::ifcx::IfcxDocument::from_bim_project(
+                bim_project,
+                Some(geo),
+                0.0,
+                None,
+                None,
+                None,
+            );
+            let metrics = crate::core::ifcx::evaluate_bim_variant_metrics(bim_project);
+            self.ifcx_variant_set.ensure_baseline(base_doc, metrics);
+        }
+    }
+
+    /// Captures and evaluates the live BIM + 2D drafting state as a variant inside [`Self::ifcx_variant_set`].
+    pub fn capture_ifcx_variant(
+        &mut self,
+        bim_project: &BimProject,
+        name: &str,
+        notes: &str,
+    ) -> String {
+        self.ensure_ifcx_variant_baseline(bim_project);
+        let geo = (self.ground_origin_lat_lon.0, self.ground_origin_lat_lon.1, 0.0);
+        let base_doc = crate::core::ifcx::IfcxDocument::from_bim_project(
+            bim_project,
+            Some(geo),
+            0.0,
+            None,
+            None,
+            None,
+        );
+        let full_doc = if !self.entities.is_empty() {
+            let drafting_ov = self.build_ifcx_drafting_overlay(false);
+            crate::core::ifcx::IfcxStage::compose_with_drafting_sketch_overlay(
+                &base_doc,
+                &drafting_ov,
+            )
+        } else {
+            base_doc
+        };
+        let metrics = crate::core::ifcx::evaluate_bim_variant_metrics(bim_project);
+        self.ifcx_variant_set
+            .add_or_update_variant(name, notes, &full_doc, metrics)
+    }
+
+    /// Generates a controlled 5-option structural research Variant Set (`Baseline` + 4 TradeStudy archetypes)
+    /// evaluated against the exact same baseline BIM model, returning total variant count.
+    pub fn generate_research_variant_suite(&mut self, base_bim: &BimProject) -> usize {
+        self.ensure_ifcx_variant_baseline(base_bim);
+        let baseline_bim = self
+            .ifcx_variant_set
+            .base_document
+            .as_ref()
+            .and_then(|d| {
+                let raw = serde_json::to_string(d).ok()?;
+                crate::core::ifcx::IfcxDocument::parse_to_bim_project_with_geo(
+                    &raw,
+                    "baseline.ifcx",
+                    "baseline.ifcx",
+                )
+                .ok()
+                .map(|(p, _, _, _, _)| p)
+            })
+            .unwrap_or_else(|| base_bim.clone());
+
+        let geo = (self.ground_origin_lat_lon.0, self.ground_origin_lat_lon.1, 0.0);
+        let archetypes = [
+            crate::core::trade_study::TradeScenarioArchetype::DuctileColumnsPlus100,
+            crate::core::trade_study::TradeScenarioArchetype::LateralBracedCore,
+            crate::core::trade_study::TradeScenarioArchetype::HighStrengthConcrete,
+            crate::core::trade_study::TradeScenarioArchetype::LowCarbonHybrid,
+        ];
+        for archetype in archetypes {
+            let mut cloned = baseline_bim.clone();
+            let _ = crate::core::trade_study::apply_trade_study_scenario_to_bim(
+                &mut cloned,
+                archetype,
+            );
+            let doc = crate::core::ifcx::IfcxDocument::from_bim_project(
+                &cloned,
+                Some(geo),
+                0.0,
+                None,
+                None,
+                None,
+            );
+            let metrics = crate::core::ifcx::evaluate_bim_variant_metrics(&cloned);
+            self.ifcx_variant_set.add_or_update_variant(
+                archetype.short_label(),
+                archetype.description(),
+                &doc,
+                metrics,
+            );
+        }
+        self.ifcx_variant_set.active_variant_id = "baseline".to_string();
+        self.ifcx_variant_set.variants.len()
+    }
+
+    /// Switches the active 3D BIM model to `variant_id` transactionally (recording Undo).
+    pub fn switch_ifcx_variant(
+        &mut self,
+        variant_id: &str,
+        bim_bus: &mut crate::core::BimCommandBus,
+    ) -> Result<String, String> {
+        let composed = self
+            .ifcx_variant_set
+            .compose_variant_document(variant_id)
+            .ok_or_else(|| format!("Variant '{variant_id}' not found in IFCX Variant Set."))?;
+        let raw = serde_json::to_string(&composed)
+            .map_err(|e| format!("Failed to serialize IFCX variant '{variant_id}': {e}"))?;
+        let (proj, _, _, _, _) = crate::core::ifcx::IfcxDocument::parse_to_bim_project_with_geo(
+            &raw,
+            "variant.ifcx",
+            "variant.ifcx",
+        )?;
+
+        bim_bus.undo_stack.push(bim_bus.project.clone());
+        if bim_bus.undo_stack.len() > 64 {
+            bim_bus.undo_stack.remove(0);
+        }
+        bim_bus.redo_stack.clear();
+        bim_bus.project = proj;
+        bim_bus.revision = bim_bus.revision.saturating_add(1);
+
+        if let Some(drafting_ov) = composed.extract_drafting_sketch_overlay() {
+            self.apply_ifcx_drafting_overlay(&drafting_ov);
+        }
+        self.ifcx_variant_set.active_variant_id = variant_id.to_string();
+
+        if let Some(v) = self
+            .ifcx_variant_set
+            .variants
+            .iter()
+            .find(|v| v.id == variant_id)
+        {
+            Ok(format!(
+                "Switched 3D Variant -> '{}' (EG {:.2}, Max DCR {:.1}%, {})",
+                v.name,
+                v.metrics.min_eigengate,
+                v.metrics.max_dcr_pct,
+                v.metrics.cascade_verdict
+            ))
+        } else {
+            Ok(format!("Switched 3D Variant -> '{variant_id}'"))
+        }
+    }
+
+    pub fn export_variant_set_ifcx(&mut self, bim_project: &BimProject) -> String {
+        self.ensure_ifcx_variant_baseline(bim_project);
+        let doc = self
+            .ifcx_variant_set
+            .compose_into_ifcx_document("eigengraph_variant_set");
+        serde_json::to_string_pretty(&doc).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    pub fn export_variant_set_csv(&mut self, bim_project: &BimProject) -> String {
+        self.ensure_ifcx_variant_baseline(bim_project);
+        self.ifcx_variant_set.to_comparison_csv()
+    }
+
+    pub fn export_variant_set_latex(&mut self, bim_project: &BimProject) -> String {
+        self.ensure_ifcx_variant_baseline(bim_project);
+        self.ifcx_variant_set.to_comparison_latex()
     }
 
     /// Renders the unified canvas-first drawing workspace for the active sidebar module.

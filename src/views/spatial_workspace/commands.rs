@@ -4856,6 +4856,49 @@ impl SpatialWorkspaceState {
                     actions.export_delta_ifcx = true;
                     self.push_trace("Exported active IFCX stage layer / delta (.ifcx)", true);
                 }
+                "/variants" | "/variant-sets" => {
+                    universal_canvas.ensure_ifcx_variant_baseline(&build_view.bim_bus.project);
+                    self.ifcx_stack_subtab = 1;
+                    self.open_project_browser_drawer(2);
+                    self.push_trace("Opened IFCX Variant Sets & Research Matrix", true);
+                }
+                "/variant-suite" => {
+                    let n = universal_canvas
+                        .generate_research_variant_suite(&build_view.bim_bus.project);
+                    self.ifcx_stack_subtab = 1;
+                    self.open_project_browser_drawer(2);
+                    self.push_trace(
+                        format!("Generated {n}-option IFCX Research Variant Suite"),
+                        true,
+                    );
+                }
+                "/variant-capture" => {
+                    let vname = if arg.trim().is_empty() {
+                        "Custom Option"
+                    } else {
+                        arg.trim()
+                    };
+                    let vid = universal_canvas.capture_ifcx_variant(
+                        &build_view.bim_bus.project,
+                        vname,
+                        "Captured from active BIM state",
+                    );
+                    self.ifcx_stack_subtab = 1;
+                    self.open_project_browser_drawer(2);
+                    self.push_trace(format!("Captured IFCX variant '{vid}'"), true);
+                }
+                "/variant-ifcx" => {
+                    actions.export_variant_set_ifcx = true;
+                    self.push_trace("Exported multi-variant IFCX document (.ifcx)", true);
+                }
+                "/variant-csv" => {
+                    actions.export_variant_csv = true;
+                    self.push_trace("Exported IFCX Variant Set research CSV (.csv)", true);
+                }
+                "/variant-latex" => {
+                    actions.export_variant_latex = true;
+                    self.push_trace("Exported IFCX Variant Set LaTeX table (.tex)", true);
+                }
                 "/bylayer" => {
                     universal_canvas.visibility_graphics.color_by_layer =
                         !universal_canvas.visibility_graphics.color_by_layer;

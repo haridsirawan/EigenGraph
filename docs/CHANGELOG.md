@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.0 (4/10)]
+## [Unreleased — Next: v0.9.0 (5/10)]
+
+### Update 5/10 (`v0.8.9.5` -> `v0.9.0`) — IFCX Variant Sets (`eigengraph::ifcx::variant_set`), 1-Click 3D Design Switching & Research Benchmark Matrix (`.ifcx` / `.csv` / `.tex`)
+- **IFCX Variant Sets Core Engine (`src/core/{ifcx.rs, mod.rs}`)**:
+  - Registered `ns::EG_VARIANT_SET` (`"eigengraph::ifcx::variant_set"`), [`IfcxVariantMetrics`](src/core/ifcx.rs), [`IfcxVariantOption`](src/core/ifcx.rs), [`IfcxVariantSet`](src/core/ifcx.rs), [`evaluate_bim_variant_metrics`](src/core/ifcx.rs) (evaluating EigenGate redundancy, LRFD DCR%, EigenFlow cascade verdict, SNI 1726 modal $T_1$, concrete/steel quantities, USD cost, and embodied $\text{tCO}_2\text{e}$), single-file multi-variant `.ifcx` composition & extraction (`compose_into_ifcx_document`, `extract_variant_set`), and publication-ready `to_comparison_csv` & `to_comparison_latex` (`booktabs`) exporters.
+- **Universal Canvas Variant Suite & Persistence (`src/views/universal_canvas/{types.rs, mod.rs}`, `src/app.rs`)**:
+  - Added `ifcx_variant_set` to [`UniversalCanvasState`](src/views/universal_canvas/mod.rs) and [`UnifiedWorkspaceArchive`](src/views/universal_canvas/types.rs), with `ensure_ifcx_variant_baseline`, `capture_ifcx_variant`, `generate_research_variant_suite` (controlled 5-option structural research suite), transactional `switch_ifcx_variant`, and `.ifcx` / `.csv` / `.tex` export + auto-import hydration in `src/app.rs`.
+- **`Variant Sets` Sub-Tab & Research Slash Commands (`src/views/spatial_workspace/{mod.rs, types.rs, commands.rs, drawers.rs}`)**:
+  - Added the `Layer Stack | Variant Sets` switcher inside `Project Browser -> IFCX Stack` with `+ Capture`, `+ Research Suite`, `Variants .ifcx`, `CSV`, `LaTeX`, `Switch 3D`, and color-coded structural/cascade/carbon badges, plus `/variants`, `/variant-suite`, `/variant-capture`, `/variant-ifcx`, `/variant-csv`, and `/variant-latex` slash commands.
+- **Verification**: Added [`test_v0895_ifcx_variant_sets_research_matrix_exports_and_responsive_ui`](src/views/spatial_workspace/tests.rs) verifying controlled physics evaluation, 1-click 3D variant switching & rollback, single-file multi-variant `.ifcx` round-trip, CSV/LaTeX exports, `.eigen.json` persistence, and zero horizontal overflow across Desktop, Tablet, and Mobile.
 
 ### Update 4/10 (`v0.8.9.4` -> `v0.9.0`) — Interactive IFCX Multi-Layer Stage Stack (USD-Style Composition, Sparse Delta Capture, Mute/Solo/Reorder & Flatten/Delta Export)
 - **IFCX Multi-Layer Stage Stack Core (`src/core/{ifcx.rs, mod.rs}`)**:

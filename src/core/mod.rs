@@ -413,8 +413,9 @@ pub use gis::city_promotion::{
     NS_EG_CITY_INTERSECTIONS,
 };
 pub use ifcx::{
-    IfcxDraftingEntity2D, IfcxDraftingLayer, IfcxDraftingShape2D, IfcxDraftingSketchOverlay,
-    IfcxStageLayerEntry, IfcxStageLayerKind, IfcxStageStack,
+    evaluate_bim_variant_metrics, IfcxDraftingEntity2D, IfcxDraftingLayer, IfcxDraftingShape2D,
+    IfcxDraftingSketchOverlay, IfcxStageLayerEntry, IfcxStageLayerKind, IfcxStageStack,
+    IfcxVariantMetrics, IfcxVariantOption, IfcxVariantSet,
 };
 
 

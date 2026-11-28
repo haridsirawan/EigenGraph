@@ -849,6 +849,8 @@ pub struct UnifiedWorkspaceArchive {
     pub visibility_graphics: VisibilityGraphicsState,
     #[serde(default)]
     pub ifcx_stage_stack: crate::core::ifcx::IfcxStageStack,
+    #[serde(default)]
+    pub ifcx_variant_set: crate::core::ifcx::IfcxVariantSet,
     pub sha256_seal: String,
 }
 

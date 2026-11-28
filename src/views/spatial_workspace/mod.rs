@@ -214,6 +214,9 @@ pub struct SpatialWorkspaceState {
     pub properties_drawer_open: bool,
     pub new_cad_layer_name: String,
     pub new_ifcx_layer_name: String,
+    // Update v0.8.9.5 (5/10 -> v0.9.0): IFCX Variant Sets Sub-Tab & Capture Name
+    pub ifcx_stack_subtab: usize,
+    pub new_ifcx_variant_name: String,
 }
 
 impl Default for SpatialWorkspaceState {
@@ -371,6 +374,8 @@ impl Default for SpatialWorkspaceState {
             properties_drawer_open: false,
             new_cad_layer_name: String::new(),
             new_ifcx_layer_name: String::new(),
+            ifcx_stack_subtab: 0,
+            new_ifcx_variant_name: String::new(),
         }
     }
 }
