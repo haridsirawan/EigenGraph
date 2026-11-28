@@ -4256,23 +4256,21 @@ impl EigenGraphApp {
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
         }
-        if hud_actions.export_cad_dxf {
-            let dxf = self.universal_canvas.export_cad_dxf(
-                &self.build_view.bim_bus.project,
-                "S-100",
-                &self.build_view.bim_bus.project.project_name,
-            );
+        if hud_actions.export_drafting_ifcx {
+            let ifcx_json = self
+                .universal_canvas
+                .export_drafting_ifcx(&self.build_view.bim_bus.project);
             let raw_name =
                 Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
-            let fname = format!("{raw_name}_layers_plan.dxf");
+            let fname = format!("{raw_name}_drafting_layers.ifcx");
             match crate::core::web_bridge::save_text_file(
                 &fname,
-                &dxf,
-                "application/dxf;charset=utf-8",
+                &ifcx_json,
+                "application/json;charset=utf-8",
             ) {
                 Ok(dest) => {
                     self.spatial_workspace
-                        .push_trace(format!("Exported AutoCAD .dxf -> {dest}"), true);
+                        .push_trace(format!("Exported IFCX 2D drafting layers -> {dest}"), true);
                 }
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
@@ -5282,6 +5280,10 @@ impl EigenGraphApp {
                     let restored_city = crate::core::gis::IfcxCityScene::from_ifcx_document(&doc);
                     if !restored_city.is_empty() {
                         self.universal_canvas.city_scene = restored_city;
+                    }
+                    if let Some(drafting_ov) = doc.extract_drafting_sketch_overlay() {
+                        self.universal_canvas
+                            .apply_ifcx_drafting_overlay(&drafting_ov);
                     }
                 }
                 self.universal_canvas.active_world_project_rel_path = Some(rel_path.to_string());

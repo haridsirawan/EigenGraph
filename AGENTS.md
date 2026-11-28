@@ -44,6 +44,14 @@ Keep the 15 engineering workflow modules accessible in navigation (sidebar/drawe
 
 ---
 
+## 🧱 100% IFCX-FIRST DATA FORMAT POLICY
+
+- **Native IFCX (buildingSMART IFC 5 JSON ECS) Only**:
+  - EigenGraph focuses exclusively on native **IFCX (`.ifcx`)** for structural/BIM modeling, 2D/3D drafting layers, engineering overlays, multi-layer composition, and collaboration (alongside pure-vector `.svg` archival dossiers and `.eigen.json` workspace archives).
+  - Do **NOT** introduce or re-add DXF (`.dxf`), legacy ISO-10303-21 STEP IFC (`IFC2x3`/`IFC4`/`IFC4.3`), or other third-party CAD export/import flows into active Spatial Workspace UI, slash commands, or Gemini Function Calling tools unless explicitly requested by the user.
+
+---
+
 ## ⚡ Continuous Deployment, Release Cadence & Local Cleanup Protocol
 - **10-Update Patch Release & Push Rule**:
   - Patch versions advance by `+0.0.1` once every **10 completed updates** (starting after `v0.8.4`, so Updates `1/10` through `10/10` accumulate toward `v0.8.5`, then the next 10 toward `v0.8.6`, and so on):

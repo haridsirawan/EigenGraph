@@ -3067,234 +3067,225 @@ impl UniversalCanvasState {
         svg
     }
 
-    /// Exports an AutoCAD-compatible `AC1015` DXF combining visible Revit/BIM categories
-    /// (`S-GRID`, `S-WALL`, `S-COLS`, `S-BEAMS`, `S-SLAB`, `S-FND`) and all visible 2D CAD drafting layers.
-    pub fn export_cad_dxf(
+    /// Builds an IFCX-native 2D drafting layer & entity overlay from `VisibilityGraphicsState`
+    /// and `entities`. When `visible_only` is true, entities on hidden CAD layers are omitted.
+    pub fn build_ifcx_drafting_overlay(
         &self,
-        bim_project: &BimProject,
-        sheet_number: &str,
-        sheet_title: &str,
-    ) -> String {
-        fn push_pair(buf: &mut String, code: i32, val: &str) {
-            buf.push_str(&format!("{code}\n{val}\n"));
-        }
-        fn push_line(
-            buf: &mut String,
-            layer: &str,
-            aci: Option<i32>,
-            x1: f64,
-            y1: f64,
-            x2: f64,
-            y2: f64,
-        ) {
-            buf.push_str(&format!("0\nLINE\n8\n{layer}\n"));
-            if let Some(code) = aci {
-                buf.push_str(&format!("62\n{code}\n"));
-            }
-            buf.push_str(&format!(
-                "10\n{x1:.2}\n20\n{y1:.2}\n30\n0.0\n11\n{x2:.2}\n21\n{y2:.2}\n31\n0.0\n"
-            ));
-        }
-        fn push_poly(
-            buf: &mut String,
-            layer: &str,
-            aci: Option<i32>,
-            pts: &[[f64; 2]],
-            closed: bool,
-        ) {
-            if pts.len() < 2 {
-                return;
-            }
-            let flag = if closed { 1 } else { 0 };
-            buf.push_str(&format!("0\nLWPOLYLINE\n8\n{layer}\n"));
-            if let Some(code) = aci {
-                buf.push_str(&format!("62\n{code}\n"));
-            }
-            buf.push_str(&format!("90\n{}\n70\n{flag}\n", pts.len()));
-            for p in pts {
-                buf.push_str(&format!("10\n{:.2}\n20\n{:.2}\n", p[0], p[1]));
-            }
-        }
-        fn rgb_to_aci(rgb: [u8; 3]) -> i32 {
-            let [r, g, b] = rgb;
-            if r >= 200 && g < 120 && b < 120 {
-                1
-            } else if r >= 200 && g >= 180 && b < 120 {
-                2
-            } else if g >= 170 && r < 140 {
-                3
-            } else if b >= 200 && g >= 150 && r < 120 {
-                4
-            } else if b >= 180 && r < 120 {
-                5
-            } else if r >= 160 && b >= 160 {
-                6
+        visible_only: bool,
+    ) -> crate::core::ifcx::IfcxDraftingSketchOverlay {
+        let layers = self
+            .visibility_graphics
+            .cad_layers
+            .iter()
+            .map(|l| crate::core::ifcx::IfcxDraftingLayer {
+                id: l.id.clone(),
+                name: l.name.clone(),
+                visible: l.visible,
+                locked: l.locked,
+                color_rgb: l.color_rgb,
+            })
+            .collect();
+
+        let entities = self
+            .entities
+            .iter()
+            .filter(|e| !visible_only || self.visibility_graphics.is_cad_layer_visible(&e.layer_id))
+            .map(|e| {
+                let layer_id = if e.layer_id.trim().is_empty() {
+                    "0-Sketch".to_string()
+                } else {
+                    e.layer_id.trim().to_string()
+                };
+                let geometry = match &e.kind {
+                    CanvasShapeKind::Freehand { points_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Freehand {
+                            points_mm: points_mm.clone(),
+                        }
+                    }
+                    CanvasShapeKind::Line { start_mm, end_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Line {
+                            start_mm: *start_mm,
+                            end_mm: *end_mm,
+                        }
+                    }
+                    CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Rectangle {
+                            min_mm: *min_mm,
+                            max_mm: *max_mm,
+                        }
+                    }
+                    CanvasShapeKind::Circle {
+                        center_mm,
+                        radius_mm,
+                    } => crate::core::ifcx::IfcxDraftingShape2D::Circle {
+                        center_mm: *center_mm,
+                        radius_mm: *radius_mm,
+                    },
+                    CanvasShapeKind::Dimension { start_mm, end_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Dimension {
+                            start_mm: *start_mm,
+                            end_mm: *end_mm,
+                        }
+                    }
+                    CanvasShapeKind::Callout { pos_mm, text } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Callout {
+                            pos_mm: *pos_mm,
+                            text: text.clone(),
+                        }
+                    }
+                };
+                crate::core::ifcx::IfcxDraftingEntity2D {
+                    id: e.id,
+                    layer_id,
+                    pillar_badge: e.pillar_badge.clone(),
+                    pillar_name: e.pillar_name.clone(),
+                    color_rgb: e.color_rgb,
+                    stroke_width: e.stroke_width,
+                    geometry,
+                }
+            })
+            .collect();
+
+        crate::core::ifcx::IfcxDraftingSketchOverlay {
+            active_layer_id: if self.visibility_graphics.active_cad_layer_id.trim().is_empty() {
+                "0-Sketch".to_string()
             } else {
-                7
-            }
+                self.visibility_graphics.active_cad_layer_id.clone()
+            },
+            color_by_layer: self.visibility_graphics.color_by_layer,
+            layers,
+            entities,
         }
-
-        let mut dxf = String::with_capacity(10_240);
-        push_pair(&mut dxf, 0, "SECTION");
-        push_pair(&mut dxf, 2, "HEADER");
-        push_pair(&mut dxf, 9, "$ACADVER");
-        push_pair(&mut dxf, 1, "AC1015");
-        push_pair(&mut dxf, 9, "$INSUNITS");
-        push_pair(&mut dxf, 70, "4");
-        push_pair(&mut dxf, 0, "ENDSEC");
-
-        let bim_layers: [(&str, i32); 7] = [
-            ("S-GRID", 8),
-            ("S-WALL", 7),
-            ("S-COLS", 5),
-            ("S-BEAMS", 3),
-            ("S-SLAB", 9),
-            ("S-FND", 6),
-            ("S-ANNO-DIMS", 2),
-        ];
-        let mut declared = std::collections::BTreeSet::new();
-        let mut table_layers: Vec<(String, i32, i32)> = Vec::new();
-        for (name, aci) in bim_layers {
-            declared.insert(name.to_string());
-            table_layers.push((name.to_string(), aci, 0));
-        }
-        for cad_layer in &self.visibility_graphics.cad_layers {
-            let aci = rgb_to_aci(cad_layer.color_rgb);
-            let flags = i32::from(!cad_layer.visible) | (i32::from(cad_layer.locked) * 4);
-            if let Some(entry) = table_layers.iter_mut().find(|(n, _, _)| n == &cad_layer.id) {
-                entry.1 = aci;
-                entry.2 = flags;
-            } else {
-                declared.insert(cad_layer.id.clone());
-                table_layers.push((cad_layer.id.clone(), aci, flags));
-            }
-        }
-
-        push_pair(&mut dxf, 0, "SECTION");
-        push_pair(&mut dxf, 2, "TABLES");
-        push_pair(&mut dxf, 0, "TABLE");
-        push_pair(&mut dxf, 2, "LAYER");
-        dxf.push_str(&format!("70\n{}\n", table_layers.len()));
-        for (name, aci, flags) in &table_layers {
-            push_pair(&mut dxf, 0, "LAYER");
-            push_pair(&mut dxf, 2, name);
-            dxf.push_str(&format!("70\n{flags}\n62\n{aci}\n6\nCONTINUOUS\n"));
-        }
-        push_pair(&mut dxf, 0, "ENDTAB");
-        push_pair(&mut dxf, 0, "ENDSEC");
-
-        push_pair(&mut dxf, 0, "SECTION");
-        push_pair(&mut dxf, 2, "ENTITIES");
-
-        let vg = &self.visibility_graphics.bim;
-        if vg.show_grid_and_axes {
-            for g in &bim_project.grids {
-                push_line(&mut dxf, "S-GRID", None, g.start.0, g.start.1, g.end.0, g.end.1);
-            }
-        }
-        if vg.show_walls {
-            for w in &bim_project.walls {
-                let pts: Vec<[f64; 2]> = w.footprint_ring().into_iter().map(|p| [p.0, p.1]).collect();
-                push_poly(&mut dxf, "S-WALL", None, &pts, true);
-            }
-        }
-        if vg.show_columns {
-            for c in &bim_project.columns {
-                let pts: Vec<[f64; 2]> = c.footprint_ring().into_iter().map(|p| [p.0, p.1]).collect();
-                push_poly(&mut dxf, "S-COLS", None, &pts, true);
-            }
-        }
-        if vg.show_footings {
-            for f in &bim_project.footings {
-                let pts: Vec<[f64; 2]> = f.footprint_ring().into_iter().map(|p| [p.0, p.1]).collect();
-                push_poly(&mut dxf, "S-FND", None, &pts, true);
-            }
-        }
-        if vg.show_beams {
-            for r in &bim_project.runs {
-                push_line(&mut dxf, "S-BEAMS", None, r.start.0, r.start.1, r.end.0, r.end.1);
-            }
-        }
-        if vg.show_slabs {
-            for s in &bim_project.slabs {
-                let pts: Vec<[f64; 2]> = s.boundary.iter().map(|p| [p.0, p.1]).collect();
-                push_poly(&mut dxf, "S-SLAB", None, &pts, true);
-            }
-        }
-
-        for ent in &self.entities {
-            if !self.visibility_graphics.is_cad_layer_visible(&ent.layer_id) {
-                continue;
-            }
-            let layer = if ent.layer_id.trim().is_empty() {
-                "0-Sketch"
-            } else {
-                ent.layer_id.trim()
-            };
-            // AutoCAD DXF ACI 256 = BYLAYER; otherwise emit explicit entity ACI color.
-            let ent_aci = if self.visibility_graphics.color_by_layer {
-                256
-            } else {
-                rgb_to_aci(ent.color_rgb)
-            };
-            match &ent.kind {
-                CanvasShapeKind::Line { start_mm, end_mm }
-                | CanvasShapeKind::Dimension { start_mm, end_mm } => {
-                    push_line(
-                        &mut dxf,
-                        layer,
-                        Some(ent_aci),
-                        start_mm[0],
-                        start_mm[1],
-                        end_mm[0],
-                        end_mm[1],
-                    );
-                }
-                CanvasShapeKind::Rectangle { min_mm, max_mm } => {
-                    let ring = [
-                        [min_mm[0], min_mm[1]],
-                        [max_mm[0], min_mm[1]],
-                        [max_mm[0], max_mm[1]],
-                        [min_mm[0], max_mm[1]],
-                    ];
-                    push_poly(&mut dxf, layer, Some(ent_aci), &ring, true);
-                }
-                CanvasShapeKind::Circle {
-                    center_mm,
-                    radius_mm,
-                } => {
-                    dxf.push_str(&format!(
-                        "0\nCIRCLE\n8\n{layer}\n62\n{ent_aci}\n10\n{:.2}\n20\n{:.2}\n30\n0.0\n40\n{:.2}\n",
-                        center_mm[0], center_mm[1], radius_mm
-                    ));
-                }
-                CanvasShapeKind::Freehand { points_mm } => {
-                    push_poly(&mut dxf, layer, Some(ent_aci), points_mm, false);
-                }
-                CanvasShapeKind::Callout { pos_mm, text } => {
-                    dxf.push_str(&format!(
-                        "0\nTEXT\n8\n{layer}\n62\n{ent_aci}\n10\n{:.2}\n20\n{:.2}\n30\n0.0\n40\n260.0\n1\n{}\n",
-                        pos_mm[0],
-                        pos_mm[1],
-                        text.replace('\n', " "),
-                    ));
-                }
-            }
-        }
-
-        dxf.push_str(&format!(
-            "0\nTEXT\n8\nS-ANNO-DIMS\n10\n0.0\n20\n-1800.0\n30\n0.0\n40\n420.0\n1\n{} | {} - {}\n",
-            bim_project.project_name.replace('\n', " "),
-            sheet_number,
-            sheet_title.replace('\n', " "),
-        ));
-        push_pair(&mut dxf, 0, "ENDSEC");
-        push_pair(&mut dxf, 0, "EOF");
-        dxf
     }
 
-    /// Exports an IFCX (IFC 5) JSON document containing only visible BIM categories per `VisibilityGraphicsState`,
-    /// composed with a non-destructive `eigengraph::view::visibility_graphics` metadata overlay.
+    /// Restores 2D CAD drafting layers, `ByLayer` state, and sketch entities from an
+    /// `eigengraph::drafting::sketch_2d` IFCX overlay, returning `(layer_count, entity_count)`.
+    pub fn apply_ifcx_drafting_overlay(
+        &mut self,
+        overlay: &crate::core::ifcx::IfcxDraftingSketchOverlay,
+    ) -> (usize, usize) {
+        if !self.entities.is_empty() {
+            self.undo_stack.push(self.entities.clone());
+            if self.undo_stack.len() > 64 {
+                self.undo_stack.remove(0);
+            }
+            self.redo_stack.clear();
+        }
+
+        if !overlay.layers.is_empty() {
+            let mut restored: Vec<CadDraftingLayer> = overlay
+                .layers
+                .iter()
+                .map(|l| CadDraftingLayer {
+                    id: l.id.clone(),
+                    name: l.name.clone(),
+                    visible: l.visible,
+                    locked: l.locked,
+                    color_rgb: l.color_rgb,
+                })
+                .collect();
+            if !restored
+                .iter()
+                .any(|l| l.id.eq_ignore_ascii_case("0-Sketch"))
+            {
+                restored.insert(
+                    0,
+                    CadDraftingLayer {
+                        id: "0-Sketch".to_string(),
+                        name: "0-Sketch".to_string(),
+                        visible: true,
+                        locked: false,
+                        color_rgb: [56, 189, 248],
+                    },
+                );
+            }
+            self.visibility_graphics.cad_layers = restored;
+        }
+
+        self.visibility_graphics.color_by_layer = overlay.color_by_layer;
+        if let Some(matched) = self
+            .visibility_graphics
+            .cad_layers
+            .iter()
+            .find(|l| l.id.eq_ignore_ascii_case(&overlay.active_layer_id))
+            .map(|l| l.id.clone())
+        {
+            self.visibility_graphics.active_cad_layer_id = matched;
+        } else {
+            self.visibility_graphics.active_cad_layer_id = "0-Sketch".to_string();
+        }
+
+        let mut max_id = 0usize;
+        self.entities = overlay
+            .entities
+            .iter()
+            .map(|e| {
+                max_id = max_id.max(e.id);
+                let kind = match &e.geometry {
+                    crate::core::ifcx::IfcxDraftingShape2D::Freehand { points_mm } => {
+                        CanvasShapeKind::Freehand {
+                            points_mm: points_mm.clone(),
+                        }
+                    }
+                    crate::core::ifcx::IfcxDraftingShape2D::Line { start_mm, end_mm } => {
+                        CanvasShapeKind::Line {
+                            start_mm: *start_mm,
+                            end_mm: *end_mm,
+                        }
+                    }
+                    crate::core::ifcx::IfcxDraftingShape2D::Rectangle { min_mm, max_mm } => {
+                        CanvasShapeKind::Rectangle {
+                            min_mm: *min_mm,
+                            max_mm: *max_mm,
+                        }
+                    }
+                    crate::core::ifcx::IfcxDraftingShape2D::Circle {
+                        center_mm,
+                        radius_mm,
+                    } => CanvasShapeKind::Circle {
+                        center_mm: *center_mm,
+                        radius_mm: *radius_mm,
+                    },
+                    crate::core::ifcx::IfcxDraftingShape2D::Dimension { start_mm, end_mm } => {
+                        CanvasShapeKind::Dimension {
+                            start_mm: *start_mm,
+                            end_mm: *end_mm,
+                        }
+                    }
+                    crate::core::ifcx::IfcxDraftingShape2D::Callout { pos_mm, text } => {
+                        CanvasShapeKind::Callout {
+                            pos_mm: *pos_mm,
+                            text: text.clone(),
+                        }
+                    }
+                };
+                CanvasEntity {
+                    id: e.id,
+                    pillar_badge: e.pillar_badge.clone(),
+                    pillar_name: e.pillar_name.clone(),
+                    kind,
+                    color_rgb: e.color_rgb,
+                    stroke_width: e.stroke_width,
+                    layer_id: if e.layer_id.trim().is_empty() {
+                        "0-Sketch".to_string()
+                    } else {
+                        e.layer_id.trim().to_string()
+                    },
+                }
+            })
+            .collect();
+        self.next_entity_id = max_id.saturating_add(1).max(1);
+        self.selected_entity_id = None;
+        self.selected_entity_ids.clear();
+
+        (
+            self.visibility_graphics.cad_layers.len(),
+            self.entities.len(),
+        )
+    }
+
+    /// Exports an IFCX (IFC 5) JSON document containing visible BIM categories per `VisibilityGraphicsState`,
+    /// composed with `eigengraph::view::visibility_graphics` and `eigengraph::drafting::sketch_2d` overlays.
     pub fn export_vg_filtered_ifcx(&self, bim_project: &BimProject) -> String {
         let filtered = self.visibility_graphics.bim.filter_bim_project(bim_project);
         let geo = (self.ground_origin_lat_lon.0, self.ground_origin_lat_lon.1, 0.0);
@@ -3327,13 +3318,24 @@ impl UniversalCanvasState {
             .filter(|l| l.visible)
             .map(|l| l.id.clone())
             .collect();
-        let composed = crate::core::ifcx::IfcxStage::compose_with_visibility_graphics_overlay(
+        let vg_composed = crate::core::ifcx::IfcxStage::compose_with_visibility_graphics_overlay(
             &base_doc,
             &hidden,
             &locked,
             &vis_layers,
         );
+        let drafting_ov = self.build_ifcx_drafting_overlay(true);
+        let composed = crate::core::ifcx::IfcxStage::compose_with_drafting_sketch_overlay(
+            &vg_composed,
+            &drafting_ov,
+        );
         serde_json::to_string_pretty(&composed).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Exports an IFCX-native 2D drafting & layer document (`eigengraph::drafting::sketch_2d`)
+    /// combining visible BIM categories and visible 2D CAD drafting layers/entities.
+    pub fn export_drafting_ifcx(&self, bim_project: &BimProject) -> String {
+        self.export_vg_filtered_ifcx(bim_project)
     }
 
     /// Renders the unified canvas-first drawing workspace for the active sidebar module.

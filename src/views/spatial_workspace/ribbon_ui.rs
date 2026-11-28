@@ -539,11 +539,11 @@ impl SpatialWorkspaceState {
         };
 
         // Row A: Quick-Access Icons + 10 Icon-Only AEC Category Tabs beside Properties + Right Utilities
-        if deck_w >= 660.0 {
+        if deck_w >= 760.0 {
             ui.horizontal(|ui| {
                 ui.set_max_width(deck_w);
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                ui.spacing_mut().item_spacing.x = 3.0;
+                ui.spacing_mut().item_spacing.x = 6.0;
                 self.render_ribbon_row_a_left_and_tabs(
                     ui,
                     theme,
@@ -558,7 +558,7 @@ impl SpatialWorkspaceState {
                     actions,
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 3.0;
+                    ui.spacing_mut().item_spacing.x = 6.0;
                     self.render_ribbon_row_a_utilities(
                         ui,
                         theme,
@@ -578,7 +578,7 @@ impl SpatialWorkspaceState {
                 .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         self.render_ribbon_row_a_left_and_tabs(
                             ui,
                             theme,
@@ -1934,7 +1934,7 @@ impl SpatialWorkspaceState {
                         "ByLayer",
                         universal_canvas.visibility_graphics.color_by_layer,
                         theme.accent_blue,
-                        "Toggle AutoCAD ByLayer color override for 2D CAD entities",
+                        "Toggle ByLayer color override for 2D IFCX drafting entities",
                     )
                     .clicked()
                     {
@@ -1958,14 +1958,14 @@ impl SpatialWorkspaceState {
                         ui,
                         theme,
                         AppIcon::Document,
-                        "DXF",
+                        "Draft .ifcx",
                         false,
                         theme.accent_green,
-                        "Export layer-aware AutoCAD AC1015 .dxf",
+                        "Export IFCX 2D drafting layers, sketch entities & visible BIM categories (.ifcx)",
                     )
                     .clicked()
                     {
-                        actions.export_cad_dxf = true;
+                        actions.export_drafting_ifcx = true;
                     }
                 });
                 Self::ribbon_group(ui, theme, "Sheets & Diff", |ui| {

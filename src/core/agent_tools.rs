@@ -88,7 +88,7 @@ pub enum ToolCadLayerCommand {
     ApplyPreset {
         preset: String,
     },
-    ExportDxf,
+    ExportDraftingIfcx,
 }
 
 /// Non-linear EigenFlow Cascade & EigenGate Sensitivity action requested by the Gemini agent.
@@ -449,13 +449,13 @@ pub fn gemini_function_declarations() -> Value {
                 },
                 {
                     "name": "manage_cad_layers",
-                    "description": "Manage AutoCAD-compatible 2D CAD drafting layers (create, activate, configure visibility/lock, isolate, delete with migration, toggle ByLayer colors, apply AIA/ISO 13567 presets, or export DXF).",
+                    "description": "Manage IFCX-native 2D drafting layers (create, activate, configure visibility/lock, isolate, delete with migration, toggle ByLayer colors, apply AIA/ISO 13567 presets, or export IFCX 2D drafting layers).",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {
                             "mode": {
                                 "type": "STRING",
-                                "description": "Action: 'add', 'set_active', 'configure', 'isolate', 'show_all', 'delete', 'set_by_layer', 'apply_preset', or 'export_dxf'."
+                                "description": "Action: 'add', 'set_active', 'configure', 'isolate', 'show_all', 'delete', 'set_by_layer', 'apply_preset', or 'export_drafting_ifcx'."
                             },
                             "layer_name": {
                                 "type": "STRING",
@@ -1623,10 +1623,16 @@ pub fn execute_headless_tool_with_city(
                         format!("Configured CAD layer '{lname}' (visible={visible:?}, locked={locked:?})"),
                     )
                 }
-                "export_dxf" | "dxf" => (
-                    ToolCadLayerCommand::ExportDxf,
-                    "Exported layer-aware AutoCAD AC1015 .dxf sheet".to_string(),
+                "export_drafting_ifcx" | "export_ifcx" | "drafting_ifcx" => (
+                    ToolCadLayerCommand::ExportDraftingIfcx,
+                    "Exported IFCX-native 2D drafting layers & sketch (.ifcx)".to_string(),
                 ),
+                "export_dxf" | "dxf" => {
+                    return ToolExecutionOutcome::err(
+                        name,
+                        "DXF export is retired; EigenGraph operates in IFCX-first mode. Use mode 'export_drafting_ifcx'.",
+                    );
+                }
                 "set_by_layer" | "bylayer" => {
                     let Some(enabled) = call.args.get("by_layer").and_then(|v| v.as_bool()) else {
                         return ToolExecutionOutcome::err(
@@ -1699,7 +1705,7 @@ pub fn execute_headless_tool_with_city(
                 _ => {
                     return ToolExecutionOutcome::err(
                         name,
-                        "Unknown mode for manage_cad_layers. Use 'add', 'set_active', 'configure', 'isolate', 'show_all', 'delete', 'set_by_layer', 'apply_preset', or 'export_dxf'.",
+                        "Unknown mode for manage_cad_layers. Use 'add', 'set_active', 'configure', 'isolate', 'show_all', 'delete', 'set_by_layer', 'apply_preset', or 'export_drafting_ifcx'.",
                     );
                 }
             };

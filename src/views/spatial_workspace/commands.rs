@@ -1303,8 +1303,8 @@ impl SpatialWorkspaceState {
                                 }
                             }
                         }
-                        crate::core::agent_tools::ToolCadLayerCommand::ExportDxf => {
-                            out.export_cad_dxf = true;
+                        crate::core::agent_tools::ToolCadLayerCommand::ExportDraftingIfcx => {
+                            out.export_drafting_ifcx = true;
                         }
                         crate::core::agent_tools::ToolCadLayerCommand::SetByLayer { enabled } => {
                             universal_canvas.visibility_graphics.color_by_layer = enabled;
@@ -4826,9 +4826,9 @@ impl SpatialWorkspaceState {
                     actions.export_archive = true;
                     self.push_trace("Exported .eigen.json workspace", true);
                 }
-                "/export-dxf" | "/dxf" => {
-                    actions.export_cad_dxf = true;
-                    self.push_trace("Exported layer-aware AutoCAD .dxf", true);
+                "/export-drafting-ifcx" | "/drafting-ifcx" => {
+                    actions.export_drafting_ifcx = true;
+                    self.push_trace("Exported IFCX 2D drafting layers & sketch (.ifcx)", true);
                 }
                 "/export-vg-ifcx" | "/vg-ifcx" => {
                     actions.export_vg_filtered_ifcx = true;

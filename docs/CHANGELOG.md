@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.0 (2/10)]
+## [Unreleased — Next: v0.9.0 (3/10)]
+
+### Update 3/10 (`v0.8.9.3` -> `v0.9.0`) — IFCX-Native 2D Drafting & Layer Schema (`eigengraph::drafting::sketch_2d`), Spatial DXF Retirement, Row A Icon Spacing & IFCX-First Policy
+- **IFCX-Native 2D Drafting & Layer Schema (`src/core/{ifcx.rs, mod.rs}`, `src/views/universal_canvas/mod.rs`, `src/app.rs`)**:
+  - Registered `ns::EG_DRAFTING_SKETCH_2D` (`"eigengraph::drafting::sketch_2d"`) with `IfcxDraftingLayer`, `IfcxDraftingShape2D`, `IfcxDraftingEntity2D`, and `IfcxDraftingSketchOverlay`, plus `IfcxStage::compose_with_drafting_sketch_overlay` and `IfcxDocument::extract_drafting_sketch_overlay`.
+  - Added lossless round-trip on `UniversalCanvasState` (`build_ifcx_drafting_overlay`, `apply_ifcx_drafting_overlay`, `export_drafting_ifcx`), embedded drafting layers/entities into `export_vg_filtered_ifcx`, and auto-restored 2D drafting layers & entities on `.ifcx` import in `src/app.rs`.
+- **Spatial DXF Retirement & IFCX-First Policy (`AGENTS.md`, `src/core/agent_tools.rs`, `src/views/spatial_workspace/{types.rs, commands.rs, ribbon_ui.rs, drawers.rs}`)**:
+  - Removed `UniversalCanvasState::export_cad_dxf`, replaced Spatial DXF export triggers (`Draft .ifcx` in Ribbon, `Drafting .ifcx` in `Layers / VG`, `/export-drafting-ifcx` slash command, and `ToolCadLayerCommand::ExportDraftingIfcx` in Gemini Tool #17), and locked the **100% IFCX-First Data Format Policy** in `AGENTS.md`.
+- **Dynamic Island Row A & Resting Icon Spacing Polish (`src/views/spatial_workspace/{ribbon_ui.rs, island_ui.rs}`)**:
+  - Increased horizontal `item_spacing.x` from `3.0 px` to `6.0 px` across Row A (`Vault`, `Save`, `Undo`, `Redo`, `3D`, `Project Browser`, `Properties`, 10 AEC category tabs, and right utilities including `Settings`) and resting Dynamic Island icon rows, raising the horizontal scroll breakpoint to `deck_w >= 760.0` so tablets stay zero-overflow.
+- **Verification**: Updated VG/Drafting/Tool #17 tests and added [`test_v0893_ifcx_drafting_roundtrip_dxf_retirement_and_row_a_icon_spacing`](src/views/spatial_workspace/tests.rs).
 
 ### Update 2/10 (`v0.8.9.2` -> `v0.9.0`) — Icon-Only AEC Lifecycle Category Tabs Beside `Properties` on Row A
 - **Unified Row A Icon Strip (`src/views/spatial_workspace/ribbon_ui.rs`)**:

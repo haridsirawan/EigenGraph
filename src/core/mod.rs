@@ -412,5 +412,8 @@ pub use gis::city_promotion::{
     CityRoadIntersection, CityToBimPromotionSummary, IntersectionKind, IntersectionLosGrade,
     NS_EG_CITY_INTERSECTIONS,
 };
+pub use ifcx::{
+    IfcxDraftingEntity2D, IfcxDraftingLayer, IfcxDraftingShape2D, IfcxDraftingSketchOverlay,
+};
 
 

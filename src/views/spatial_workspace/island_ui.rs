@@ -3573,6 +3573,7 @@ impl SpatialWorkspaceState {
                             if is_mobile {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.set_max_width(cap_w);
+                                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                                     self.render_dynamic_island_row1_left(
                                         ui,
                                         theme,
@@ -3593,6 +3594,7 @@ impl SpatialWorkspaceState {
                                 });
                             } else {
                                 ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
                                     self.render_dynamic_island_row1_left(
                                         ui,
                                         theme,
@@ -3604,6 +3606,7 @@ impl SpatialWorkspaceState {
                                         &mut actions,
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
                                         self.render_dynamic_island_row1_right(
                                             ui,
                                             theme,

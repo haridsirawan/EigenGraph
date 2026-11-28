@@ -7498,7 +7498,8 @@ use crate::theme::MacTheme;
     #[test]
     fn test_v0882_layer_lock_enforcement_dxf_export_and_drafting_ribbon() {
         // 1. Slash command & BIM lock helpers
-        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/export-dxf"));
+        assert!(!SLASH_COMMANDS.iter().any(|s| s.cmd == "/export-dxf"));
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/export-drafting-ifcx"));
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
@@ -7527,18 +7528,23 @@ use crate::theme::MacTheme;
             .set_cad_layer_locked("0-Sketch", false);
         assert!(canvas.translate_selected_or_last(1000.0, 500.0));
 
-        // Add custom layer, draw entity, and test layer-aware DXF & SVG exports
+        // Add custom layer, draw entity, and test layer-aware IFCX & SVG exports
         assert!(canvas
             .visibility_graphics
             .add_custom_layer("A-Furn", [200, 120, 255]));
         let _furn_id = canvas.commit_parametric_2d_rect(3.0, 2.0, "G", "Drafting");
         assert_eq!(canvas.entities.len(), 2);
 
-        let full_dxf = canvas.export_cad_dxf(&build.bim_bus.project, "S-100", "Layer Plan");
-        assert!(full_dxf.contains("A-Furn"));
-        assert!(full_dxf.contains("S-COLS"));
+        let full_ifcx = canvas.export_drafting_ifcx(&build.bim_bus.project);
+        let full_doc = crate::core::ifcx::IfcxDocument::parse(&full_ifcx).expect("valid drafting IFCX");
+        let full_ov = full_doc
+            .extract_drafting_sketch_overlay()
+            .expect("drafting overlay");
+        assert!(full_ov.layers.iter().any(|l| l.id == "A-Furn"));
+        assert!(full_ov.entities.iter().any(|e| e.layer_id == "A-Furn"));
+        assert!(full_doc.data.iter().any(|n| n.path.contains("/columns/")));
 
-        // Hide Columns BIM category and hide A-Furn CAD layer -> both omitted from DXF & SVG
+        // Hide Columns BIM category and hide A-Furn CAD layer -> both omitted from drafting IFCX & SVG
         canvas.visibility_graphics.bim.show_columns = false;
         if let Some(l) = canvas
             .visibility_graphics
@@ -7548,14 +7554,14 @@ use crate::theme::MacTheme;
         {
             l.visible = false;
         }
-        let filtered_dxf = canvas.export_cad_dxf(&build.bim_bus.project, "S-100", "Layer Plan");
-        // Verify no ENTITIES polyline/circle/line on A-Furn (still declared in TABLES)
-        let entities_sec = filtered_dxf
-            .split("ENTITIES")
-            .nth(1)
-            .expect("ENTITIES section");
-        assert!(!entities_sec.contains("\nA-Furn\n"));
-        assert!(!entities_sec.contains("\nS-COLS\n"));
+        let filtered_ifcx = canvas.export_drafting_ifcx(&build.bim_bus.project);
+        let filtered_doc =
+            crate::core::ifcx::IfcxDocument::parse(&filtered_ifcx).expect("filtered drafting IFCX");
+        let filtered_ov = filtered_doc
+            .extract_drafting_sketch_overlay()
+            .expect("filtered drafting overlay");
+        assert!(!filtered_ov.entities.iter().any(|e| e.layer_id == "A-Furn"));
+        assert!(!filtered_doc.data.iter().any(|n| n.path.contains("/columns/")));
 
         let filtered_svg = canvas.export_svg(&build.bim_bus.project, NavigationPillar::ParametricDED);
         assert!(filtered_svg.contains(r#"data-layer="0-Sketch""#));
@@ -7600,7 +7606,7 @@ use crate::theme::MacTheme;
 
         // 3. Drafting ribbon with new "Layers" group fits cleanly without overflow across Desktop, Tablet, Mobile
         let act = spatial.execute_spatial_input(
-            "/export-dxf",
+            "/export-drafting-ifcx",
             &mut canvas,
             &mut build,
             &mut ai,
@@ -7608,7 +7614,7 @@ use crate::theme::MacTheme;
             &projects,
             &mut db_components,
         );
-        assert!(act.export_cad_dxf);
+        assert!(act.export_drafting_ifcx);
 
         for (win_w, win_h) in [(1440.0_f32, 900.0_f32), (768.0, 900.0), (390.0, 844.0)] {
             let ctx = egui::Context::default();
@@ -7817,7 +7823,7 @@ use crate::theme::MacTheme;
                 },
                 crate::core::agent_tools::GeminiToolCall {
                     name: "manage_cad_layers".to_string(),
-                    args: serde_json::json!({ "mode": "export_dxf" }),
+                    args: serde_json::json!({ "mode": "export_drafting_ifcx" }),
                 },
                 crate::core::agent_tools::GeminiToolCall {
                     name: "set_visibility_graphics".to_string(),
@@ -7830,7 +7836,7 @@ use crate::theme::MacTheme;
         let out_export =
             spatial.handle_gemini_reply(reply_export, &mut canvas, &mut build, &mut ai);
         assert!(out_export.export_vg_filtered_ifcx);
-        assert!(out_export.export_cad_dxf);
+        assert!(out_export.export_drafting_ifcx);
         assert!(canvas.visibility_graphics.bim.is_all_visible());
         assert!(!canvas.visibility_graphics.bim.any_locked());
 
@@ -8281,19 +8287,49 @@ use crate::theme::MacTheme;
             .iter()
             .any(|l| l.id == "S-28-COLS"));
 
-        // 3. AutoCAD AC1015 DXF export emits BYLAYER ACI 256 when color_by_layer is true,
-        //    and explicit entity ACI when color_by_layer is false.
-        let _line_id = canvas.commit_parametric_2d_line(6.0, 0.0, "G", "Drafting");
+        // 3. IFCX 2D drafting export embeds effectiveColorRgb matching the layer RGB when color_by_layer is true,
+        //    and explicit entity RGB when color_by_layer is false.
+        let line_id = canvas.commit_parametric_2d_line(6.0, 0.0, "G", "Drafting");
+        let _ = canvas.visibility_graphics.cycle_layer_color("0-Sketch");
+        let layer_rgb = canvas
+            .visibility_graphics
+            .layer_color_rgb("0-Sketch")
+            .unwrap_or([250, 204, 21]);
+        let ent_rgb = canvas
+            .entities
+            .iter()
+            .find(|e| e.id == line_id)
+            .expect("line entity")
+            .color_rgb;
+        assert_ne!(layer_rgb, ent_rgb);
+
         canvas.visibility_graphics.color_by_layer = true;
-        let dxf_bylayer = canvas.export_cad_dxf(&build.bim_bus.project, "S-100", "ByLayer DXF");
-        let entities_bylayer = dxf_bylayer.split("ENTITIES").nth(1).unwrap_or("");
-        assert!(entities_bylayer.contains("0\nLINE\n8\n0-Sketch\n62\n256\n"));
+        let ifcx_bylayer = canvas.export_drafting_ifcx(&build.bim_bus.project);
+        let doc_bylayer =
+            crate::core::ifcx::IfcxDocument::parse(&ifcx_bylayer).expect("bylayer IFCX");
+        let node_bylayer = doc_bylayer
+            .data
+            .iter()
+            .find(|n| n.path == format!("/earth/drafting/sketch_2d/entity_{line_id}"))
+            .expect("entity node");
+        assert_eq!(
+            node_bylayer.attributes[crate::core::ifcx::ns::BSI_PROP]["effectiveColorRgb"],
+            serde_json::json!(layer_rgb)
+        );
 
         canvas.visibility_graphics.color_by_layer = false;
-        let dxf_explicit = canvas.export_cad_dxf(&build.bim_bus.project, "S-100", "Explicit DXF");
-        let entities_explicit = dxf_explicit.split("ENTITIES").nth(1).unwrap_or("");
-        assert!(!entities_explicit.contains("62\n256\n"));
-        assert!(entities_explicit.contains("0\nLINE\n8\n0-Sketch\n62\n"));
+        let ifcx_explicit = canvas.export_drafting_ifcx(&build.bim_bus.project);
+        let doc_explicit =
+            crate::core::ifcx::IfcxDocument::parse(&ifcx_explicit).expect("explicit IFCX");
+        let node_explicit = doc_explicit
+            .data
+            .iter()
+            .find(|n| n.path == format!("/earth/drafting/sketch_2d/entity_{line_id}"))
+            .expect("entity node");
+        assert_eq!(
+            node_explicit.attributes[crate::core::ifcx::ns::BSI_PROP]["effectiveColorRgb"],
+            serde_json::json!(ent_rgb)
+        );
     }
 
     #[test]
@@ -8500,4 +8536,218 @@ use crate::theme::MacTheme;
         );
         assert!(s104.svg_content.contains("CASCADE VERDICT"));
         assert!(s104.svg_content.contains("UFC DIF="));
+    }
+
+    #[test]
+    fn test_v0893_ifcx_drafting_roundtrip_dxf_retirement_and_row_a_icon_spacing() {
+        // 1. Slash commands & Tool #17 enforce IFCX-first policy (no /export-dxf, reject export_dxf).
+        assert!(!SLASH_COMMANDS.iter().any(|s| s.cmd == "/export-dxf"));
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/export-drafting-ifcx"));
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let act = spatial.execute_spatial_input(
+            "/export-drafting-ifcx",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act.export_drafting_ifcx);
+
+        let site = crate::core::SiteEnvironmentalCoupling::default();
+        let rejected = crate::core::execute_headless_tool(
+            &crate::core::GeminiToolCall {
+                name: "manage_cad_layers".to_string(),
+                args: serde_json::json!({ "mode": "export_dxf" }),
+            },
+            &mut build.bim_bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(!rejected.ok);
+        assert!(rejected.summary.contains("IFCX-first"));
+
+        let accepted = crate::core::execute_headless_tool(
+            &crate::core::GeminiToolCall {
+                name: "manage_cad_layers".to_string(),
+                args: serde_json::json!({ "mode": "export_drafting_ifcx" }),
+            },
+            &mut build.bim_bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(accepted.ok);
+        assert_eq!(
+            accepted.cad_layer_command,
+            Some(crate::core::ToolCadLayerCommand::ExportDraftingIfcx)
+        );
+
+        // 2. Full lossless IFCX 2D drafting round-trip across all shape kinds, custom layers & ByLayer.
+        assert!(canvas
+            .visibility_graphics
+            .add_custom_layer("S-AXIS", [34, 197, 94]));
+        assert!(canvas
+            .visibility_graphics
+            .add_custom_layer("A-HIDE", [244, 63, 94]));
+        canvas.visibility_graphics.active_cad_layer_id = "S-AXIS".to_string();
+        canvas.visibility_graphics.color_by_layer = true;
+        canvas
+            .visibility_graphics
+            .set_cad_layer_locked("S-AXIS", true);
+
+        canvas.entities.clear();
+        let shapes = [
+            (
+                "0-Sketch",
+                crate::views::universal_canvas::CanvasShapeKind::Line {
+                    start_mm: [0.0, 0.0],
+                    end_mm: [6000.0, 0.0],
+                },
+            ),
+            (
+                "S-AXIS",
+                crate::views::universal_canvas::CanvasShapeKind::Rectangle {
+                    min_mm: [0.0, 0.0],
+                    max_mm: [4000.0, 3000.0],
+                },
+            ),
+            (
+                "S-AXIS",
+                crate::views::universal_canvas::CanvasShapeKind::Circle {
+                    center_mm: [2000.0, 1500.0],
+                    radius_mm: 750.0,
+                },
+            ),
+            (
+                "A-Anno",
+                crate::views::universal_canvas::CanvasShapeKind::Dimension {
+                    start_mm: [0.0, -500.0],
+                    end_mm: [6000.0, -500.0],
+                },
+            ),
+            (
+                "A-Anno",
+                crate::views::universal_canvas::CanvasShapeKind::Callout {
+                    pos_mm: [1200.0, 1800.0],
+                    text: "GRID A-1".to_string(),
+                },
+            ),
+            (
+                "0-Sketch",
+                crate::views::universal_canvas::CanvasShapeKind::Freehand {
+                    points_mm: vec![[100.0, 100.0], [250.0, 320.0], [500.0, 280.0]],
+                },
+            ),
+            (
+                "A-HIDE",
+                crate::views::universal_canvas::CanvasShapeKind::Line {
+                    start_mm: [10.0, 10.0],
+                    end_mm: [90.0, 90.0],
+                },
+            ),
+        ];
+        for (idx, (layer_id, kind)) in shapes.into_iter().enumerate() {
+            canvas
+                .entities
+                .push(crate::views::universal_canvas::CanvasEntity {
+                    id: idx + 1,
+                    pillar_badge: "D".to_string(),
+                    pillar_name: "Drafting".to_string(),
+                    kind,
+                    color_rgb: [255, 165, 0],
+                    stroke_width: 2.0,
+                    layer_id: layer_id.to_string(),
+                });
+        }
+        if let Some(hide_layer) = canvas
+            .visibility_graphics
+            .cad_layers
+            .iter_mut()
+            .find(|l| l.id == "A-HIDE")
+        {
+            hide_layer.visible = false;
+        }
+
+        let exported_ifcx = canvas.export_drafting_ifcx(&build.bim_bus.project);
+        assert!(exported_ifcx.contains(crate::core::ifcx::ns::EG_DRAFTING_SKETCH_2D));
+        let parsed =
+            crate::core::ifcx::IfcxDocument::parse(&exported_ifcx).expect("valid drafting IFCX");
+        let extracted = parsed
+            .extract_drafting_sketch_overlay()
+            .expect("extracted drafting overlay");
+        // Hidden A-HIDE entity is omitted on export, while all 6 visible entities survive.
+        assert_eq!(extracted.entities.len(), 6);
+        assert!(!extracted.entities.iter().any(|e| e.layer_id == "A-HIDE"));
+
+        let mut restored = UniversalCanvasState::default();
+        let (layer_cnt, ent_cnt) = restored.apply_ifcx_drafting_overlay(&extracted);
+        assert_eq!(ent_cnt, 6);
+        assert!(layer_cnt >= 6);
+        assert!(restored.visibility_graphics.color_by_layer);
+        assert_eq!(restored.visibility_graphics.active_cad_layer_id, "S-AXIS");
+        assert!(restored.visibility_graphics.is_cad_layer_locked("S-AXIS"));
+        assert!(!restored.visibility_graphics.is_cad_layer_visible("A-HIDE"));
+        assert!(restored.entities.iter().any(|e| matches!(
+            &e.kind,
+            crate::views::universal_canvas::CanvasShapeKind::Callout { text, .. } if text == "GRID A-1"
+        )));
+
+        // 3. Responsive check across Desktop, Laptop, Tablet, and Mobile for Resting & Expanded Ribbon Row A spacing.
+        let theme = theme_helper_for_test();
+        for (win_w, win_h) in [
+            (1440.0_f32, 900.0_f32),
+            (1024.0, 768.0),
+            (768.0, 900.0),
+            (390.0, 844.0),
+        ] {
+            for pinned in [false, true] {
+                let ctx = egui::Context::default();
+                spatial.mobile_deck_pinned = pinned;
+                spatial.close_focus_layer_return_to_ribbon();
+                spatial.active_ribbon_tab = RibbonCategoryTab::Drafting;
+                for _ in 0..3 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(win_w, win_h),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let _ = spatial.render_hud_overlays(
+                            ui.ctx(),
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                    out.textures_delta.clear();
+                }
+                assert_eq!(spatial.hud_rects.len(), 1);
+                assert!(
+                    spatial.hud_rects[0].right() <= win_w + 1.0,
+                    "Dynamic Island overflowed @ {win_w}x{win_h} (pinned={pinned}): {:?}",
+                    spatial.hud_rects[0]
+                );
+            }
+        }
     }

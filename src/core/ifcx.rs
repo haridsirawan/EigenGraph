@@ -89,6 +89,7 @@ pub mod ns {
     pub const EG_SITE_TERRAFORM: &str = "eigengraph::gis::site_terraform";
     pub const EG_MASTER_DOSSIER_INDEX: &str = "eigengraph::governance::master_dossier_index";
     pub const EG_VISIBILITY_GRAPHICS: &str = "eigengraph::view::visibility_graphics";
+    pub const EG_DRAFTING_SKETCH_2D: &str = "eigengraph::drafting::sketch_2d";
     pub const EG_RETROFIT: &str = "eigengraph::bim::retrofit_delta";
     pub const EG_CASCADE_CRC: &str = "eigengraph::analysis::crc_cascade";
     pub const EG_GEOTECH_STRATIGRAPHY: &str = "eigengraph::geotech::stratigraphy";
@@ -627,6 +628,10 @@ impl IfcxDocument {
             ns::EG_VISIBILITY_GRAPHICS.to_string(),
             json!({ "value": { "dataType": "Object", "spec": "EigenGraph v0.8.9 Visibility/Graphics (VG) & 2D CAD Layer Filter Snapshot" } }),
         );
+        schemas.insert(
+            ns::EG_DRAFTING_SKETCH_2D.to_string(),
+            json!({ "value": { "dataType": "Object", "spec": "EigenGraph v0.9.0 IFCX-Native 2D Drafting Layers, ByLayer Styling & Sketch Entities" } }),
+        );
         Self {
             header: IfcxHeader {
                 id: id.into(),
@@ -733,6 +738,79 @@ impl IfcxDocument {
     pub fn extract_site_terrain_tin_from_raw(raw: &str) -> Option<TinSurfaceMesh> {
         Self::parse(raw).ok()?.extract_site_terrain_tin()
     }
+
+    /// Extracts an `eigengraph::drafting::sketch_2d` 2D drafting layer & entity overlay from this IFCX graph.
+    pub fn extract_drafting_sketch_overlay(&self) -> Option<IfcxDraftingSketchOverlay> {
+        let candidate = self
+            .data
+            .iter()
+            .find(|n| {
+                n.path == "/earth/drafting/sketch_2d"
+                    && n.attributes.contains_key(ns::EG_DRAFTING_SKETCH_2D)
+            })
+            .or_else(|| {
+                self.data.iter().find(|n| {
+                    n.attributes
+                        .get(ns::EG_DRAFTING_SKETCH_2D)
+                        .and_then(|v| v.as_object())
+                        .is_some_and(|obj| obj.contains_key("layers") || obj.contains_key("entities"))
+                })
+            })?;
+        let val = candidate.attributes.get(ns::EG_DRAFTING_SKETCH_2D)?;
+        let ov: IfcxDraftingSketchOverlay = serde_json::from_value(val.clone()).ok()?;
+        if ov.layers.is_empty() && ov.entities.is_empty() {
+            None
+        } else {
+            Some(ov)
+        }
+    }
+}
+
+/// IFCX-native 2D drafting layer metadata stored under `eigengraph::drafting::sketch_2d`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IfcxDraftingLayer {
+    pub id: String,
+    pub name: String,
+    pub visible: bool,
+    pub locked: bool,
+    pub color_rgb: [u8; 3],
+}
+
+/// IFCX-native 2D drafting shape geometry in world millimetres.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "shape", rename_all = "snake_case")]
+pub enum IfcxDraftingShape2D {
+    Freehand { points_mm: Vec<[f64; 2]> },
+    Line { start_mm: [f64; 2], end_mm: [f64; 2] },
+    Rectangle { min_mm: [f64; 2], max_mm: [f64; 2] },
+    Circle { center_mm: [f64; 2], radius_mm: f64 },
+    Dimension { start_mm: [f64; 2], end_mm: [f64; 2] },
+    Callout { pos_mm: [f64; 2], text: String },
+}
+
+/// Single 2D drafting entity persisted inside an `.ifcx` graph.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IfcxDraftingEntity2D {
+    pub id: usize,
+    pub layer_id: String,
+    pub pillar_badge: String,
+    pub pillar_name: String,
+    pub color_rgb: [u8; 3],
+    pub stroke_width: f32,
+    pub geometry: IfcxDraftingShape2D,
+}
+
+/// Complete non-destructive 2D drafting layer & sketch overlay for IFCX round-trip persistence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct IfcxDraftingSketchOverlay {
+    #[serde(default)]
+    pub active_layer_id: String,
+    #[serde(default)]
+    pub color_by_layer: bool,
+    #[serde(default)]
+    pub layers: Vec<IfcxDraftingLayer>,
+    #[serde(default)]
+    pub entities: Vec<IfcxDraftingEntity2D>,
 }
 
 // =============================================================================
@@ -2419,11 +2497,97 @@ impl IfcxStage {
         let stage = Self::compose(&[base_doc.clone(), ov_doc]);
         stage.to_composed_document(&format!("{}_vg_view", base_doc.header.id))
     }
+
+    /// Composes a base `.ifcx` document with an IFCX-native 2D drafting layer & sketch entity overlay
+    /// under `/earth/drafting/sketch_2d` (`eigengraph::drafting::sketch_2d`).
+    pub fn compose_with_drafting_sketch_overlay(
+        base_doc: &IfcxDocument,
+        overlay: &IfcxDraftingSketchOverlay,
+    ) -> IfcxDocument {
+        let mut ov_doc = IfcxDocument::new(&format!("{}_drafting_2d", base_doc.header.id));
+        let mut children = BTreeMap::new();
+        let mut entity_nodes = Vec::with_capacity(overlay.entities.len());
+
+        for ent in &overlay.entities {
+            let child_key = format!("entity_{}", ent.id);
+            let child_path = format!("/earth/drafting/sketch_2d/{child_key}");
+            children.insert(child_key, child_path.clone());
+
+            let layer_color = overlay
+                .layers
+                .iter()
+                .find(|l| l.id == ent.layer_id)
+                .map(|l| l.color_rgb);
+            let effective_color = if overlay.color_by_layer {
+                layer_color.unwrap_or(ent.color_rgb)
+            } else {
+                ent.color_rgb
+            };
+
+            let mut e_attrs = BTreeMap::new();
+            e_attrs.insert(
+                ns::BSI_CLASS.to_string(),
+                json!({ "code": "IfcAnnotation", "version": "IFC5-IFCX" }),
+            );
+            e_attrs.insert(
+                ns::BSI_PROP.to_string(),
+                json!({
+                    "entityId": ent.id,
+                    "layerId": ent.layer_id,
+                    "colorByLayer": overlay.color_by_layer,
+                    "effectiveColorRgb": effective_color,
+                    "strokeWidth": ent.stroke_width,
+                }),
+            );
+            e_attrs.insert(
+                ns::EG_DRAFTING_SKETCH_2D.to_string(),
+                serde_json::to_value(ent).unwrap_or_else(|_| json!({})),
+            );
+            entity_nodes.push(IfcxNode {
+                path: child_path,
+                children: BTreeMap::new(),
+                inherits: BTreeMap::new(),
+                attributes: e_attrs,
+            });
+        }
+
+        let mut root_attrs = BTreeMap::new();
+        root_attrs.insert(
+            ns::BSI_CLASS.to_string(),
+            json!({ "code": "IfcAnnotation", "version": "IFC5-IFCX" }),
+        );
+        root_attrs.insert(
+            ns::BSI_PROP.to_string(),
+            json!({
+                "name": "EigenGraph 2D Drafting Layers & Sketch Entities",
+                "activeLayerId": overlay.active_layer_id,
+                "colorByLayer": overlay.color_by_layer,
+                "layerCount": overlay.layers.len(),
+                "entityCount": overlay.entities.len(),
+            }),
+        );
+        root_attrs.insert(
+            ns::EG_DRAFTING_SKETCH_2D.to_string(),
+            serde_json::to_value(overlay).unwrap_or_else(|_| json!({})),
+        );
+        ov_doc.data.push(IfcxNode {
+            path: "/earth/drafting/sketch_2d".to_string(),
+            children,
+            inherits: BTreeMap::new(),
+            attributes: root_attrs,
+        });
+        ov_doc.data.extend(entity_nodes);
+
+        let stage = Self::compose(&[base_doc.clone(), ov_doc]);
+        stage.to_composed_document(&format!("{}_drafting_2d", base_doc.header.id))
+    }
 }
 
 fn classify_ifcx_node_layer(node: &IfcxNode) -> String {
     if node.attributes.contains_key(ns::EG_VISIBILITY_GRAPHICS) {
         "Visibility/Graphics View".to_string()
+    } else if node.attributes.contains_key(ns::EG_DRAFTING_SKETCH_2D) {
+        "2D Drafting & Sketch Layers".to_string()
     } else if node.attributes.contains_key(ns::EG_MASTER_DOSSIER_INDEX) {
         "Master Dossier Index".to_string()
     } else if node.attributes.contains_key(ns::EG_CONSTRUCTION_4D5D6D) {

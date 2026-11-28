@@ -9514,14 +9514,14 @@ impl SpatialWorkspaceState {
                         ui,
                         theme,
                         Some(AppIcon::Document),
-                        "Export .dxf",
+                        "Drafting .ifcx",
                         false,
-                        theme.accent_orange,
-                        "Export layer-aware AutoCAD AC1015 .dxf drawing",
+                        theme.accent_green,
+                        "Export IFCX 2D drafting layers & sketch entities (.ifcx)",
                     )
                     .clicked()
                     {
-                        actions.export_cad_dxf = true;
+                        actions.export_drafting_ifcx = true;
                     }
                     if Self::glass_pill_button(
                         ui,

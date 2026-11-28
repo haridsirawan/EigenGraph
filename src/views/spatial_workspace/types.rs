@@ -3475,9 +3475,9 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {
-        cmd: "/export-dxf",
+        cmd: "/export-drafting-ifcx",
         category: "Export",
-        description: "Export layer-aware AutoCAD AC1015 .dxf (visible BIM categories + CAD layers)",
+        description: "Export IFCX 2D drafting layers, sketch entities & VG view (.ifcx)",
         icon: AppIcon::Document,
     },
     SlashCommandSpec {
@@ -3489,7 +3489,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/bylayer",
         category: "Drafting",
-        description: "Toggle AutoCAD ByLayer color override for 2D CAD entities & SVG/DXF exports",
+        description: "Toggle ByLayer color override for 2D drafting entities, SVG & IFCX exports",
         icon: AppIcon::SlidersPanel,
     },
     SlashCommandSpec {
@@ -3709,8 +3709,8 @@ pub struct SpatialHudActions {
     pub export_mep_s116: bool,
     pub export_clash_s117: bool,
     pub export_city_infra_s118: bool,
-    // Update v0.8.8.2 (2/10 -> v0.8.9): Layer-Aware AutoCAD DXF Export
-    pub export_cad_dxf: bool,
+    // Update v0.8.9.3 (3/10 -> v0.9.0): IFCX-Native 2D Drafting Layers & Sketch Export
+    pub export_drafting_ifcx: bool,
     // Update v0.8.8.3 (3/10 -> v0.8.9): VG-Filtered IFCX View Snapshot
     pub export_vg_filtered_ifcx: bool,
 }
@@ -4204,7 +4204,7 @@ impl SpatialHudActions {
         self.export_mep_s116 |= other.export_mep_s116;
         self.export_clash_s117 |= other.export_clash_s117;
         self.export_city_infra_s118 |= other.export_city_infra_s118;
-        self.export_cad_dxf |= other.export_cad_dxf;
+        self.export_drafting_ifcx |= other.export_drafting_ifcx;
         self.export_vg_filtered_ifcx |= other.export_vg_filtered_ifcx;
     }
 }
