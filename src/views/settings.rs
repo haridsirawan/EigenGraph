@@ -263,6 +263,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Routes buried water, sewer/storm & 20 kV feeders under authored IfcRoad/IfcBridge corridors with X-Ray depth bypass (material_kind = 33.0), detects T-Junction / 4-Way / Roundabout hubs with HCM LOS grading & live City-to-BIM promotion, and exposes 15 deterministic headless tools via native Gemini function calling.",
         math_logic: "Hazen-Williams Headloss: S_f = 10.67 * Q^1.852 / (C^1.852 * D^4.87)\nManning Sewer & Storm: Q = (1/n) * A * R_h^(2/3) * S^(1/2) + Rational Q = C_r * i * A_catchment\nHCM Intersection LOS: d = d_1(C, v/c) + d_2(c, T) -> LOS A..F ;  Loop: Gemini functionCall -> execute_headless_tool -> functionResponse",
     },
+    AboutFeatureMathSpec {
+        category_idx: 7,
+        category_badge: "Geometry & IFCX",
+        title: "IFCX Multi-Layer Stage Stack, Variant Sets, Parametric Sweep, IFCXQL & 23-Tool Gemini/WebLLM Qwen 3.5 Agent",
+        modules_and_codes: "core/ifcx.rs, core/agent_tools.rs, core/web_bridge.rs • IFC 5 ECS, FIPS 180-4, @mlc-ai/web-llm WebGPU",
+        capabilities: "Unites 100% IFCX-first 2D drafting overlays, USD-style Stage Stack deltas (mute/solo/lock/flatten), non-destructive Variant Sets & Parametric Experiment Sweeps (.ifcx/.csv/.tex/.svg), 1-click Retrofit Delta validation, IFCXQL graph queries with SHA-256 provenance, low-profile horizontal-slide Dynamic Island, unified Export Ribbon hub, and local WebGPU Qwen 3.5 inference grounded on 23 deterministic Rust solvers.",
+        math_logic: "Stage Composition: S_active = fold(Base, Delta_k[!muted]) ;  IFCXQL: filter(class, storey, ns, dcr, eg) + SHA-256_16\nParametric Sweep: p in linspace(a, b, N) -> (EigenGate_min(p), DCR_max(p), Cascade, T_1, CO2e)\nWebLLM Routing: Qwen 3.5 <tool_call> / JSON -> execute_headless_tool_with_city (23 tools)",
+    },
 ];
 
 impl SettingsView {
@@ -1435,7 +1443,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 20);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 21);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -1499,13 +1507,16 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.8.9");
-        assert!(ENGINEERING_MATH_CATALOG.len() >= 20);
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.0");
+        assert!(ENGINEERING_MATH_CATALOG.len() >= 21);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.title.contains("Building MEP Systems") && s.modules_and_codes.contains("S-116..S-117")));
         assert!(ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.title.contains("Subsurface Urban Utilities") && s.modules_and_codes.contains("S-118")));
+        assert!(ENGINEERING_MATH_CATALOG
+            .iter()
+            .any(|s| s.title.contains("IFCXQL") && s.title.contains("WebLLM")));
     }
 }

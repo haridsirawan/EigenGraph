@@ -7,7 +7,11 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.0 (9/10)]
+## [0.9.0] — 2026-12-01
+
+### Update 10/10 (`v0.9.0` Milestone Release) — Version Release, PWA Cache Refresh, `About` Catalog & Full Native/WASM Verification
+- **Release Alignment**: Bumped `Cargo.toml` version (`0.8.9` -> `0.9.0`), refreshed [`sw.js`](sw.js) PWA cache key (`eigengraph-pwa-v0.9.0`), added the 21st `IFCXQL` & Local WebGPU WebLLM (Qwen 3.5) Research Workbench entry to `Settings -> About EigenGraph` ([`src/views/settings.rs`](src/views/settings.rs)), and documented Phase 90 in [`docs/IFCX Earth.md`](docs/IFCX%20Earth.md).
+- **Full Milestone Verification**: Verified full native unit test suite (`cargo test --lib`), WebAssembly check (`cargo check --bin eigengraph --target wasm32-unknown-unknown`), and `wasm32` release build (`cargo build --bin eigengraph --target wasm32-unknown-unknown --release`) cleanly prior to pushing to `origin main` for Cloudflare Workers deployment.
 
 ### Update 9/10 (`v0.8.9.9` -> `v0.9.0`) — Low-Profile Horizontal-Slide Dynamic Island, `IFCXQL` Graph Query Engine & Native Research Tools `#20`–`#23`
 - **Low-Profile Horizontal-Slide Dynamic Island ([`island_ui.rs`](src/views/spatial_workspace/island_ui.rs), [`ribbon_ui.rs`](src/views/spatial_workspace/ribbon_ui.rs), [`drawers.rs`](src/views/spatial_workspace/drawers.rs), [`mod.rs`](src/views/spatial_workspace/mod.rs))**:
