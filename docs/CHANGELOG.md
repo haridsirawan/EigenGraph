@@ -7,7 +7,15 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.1 (3/10)]
+## [Unreleased — Next: v0.9.1 (4/10)]
+
+### Update 4/10 (`v0.9.0.4` -> `v0.9.1`) — Prebuilt `Qwen3.5-9B` MLC WebGPU (`q4f16_1`/`q4f32_1` Auto-Fallback) & Live WASM Download Splash Screen
+- **Zero-Setup Prebuilt `EigenThink` Runtime (`src/core/web_bridge.rs`, `index.html`, `src/views/spatial_workspace/commands.rs`)**:
+  - Switched `EIGENTHINK_MODEL_ID` to `@mlc-ai/web-llm@0.2.89`'s official prebuilt `Qwen3.5-9B-q4f16_1-MLC` (with automatic fallback to `Qwen3.5-9B-q4f32_1-MLC` when `shader-f16` is absent), removing the requirement to train or upload custom weights to HuggingFace Hub before using local AI.
+  - Enriched [`build_webllm_geobim_system_prompt`](src/views/spatial_workspace/commands.rs) with compact few-shot GeoBIM `<tool_call>` examples (`run_structural_audit`, `resize_column`, `query_ifcx_graph`).
+- **Redesigned Architectural Splash Loading Screen (`index.html`)**:
+  - Added a safe pass-through `.wasm` `window.fetch` stream progress wrapper feeding a Liquid-Glass blueprint splash card (`#loading_overlay`) with an animated pure-vector structural node-graph SVG emblem, capability pills (`WebGPU`, `WASM`, `IFCX 5`), live download stage & percentage (`#eg_load_bar_fill`, `#eg_load_pct`), transferred MB telemetry (`#eg_load_bytes`), and live `WebGPU Ready` / `WebGPU Required` status pill.
+- **Verification**: Updated [`test_v0901_eigenthink_9b_single_model_streaming_think_strip_and_settings`](src/views/spatial_workspace/tests.rs) and verified `cargo check --lib`, targeted unit tests, and inline JS syntax in `index.html`.
 
 ### Update 3/10 (`v0.9.0.3` -> `v0.9.1`) — Hardened Colab Notebook for T4/L4/A100, `Qwen3_5ForConditionalGeneration` VLM Loader & Safe GPU Probe
 - **Colab Runtime & Architecture Fixes ([`EigenThink_9B_Colab_QLoRA_MLC.ipynb`](ml/qwen35_geobim/EigenThink_9B_Colab_QLoRA_MLC.ipynb), [`train_eigenthink_9b_qlora.py`](ml/qwen35_geobim/train_eigenthink_9b_qlora.py), [`eval_eigenthink.py`](ml/qwen35_geobim/eval_eigenthink.py))**:

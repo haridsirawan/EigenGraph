@@ -9869,15 +9869,17 @@ use crate::theme::MacTheme;
     #[test]
     fn test_v0901_eigenthink_9b_single_model_streaming_think_strip_and_settings() {
         use crate::core::web_bridge::{
-            EIGENTHINK_DISPLAY_NAME, EIGENTHINK_HF_MODEL_URL, EIGENTHINK_MODEL_ID,
-            WEBLLM_PRESETS, parse_webllm_geobim_tool_calls, strip_qwen_think_blocks,
+            EIGENTHINK_DISPLAY_NAME, EIGENTHINK_FALLBACK_F32_MODEL_ID, EIGENTHINK_HF_MODEL_URL,
+            EIGENTHINK_MODEL_ID, WEBLLM_PRESETS, parse_webllm_geobim_tool_calls,
+            strip_qwen_think_blocks,
         };
         use crate::views::settings::SHOW_EXTERNAL_API_SETTINGS;
 
-        // 1. Single built-in EigenThink Qwen 3.5 9B constants & hidden external API flag
+        // 1. Single built-in EigenThink Qwen 3.5 9B prebuilt constants & hidden external API flag
         assert!(!SHOW_EXTERNAL_API_SETTINGS);
-        assert_eq!(EIGENTHINK_MODEL_ID, "EigenThink-Qwen3.5-9B-q4f16_1-MLC");
-        assert!(EIGENTHINK_HF_MODEL_URL.contains("huggingface.co/haridsirawan/EigenThink"));
+        assert_eq!(EIGENTHINK_MODEL_ID, "Qwen3.5-9B-q4f16_1-MLC");
+        assert_eq!(EIGENTHINK_FALLBACK_F32_MODEL_ID, "Qwen3.5-9B-q4f32_1-MLC");
+        assert!(EIGENTHINK_HF_MODEL_URL.is_empty());
         assert_eq!(WEBLLM_PRESETS.len(), 1);
         assert_eq!(WEBLLM_PRESETS[0].model_id, EIGENTHINK_MODEL_ID);
         assert_eq!(WEBLLM_PRESETS[0].label, EIGENTHINK_DISPLAY_NAME);
@@ -9924,6 +9926,10 @@ use crate::theme::MacTheme;
         );
         assert_eq!(spatial.agent_model, AgentModelChoice::WebLlmLocal);
         assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 9B)");
+        let sys_prompt =
+            spatial.build_webllm_geobim_system_prompt(&canvas, &build.bim_bus.project, &members);
+        assert!(sys_prompt.contains("EigenThink (Qwen 3.5 9B)"));
+        assert!(sys_prompt.contains("run_structural_audit"));
 
         let et_act = spatial.execute_spatial_input(
             "/eigenthink",

@@ -1657,17 +1657,18 @@ pub fn gemini_poll_responses() -> Vec<GeminiApiReply> {
     }
 }
 
-/// Canonical built-in EigenThink (Qwen 3.5 9B) WebGPU MLC identifier.
-pub const EIGENTHINK_MODEL_ID: &str = "EigenThink-Qwen3.5-9B-q4f16_1-MLC";
+/// Canonical built-in EigenThink (Qwen 3.5 9B) prebuilt MLC WebGPU identifier.
+pub const EIGENTHINK_MODEL_ID: &str = "Qwen3.5-9B-q4f16_1-MLC";
+/// Automatic WebGPU fallback identifier for GPUs without `shader-f16` support.
+pub const EIGENTHINK_FALLBACK_F32_MODEL_ID: &str = "Qwen3.5-9B-q4f32_1-MLC";
 /// Human-readable display name for EigenThink local WebGPU reasoning engine.
 pub const EIGENTHINK_DISPLAY_NAME: &str = "EigenThink (Qwen 3.5 9B • Local WebGPU)";
-/// Canonical HuggingFace Hub repository URL hosting EigenThink MLC weights (`q4f16_1`).
-pub const EIGENTHINK_HF_MODEL_URL: &str = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/";
-/// Canonical HuggingFace Hub WebGPU `.wasm` runtime library for EigenThink Qwen 3.5 9B.
-pub const EIGENTHINK_HF_WASM_LIB_URL: &str =
-    "https://huggingface.co/haridsirawan/EigenThink/resolve/main/EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm";
+/// Optional custom HuggingFace Hub MLC URL override (empty = official prebuilt @mlc-ai/web-llm catalog).
+pub const EIGENTHINK_HF_MODEL_URL: &str = "";
+/// Optional custom WebGPU `.wasm` library override (empty = official prebuilt @mlc-ai/web-llm runtime).
+pub const EIGENTHINK_HF_WASM_LIB_URL: &str = "";
 /// Hardware/storage summary shown in Settings for the single built-in EigenThink model.
-pub const EIGENTHINK_VRAM_HINT: &str = "~6.0 GB VRAM • 100% Local WebGPU • IndexedDB Cached";
+pub const EIGENTHINK_VRAM_HINT: &str = "~6.0 GB VRAM • Prebuilt MLC WebGPU • IndexedDB Cached";
 
 /// Curated local WebGPU WebLLM model metadata (locked to single built-in EigenThink Qwen 3.5 9B).
 #[derive(Debug, Clone, Copy)]

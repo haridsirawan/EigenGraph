@@ -40,6 +40,119 @@
 
   <script>
     (function () {
+      let currentPct = 4;
+      let currentStage = "Downloading WebAssembly engine...";
+      let currentBytes = "Connecting...";
+
+      function applyBootDom() {
+        const bar = document.getElementById("eg_load_bar_fill");
+        const pctEl = document.getElementById("eg_load_pct");
+        const stageEl = document.getElementById("eg_load_stage");
+        const bytesEl = document.getElementById("eg_load_bytes");
+        const gpuPill = document.getElementById("eg_gpu_pill");
+        if (bar) bar.style.width = `${Math.max(2, Math.min(100, currentPct)).toFixed(1)}%`;
+        if (pctEl) pctEl.textContent = `${Math.round(Math.max(0, Math.min(100, currentPct)))}%`;
+        if (stageEl) stageEl.textContent = currentStage;
+        if (bytesEl) bytesEl.textContent = currentBytes;
+        if (gpuPill) {
+          const hasGpu = typeof navigator !== "undefined" && Boolean(navigator.gpu);
+          gpuPill.textContent = hasGpu ? "WebGPU Ready" : "WebGPU Required";
+          gpuPill.className = hasGpu ? "eg-gpu-pill is-ok" : "eg-gpu-pill is-warn";
+        }
+      }
+
+      window.__egSetBootProgress = function (pct, stageText, bytesText) {
+        if (typeof pct === "number" && Number.isFinite(pct)) {
+          currentPct = Math.max(currentPct, Math.min(100, pct));
+        }
+        if (typeof stageText === "string" && stageText) currentStage = stageText;
+        if (typeof bytesText === "string" && bytesText) currentBytes = bytesText;
+        applyBootDom();
+      };
+
+      document.addEventListener("DOMContentLoaded", applyBootDom);
+
+      if (typeof window.fetch === "function" && typeof ReadableStream !== "undefined") {
+        const origFetch = window.fetch.bind(window);
+        window.fetch = async function (input, init) {
+          const rawUrl = typeof input === "string"
+            ? input
+            : (input && typeof input.url === "string" ? input.url : "");
+          const cleanPath = rawUrl.split("?")[0].split("#")[0].toLowerCase();
+          const overlayActive = Boolean(document.getElementById("loading_overlay"));
+          if (!overlayActive || !cleanPath.endsWith(".wasm")) {
+            return origFetch(input, init);
+          }
+
+          window.__egSetBootProgress(8, "Downloading WebAssembly binary...", "Fetching .wasm...");
+          const res = await origFetch(input, init);
+          if (!res || !res.ok || !res.body) {
+            return res;
+          }
+
+          try {
+            const totalHeader = Number(res.headers.get("content-length") || "0");
+            const totalBytes = Number.isFinite(totalHeader) && totalHeader > 0 ? totalHeader : 0;
+            const reader = res.body.getReader();
+            let loadedBytes = 0;
+            const stream = new ReadableStream({
+              async pull(controller) {
+                try {
+                  const { done, value } = await reader.read();
+                  if (done) {
+                    const mb = (loadedBytes / (1024 * 1024)).toFixed(1);
+                    window.__egSetBootProgress(
+                      96,
+                      "Compiling WebAssembly & Initializing WebGPU...",
+                      `${mb} MB loaded`
+                    );
+                    controller.close();
+                    return;
+                  }
+                  if (value && value.byteLength) {
+                    loadedBytes += value.byteLength;
+                    const mb = (loadedBytes / (1024 * 1024)).toFixed(1);
+                    if (totalBytes > 0) {
+                      const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
+                      const frac = Math.min(1, loadedBytes / totalBytes);
+                      window.__egSetBootProgress(
+                        10 + frac * 82,
+                        "Downloading WebAssembly engine...",
+                        `${mb} MB / ${totalMb} MB`
+                      );
+                    } else {
+                      const asymp = 10 + 80 * (1 - Math.exp(-loadedBytes / (14 * 1024 * 1024)));
+                      window.__egSetBootProgress(
+                        asymp,
+                        "Downloading WebAssembly engine...",
+                        `${mb} MB downloaded`
+                      );
+                    }
+                  }
+                  controller.enqueue(value);
+                } catch (err) {
+                  controller.error(err);
+                }
+              },
+              cancel(reason) {
+                try { return reader.cancel(reason); } catch (_) { return undefined; }
+              }
+            });
+            return new Response(stream, {
+              status: res.status,
+              statusText: res.statusText,
+              headers: new Headers(res.headers)
+            });
+          } catch (_) {
+            return res;
+          }
+        };
+      }
+    })();
+  </script>
+
+  <script>
+    (function () {
       const STORAGE_KEY = "eigengraph_vault_state_v1";
       const AUTOSAVE_KEY = "eigengraph_workspace_autosave_v1";
       const DB_NAME = "EigenGraphVaultDB";
@@ -1422,9 +1535,11 @@ self.onmessage = function (ev) {
       window.EigenGraphWebLlmBridge = (function () {
         const PREFS_KEY = "eigengraph_webllm_prefs_v1";
         const supported = typeof navigator !== "undefined" && Boolean(navigator.gpu) && typeof Worker !== "undefined";
-        const EIGENTHINK_MODEL_ID = "EigenThink-Qwen3.5-9B-q4f16_1-MLC";
-        const EIGENTHINK_HF_MODEL_URL = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/";
-        const EIGENTHINK_HF_WASM_LIB_URL = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm";
+        const EIGENTHINK_MODEL_ID = "Qwen3.5-9B-q4f16_1-MLC";
+        const EIGENTHINK_F32_MODEL_ID = "Qwen3.5-9B-q4f32_1-MLC";
+        const EIGENTHINK_HF_MODEL_URL = "";
+        const EIGENTHINK_HF_WASM_LIB_URL = "";
+        let shaderF16Probed = false;
         let state = {
           supported,
           webgpu_available: typeof navigator !== "undefined" && Boolean(navigator.gpu),
@@ -1468,6 +1583,7 @@ self.onmessage = function (ev) {
               }
             } catch (_) {}
           }
+          shaderF16Probed = true;
           if (typeof indexedDB !== "undefined") {
             try {
               const dbs = typeof indexedDB.databases === "function" ? await indexedDB.databases() : [];
@@ -1493,7 +1609,8 @@ let lastAppConfig = null;
 async function ensureWebLlm() {
   if (webllmMod) return webllmMod;
   const cdns = [
-    "https://esm.run/@mlc-ai/web-llm@0.2.87",
+    "https://esm.run/@mlc-ai/web-llm@0.2.89",
+    "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm",
     "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.87/+esm"
   ];
   let lastErr = null;
@@ -1515,11 +1632,15 @@ function buildEigenThinkConfig(webllm, targetId, targetUrl, targetLib) {
     useIndexedDBCache: true,
     model_list: baseList.slice()
   };
-  appConfig.model_list.unshift({
-    model: targetUrl,
-    model_id: targetId,
-    model_lib: targetLib
-  });
+  if (targetUrl && targetUrl.length > 0) {
+    const matchedLib = baseList.find((m) => m && typeof m.model_id === "string" && m.model_id === targetId);
+    const resolvedLib = (targetLib && targetLib.length > 0)
+      ? targetLib
+      : (matchedLib && matchedLib.model_lib ? matchedLib.model_lib : "");
+    const entry = { model: targetUrl, model_id: targetId };
+    if (resolvedLib) entry.model_lib = resolvedLib;
+    appConfig.model_list.unshift(entry);
+  }
   return appConfig;
 }
 
@@ -1529,23 +1650,38 @@ self.onmessage = async (ev) => {
     try {
       self.postMessage({ type: "progress", progress: 0.02, text: "Initializing EigenThink (Qwen 3.5 9B) WebGPU runtime..." });
       const webllm = await ensureWebLlm();
-      const targetId = String(msg.modelId || "${EIGENTHINK_MODEL_ID}").trim() || "${EIGENTHINK_MODEL_ID}";
-      const targetUrl = String(msg.customModelUrl || "${EIGENTHINK_HF_MODEL_URL}").trim() || "${EIGENTHINK_HF_MODEL_URL}";
-      const targetLib = String(msg.customModelLibUrl || "${EIGENTHINK_HF_WASM_LIB_URL}").trim() || "${EIGENTHINK_HF_WASM_LIB_URL}";
+      let targetId = String(msg.modelId || "${EIGENTHINK_MODEL_ID}").trim() || "${EIGENTHINK_MODEL_ID}";
+      const targetUrl = String(msg.customModelUrl || "${EIGENTHINK_HF_MODEL_URL}").trim();
+      const targetLib = String(msg.customModelLibUrl || "${EIGENTHINK_HF_WASM_LIB_URL}").trim();
       const appConfig = buildEigenThinkConfig(webllm, targetId, targetUrl, targetLib);
       lastAppConfig = appConfig;
 
       if (engine && typeof engine.unload === "function") {
         try { await engine.unload(); } catch (_) {}
       }
-      engine = await webllm.CreateMLCEngine(targetId, {
-        appConfig,
-        initProgressCallback: (report) => {
-          const p = report && typeof report.progress === "number" ? report.progress : 0.0;
-          const t = report && typeof report.text === "string" ? report.text : "Downloading/compiling EigenThink WebGPU shaders...";
-          self.postMessage({ type: "progress", progress: p, text: t });
+      const progressCb = (report) => {
+        const p = report && typeof report.progress === "number" ? report.progress : 0.0;
+        const t = report && typeof report.text === "string" ? report.text : "Downloading/compiling EigenThink WebGPU shaders...";
+        self.postMessage({ type: "progress", progress: p, text: t });
+      };
+      try {
+        engine = await webllm.CreateMLCEngine(targetId, {
+          appConfig,
+          initProgressCallback: progressCb
+        });
+      } catch (firstErr) {
+        const msgStr = String((firstErr && firstErr.message) || firstErr || "").toLowerCase();
+        if (targetId === "${EIGENTHINK_MODEL_ID}" && !targetUrl && (msgStr.includes("shader-f16") || msgStr.includes("f16"))) {
+          targetId = "${EIGENTHINK_F32_MODEL_ID}";
+          self.postMessage({ type: "progress", progress: 0.05, text: "GPU lacks shader-f16 — switching to Qwen3.5-9B-q4f32_1-MLC..." });
+          engine = await webllm.CreateMLCEngine(targetId, {
+            appConfig,
+            initProgressCallback: progressCb
+          });
+        } else {
+          throw firstErr;
         }
-      });
+      }
       currentModelId = targetId;
       self.postMessage({ type: "loaded", modelId: targetId });
     } catch (err) {
@@ -1739,7 +1875,11 @@ self.onmessage = async (ev) => {
             }
           },
           loadModel: (modelId, customModelUrl, customModelLibUrl) => {
-            state.model_id = String(modelId || EIGENTHINK_MODEL_ID);
+            let resolvedId = String(modelId || EIGENTHINK_MODEL_ID).trim() || EIGENTHINK_MODEL_ID;
+            if (shaderF16Probed && !state.shader_f16_supported && resolvedId === EIGENTHINK_MODEL_ID) {
+              resolvedId = EIGENTHINK_F32_MODEL_ID;
+            }
+            state.model_id = resolvedId;
             state.custom_model_url = String(customModelUrl || EIGENTHINK_HF_MODEL_URL);
             state.custom_model_lib_url = String(customModelLibUrl || EIGENTHINK_HF_WASM_LIB_URL);
             if (!supported) {
@@ -1926,44 +2066,256 @@ self.onmessage = async (ev) => {
       position: fixed;
       inset: 0;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at center, #14253b 0%, #0b1427 72%);
+      background:
+        radial-gradient(circle at 22% 20%, rgba(56, 189, 248, 0.16) 0%, transparent 45%),
+        radial-gradient(circle at 80% 78%, rgba(16, 185, 129, 0.14) 0%, transparent 48%),
+        linear-gradient(155deg, #050a14 0%, #0a1628 52%, #07111f 100%);
       z-index: 9999;
-      gap: 16px;
+      padding: 20px;
+      overflow: hidden;
+    }
+
+    #loading_overlay::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+      background-size: 36px 36px;
+      mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.85) 20%, transparent 78%);
+      pointer-events: none;
+    }
+
+    .eg-splash-card {
+      position: relative;
+      width: min(404px, calc(100vw - 32px));
+      padding: 30px 26px 24px;
+      border-radius: 22px;
+      background: rgba(12, 22, 39, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.20);
+      box-shadow:
+        0 24px 64px rgba(2, 6, 23, 0.72),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
       text-align: center;
-      padding: 24px;
+      gap: 14px;
     }
 
-    .eg-spinner {
-      width: 44px;
-      height: 44px;
-      border: 3px solid rgba(91, 146, 165, 0.24);
-      border-top-color: #5b92a5;
-      border-radius: 50%;
-      animation: eg-spin 0.9s linear infinite;
+    .eg-emblem-wrap {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 18px;
+      background: radial-gradient(circle at 30% 25%, rgba(56, 189, 248, 0.24), rgba(16, 185, 129, 0.08));
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      box-shadow: 0 0 28px rgba(56, 189, 248, 0.18);
     }
 
-    @keyframes eg-spin {
+    .eg-orbit-ring {
+      transform-origin: 34px 34px;
+      animation: eg-orbit-spin 8s linear infinite;
+    }
+
+    @keyframes eg-orbit-spin {
       to { transform: rotate(360deg); }
     }
 
     .eg-title {
-      font-size: 22px;
+      font-size: 24px;
       font-weight: 700;
-      letter-spacing: -0.02em;
-      color: #d0ebe1;
+      letter-spacing: -0.025em;
+      color: #f8fafc;
       margin: 0;
+      line-height: 1.15;
+    }
+
+    .eg-subtitle {
+      font-size: 12.5px;
+      color: #94a3b8;
+      margin: -6px 0 0;
+      letter-spacing: 0.01em;
+    }
+
+    .eg-badges {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .eg-badge {
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 3px 9px;
+      border-radius: 999px;
+      color: #bae6fd;
+      background: rgba(56, 189, 248, 0.10);
+      border: 1px solid rgba(56, 189, 248, 0.24);
+    }
+
+    .eg-progress-box {
+      width: 100%;
+      margin-top: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .eg-progress-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    #eg_load_stage {
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    #eg_load_pct {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #38bdf8;
+      flex-shrink: 0;
+    }
+
+    .eg-bar-track {
+      position: relative;
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.16);
+      overflow: hidden;
+    }
+
+    .eg-bar-fill {
+      position: relative;
+      height: 100%;
+      width: 4%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #38bdf8 0%, #2dd4bf 55%, #34d399 100%);
+      box-shadow: 0 0 14px rgba(45, 212, 191, 0.55);
+      transition: width 160ms ease-out;
+    }
+
+    .eg-bar-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+      animation: eg-shimmer 1.4s ease-in-out infinite;
+    }
+
+    @keyframes eg-shimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+
+    .eg-progress-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: #64748b;
+    }
+
+    #eg_load_bytes {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .eg-gpu-pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .eg-gpu-pill.is-ok {
+      color: #6ee7b7;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.30);
+    }
+
+    .eg-gpu-pill.is-warn {
+      color: #fcd34d;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.30);
+    }
+
+    @media (max-width: 480px) {
+      .eg-splash-card {
+        padding: 24px 18px 20px;
+        border-radius: 18px;
+      }
+      .eg-title {
+        font-size: 21px;
+      }
     }
   </style>
 </head>
 <body>
   <canvas id="eigengraph_canvas"></canvas>
 
-  <div id="loading_overlay">
-    <div class="eg-spinner"></div>
-    <h1 class="eg-title">EigenGraph</h1>
+  <div id="loading_overlay" role="status" aria-live="polite">
+    <div class="eg-splash-card">
+      <div class="eg-emblem-wrap" aria-hidden="true">
+        <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
+          <g class="eg-orbit-ring">
+            <circle cx="34" cy="34" r="24" stroke="rgba(56,189,248,0.35)" stroke-width="1.3" stroke-dasharray="6 5" />
+            <circle cx="34" cy="10" r="2.6" fill="#38bdf8" />
+          </g>
+          <polygon points="34,17 48,25.5 48,42.5 34,51 20,42.5 20,25.5" stroke="#2dd4bf" stroke-width="1.8" fill="rgba(45,212,191,0.08)" />
+          <line x1="34" y1="17" x2="34" y2="34" stroke="rgba(186,230,253,0.75)" stroke-width="1.4" />
+          <line x1="48" y1="42.5" x2="34" y2="34" stroke="rgba(186,230,253,0.75)" stroke-width="1.4" />
+          <line x1="20" y1="42.5" x2="34" y2="34" stroke="rgba(186,230,253,0.75)" stroke-width="1.4" />
+          <circle cx="34" cy="34" r="3.4" fill="#34d399" />
+          <circle cx="34" cy="17" r="2.2" fill="#e0f2fe" />
+          <circle cx="48" cy="42.5" r="2.2" fill="#e0f2fe" />
+          <circle cx="20" cy="42.5" r="2.2" fill="#e0f2fe" />
+        </svg>
+      </div>
+
+      <h1 class="eg-title">EigenGraph</h1>
+      <p class="eg-subtitle">Pure-Rust WebGPU &bull; OpenBIM IFCX &bull; EigenThink 9B</p>
+
+      <div class="eg-badges">
+        <span class="eg-badge">WebGPU</span>
+        <span class="eg-badge">WASM</span>
+        <span class="eg-badge">IFCX 5</span>
+      </div>
+
+      <div class="eg-progress-box">
+        <div class="eg-progress-head">
+          <span id="eg_load_stage">Downloading WebAssembly engine...</span>
+          <span id="eg_load_pct">4%</span>
+        </div>
+        <div class="eg-bar-track">
+          <div id="eg_load_bar_fill" class="eg-bar-fill"></div>
+        </div>
+        <div class="eg-progress-foot">
+          <span id="eg_load_bytes">Connecting...</span>
+          <span id="eg_gpu_pill" class="eg-gpu-pill is-ok">WebGPU Ready</span>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script>

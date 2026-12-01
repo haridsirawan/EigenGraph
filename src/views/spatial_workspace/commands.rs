@@ -6328,7 +6328,13 @@ impl SpatialWorkspaceState {
         let tool_list = crate::core::agent_tools::registered_tool_names().join(", ");
         let tool_guidance = if self.webllm_json_tools_enabled {
             format!(
-                "Never guess structural forces, DCR/ARI numbers, or coordinates. To invoke deterministic Rust GeoBIM/IFCX solvers, emit:\n<tool_call>{{\"name\":\"TOOL_NAME\",\"arguments\":{{}}}}</tool_call>\nKeep tool names & JSON arguments strictly in English schema. Registered tools: {tool_list}."
+                "Never guess structural forces, DCR/ARI numbers, or coordinates. To invoke deterministic Rust GeoBIM/IFCX solvers, emit:\n\
+                 <tool_call>{{\"name\":\"TOOL_NAME\",\"arguments\":{{}}}}</tool_call>\n\
+                 Keep tool names & JSON arguments strictly in English schema. \
+                 Examples: audit structure -> <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>; \
+                 resize column 1 to 500x500 -> <tool_call>{{\"name\":\"resize_column\",\"arguments\":{{\"column_id\":1,\"width_mm\":500,\"depth_mm\":500}}}}</tool_call>; \
+                 list columns -> <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>. \
+                 Registered tools: {tool_list}."
             )
         } else {
             "Answer concisely using the provided IFCX/GeoBIM context telemetry.".to_string()
