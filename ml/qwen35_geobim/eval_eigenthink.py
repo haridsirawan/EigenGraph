@@ -77,10 +77,16 @@ def evaluate_self_test(eval_path: Path) -> None:
 
 def evaluate_model(eval_path: Path, model_path: str, limit: int) -> None:
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
+
+    def load_qwen35_model(path: str, **kwargs):
+        try:
+            return AutoModelForImageTextToText.from_pretrained(path, **kwargs)
+        except Exception:
+            return AutoModelForCausalLM.from_pretrained(path, **kwargs)
 
     tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
-    model = AutoModelForCausalLM.from_pretrained(
+    model = load_qwen35_model(
         model_path,
         torch_dtype=torch.float16,
         device_map="auto",

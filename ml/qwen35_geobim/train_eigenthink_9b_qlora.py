@@ -28,8 +28,19 @@ def main() -> None:
     import torch
     from datasets import load_dataset
     from peft import LoraConfig, PeftModel, prepare_model_for_kbit_training
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    from transformers import (
+        AutoModelForCausalLM,
+        AutoModelForImageTextToText,
+        AutoTokenizer,
+        BitsAndBytesConfig,
+    )
     from trl import SFTConfig, SFTTrainer
+
+    def load_qwen35_model(model_path: str, **kwargs):
+        try:
+            return AutoModelForImageTextToText.from_pretrained(model_path, **kwargs)
+        except Exception:
+            return AutoModelForCausalLM.from_pretrained(model_path, **kwargs)
 
     train_file = args.dataset_dir / "train.jsonl"
     eval_file = args.dataset_dir / "eval.jsonl"
@@ -47,7 +58,7 @@ def main() -> None:
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    model = AutoModelForCausalLM.from_pretrained(
+    model = load_qwen35_model(
         args.base_model,
         quantization_config=bnb_config,
         device_map="auto",
@@ -99,6 +110,7 @@ def main() -> None:
         lr_scheduler_type="cosine",
         warmup_ratio=0.05,
         bf16=torch.cuda.is_available() and torch.cuda.is_bf16_supported(),
+        gradient_checkpointing=True,
         logging_steps=10,
         save_strategy="epoch",
         eval_strategy="epoch" if "eval" in dataset else "no",
@@ -122,11 +134,13 @@ def main() -> None:
 
     if args.merge:
         del trainer, model
-        torch.cuda.empty_cache()
-        base = AutoModelForCausalLM.from_pretrained(
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        base = load_qwen35_model(
             args.base_model,
             torch_dtype=torch.float16,
-            device_map="auto",
+            device_map="cpu",
+            low_cpu_mem_usage=True,
             trust_remote_code=True,
         )
         peft_model = PeftModel.from_pretrained(base, str(args.output_dir))

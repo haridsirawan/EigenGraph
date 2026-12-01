@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.1 (2/10)]
+## [Unreleased — Next: v0.9.1 (3/10)]
+
+### Update 3/10 (`v0.9.0.3` -> `v0.9.1`) — Hardened Colab Notebook for T4/L4/A100, `Qwen3_5ForConditionalGeneration` VLM Loader & Safe GPU Probe
+- **Colab Runtime & Architecture Fixes ([`EigenThink_9B_Colab_QLoRA_MLC.ipynb`](ml/qwen35_geobim/EigenThink_9B_Colab_QLoRA_MLC.ipynb), [`train_eigenthink_9b_qlora.py`](ml/qwen35_geobim/train_eigenthink_9b_qlora.py), [`eval_eigenthink.py`](ml/qwen35_geobim/eval_eigenthink.py))**:
+  - Removed hardcoded `gpuType: "A100"` lock from notebook metadata so Colab Free/Pro attaches `T4`, `L4`, or `A100` GPUs without falling back to CPU, and replaced raw `nvidia-smi` call with a safe `shutil.which` + `torch.cuda` probe.
+  - Preserved Colab's preinstalled CUDA `torch` wheel, verified `qwen3_5` `transformers` support (with automatic GitHub fallback upgrade), and switched model loading to `AutoModelForImageTextToText` (`Qwen3_5ForConditionalGeneration`) with `AutoModelForCausalLM` fallback.
+  - Enabled `gradient_checkpointing`, VRAM-adaptive batch/sequence sizing, CPU-safe FP16 LoRA merge (`device_map="cpu"`), CUDA-wheel-to-CPU fallback for `mlc-llm-nightly`, and `--conv-template qwen3_5 -> qwen2` fallback during `mlc_llm gen_config`.
+  - Pushed the hardened notebook directly to the user's live Google Colab file (`1dKrbMKvgwk0_-TUYxv0rADlpb1RYStiT`).
 
 ### Update 2/10 (`v0.9.0.2` -> `v0.9.1`) — One-Click Google Colab / Kaggle Notebook for `EigenThink` 9B QLoRA, MLC WebGPU Compilation & HuggingFace Upload
 - **Standalone Cloud GPU Notebook ([`EigenThink_9B_Colab_QLoRA_MLC.ipynb`](ml/qwen35_geobim/EigenThink_9B_Colab_QLoRA_MLC.ipynb))**:
