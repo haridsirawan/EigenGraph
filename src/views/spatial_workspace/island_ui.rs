@@ -103,9 +103,59 @@ impl SpatialWorkspaceState {
         });
     }
 
+    /// Renders a sleek horizontal-slide frosted tray (matching the middle ribbon toolbox style)
+    /// so Dynamic Island sub-panels, command tiles, context pills, and variant/IFCXQL cards slide
+    /// sideways instead of stacking vertically over the 3D viewport.
+    pub(super) fn horizontal_slide_tray(
+        ui: &mut Ui,
+        theme: &MacTheme,
+        id_salt: impl std::hash::Hash + std::fmt::Debug,
+        max_w: f32,
+        max_h: f32,
+        add_contents: impl FnOnce(&mut Ui),
+    ) {
+        let tray_bg = if matches!(theme.mode, crate::theme::ThemeMode::ProDark) {
+            Color32::from_rgba_unmultiplied(15, 23, 38, 175)
+        } else {
+            Color32::from_rgba_unmultiplied(241, 245, 252, 200)
+        };
+        Frame::new()
+            .fill(tray_bg)
+            .corner_radius(CornerRadius::same(10))
+            .stroke(Stroke::new(0.8, theme.border_subtle.gamma_multiply(0.7)))
+            .inner_margin(Margin {
+                left: 8,
+                right: 8,
+                top: 5,
+                bottom: 4,
+            })
+            .show(ui, |ui| {
+                let inner_w = (max_w - 18.0).max(145.0);
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
+                let mut scroll_style = egui::style::ScrollStyle::solid();
+                scroll_style.bar_width = 5.0;
+                scroll_style.bar_inner_margin = 4.0;
+                scroll_style.bar_outer_margin = 1.5;
+                ui.style_mut().spacing.scroll = scroll_style;
+                ScrollArea::horizontal()
+                    .id_salt(id_salt)
+                    .max_width(inner_w)
+                    .max_height(max_h)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            add_contents(ui);
+                        });
+                    });
+            });
+    }
+
     /// Places two sub-pill groups side-by-side in equal width-bounded columns when `two_col`
-    /// is true (wide screens), and stacks them vertically on narrower screens.
-    /// Uses a single callback (`is_left = true`, then `false`) to avoid double-borrow conflicts.
+    /// is true (wide screens), or in a horizontal-slide strip on narrower screens so vertical
+    /// Dynamic Island height stays compact and never covers the 3D viewport.
     pub(super) fn width_first_pair(
         ui: &mut Ui,
         deck_w: f32,
@@ -128,9 +178,32 @@ impl SpatialWorkspaceState {
                 });
             });
         } else {
-            render_side(ui, true, deck_w);
-            ui.add_space(4.0);
-            render_side(ui, false, deck_w);
+            let card_w = (deck_w - 16.0).clamp(210.0, 340.0);
+            let mut scroll_style = egui::style::ScrollStyle::solid();
+            scroll_style.bar_width = 5.0;
+            scroll_style.bar_inner_margin = 4.0;
+            scroll_style.bar_outer_margin = 1.5;
+            ui.style_mut().spacing.scroll = scroll_style;
+            ScrollArea::horizontal()
+                .id_salt(("width_first_pair_hslide", ui.next_auto_id()))
+                .max_width(deck_w)
+                .auto_shrink([false, true])
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                .show(ui, |ui| {
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.vertical(|ui| {
+                            ui.set_width(card_w);
+                            ui.set_max_width(card_w);
+                            render_side(ui, true, card_w);
+                        });
+                        ui.vertical(|ui| {
+                            ui.set_width(card_w);
+                            ui.set_max_width(card_w);
+                            render_side(ui, false, card_w);
+                        });
+                    });
+                });
         }
     }
 
@@ -1864,12 +1937,12 @@ impl SpatialWorkspaceState {
         let expanded_w = if is_mobile {
             max_allowed_w.min(420.0)
         } else {
-            (vp.x * 0.78).clamp(540.0, 1260.0).min(max_desktop_w)
+            (vp.x * 0.84).clamp(580.0, 1340.0).min(max_desktop_w)
         };
         let wide_w = if is_mobile {
             max_allowed_w.min(420.0)
         } else {
-            (vp.x * 0.80).clamp(600.0, 1280.0).min(max_desktop_w)
+            (vp.x * 0.88).clamp(620.0, 1380.0).min(max_desktop_w)
         };
         let base_w = egui::lerp(compact_w..=expanded_w, expand_t);
         let dock_w = egui::lerp(base_w..=wide_w, wide_t).min(max_allowed_w);
@@ -1900,10 +1973,16 @@ impl SpatialWorkspaceState {
 
                     // 0. Embedded Full Panel inside Dynamic Island (rendered BEFORE splitting host refs so host has full mutable access!)
                     if let Some((panel_title, panel_icon, ref mut close_panel)) = embedded_panel {
-                        let panel_max_h = if is_mobile {
-                            (vp.y * 0.46).clamp(160.0, 420.0)
+                        let panel_max_h = if !self.island_height_expanded {
+                            if is_mobile {
+                                (vp.y * 0.30).clamp(145.0, 230.0)
+                            } else {
+                                (vp.y * 0.30).clamp(155.0, 260.0)
+                            }
+                        } else if is_mobile {
+                            (vp.y * 0.46).clamp(165.0, 380.0)
                         } else {
-                            (vp.y * 0.64).clamp(210.0, 560.0)
+                            (vp.y * 0.58).clamp(210.0, 500.0)
                         };
                         Frame::new()
                             .fill(frame_theme.bg_card.gamma_multiply(0.45))
@@ -1955,6 +2034,25 @@ impl SpatialWorkspaceState {
                                         {
                                             **close_panel = true;
                                         }
+                                        let tall_lbl = if self.island_height_expanded {
+                                            "Compact"
+                                        } else {
+                                            "Tall"
+                                        };
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            &frame_theme,
+                                            None,
+                                            tall_lbl,
+                                            self.island_height_expanded,
+                                            frame_theme.accent_blue,
+                                            "Toggle Compact horizontal-slide vs Tall reading height",
+                                        )
+                                        .clicked()
+                                        {
+                                            self.island_height_expanded =
+                                                !self.island_height_expanded;
+                                        }
                                     });
                                 });
                                 ui.separator();
@@ -1997,12 +2095,18 @@ impl SpatialWorkspaceState {
                         cap_w,
                         None,
                     );
-                    let expand_max_h = if is_mobile {
-                        (vp.y * 0.42).clamp(150.0, 360.0)
+                    let expand_max_h = if !self.island_height_expanded {
+                        if is_mobile {
+                            (vp.y * 0.26).clamp(128.0, 195.0)
+                        } else {
+                            (vp.y * 0.25).clamp(132.0, 210.0)
+                        }
+                    } else if is_mobile {
+                        (vp.y * 0.42).clamp(155.0, 350.0)
                     } else if has_smart_inspector {
-                        (vp.y * 0.56).clamp(190.0, 480.0)
+                        (vp.y * 0.52).clamp(190.0, 460.0)
                     } else {
-                        (vp.y * 0.52).clamp(170.0, 440.0)
+                        (vp.y * 0.48).clamp(180.0, 420.0)
                     };
                     ScrollArea::vertical()
                         .id_salt("dynamic_island_expand_scroll")
@@ -2089,24 +2193,42 @@ impl SpatialWorkspaceState {
                                     );
                                 } else {
                                     let mut restore_idx = None;
-                                    for (idx, thr) in
-                                        self.conversation_archives.iter().enumerate().rev()
-                                    {
-                                        if ui
-                                            .button(
-                                                RichText::new(format!(
-                                                    "{} ({} msgs)",
-                                                    thr.title,
-                                                    thr.messages.len()
-                                                ))
-                                                .size(10.5)
-                                                .color(theme.text_primary),
-                                            )
-                                            .clicked()
-                                        {
-                                            restore_idx = Some(idx);
-                                        }
-                                    }
+                                    Self::horizontal_slide_tray(
+                                        ui,
+                                        theme,
+                                        "antigravity_history_hslide",
+                                        hw,
+                                        76.0,
+                                        |ui| {
+                                            for (idx, thr) in
+                                                self.conversation_archives.iter().enumerate().rev()
+                                            {
+                                                Frame::new()
+                                                    .fill(theme.bg_card.gamma_multiply(0.75))
+                                                    .corner_radius(CornerRadius::same(8))
+                                                    .stroke(Stroke::new(0.8, theme.border_subtle))
+                                                    .inner_margin(Margin::same(6))
+                                                    .show(ui, |ui| {
+                                                        ui.set_width(165.0);
+                                                        ui.set_max_width(165.0);
+                                                        if ui
+                                                            .button(
+                                                                RichText::new(format!(
+                                                                    "{}\n({} msgs)",
+                                                                    thr.title,
+                                                                    thr.messages.len()
+                                                                ))
+                                                                .size(10.0)
+                                                                .color(theme.text_primary),
+                                                            )
+                                                            .clicked()
+                                                        {
+                                                            restore_idx = Some(idx);
+                                                        }
+                                                    });
+                                            }
+                                        },
+                                    );
                                     if let Some(idx) = restore_idx {
                                         let chosen = self.conversation_archives.remove(idx);
                                         self.conversation_title = chosen.title;
@@ -3206,7 +3328,11 @@ impl SpatialWorkspaceState {
                     }
 
                     if self.command_bar_expanded && !slash_mode {
-                        let chat_h = (vp.y * if is_mobile { 0.22 } else { 0.25 }).clamp(90.0, 210.0);
+                        let chat_h = if !self.island_height_expanded {
+                            (vp.y * 0.20).clamp(90.0, 155.0)
+                        } else {
+                            (vp.y * 0.30).clamp(120.0, 240.0)
+                        };
                         Frame::new()
                             .fill(Color32::TRANSPARENT)
                             .inner_margin(Margin::same(4))

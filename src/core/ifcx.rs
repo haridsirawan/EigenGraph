@@ -16,6 +16,7 @@
 //! - Pure-JSON IFCX Health Audit, Spatial Clash Detection, Layer Diff, and Undo/Redo `IfcxEditSession`
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -6422,6 +6423,387 @@ fn push_subdivided_spherical_tri(
     }
     out_indices.extend_from_slice(&[base, base + 1, base + 2]);
     out_counts.push(3);
+}
+
+// =============================================================================
+// 7B. IFCXQL — DETERMINISTIC GRAPH QUERY & PROVENANCE AUDIT (Update 9/10 -> v0.9.0)
+// =============================================================================
+
+/// Parsed filter specification produced by [`parse_ifcxql_expression`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct IfcxQueryFilter {
+    pub class_filter: Option<String>,
+    pub storey_filter: Option<String>,
+    pub has_namespace: Option<String>,
+    pub text_contains: Option<String>,
+    pub min_dcr: Option<f64>,
+    pub max_dcr: Option<f64>,
+    pub min_eigengate: Option<f64>,
+    pub max_eigengate: Option<f64>,
+    pub limit: usize,
+}
+
+impl Default for IfcxQueryFilter {
+    fn default() -> Self {
+        Self {
+            class_filter: None,
+            storey_filter: None,
+            has_namespace: None,
+            text_contains: None,
+            min_dcr: None,
+            max_dcr: None,
+            min_eigengate: None,
+            max_eigengate: None,
+            limit: 50,
+        }
+    }
+}
+
+/// Single deterministic node match emitted by [`IfcxDocument::query_graph`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct IfcxQueryHit {
+    pub path: String,
+    pub ifc_class: String,
+    pub name: String,
+    pub storey: String,
+    pub dcr_ratio: Option<f64>,
+    pub eigengate_ari: Option<f64>,
+    pub namespaces: Vec<String>,
+    pub attributes_preview: String,
+}
+
+/// Structured graph query response sealed with the IFCX document SHA-256 provenance prefix.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct IfcxQueryResult {
+    pub expression: String,
+    pub total_nodes_scanned: usize,
+    pub matched_count: usize,
+    pub document_sha256_prefix: String,
+    pub hits: Vec<IfcxQueryHit>,
+}
+
+impl IfcxQueryResult {
+    /// Exports matched IFCX nodes as RFC-4180 CSV for statistical analysis or citation tables.
+    pub fn to_csv(&self) -> String {
+        let mut out =
+            String::from("path,ifc_class,name,storey,dcr_ratio,eigengate_ari,namespaces\n");
+        for hit in &self.hits {
+            let esc = |s: &str| -> String {
+                if s.contains(',') || s.contains('"') || s.contains('\n') {
+                    format!("\"{}\"", s.replace('"', "\"\""))
+                } else {
+                    s.to_string()
+                }
+            };
+            let dcr_s = hit
+                .dcr_ratio
+                .map(|v| format!("{v:.4}"))
+                .unwrap_or_default();
+            let eg_s = hit
+                .eigengate_ari
+                .map(|v| format!("{v:.4}"))
+                .unwrap_or_default();
+            let ns_joined = hit.namespaces.join(";");
+            let _ = writeln!(
+                out,
+                "{},{},{},{},{},{},{}",
+                esc(&hit.path),
+                esc(&hit.ifc_class),
+                esc(&hit.name),
+                esc(&hit.storey),
+                dcr_s,
+                eg_s,
+                esc(&ns_joined)
+            );
+        }
+        out
+    }
+
+    /// Formats a concise one-line audit summary suitable for chat traces and tooltips.
+    pub fn to_summary(&self) -> String {
+        format!(
+            "IFCXQL '{}' -> {}/{} nodes matched (SHA-256: {})",
+            self.expression,
+            self.matched_count,
+            self.total_nodes_scanned,
+            self.document_sha256_prefix
+        )
+    }
+}
+
+fn normalize_dcr_threshold(raw: f64) -> f64 {
+    if raw > 1.5 { raw * 0.01 } else { raw }
+}
+
+/// Parses a human-friendly IFCXQL query string such as
+/// `class:IfcColumn storey:Level1 dcr>0.80 eigengate<0.65 has:eigengraph limit:25`.
+pub fn parse_ifcxql_expression(expr: &str) -> IfcxQueryFilter {
+    let mut filter = IfcxQueryFilter::default();
+    let mut bare_terms: Vec<String> = Vec::new();
+    for raw_tok in expr.split(|c: char| c.is_whitespace() || c == ',') {
+        let tok = raw_tok.trim();
+        if tok.is_empty() {
+            continue;
+        }
+        let lower = tok.to_ascii_lowercase();
+        if let Some(val) = tok
+            .split_once(':')
+            .or_else(|| tok.split_once('='))
+            .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim()))
+        {
+            match val.0.as_str() {
+                "class" | "type" | "ifc" => {
+                    if !val.1.is_empty() {
+                        filter.class_filter = Some(val.1.to_string());
+                    }
+                }
+                "storey" | "story" | "level" => {
+                    if !val.1.is_empty() {
+                        filter.storey_filter = Some(val.1.to_string());
+                    }
+                }
+                "has" | "ns" | "namespace" => {
+                    if !val.1.is_empty() {
+                        filter.has_namespace = Some(val.1.to_string());
+                    }
+                }
+                "limit" | "top" => {
+                    if let Ok(n) = val.1.parse::<usize>() {
+                        filter.limit = n.clamp(1, 200);
+                    }
+                }
+                _ => bare_terms.push(tok.to_string()),
+            }
+            continue;
+        }
+        if let Some(rhs) = lower.strip_prefix("dcr>=").or_else(|| lower.strip_prefix("dcr>")) {
+            if let Ok(v) = rhs.trim_end_matches('%').parse::<f64>() {
+                filter.min_dcr = Some(normalize_dcr_threshold(v));
+                continue;
+            }
+        }
+        if let Some(rhs) = lower.strip_prefix("dcr<=").or_else(|| lower.strip_prefix("dcr<")) {
+            if let Ok(v) = rhs.trim_end_matches('%').parse::<f64>() {
+                filter.max_dcr = Some(normalize_dcr_threshold(v));
+                continue;
+            }
+        }
+        if let Some(rhs) = lower
+            .strip_prefix("eigengate<=")
+            .or_else(|| lower.strip_prefix("eigengate<"))
+            .or_else(|| lower.strip_prefix("eg<="))
+            .or_else(|| lower.strip_prefix("eg<"))
+            .or_else(|| lower.strip_prefix("ari<="))
+            .or_else(|| lower.strip_prefix("ari<"))
+        {
+            if let Ok(v) = rhs.parse::<f64>() {
+                filter.max_eigengate = Some(v);
+                continue;
+            }
+        }
+        if let Some(rhs) = lower
+            .strip_prefix("eigengate>=")
+            .or_else(|| lower.strip_prefix("eigengate>"))
+            .or_else(|| lower.strip_prefix("eg>="))
+            .or_else(|| lower.strip_prefix("eg>"))
+            .or_else(|| lower.strip_prefix("ari>="))
+            .or_else(|| lower.strip_prefix("ari>"))
+        {
+            if let Ok(v) = rhs.parse::<f64>() {
+                filter.min_eigengate = Some(v);
+                continue;
+            }
+        }
+        bare_terms.push(tok.to_string());
+    }
+    if !bare_terms.is_empty() {
+        filter.text_contains = Some(bare_terms.join(" "));
+    }
+    filter
+}
+
+fn find_numeric_attr_in_value(val: &Value, keys: &[&str]) -> Option<f64> {
+    let obj = val.as_object()?;
+    for k in keys {
+        if let Some(v) = obj.get(*k) {
+            if let Some(n) = v.as_f64() {
+                return Some(n);
+            }
+        }
+    }
+    for sub in obj.values() {
+        if let Some(found) = find_numeric_attr_in_value(sub, keys) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+impl IfcxDocument {
+    /// Executes a deterministic IFCXQL graph query over this document's ECS nodes and computes
+    /// a 16-hex SHA-256 provenance prefix over the canonical document JSON.
+    pub fn query_graph(&self, filter: &IfcxQueryFilter, raw_expression: &str) -> IfcxQueryResult {
+        let canonical = self.to_json_pretty();
+        let digest = crate::core::interop::Sha256Hasher::digest(canonical.as_bytes());
+        let mut sha_prefix = String::with_capacity(16);
+        for b in &digest[..8] {
+            let _ = write!(sha_prefix, "{b:02x}");
+        }
+
+        fn node_prop<'a>(n: &'a IfcxNode, key: &str) -> Option<&'a str> {
+            n.attributes
+                .get(ns::BSI_PROP)
+                .and_then(|v| v.get(key))
+                .and_then(|v| v.as_str())
+        }
+
+        // Build child path -> owning storey label lookup from IfcBuildingStorey nodes
+        let mut path_to_storey: HashMap<String, String> = HashMap::new();
+        for node in &self.data {
+            if node.ifc_class() == Some("IfcBuildingStorey") {
+                let sname = node_prop(node, "name")
+                    .map(str::to_string)
+                    .unwrap_or_else(|| node.path.clone());
+                path_to_storey.insert(node.path.clone(), sname.clone());
+                for child_path in node.children.values() {
+                    path_to_storey.insert(child_path.clone(), sname.clone());
+                }
+            }
+        }
+
+        let class_need = filter.class_filter.as_ref().map(|s| s.to_ascii_lowercase());
+        let storey_need = filter.storey_filter.as_ref().map(|s| s.to_ascii_lowercase());
+        let ns_need = filter.has_namespace.as_ref().map(|s| s.to_ascii_lowercase());
+        let text_need = filter.text_contains.as_ref().map(|s| s.to_ascii_lowercase());
+
+        let mut hits: Vec<IfcxQueryHit> = Vec::new();
+        for node in &self.data {
+            let ifc_class = node.ifc_class().unwrap_or("IfcxNode").to_string();
+            let name = node_prop(node, "name")
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    node.path
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(&node.path)
+                        .to_string()
+                });
+            let storey = path_to_storey
+                .get(&node.path)
+                .cloned()
+                .or_else(|| {
+                    node.path
+                        .split('/')
+                        .find(|seg| seg.starts_with('L') && seg[1..].chars().all(|c| c.is_ascii_digit()))
+                        .map(str::to_string)
+                })
+                .unwrap_or_default();
+
+            let namespaces: Vec<String> = node.attributes.keys().cloned().collect();
+            let mut dcr_ratio: Option<f64> = None;
+            let mut eigengate_ari: Option<f64> = None;
+            for val in node.attributes.values() {
+                if dcr_ratio.is_none() {
+                    dcr_ratio = find_numeric_attr_in_value(
+                        val,
+                        &["dcr", "dcr_ratio", "utilization", "maxDcr", "max_dcr_pct"],
+                    )
+                    .map(normalize_dcr_threshold);
+                }
+                if eigengate_ari.is_none() {
+                    eigengate_ari = find_numeric_attr_in_value(
+                        val,
+                        &["eigengate", "ari", "min_eigengate", "ariV2"],
+                    );
+                }
+            }
+
+            if let Some(ref cn) = class_need {
+                if !ifc_class.to_ascii_lowercase().contains(cn) {
+                    continue;
+                }
+            }
+            if let Some(ref sn) = storey_need {
+                if !storey.to_ascii_lowercase().contains(sn)
+                    && !node.path.to_ascii_lowercase().contains(sn)
+                {
+                    continue;
+                }
+            }
+            if let Some(ref nn) = ns_need {
+                if !namespaces.iter().any(|k| k.to_ascii_lowercase().contains(nn)) {
+                    continue;
+                }
+            }
+            if let Some(min_d) = filter.min_dcr {
+                if dcr_ratio.is_none_or(|v| v < min_d) {
+                    continue;
+                }
+            }
+            if let Some(max_d) = filter.max_dcr {
+                if dcr_ratio.is_none_or(|v| v > max_d) {
+                    continue;
+                }
+            }
+            if let Some(min_e) = filter.min_eigengate {
+                if eigengate_ari.is_none_or(|v| v < min_e) {
+                    continue;
+                }
+            }
+            if let Some(max_e) = filter.max_eigengate {
+                if eigengate_ari.is_none_or(|v| v > max_e) {
+                    continue;
+                }
+            }
+            if let Some(ref tn) = text_need {
+                let mut hay = format!("{} {} {} {}", node.path, ifc_class, name, storey)
+                    .to_ascii_lowercase();
+                if let Some(code) = node_prop(node, "code") {
+                    hay.push(' ');
+                    hay.push_str(&code.to_ascii_lowercase());
+                }
+                if !hay.contains(tn) {
+                    continue;
+                }
+            }
+
+            let preview = node
+                .attributes
+                .get(ns::BSI_PROP)
+                .and_then(|v| v.as_object())
+                .map(|obj| {
+                    obj.iter()
+                        .take(3)
+                        .map(|(k, v)| format!("{k}: {}", v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())))
+                        .collect::<Vec<_>>()
+                        .join(" · ")
+                })
+                .unwrap_or_else(|| format!("{} attrs", namespaces.len()));
+
+            hits.push(IfcxQueryHit {
+                path: node.path.clone(),
+                ifc_class,
+                name,
+                storey,
+                dcr_ratio,
+                eigengate_ari,
+                namespaces,
+                attributes_preview: preview,
+            });
+        }
+
+        hits.sort_by(|a, b| a.path.cmp(&b.path));
+        let matched_count = hits.len();
+        hits.truncate(filter.limit.clamp(1, 200));
+
+        IfcxQueryResult {
+            expression: raw_expression.trim().to_string(),
+            total_nodes_scanned: self.data.len(),
+            matched_count,
+            document_sha256_prefix: sha_prefix,
+            hits,
+        }
+    }
 }
 
 // =============================================================================

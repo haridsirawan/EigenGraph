@@ -1930,6 +1930,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Close,
     },
     SlashCommandSpec {
+        cmd: "/ifcxql",
+        category: "IFCX",
+        description: "Execute deterministic IFCXQL graph query (e.g. `/ifcxql class:IfcColumn`)",
+        icon: AppIcon::Search,
+    },
+    SlashCommandSpec {
+        cmd: "/island-height",
+        category: "Workspace",
+        description: "Toggle Dynamic Island between Low-Profile Horizontal Slide & Tall height",
+        icon: AppIcon::Layers,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",

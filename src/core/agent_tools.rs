@@ -102,6 +102,30 @@ pub enum ToolEigenFlowCommand {
     OpenSensitivityAdvisor,
 }
 
+/// Research workflow action (#20-#23) shared between Gemini Cloud & Local WebGPU Qwen 3.5.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum ToolResearchCommand {
+    QueryIfcxGraph {
+        expression: String,
+        limit: usize,
+    },
+    ManageIfcxStack {
+        action: String,
+        layer_name: Option<String>,
+    },
+    ManageIfcxVariants {
+        action: String,
+        variant_name: Option<String>,
+    },
+    RunParametricSweep {
+        parameter: String,
+        start_value: f64,
+        end_value: f64,
+        steps: usize,
+        apply_top_retrofit: bool,
+    },
+}
+
 /// Deterministic outcome returned by [`execute_headless_tool`] and fed back to Gemini via `functionResponse`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolExecutionOutcome {
@@ -117,6 +141,7 @@ pub struct ToolExecutionOutcome {
     pub vg_command: Option<ToolVgCommand>,
     pub cad_layer_command: Option<ToolCadLayerCommand>,
     pub eigenflow_command: Option<ToolEigenFlowCommand>,
+    pub research_command: Option<ToolResearchCommand>,
 }
 
 impl ToolExecutionOutcome {
@@ -135,11 +160,12 @@ impl ToolExecutionOutcome {
             vg_command: None,
             cad_layer_command: None,
             eigenflow_command: None,
+            research_command: None,
         }
     }
 }
 
-const TOOL_NAMES: [&str; 19] = [
+const TOOL_NAMES: [&str; 23] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -159,6 +185,10 @@ const TOOL_NAMES: [&str; 19] = [
     "manage_cad_layers",
     "run_eigengate_n2_sensitivity",
     "run_eigenflow_cascade",
+    "query_ifcx_graph",
+    "manage_ifcx_stack",
+    "manage_ifcx_variants",
+    "run_parametric_sweep",
 ];
 
 /// Returns all registered headless engineering tool names.
@@ -503,6 +533,77 @@ pub fn gemini_function_declarations() -> Value {
                             }
                         }
                     }
+                },
+                {
+                    "name": "query_ifcx_graph",
+                    "description": "Execute deterministic IFCXQL graph query across the active IFC 5 (IFCX) document with SHA-256 provenance digest.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "expression": {
+                                "type": "STRING",
+                                "description": "IFCXQL query string (e.g. 'class:IfcColumn', 'storey:L1 class:IfcBeam', 'has:eigengraph')."
+                            },
+                            "limit": {
+                                "type": "INTEGER",
+                                "description": "Maximum matched nodes to return (1..200, default 50)."
+                            }
+                        },
+                        "required": ["expression"]
+                    }
+                },
+                {
+                    "name": "manage_ifcx_stack",
+                    "description": "Inspect or manipulate the non-destructive USD-style IFCX multi-layer stage stack (add delta, mute, solo, flatten, export delta).",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "action": {
+                                "type": "STRING",
+                                "description": "Action: 'inspect', 'add_delta', 'mute', 'solo', 'flatten', or 'export_delta'."
+                            },
+                            "layer_name": {
+                                "type": "STRING",
+                                "description": "Optional layer name when adding, muting, or soloing an overlay layer."
+                            }
+                        },
+                        "required": ["action"]
+                    }
+                },
+                {
+                    "name": "manage_ifcx_variants",
+                    "description": "Generate, capture, switch, or export non-destructive IFCX design Variant Sets (.ifcx, .csv, .tex) with live EigenGate/Cascade metrics.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "action": {
+                                "type": "STRING",
+                                "description": "Action: 'inspect', 'generate_suite', 'capture', 'switch', 'export_ifcx', 'export_csv', or 'export_latex'."
+                            },
+                            "variant_name": {
+                                "type": "STRING",
+                                "description": "Variant name or ID when capturing or switching variants."
+                            }
+                        },
+                        "required": ["action"]
+                    }
+                },
+                {
+                    "name": "run_parametric_sweep",
+                    "description": "Execute a deterministic multi-step Parametric Experiment Sweep across ColumnSizeScale, BeamDepthScale, DamageRetentionLambda, or SlabThicknessMm and optionally apply the top EigenGate retrofit delta.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "parameter": {
+                                "type": "STRING",
+                                "description": "Sweep axis: 'column_scale', 'beam_scale', 'damage_lambda', or 'slab_thickness'."
+                            },
+                            "start_value": { "type": "NUMBER", "description": "Sweep start value." },
+                            "end_value": { "type": "NUMBER", "description": "Sweep end value." },
+                            "steps": { "type": "INTEGER", "description": "Number of deterministic sweep points (2..12, default 5)." },
+                            "apply_top_retrofit": { "type": "BOOLEAN", "description": "If true, stack top EigenGate sensitivity retrofit as a non-destructive Delta .ifcx." }
+                        }
+                    }
                 }
             ]
         }
@@ -710,6 +811,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "run_structural_audit" => {
@@ -776,6 +878,7 @@ pub fn execute_headless_tool_with_city(
                         vg_command: None,
                         cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -838,6 +941,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "run_daylight_analysis" => {
@@ -891,6 +995,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "run_mep_systems" => {
@@ -947,6 +1052,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "run_clash_detection" => {
@@ -1014,6 +1120,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "run_urban_utilities" => {
@@ -1073,6 +1180,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "evaluate_road_intersections" => {
@@ -1130,6 +1238,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "promote_city_building_to_bim" => {
@@ -1195,6 +1304,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "resize_column" => {
@@ -1244,6 +1354,7 @@ pub fn execute_headless_tool_with_city(
                     vg_command: None,
                     cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -1287,6 +1398,7 @@ pub fn execute_headless_tool_with_city(
                     vg_command: None,
                     cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -1325,6 +1437,7 @@ pub fn execute_headless_tool_with_city(
                     vg_command: None,
                     cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -1353,6 +1466,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             },
             Err(err) => ToolExecutionOutcome::err(name, err),
         },
@@ -1425,6 +1539,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "fly_to_location" => {
@@ -1457,6 +1572,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "set_visibility_graphics" => {
@@ -1558,6 +1674,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: Some(cmd),
                 cad_layer_command: None,
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "manage_cad_layers" => {
@@ -1730,6 +1847,7 @@ pub fn execute_headless_tool_with_city(
                 vg_command: None,
                 cad_layer_command: Some(cmd),
                 eigenflow_command: None,
+                research_command: None,
             }
         }
         "run_eigengate_n2_sensitivity" => {
@@ -1790,6 +1908,7 @@ pub fn execute_headless_tool_with_city(
                         vg_command: None,
                         cad_layer_command: None,
                         eigenflow_command: Some(ToolEigenFlowCommand::OpenSensitivityAdvisor),
+                        research_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -1858,6 +1977,290 @@ pub fn execute_headless_tool_with_city(
                     lambda,
                     show_3d,
                 }),
+                research_command: None,
+            }
+        }
+        "query_ifcx_graph" => {
+            use crate::core::ifcx::{parse_ifcxql_expression, IfcxDocument};
+
+            let expression = call
+                .args
+                .get("expression")
+                .and_then(|v| v.as_str())
+                .unwrap_or("class:Ifc")
+                .trim()
+                .to_string();
+            let mut filter = parse_ifcxql_expression(&expression);
+            if let Some(lim) = arg_usize(&call.args, "limit") {
+                filter.limit = lim.clamp(1, 200);
+            }
+            let doc = IfcxDocument::from_bim_project(
+                &bim_bus.project,
+                Some((site_lat_lon.0, site_lat_lon.1, site.elevation_m as f64)),
+                0.0,
+                None,
+                None,
+                None,
+            );
+            let res = doc.query_graph(&filter, &expression);
+            let hits_json: Vec<Value> = res
+                .hits
+                .iter()
+                .take(25)
+                .map(|h| {
+                    json!({
+                        "path": h.path,
+                        "ifc_class": h.ifc_class,
+                        "name": h.name,
+                        "storey": h.storey,
+                        "dcr_ratio": h.dcr_ratio,
+                        "eigengate_ari": h.eigengate_ari,
+                        "namespaces": h.namespaces,
+                    })
+                })
+                .collect();
+            let summary = res.to_summary();
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json: json!({
+                    "ok": true,
+                    "expression": res.expression,
+                    "matched_count": res.matched_count,
+                    "total_nodes_scanned": res.total_nodes_scanned,
+                    "document_sha256_prefix": res.document_sha256_prefix,
+                    "hits": hits_json,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: Some(ToolResearchCommand::QueryIfcxGraph {
+                    expression,
+                    limit: filter.limit,
+                }),
+            }
+        }
+        "manage_ifcx_stack" => {
+            let action = call
+                .args
+                .get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or("inspect")
+                .trim()
+                .to_ascii_lowercase();
+            let layer_name = call
+                .args
+                .get("layer_name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            if !matches!(
+                action.as_str(),
+                "inspect" | "add_delta" | "mute" | "solo" | "flatten" | "export_delta"
+            ) {
+                return ToolExecutionOutcome::err(
+                    name,
+                    "Unknown action for manage_ifcx_stack. Use 'inspect', 'add_delta', 'mute', 'solo', 'flatten', or 'export_delta'.",
+                );
+            }
+            let summary = format!(
+                "IFCX Stage Stack action '{}'{}",
+                action,
+                layer_name
+                    .as_ref()
+                    .map(|l| format!(" (layer '{l}')"))
+                    .unwrap_or_default()
+            );
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary: summary.clone(),
+                result_json: json!({
+                    "ok": true,
+                    "action": action,
+                    "layer_name": layer_name,
+                    "message": summary,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: Some(ToolResearchCommand::ManageIfcxStack { action, layer_name }),
+            }
+        }
+        "manage_ifcx_variants" => {
+            let action = call
+                .args
+                .get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or("inspect")
+                .trim()
+                .to_ascii_lowercase();
+            let variant_name = call
+                .args
+                .get("variant_name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            if !matches!(
+                action.as_str(),
+                "inspect"
+                    | "generate_suite"
+                    | "capture"
+                    | "switch"
+                    | "export_ifcx"
+                    | "export_csv"
+                    | "export_latex"
+            ) {
+                return ToolExecutionOutcome::err(
+                    name,
+                    "Unknown action for manage_ifcx_variants. Use 'inspect', 'generate_suite', 'capture', 'switch', 'export_ifcx', 'export_csv', or 'export_latex'.",
+                );
+            }
+            let baseline = crate::core::evaluate_bim_variant_metrics(&bim_bus.project);
+            let summary = format!(
+                "IFCX Variants '{}' (current Min EigenGate={:.3}, Max DCR={:.1}%, Cascade={})",
+                action,
+                baseline.min_eigengate,
+                baseline.max_dcr_pct,
+                baseline.cascade_verdict
+            );
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary: summary.clone(),
+                result_json: json!({
+                    "ok": true,
+                    "action": action,
+                    "variant_name": variant_name,
+                    "baseline_metrics": {
+                        "min_eigengate": baseline.min_eigengate,
+                        "max_dcr_pct": baseline.max_dcr_pct,
+                        "cascade_verdict": baseline.cascade_verdict,
+                        "estimated_cost_usd": baseline.estimated_cost_usd,
+                        "embodied_carbon_tco2e": baseline.embodied_carbon_tco2e,
+                    },
+                    "message": summary,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: Some(ToolResearchCommand::ManageIfcxVariants {
+                    action,
+                    variant_name,
+                }),
+            }
+        }
+        "run_parametric_sweep" => {
+            use crate::core::ifcx::{
+                run_parametric_experiment_sweep, ExperimentSweepConfig, ExperimentSweepParameter,
+            };
+
+            let raw_param = call
+                .args
+                .get("parameter")
+                .and_then(|v| v.as_str())
+                .unwrap_or("column_scale")
+                .trim()
+                .to_ascii_lowercase();
+            let param = match raw_param.as_str() {
+                "beam" | "beam_scale" | "beam_depth" => ExperimentSweepParameter::BeamDepthScale,
+                "lambda" | "damage_lambda" | "retention" => {
+                    ExperimentSweepParameter::DamageRetentionLambda
+                }
+                "slab" | "slab_thickness" => ExperimentSweepParameter::SlabThicknessMm,
+                _ => ExperimentSweepParameter::ColumnSizeScale,
+            };
+            let (def_s, def_e) = param.default_range();
+            let start_value = arg_f64(&call.args, "start_value").unwrap_or(def_s);
+            let end_value = arg_f64(&call.args, "end_value").unwrap_or(def_e);
+            let steps = arg_usize(&call.args, "steps").unwrap_or(5).clamp(2, 12);
+            let apply_top_retrofit = call
+                .args
+                .get("apply_top_retrofit")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let cfg = ExperimentSweepConfig {
+                parameter: param,
+                start_value,
+                end_value,
+                steps,
+            };
+            let report = run_parametric_experiment_sweep(&bim_bus.project, &cfg);
+            let pts_json: Vec<Value> = report
+                .points
+                .iter()
+                .map(|p| {
+                    json!({
+                        "step": p.step_index + 1,
+                        "value": p.parameter_value,
+                        "min_eigengate": p.metrics.min_eigengate,
+                        "max_dcr_pct": p.metrics.max_dcr_pct,
+                        "cascade_verdict": p.metrics.cascade_verdict,
+                        "estimated_cost_usd": p.metrics.estimated_cost_usd,
+                        "embodied_carbon_tco2e": p.metrics.embodied_carbon_tco2e,
+                    })
+                })
+                .collect();
+            let best_eg = report
+                .points
+                .iter()
+                .map(|p| p.metrics.min_eigengate)
+                .fold(0.0_f64, f64::max);
+            let summary = format!(
+                "Parametric Sweep {} ({} steps [{:.2}..{:.2}]): peak Min EigenGate={:.3}{}",
+                param.label(),
+                steps,
+                start_value,
+                end_value,
+                best_eg,
+                if apply_top_retrofit {
+                    " + Retrofit Delta queued"
+                } else {
+                    ""
+                }
+            );
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json: json!({
+                    "ok": true,
+                    "parameter": param.short_label(),
+                    "steps": steps,
+                    "points": pts_json,
+                    "apply_top_retrofit": apply_top_retrofit,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: apply_top_retrofit,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: Some(ToolResearchCommand::RunParametricSweep {
+                    parameter: raw_param,
+                    start_value,
+                    end_value,
+                    steps,
+                    apply_top_retrofit,
+                }),
             }
         }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),
@@ -1875,7 +2278,7 @@ mod tests {
         let fn_decls = decls[0]["functionDeclarations"]
             .as_array()
             .expect("functionDeclarations array");
-        assert_eq!(fn_decls.len(), 19);
+        assert_eq!(fn_decls.len(), 23);
         for expected in registered_tool_names() {
             assert!(
                 fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),

@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.0 (8/10)]
+## [Unreleased — Next: v0.9.0 (9/10)]
+
+### Update 9/10 (`v0.8.9.9` -> `v0.9.0`) — Low-Profile Horizontal-Slide Dynamic Island, `IFCXQL` Graph Query Engine & Native Research Tools `#20`–`#23`
+- **Low-Profile Horizontal-Slide Dynamic Island ([`island_ui.rs`](src/views/spatial_workspace/island_ui.rs), [`ribbon_ui.rs`](src/views/spatial_workspace/ribbon_ui.rs), [`drawers.rs`](src/views/spatial_workspace/drawers.rs), [`mod.rs`](src/views/spatial_workspace/mod.rs))**:
+  - Introduced shared [`horizontal_slide_tray`](src/views/spatial_workspace/island_ui.rs) with crisp 5 px horizontal scrollbars (matching the middle toolbox style) and converted Slash Commands (`/`), Context Picker (`@`), Agent Session History, Narrow `width_first_pair` cards, Variant Sets, and `IFCXQL` hit cards into sideways-sliding card strips.
+  - Lowered default vertical caps (`expand_max_h`, `panel_max_h`, `chat_h`) so menus stay compact along the bottom without rising up to obscure the 3D WebGPU Earth/BIM canvas, while adding a 1-click **Tall / Compact** toggle pill (`island_height_expanded`) and `/island-height`.
+- **`IFCXQL` Deterministic Graph Query & Provenance Audit ([`src/core/ifcx.rs`](src/core/ifcx.rs), [`src/core/mod.rs`](src/core/mod.rs))**:
+  - Added [`IfcxQueryFilter`](src/core/ifcx.rs), [`IfcxQueryHit`](src/core/ifcx.rs), [`IfcxQueryResult`](src/core/ifcx.rs) (`to_csv`, `to_summary`), [`parse_ifcxql_expression`](src/core/ifcx.rs), and [`IfcxDocument::query_graph`](src/core/ifcx.rs) with `IfcBuildingStorey` ancestry lookup and 16-hex SHA-256 canonical document provenance prefix.
+  - Added the `IFCXQL` sub-tab (`Layer Stack | Variant Sets | Sweep | IFCXQL`) inside `Project Browser -> IFCX Stack` and `/ifcxql`.
+- **Native Research Tools `#20`–`#23` ([`src/core/agent_tools.rs`](src/core/agent_tools.rs), [`commands.rs`](src/views/spatial_workspace/commands.rs))**:
+  - Registered `query_ifcx_graph`, `manage_ifcx_stack`, `manage_ifcx_variants`, and `run_parametric_sweep` (`TOOL_NAMES.len() == 23`) and wired [`ToolResearchCommand`](src/core/agent_tools.rs) into the shared [`apply_agent_tool_outcome`](src/views/spatial_workspace/commands.rs) router for both **Gemini Cloud** and **Local WebGPU WebLLM (Qwen 3.5)**.
+- **Verification**: Added [`test_v0899_ifcxql_research_tools_20_to_23_and_low_profile_horizontal_island`](src/views/spatial_workspace/tests.rs) verifying Tools `#20`–`#23`, `IFCXQL` deterministic graph query & SHA-256 provenance, Qwen 3.5 tool routing, and `<= 360px` low-profile / zero-overflow Dynamic Island rendering across Desktop, Tablet, and Mobile.
 
 ### Update 8/10 (`v0.8.9.8` -> `v0.9.0`) — Monorepo WebLLM Local WebGPU (Qwen 3.5 GeoBIM) Bridge & Unified AI Configuration in `Settings`
 - **Monorepo ML Guardrails (`.gitignore`, `.github/workflows/deploy.yml`, [`ml/qwen35_geobim/README.md`](ml/qwen35_geobim/README.md))**:

@@ -57,13 +57,13 @@ impl SpatialWorkspaceState {
                 });
             });
             ui.add_space(4.0);
-            ScrollArea::vertical()
-                .id_salt(salt)
-                .max_height(max_h)
-                .show(ui, |ui| {
-                    let btn_w = (pal_w - 24.0).max(120.0);
-                    ui.set_width(btn_w);
-                    ui.set_max_width(btn_w);
+            Self::horizontal_slide_tray(
+                ui,
+                theme,
+                salt,
+                pal_w,
+                max_h.clamp(78.0, 96.0),
+                |ui| {
                     let needle = q.strip_prefix('/').unwrap_or(&q);
                     for spec in SLASH_COMMANDS {
                         let matches = q == "/"
@@ -73,27 +73,43 @@ impl SpatialWorkspaceState {
                         if !matches {
                             continue;
                         }
-                        let resp = ui.add_sized(
-                            Vec2::new(btn_w, 24.0),
-                            egui::Button::new(
-                                RichText::new(format!(
-                                    "{}   •   [{}] {}",
-                                    spec.cmd, spec.category, spec.description
-                                ))
-                                .size(10.5)
-                                .color(theme.text_primary),
-                            )
-                            .wrap_mode(egui::TextWrapMode::Wrap)
+                        Frame::new()
                             .fill(theme.bg_card.gamma_multiply(0.88))
+                            .corner_radius(CornerRadius::same(8))
                             .stroke(Stroke::new(0.8, theme.border_subtle))
-                            .corner_radius(CornerRadius::same(7)),
-                        );
-                        if resp.clicked() {
-                            queued_cmd = Some(spec.cmd.to_string());
-                        }
-                        ui.add_space(2.0);
+                            .inner_margin(Margin::same(6))
+                            .show(ui, |ui| {
+                                ui.set_width(156.0);
+                                ui.set_max_width(156.0);
+                                ui.vertical(|ui| {
+                                    ui.set_width(142.0);
+                                    ui.set_max_width(142.0);
+                                    if icons::icon_button(
+                                        ui,
+                                        spec.icon,
+                                        spec.cmd,
+                                        10.2,
+                                        theme.accent_blue,
+                                        theme.accent_blue.gamma_multiply(0.12),
+                                        Stroke::NONE,
+                                        CornerRadius::same(6),
+                                        Vec2::new(140.0, 22.0),
+                                    )
+                                    .on_hover_text(spec.description)
+                                    .clicked()
+                                    {
+                                        queued_cmd = Some(spec.cmd.to_string());
+                                    }
+                                    ui.label(
+                                        RichText::new(format!("[{}] {}", spec.category, spec.description))
+                                            .size(8.8)
+                                            .color(theme.text_secondary),
+                                    );
+                                });
+                            });
                     }
-                });
+                },
+            );
         });
 
         if let Some(cmd) = queued_cmd {
@@ -872,13 +888,14 @@ impl SpatialWorkspaceState {
                 );
                 ui.add_space(5.0);
 
-                ScrollArea::vertical()
-                    .id_salt("antigravity_add_context_scroll")
-                    .max_height(185.0)
-                    .show(ui, |ui| {
-                        let inner_w = (box_w - 12.0).max(140.0);
-                        ui.set_max_width(inner_w);
-
+                Self::horizontal_slide_tray(
+                    ui,
+                    theme,
+                    "antigravity_add_context_scroll",
+                    box_w,
+                    96.0,
+                    |ui| {
+                        let card_w = 162.0_f32;
                         let domains = [
                             (
                                 AiContextAttachment::SelectedElement,
@@ -889,12 +906,12 @@ impl SpatialWorkspaceState {
                             (
                                 AiContextAttachment::EarthSite,
                                 "Earth Viewport & Hazards",
-                                "Coordinates, elevation, seismic PGA Ss & climate".to_string(),
+                                "Coords, elevation, PGA Ss & climate".to_string(),
                             ),
                             (
                                 AiContextAttachment::WorldPortfolio,
                                 "Planetary Vault Portfolio",
-                                "Global 10,000+ project index, staging & critical counts".to_string(),
+                                "10,000+ project index & risk counts".to_string(),
                             ),
                             (
                                 AiContextAttachment::BimGeometry,
@@ -908,18 +925,18 @@ impl SpatialWorkspaceState {
                             ),
                             (
                                 AiContextAttachment::FemRedundancy,
-                                "FEM Stiffness & EigenGate Matrix",
+                                "FEM & EigenGate Matrix",
                                 "DCR%, SVD nullspace & critical members".to_string(),
                             ),
                             (
                                 AiContextAttachment::ScheduleAndCost,
                                 "4D Schedule & 5D BoQ Cost",
-                                "Concrete QTO, AHSP budget & erection duration".to_string(),
+                                "Concrete QTO, AHSP budget & duration".to_string(),
                             ),
                             (
                                 AiContextAttachment::VaultWorkspace,
                                 "Connected Vault Workspace",
-                                "Vault summary, categories & knowledge memory".to_string(),
+                                "Vault summary & knowledge memory".to_string(),
                             ),
                         ];
 
@@ -935,149 +952,166 @@ impl SpatialWorkspaceState {
                             let btn_fill = if active {
                                 theme.accent_blue.gamma_multiply(0.18)
                             } else {
-                                theme.bg_card_hover.gamma_multiply(0.45)
+                                theme.bg_card.gamma_multiply(0.78)
                             };
-                            if ui
-                                .add_sized(
-                                    Vec2::new(inner_w, 26.0),
-                                    egui::Button::new(
-                                        RichText::new(format!(
-                                            "{} {} — {}",
-                                            if active { "[Attached]" } else { "+" },
-                                            title,
-                                            sub
+                            Frame::new()
+                                .fill(btn_fill)
+                                .corner_radius(CornerRadius::same(8))
+                                .stroke(Stroke::new(0.8, theme.border_subtle))
+                                .inner_margin(Margin::same(5))
+                                .show(ui, |ui| {
+                                    ui.set_width(card_w);
+                                    ui.set_max_width(card_w);
+                                    ui.vertical(|ui| {
+                                        ui.set_width(card_w - 10.0);
+                                        ui.set_max_width(card_w - 10.0);
+                                        if ui
+                                            .small_button(if active {
+                                                format!("✓ {title}")
+                                            } else {
+                                                format!("+ {title}")
+                                            })
+                                            .clicked()
+                                        {
+                                            if active {
+                                                self.detach_context(&key);
+                                            } else {
+                                                self.attach_context(att);
+                                            }
+                                        }
+                                        ui.label(
+                                            RichText::new(sub)
+                                                .size(8.8)
+                                                .color(theme.text_secondary),
+                                        );
+                                    });
+                                });
+                        }
+
+                        for vp_entry in vault_projects.iter().take(6) {
+                            if !q.is_empty() && !vp_entry.name.to_lowercase().contains(&q) {
+                                continue;
+                            }
+                            let att = AiContextAttachment::VaultFile {
+                                name: vp_entry.name.clone(),
+                                category: vp_entry.category.clone(),
+                                rel_path: vp_entry.rel_path.clone(),
+                                size_bytes: vp_entry.size_bytes,
+                            };
+                            let key = att.dedup_key();
+                            let active =
+                                self.attached_contexts.iter().any(|a| a.dedup_key() == key);
+                            Frame::new()
+                                .fill(if active {
+                                    theme.accent_blue.gamma_multiply(0.18)
+                                } else {
+                                    theme.bg_card
+                                })
+                                .corner_radius(CornerRadius::same(8))
+                                .stroke(Stroke::new(0.8, theme.border_subtle))
+                                .inner_margin(Margin::same(5))
+                                .show(ui, |ui| {
+                                    ui.set_width(148.0);
+                                    ui.set_max_width(148.0);
+                                    if ui
+                                        .small_button(format!(
+                                            "{} {}",
+                                            if active { "✓" } else { "+ @" },
+                                            vp_entry.name
                                         ))
-                                        .size(10.2)
-                                        .color(theme.text_primary),
-                                    )
-                                    .wrap_mode(egui::TextWrapMode::Wrap)
-                                    .fill(btn_fill)
-                                    .stroke(Stroke::new(0.8, theme.border_subtle))
-                                    .corner_radius(CornerRadius::same(7)),
+                                        .clicked()
+                                    {
+                                        if active {
+                                            self.detach_context(&key);
+                                        } else {
+                                            self.attach_context(att);
+                                        }
+                                    }
+                                    ui.label(
+                                        RichText::new(&vp_entry.category)
+                                            .size(8.6)
+                                            .color(theme.text_muted),
+                                    );
+                                });
+                        }
+                        for vf in vault_files.iter().take(6) {
+                            if vault_projects.iter().any(|p| p.rel_path == vf.rel_path) {
+                                continue;
+                            }
+                            if !q.is_empty() && !vf.rel_path.to_lowercase().contains(&q) {
+                                continue;
+                            }
+                            let att = AiContextAttachment::VaultFile {
+                                name: vf.name.clone(),
+                                category: vf.category.clone(),
+                                rel_path: vf.rel_path.clone(),
+                                size_bytes: vf.size_bytes,
+                            };
+                            let key = att.dedup_key();
+                            let active =
+                                self.attached_contexts.iter().any(|a| a.dedup_key() == key);
+                            Frame::new()
+                                .fill(theme.bg_card)
+                                .corner_radius(CornerRadius::same(8))
+                                .stroke(Stroke::new(0.8, theme.border_subtle))
+                                .inner_margin(Margin::same(5))
+                                .show(ui, |ui| {
+                                    ui.set_width(148.0);
+                                    ui.set_max_width(148.0);
+                                    if ui
+                                        .small_button(format!(
+                                            "{} {}",
+                                            if active { "✓" } else { "+ @" },
+                                            vf.name
+                                        ))
+                                        .clicked()
+                                    {
+                                        if active {
+                                            self.detach_context(&key);
+                                        } else {
+                                            self.attach_context(att);
+                                        }
+                                    }
+                                    ui.label(
+                                        RichText::new(&vf.rel_path)
+                                            .size(8.4)
+                                            .color(theme.text_muted),
+                                    );
+                                });
+                        }
+
+                        Frame::new()
+                            .fill(theme.accent_blue.gamma_multiply(0.12))
+                            .corner_radius(CornerRadius::same(8))
+                            .stroke(Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.4)))
+                            .inner_margin(Margin::same(5))
+                            .show(ui, |ui| {
+                                ui.set_width(156.0);
+                                ui.set_max_width(156.0);
+                                if icons::icon_button(
+                                    ui,
+                                    AppIcon::UploadImport,
+                                    "Attach Local File...",
+                                    10.0,
+                                    theme.accent_blue,
+                                    Color32::TRANSPARENT,
+                                    Stroke::NONE,
+                                    CornerRadius::same(6),
+                                    Vec2::new(142.0, 22.0),
                                 )
                                 .clicked()
-                            {
-                                if active {
-                                    self.detach_context(&key);
-                                } else {
-                                    self.attach_context(att);
-                                }
-                            }
-                            ui.add_space(2.0);
-                        }
-
-                        if !vault_projects.is_empty() || !vault_files.is_empty() {
-                            ui.add_space(4.0);
-                            ui.label(
-                                RichText::new("VAULT FILES")
-                                    .size(9.5)
-                                    .strong()
-                                    .color(theme.text_muted),
-                            );
-                            for vp_entry in vault_projects.iter().take(6) {
-                                if !q.is_empty() && !vp_entry.name.to_lowercase().contains(&q) {
-                                    continue;
-                                }
-                                let att = AiContextAttachment::VaultFile {
-                                    name: vp_entry.name.clone(),
-                                    category: vp_entry.category.clone(),
-                                    rel_path: vp_entry.rel_path.clone(),
-                                    size_bytes: vp_entry.size_bytes,
-                                };
-                                let key = att.dedup_key();
-                                let active =
-                                    self.attached_contexts.iter().any(|a| a.dedup_key() == key);
-                                if ui
-                                    .add_sized(
-                                        Vec2::new(inner_w, 24.0),
-                                        egui::Button::new(
-                                            RichText::new(format!(
-                                                "{} {} ({})",
-                                                if active { "[Attached]" } else { "+ @" },
-                                                vp_entry.name,
-                                                vp_entry.category
-                                            ))
-                                            .size(10.0)
-                                            .color(theme.text_primary),
-                                        )
-                                        .wrap_mode(egui::TextWrapMode::Wrap)
-                                        .fill(theme.bg_card)
-                                        .stroke(Stroke::new(0.8, theme.border_subtle))
-                                        .corner_radius(CornerRadius::same(6)),
-                                    )
-                                    .clicked()
                                 {
-                                    if active {
-                                        self.detach_context(&key);
-                                    } else {
-                                        self.attach_context(att);
-                                    }
+                                    actions.pick_local_context_file = true;
+                                    self.context_picker_open = false;
                                 }
-                                ui.add_space(2.0);
-                            }
-                            for vf in vault_files.iter().take(6) {
-                                if vault_projects.iter().any(|p| p.rel_path == vf.rel_path) {
-                                    continue;
-                                }
-                                if !q.is_empty() && !vf.rel_path.to_lowercase().contains(&q) {
-                                    continue;
-                                }
-                                let att = AiContextAttachment::VaultFile {
-                                    name: vf.name.clone(),
-                                    category: vf.category.clone(),
-                                    rel_path: vf.rel_path.clone(),
-                                    size_bytes: vf.size_bytes,
-                                };
-                                let key = att.dedup_key();
-                                let active =
-                                    self.attached_contexts.iter().any(|a| a.dedup_key() == key);
-                                if ui
-                                    .add_sized(
-                                        Vec2::new(inner_w, 24.0),
-                                        egui::Button::new(
-                                            RichText::new(format!(
-                                                "{} {}",
-                                                if active { "[Attached]" } else { "+ @" },
-                                                vf.rel_path
-                                            ))
-                                            .size(10.0)
-                                            .color(theme.text_primary),
-                                        )
-                                        .wrap_mode(egui::TextWrapMode::Wrap)
-                                        .fill(theme.bg_card)
-                                        .stroke(Stroke::new(0.8, theme.border_subtle))
-                                        .corner_radius(CornerRadius::same(6)),
-                                    )
-                                    .clicked()
-                                {
-                                    if active {
-                                        self.detach_context(&key);
-                                    } else {
-                                        self.attach_context(att);
-                                    }
-                                }
-                                ui.add_space(2.0);
-                            }
-                        }
-
-                        ui.add_space(4.0);
-                        if icons::icon_button(
-                            ui,
-                            AppIcon::UploadImport,
-                            "Attach Local File (.ifcx, .json, .csv, .md)...",
-                            10.5,
-                            theme.accent_blue,
-                            theme.accent_blue.gamma_multiply(0.12),
-                            Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.4)),
-                            CornerRadius::same(7),
-                            Vec2::new(inner_w, 25.0),
-                        )
-                        .clicked()
-                        {
-                        actions.pick_local_context_file = true;
-                            self.context_picker_open = false;
-                        }
-                    });
+                                ui.label(
+                                    RichText::new(".ifcx, .json, .csv, .md")
+                                        .size(8.6)
+                                        .color(theme.text_muted),
+                                );
+                            });
+                    },
+                );
             });
 
         actions
@@ -9799,7 +9833,7 @@ impl SpatialWorkspaceState {
                 });
             }
             2 => {
-                // Tab 2: Interactive USD-Style IFCX Multi-Layer Stage Stack & Variant Sets
+                // Tab 2: Interactive USD-Style IFCX Multi-Layer Stage Stack, Variant Sets, Sweep & IFCXQL
                 ui.horizontal_wrapped(|ui| {
                     ui.set_max_width(pane_w);
                     ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
@@ -9807,6 +9841,7 @@ impl SpatialWorkspaceState {
                         (0usize, "Layer Stack"),
                         (1usize, "Variant Sets"),
                         (2usize, "Sweep"),
+                        (3usize, "IFCXQL"),
                     ] {
                         if Self::glass_pill_button(
                             ui,
@@ -9931,12 +9966,13 @@ impl SpatialWorkspaceState {
                     let mut switch_var_id: Option<String> = None;
                     let mut delete_var_id: Option<String> = None;
 
-                    ScrollArea::vertical()
-                        .id_salt("ifcx_variant_set_list")
-                        .max_height(200.0)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            ui.set_max_width(pane_w);
+                    Self::horizontal_slide_tray(
+                        ui,
+                        theme,
+                        "ifcx_variant_set_hslide",
+                        pane_w,
+                        118.0,
+                        |ui| {
                             for var in &universal_canvas.ifcx_variant_set.variants {
                                 let is_active = var.id == active_var_id;
                                 let m = &var.metrics;
@@ -9953,102 +9989,108 @@ impl SpatialWorkspaceState {
                                 let card_fill = if is_active {
                                     theme.accent_green.gamma_multiply(0.10)
                                 } else {
-                                    theme.bg_card.gamma_multiply(0.32)
+                                    theme.bg_card.gamma_multiply(0.50)
                                 };
                                 Frame::new()
                                     .fill(card_fill)
                                     .corner_radius(CornerRadius::same(7))
                                     .stroke(card_stroke)
-                                    .inner_margin(Margin::same(5))
+                                    .inner_margin(Margin::same(6))
                                     .show(ui, |ui| {
-                                        ui.set_max_width((pane_w - 14.0).max(120.0));
-                                        ui.horizontal_wrapped(|ui| {
-                                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
-                                            ui.label(
-                                                RichText::new(&var.name)
-                                                    .size(9.8)
-                                                    .strong()
-                                                    .color(if is_active {
-                                                        theme.accent_green
-                                                    } else {
-                                                        theme.text_primary
-                                                    }),
-                                            );
-                                            if Self::glass_pill_button(
-                                                ui,
-                                                theme,
-                                                Some(AppIcon::Cube3D),
-                                                if is_active { "Active" } else { "Switch 3D" },
-                                                is_active,
-                                                theme.accent_green,
-                                                &var.notes,
-                                            )
-                                            .clicked()
-                                            {
-                                                switch_var_id = Some(var.id.clone());
-                                            }
-                                            if var.id != "baseline"
-                                                && var_cnt > 1
-                                                && Self::glass_pill_button(
+                                        let card_w = 224.0_f32;
+                                        ui.set_width(card_w);
+                                        ui.set_max_width(card_w);
+                                        ui.vertical(|ui| {
+                                            ui.set_width(card_w - 12.0);
+                                            ui.set_max_width(card_w - 12.0);
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = Vec2::new(4.0, 2.0);
+                                                ui.label(
+                                                    RichText::new(&var.name)
+                                                        .size(9.8)
+                                                        .strong()
+                                                        .color(if is_active {
+                                                            theme.accent_green
+                                                        } else {
+                                                            theme.text_primary
+                                                        }),
+                                                );
+                                                if Self::glass_pill_button(
                                                     ui,
                                                     theme,
-                                                    Some(AppIcon::Close),
-                                                    "Del",
-                                                    false,
-                                                    theme.accent_red,
-                                                    "Remove variant from IFCX Variant Set",
+                                                    Some(AppIcon::Cube3D),
+                                                    if is_active { "Active" } else { "Switch 3D" },
+                                                    is_active,
+                                                    theme.accent_green,
+                                                    &var.notes,
                                                 )
                                                 .clicked()
-                                            {
-                                                delete_var_id = Some(var.id.clone());
-                                            }
-                                            icons::pill_badge(
-                                                ui,
-                                                AppIcon::CheckCircle,
-                                                format!("EG {:.2}", m.min_eigengate),
-                                                theme.accent_blue,
-                                            );
-                                            icons::pill_badge(
-                                                ui,
-                                                AppIcon::Target,
-                                                format!("DCR {:.1}%", m.max_dcr_pct),
-                                                if m.max_dcr_pct > 100.0 {
-                                                    theme.accent_red
-                                                } else {
-                                                    theme.accent_green
-                                                },
-                                            );
-                                            icons::pill_badge(
-                                                ui,
-                                                AppIcon::Bolt,
-                                                format!(
-                                                    "{} ({}w)",
-                                                    m.cascade_verdict, m.cascade_waves
-                                                ),
-                                                verdict_col,
-                                            );
-                                            icons::pill_badge(
-                                                ui,
-                                                AppIcon::Clock,
-                                                format!("T1 {:.2}s", m.fundamental_period_t1_s),
-                                                theme.text_secondary,
-                                            );
-                                            icons::pill_badge(
-                                                ui,
-                                                AppIcon::BoxPackage,
-                                                format!(
-                                                    "${:.0}k · {:.1}tCO2e · Δ{}n",
-                                                    m.estimated_cost_usd * 0.001,
-                                                    m.embodied_carbon_tco2e,
-                                                    var.delta_node_count()
-                                                ),
-                                                theme.accent_orange,
-                                            );
+                                                {
+                                                    switch_var_id = Some(var.id.clone());
+                                                }
+                                                if var.id != "baseline"
+                                                    && var_cnt > 1
+                                                    && Self::glass_pill_button(
+                                                        ui,
+                                                        theme,
+                                                        Some(AppIcon::Close),
+                                                        "Del",
+                                                        false,
+                                                        theme.accent_red,
+                                                        "Remove variant from IFCX Variant Set",
+                                                    )
+                                                    .clicked()
+                                                {
+                                                    delete_var_id = Some(var.id.clone());
+                                                }
+                                            });
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = Vec2::new(3.0, 2.0);
+                                                icons::pill_badge(
+                                                    ui,
+                                                    AppIcon::CheckCircle,
+                                                    format!("EG {:.2}", m.min_eigengate),
+                                                    theme.accent_blue,
+                                                );
+                                                icons::pill_badge(
+                                                    ui,
+                                                    AppIcon::Target,
+                                                    format!("DCR {:.1}%", m.max_dcr_pct),
+                                                    if m.max_dcr_pct > 100.0 {
+                                                        theme.accent_red
+                                                    } else {
+                                                        theme.accent_green
+                                                    },
+                                                );
+                                                icons::pill_badge(
+                                                    ui,
+                                                    AppIcon::Bolt,
+                                                    format!("{} ({}w)", m.cascade_verdict, m.cascade_waves),
+                                                    verdict_col,
+                                                );
+                                                icons::pill_badge(
+                                                    ui,
+                                                    AppIcon::Clock,
+                                                    format!("T1 {:.2}s", m.fundamental_period_t1_s),
+                                                    theme.text_secondary,
+                                                );
+                                                icons::pill_badge(
+                                                    ui,
+                                                    AppIcon::BoxPackage,
+                                                    format!(
+                                                        "${:.0}k · {:.1}tCO2e · Δ{}n",
+                                                        m.estimated_cost_usd * 0.001,
+                                                        m.embodied_carbon_tco2e,
+                                                        var.delta_node_count()
+                                                    ),
+                                                    theme.accent_orange,
+                                                );
+                                            });
                                         });
                                     });
-                                ui.add_space(2.0);
                             }
-                        });
+                        },
+                    );
 
                     if let Some(vid) = switch_var_id {
                         match universal_canvas.switch_ifcx_variant(&vid, &mut build_view.bim_bus) {
@@ -10322,6 +10364,147 @@ impl SpatialWorkspaceState {
                             RichText::new("Select parameter range and click Run Sweep to generate experimental curve.")
                                 .size(8.8)
                                 .color(theme.text_muted),
+                        );
+                    }
+                } else if self.ifcx_stack_subtab == 3 {
+                    // Sub-tab 3: IFCXQL Deterministic Graph Query & SHA-256 Provenance Audit
+                    let mut trigger_query = false;
+                    ui.horizontal_wrapped(|ui| {
+                        ui.set_max_width(pane_w);
+                        ui.spacing_mut().item_spacing = Vec2::new(4.0, 3.0);
+                        let resp = ui.add(
+                            egui::TextEdit::singleline(&mut self.ifcxql_query_input)
+                                .desired_width((pane_w - 220.0).clamp(110.0, 260.0))
+                                .hint_text("class:IfcColumn storey:L1 has:eigengraph"),
+                        );
+                        if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            trigger_query = true;
+                        }
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Search),
+                            "Run Query",
+                            false,
+                            theme.accent_green,
+                            "Execute deterministic IFCXQL query against composed IFCX graph",
+                        )
+                        .clicked()
+                        {
+                            trigger_query = true;
+                        }
+                        for (lbl, preset_expr) in [
+                            ("Columns", "class:IfcColumn"),
+                            ("Beams", "class:IfcBeam"),
+                            ("Slabs", "class:IfcSlab"),
+                            ("EigenGraph NS", "has:eigengraph"),
+                        ] {
+                            if Self::glass_pill_button(
+                                ui,
+                                theme,
+                                None,
+                                lbl,
+                                self.ifcxql_query_input.trim() == preset_expr,
+                                theme.accent_blue,
+                                &format!("Preset query: {preset_expr}"),
+                            )
+                            .clicked()
+                            {
+                                self.ifcxql_query_input = preset_expr.to_string();
+                                trigger_query = true;
+                            }
+                        }
+                    });
+                    if trigger_query {
+                        if universal_canvas.ifcx_stage_stack.is_empty() {
+                            universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
+                        }
+                        let doc = universal_canvas
+                            .ifcx_stage_stack
+                            .export_flattened_document("composed_stage");
+                        let filter = crate::core::parse_ifcxql_expression(&self.ifcxql_query_input);
+                        let res = doc.query_graph(&filter, &self.ifcxql_query_input);
+                        self.push_trace(res.to_summary(), true);
+                        self.last_ifcxql_result = Some(res);
+                    }
+                    ui.add_space(3.0);
+                    if let Some(ref res) = self.last_ifcxql_result {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.set_max_width(pane_w);
+                            icons::pill_badge(
+                                ui,
+                                AppIcon::Search,
+                                format!("{}/{} Hits", res.matched_count, res.total_nodes_scanned),
+                                theme.accent_green,
+                            );
+                            icons::pill_badge(
+                                ui,
+                                AppIcon::Shield,
+                                format!("SHA-256: {}", res.document_sha256_prefix),
+                                theme.accent_blue,
+                            );
+                        });
+                        ui.add_space(3.0);
+                        Self::horizontal_slide_tray(
+                            ui,
+                            theme,
+                            "ifcxql_hits_hslide",
+                            pane_w,
+                            112.0,
+                            |ui| {
+                                for hit in &res.hits {
+                                    Frame::new()
+                                        .fill(theme.bg_card.gamma_multiply(0.65))
+                                        .corner_radius(CornerRadius::same(7))
+                                        .stroke(Stroke::new(0.8, theme.border_subtle))
+                                        .inner_margin(Margin::same(6))
+                                        .show(ui, |ui| {
+                                            let hw = 210.0_f32;
+                                            ui.set_width(hw);
+                                            ui.set_max_width(hw);
+                                            ui.vertical(|ui| {
+                                                ui.set_width(hw - 12.0);
+                                                ui.set_max_width(hw - 12.0);
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "{} • {}",
+                                                        hit.ifc_class, hit.name
+                                                    ))
+                                                    .size(9.5)
+                                                    .strong()
+                                                    .color(theme.accent_blue),
+                                                );
+                                                ui.label(
+                                                    RichText::new(&hit.path)
+                                                        .size(8.4)
+                                                        .monospace()
+                                                        .color(theme.text_muted),
+                                                );
+                                                ui.label(
+                                                    RichText::new(format!(
+                                                        "{} · {}",
+                                                        if hit.storey.is_empty() {
+                                                            "Global"
+                                                        } else {
+                                                            &hit.storey
+                                                        },
+                                                        hit.attributes_preview
+                                                    ))
+                                                    .size(8.6)
+                                                    .color(theme.text_secondary),
+                                                );
+                                            });
+                                        });
+                                }
+                            },
+                        );
+                    } else {
+                        ui.label(
+                            RichText::new(
+                                "Enter an IFCXQL expression (e.g. class:IfcColumn) and click Run Query.",
+                            )
+                            .size(8.8)
+                            .color(theme.text_muted),
                         );
                     }
                 } else {

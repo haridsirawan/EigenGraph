@@ -390,8 +390,8 @@ pub use daylight_interior::{
 };
 pub use agent_tools::{
     execute_headless_tool, gemini_function_declarations, registered_tool_names, GeminiToolCall,
-    ToolCadLayerCommand, ToolEigenFlowCommand, ToolExecutionOutcome, ToolSectionBoxCommand,
-    ToolVgCommand,
+    ToolCadLayerCommand, ToolEigenFlowCommand, ToolExecutionOutcome, ToolResearchCommand,
+    ToolSectionBoxCommand, ToolVgCommand,
 };
 pub use mep_engine::{
     evaluate_mep_systems, FireHazardClass, FireSprinklerSummary, HvacSystemPreset,
@@ -414,11 +414,12 @@ pub use gis::city_promotion::{
     NS_EG_CITY_INTERSECTIONS,
 };
 pub use ifcx::{
-    evaluate_bim_variant_metrics, evaluate_bim_variant_metrics_with_lambda,
+    evaluate_bim_variant_metrics, evaluate_bim_variant_metrics_with_lambda, parse_ifcxql_expression,
     run_parametric_experiment_sweep, ExperimentSweepConfig, ExperimentSweepParameter,
     ExperimentSweepPoint, ExperimentSweepReport, IfcxDraftingEntity2D, IfcxDraftingLayer,
-    IfcxDraftingShape2D, IfcxDraftingSketchOverlay, IfcxStageLayerEntry, IfcxStageLayerKind,
-    IfcxStageStack, IfcxVariantMetrics, IfcxVariantOption, IfcxVariantSet,
+    IfcxDraftingShape2D, IfcxDraftingSketchOverlay, IfcxQueryFilter, IfcxQueryHit, IfcxQueryResult,
+    IfcxStageLayerEntry, IfcxStageLayerKind, IfcxStageStack, IfcxVariantMetrics, IfcxVariantOption,
+    IfcxVariantSet,
 };
 
 

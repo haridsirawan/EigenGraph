@@ -199,6 +199,24 @@ impl SpatialWorkspaceState {
                     }
                     self.collapse_dynamic_island();
                 }
+                let tall_lbl = if self.island_height_expanded {
+                    "Compact"
+                } else {
+                    "Tall"
+                };
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    None,
+                    tall_lbl,
+                    self.island_height_expanded,
+                    theme.accent_blue,
+                    "Toggle between Low-Profile Horizontal-Slide dock and Tall panel height",
+                )
+                .clicked()
+                {
+                    self.island_height_expanded = !self.island_height_expanded;
+                }
             });
         });
         ui.add_space(2.0);

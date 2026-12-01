@@ -9664,3 +9664,204 @@ use crate::theme::MacTheme;
             assert!(sp.hud_rects[0].right() <= win_w + 1.0);
         }
     }
+
+    #[test]
+    fn test_v0899_ifcxql_research_tools_20_to_23_and_low_profile_horizontal_island() {
+        use crate::core::agent_tools::{
+            execute_headless_tool, gemini_function_declarations, registered_tool_names,
+            GeminiToolCall, ToolResearchCommand,
+        };
+        use crate::core::ifcx::{parse_ifcxql_expression, IfcxDocument};
+        use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
+        use crate::core::web_bridge::WebLlmChatReply;
+
+        // 1. Registered tools #20..#23
+        let tool_names = registered_tool_names();
+        assert_eq!(tool_names.len(), 23);
+        for req in [
+            "query_ifcx_graph",
+            "manage_ifcx_stack",
+            "manage_ifcx_variants",
+            "run_parametric_sweep",
+        ] {
+            assert!(tool_names.contains(&req), "missing tool {req}");
+        }
+        let decls = gemini_function_declarations();
+        assert_eq!(
+            decls[0]["functionDeclarations"]
+                .as_array()
+                .map(|a| a.len())
+                .unwrap_or(0),
+            23
+        );
+
+        // 2. IFCXQL parser + deterministic query_graph + SHA-256 provenance + CSV
+        let mut bus = crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let doc = IfcxDocument::from_bim_project(&bus.project, None, 0.0, None, None, None);
+        let col_filter = parse_ifcxql_expression("class:IfcColumn has:eigengraph limit:20");
+        assert_eq!(col_filter.class_filter.as_deref(), Some("IfcColumn"));
+        assert_eq!(col_filter.has_namespace.as_deref(), Some("eigengraph"));
+        assert_eq!(col_filter.limit, 20);
+        let col_res = doc.query_graph(&col_filter, "class:IfcColumn has:eigengraph limit:20");
+        assert_eq!(col_res.document_sha256_prefix.len(), 16);
+        assert!(col_res.matched_count > 0, "expected columns in sample BIM");
+        assert!(col_res.hits.iter().all(|h| h.ifc_class == "IfcColumn"));
+        let csv = col_res.to_csv();
+        assert!(csv.starts_with("path,ifc_class,name,storey,dcr_ratio,eigengate_ari,namespaces"));
+
+        // 3. Direct headless execution of Tools #20..#23
+        let site = SiteEnvironmentalCoupling::default();
+        let q_out = execute_headless_tool(
+            &GeminiToolCall {
+                name: "query_ifcx_graph".to_string(),
+                args: serde_json::json!({ "expression": "class:IfcBeam", "limit": 10 }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(q_out.ok);
+        assert!(matches!(
+            q_out.research_command,
+            Some(ToolResearchCommand::QueryIfcxGraph { .. })
+        ));
+        assert!(q_out.result_json["matched_count"].as_u64().unwrap_or(0) > 0);
+
+        let sw_out = execute_headless_tool(
+            &GeminiToolCall {
+                name: "run_parametric_sweep".to_string(),
+                args: serde_json::json!({
+                    "parameter": "column_scale",
+                    "start_value": 0.9,
+                    "end_value": 1.2,
+                    "steps": 3,
+                    "apply_top_retrofit": false
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(sw_out.ok);
+        assert_eq!(sw_out.result_json["points"].as_array().map(|a| a.len()), Some(3));
+
+        // 4. WebLLM Qwen 3.5 -> Tool #20 & #23 routing + /ifcxql slash command
+        let mut spatial = SpatialWorkspaceState::default();
+        assert!(!spatial.island_height_expanded);
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = vec![StructuralMember::default()];
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        spatial.webllm_tool_loop_depth = 3;
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 404,
+                model: "Qwen3.5-2B-q4f16_1-MLC".to_string(),
+                ok: true,
+                text: "<tool_call>{\"name\":\"query_ifcx_graph\",\"arguments\":{\"expression\":\"class:IfcColumn\"}}</tool_call>\n<tool_call>{\"name\":\"run_parametric_sweep\",\"arguments\":{\"parameter\":\"column_scale\",\"steps\":3}}</tool_call>".to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        assert!(spatial.last_ifcxql_result.is_some());
+        assert!(canvas.last_experiment_sweep.is_some());
+
+        let _ = spatial.execute_spatial_input(
+            "/ifcxql class:IfcColumn",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(spatial.ifcx_stack_subtab, 3);
+        assert!(spatial.project_browser_drawer_open);
+
+        // 5. Low-Profile Horizontal-Slide Dynamic Island Guardrail (<= 360px tall, 0 horizontal overflow)
+        canvas.generate_research_variant_suite(&build.bim_bus.project);
+        let _ = canvas.run_experiment_sweep(&build.bim_bus.project);
+        let theme = theme_helper_for_test();
+        for (win_w, win_h) in [(1440.0_f32, 900.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            // (a) IFCXQL / Variant Sets / Sweep inside Project Browser
+            for subtab in [0usize, 1, 2, 3] {
+                let mut sp = SpatialWorkspaceState::default();
+                sp.ifcx_stack_subtab = subtab;
+                sp.last_ifcxql_result = spatial.last_ifcxql_result.clone();
+                sp.open_project_browser_drawer(2);
+                let ctx = egui::Context::default();
+                for _ in 0..3 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let _ = sp.render_hud_overlays(
+                            ui.ctx(),
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                    out.textures_delta.clear();
+                }
+                assert_eq!(sp.hud_rects.len(), 1);
+                let r = sp.hud_rects[0];
+                assert!(
+                    r.height() <= 360.0 && r.right() <= win_w + 1.0,
+                    "IFCX subtab {subtab} @ {win_w}x{win_h} violated low-profile/overflow: {r:?}"
+                );
+            }
+
+            // (b) Horizontal-slide Slash Palette (/) & Context Picker (@)
+            for mode_is_slash in [true, false] {
+                let mut sp = SpatialWorkspaceState::default();
+                if mode_is_slash {
+                    sp.command_input = "/".to_string();
+                } else {
+                    sp.toggle_exclusive_drawer("context");
+                }
+                let ctx = egui::Context::default();
+                for _ in 0..3 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let _ = sp.render_hud_overlays(
+                            ui.ctx(),
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                    out.textures_delta.clear();
+                }
+                assert_eq!(sp.hud_rects.len(), 1);
+                let r = sp.hud_rects[0];
+                assert!(
+                    r.height() <= 360.0 && r.right() <= win_w + 1.0,
+                    "Overlay (slash={mode_is_slash}) @ {win_w}x{win_h} violated low-profile/overflow: {r:?}"
+                );
+            }
+        }
+    }

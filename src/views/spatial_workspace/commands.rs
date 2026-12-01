@@ -1328,6 +1328,167 @@ impl SpatialWorkspaceState {
                 }
             }
         }
+        if let Some(res_cmd) = outcome.research_command.clone() {
+            match res_cmd {
+                crate::core::agent_tools::ToolResearchCommand::QueryIfcxGraph {
+                    expression,
+                    limit,
+                } => {
+                    if universal_canvas.ifcx_stage_stack.is_empty() {
+                        universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
+                    }
+                    self.ifcxql_query_input = expression.clone();
+                    let doc = universal_canvas
+                        .ifcx_stage_stack
+                        .export_flattened_document("composed_stage");
+                    let mut filter = crate::core::parse_ifcxql_expression(&expression);
+                    filter.limit = limit.clamp(1, 200);
+                    self.last_ifcxql_result = Some(doc.query_graph(&filter, &expression));
+                    self.ifcx_stack_subtab = 3;
+                    self.open_project_browser_drawer(2);
+                }
+                crate::core::agent_tools::ToolResearchCommand::ManageIfcxStack {
+                    action,
+                    layer_name,
+                } => {
+                    if universal_canvas.ifcx_stage_stack.is_empty() {
+                        universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
+                    }
+                    let target_id = layer_name.as_ref().and_then(|lname| {
+                        let low = lname.to_ascii_lowercase();
+                        universal_canvas
+                            .ifcx_stage_stack
+                            .layers
+                            .iter()
+                            .find(|l| {
+                                l.id.eq_ignore_ascii_case(&low)
+                                    || l.name.to_ascii_lowercase().contains(&low)
+                            })
+                            .map(|l| l.id.clone())
+                    });
+                    match action.as_str() {
+                        "add_delta" => {
+                            let _ = universal_canvas
+                                .capture_ifcx_delta_layer(&build_view.bim_bus.project, layer_name.as_deref());
+                        }
+                        "mute" => {
+                            if let Some(id) = target_id
+                                .or_else(|| Some(universal_canvas.ifcx_stage_stack.active_layer_id.clone()))
+                            {
+                                let _ = universal_canvas.ifcx_stage_stack.toggle_mute(&id);
+                            }
+                        }
+                        "solo" => {
+                            if let Some(id) = target_id
+                                .or_else(|| Some(universal_canvas.ifcx_stage_stack.active_layer_id.clone()))
+                            {
+                                let _ = universal_canvas.ifcx_stage_stack.solo_layer(&id);
+                            }
+                        }
+                        "flatten" => out.export_flattened_ifcx = true,
+                        "export_delta" => out.export_delta_ifcx = true,
+                        _ => {}
+                    }
+                    self.ifcx_stack_subtab = 0;
+                    self.open_project_browser_drawer(2);
+                }
+                crate::core::agent_tools::ToolResearchCommand::ManageIfcxVariants {
+                    action,
+                    variant_name,
+                } => {
+                    universal_canvas.ensure_ifcx_variant_baseline(&build_view.bim_bus.project);
+                    match action.as_str() {
+                        "generate_suite" => {
+                            let _ = universal_canvas
+                                .generate_research_variant_suite(&build_view.bim_bus.project);
+                        }
+                        "capture" => {
+                            let name = variant_name
+                                .unwrap_or_else(|| "Agent Research Option".to_string());
+                            let _ = universal_canvas.capture_ifcx_variant(
+                                &build_view.bim_bus.project,
+                                &name,
+                                "Captured via native research tool",
+                            );
+                        }
+                        "switch" => {
+                            if let Some(ref want) = variant_name {
+                                let low = want.to_ascii_lowercase();
+                                if let Some(vid) = universal_canvas
+                                    .ifcx_variant_set
+                                    .variants
+                                    .iter()
+                                    .find(|v| {
+                                        v.id.eq_ignore_ascii_case(&low)
+                                            || v.name.to_ascii_lowercase().contains(&low)
+                                    })
+                                    .map(|v| v.id.clone())
+                                {
+                                    if universal_canvas
+                                        .switch_ifcx_variant(&vid, &mut build_view.bim_bus)
+                                        .is_ok()
+                                    {
+                                        out.sync_fem_and_earth = true;
+                                    }
+                                }
+                            }
+                        }
+                        "export_ifcx" => out.export_variant_set_ifcx = true,
+                        "export_csv" => out.export_variant_csv = true,
+                        "export_latex" => out.export_variant_latex = true,
+                        _ => {}
+                    }
+                    self.ifcx_stack_subtab = 1;
+                    self.open_project_browser_drawer(2);
+                }
+                crate::core::agent_tools::ToolResearchCommand::RunParametricSweep {
+                    parameter,
+                    start_value,
+                    end_value,
+                    steps,
+                    apply_top_retrofit,
+                } => {
+                    let param = match parameter.to_ascii_lowercase().as_str() {
+                        "beam" | "beam_scale" | "beam_depth" => {
+                            crate::core::ExperimentSweepParameter::BeamDepthScale
+                        }
+                        "lambda" | "damage_lambda" | "retention" => {
+                            crate::core::ExperimentSweepParameter::DamageRetentionLambda
+                        }
+                        "slab" | "slab_thickness" => {
+                            crate::core::ExperimentSweepParameter::SlabThicknessMm
+                        }
+                        _ => crate::core::ExperimentSweepParameter::ColumnSizeScale,
+                    };
+                    universal_canvas.experiment_sweep_config = crate::core::ExperimentSweepConfig {
+                        parameter: param,
+                        start_value,
+                        end_value,
+                        steps: steps.clamp(2, 12),
+                    };
+                    let _ = universal_canvas.run_experiment_sweep(&build_view.bim_bus.project);
+                    if apply_top_retrofit {
+                        let model = build_view.bim_bus.project.to_structural_model();
+                        if let Ok(sens) =
+                            crate::core::EigenGateEngine::evaluate_sensitivity_and_retrofit_advisor(
+                                &model,
+                            )
+                        {
+                            if let Some(top) = sens.candidates.first() {
+                                let _ = universal_canvas.apply_eigengate_retrofit_as_delta_ifcx(
+                                    &mut build_view.bim_bus,
+                                    top.member_id,
+                                    top.strategy,
+                                );
+                                out.sync_fem_and_earth = true;
+                            }
+                        }
+                    }
+                    self.ifcx_stack_subtab = 2;
+                    self.open_project_browser_drawer(2);
+                }
+            }
+        }
     }
 
     /// Processes a single Gemini REST reply: executes native `functionCall` parts in a closed
@@ -5173,6 +5334,41 @@ impl SpatialWorkspaceState {
                 "/sweep-svg" => {
                     actions.export_sweep_svg = true;
                     self.push_trace("Exported Experiment Sweep pure-vector chart (.svg)", true);
+                }
+                "/ifcxql" | "/query-ifcx" => {
+                    if universal_canvas.ifcx_stage_stack.is_empty() {
+                        universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
+                    }
+                    let expr = if arg.trim().is_empty() {
+                        self.ifcxql_query_input.clone()
+                    } else {
+                        arg.trim().to_string()
+                    };
+                    self.ifcxql_query_input = expr.clone();
+                    let doc = universal_canvas
+                        .ifcx_stage_stack
+                        .export_flattened_document("composed_stage");
+                    let filter = crate::core::parse_ifcxql_expression(&expr);
+                    let res = doc.query_graph(&filter, &expr);
+                    let summary = res.to_summary();
+                    self.last_ifcxql_result = Some(res);
+                    self.ifcx_stack_subtab = 3;
+                    self.open_project_browser_drawer(2);
+                    self.push_trace(summary, true);
+                }
+                "/island-height" | "/compact-island" => {
+                    self.island_height_expanded = !self.island_height_expanded;
+                    self.push_trace(
+                        format!(
+                            "Dynamic Island height -> {}",
+                            if self.island_height_expanded {
+                                "Tall Reading Mode"
+                            } else {
+                                "Low-Profile Horizontal Slide"
+                            }
+                        ),
+                        true,
+                    );
                 }
                 "/bylayer" => {
                     universal_canvas.visibility_graphics.color_by_layer =
