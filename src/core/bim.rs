@@ -5427,6 +5427,786 @@ impl BimCommandBus {
     }
 }
 
+/// Architectural footprint morphology preset supported by [`BimCommandBus::create_detailed_building`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildingPlanShape {
+    Rectangular,
+    LShape,
+    UShape,
+    PodiumSetback,
+}
+
+impl Default for BuildingPlanShape {
+    fn default() -> Self {
+        Self::Rectangular
+    }
+}
+
+impl BuildingPlanShape {
+    pub fn from_str_lossy(raw: &str) -> Self {
+        let low = raw.trim().to_ascii_lowercase();
+        if low.contains("l_shape") || low.contains("l-shape") || low == "l" {
+            Self::LShape
+        } else if low.contains("u_shape") || low.contains("u-shape") || low == "u" {
+            Self::UShape
+        } else if low.contains("podium") || low.contains("setback") || low.contains("terrace") {
+            Self::PodiumSetback
+        } else {
+            Self::Rectangular
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Rectangular => "rectangular",
+            Self::LShape => "l_shape",
+            Self::UShape => "u_shape",
+            Self::PodiumSetback => "podium_setback",
+        }
+    }
+}
+
+/// Rich LOD 350+ architectural + structural building specification (`design_detailed_building`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DetailedBuildingSpec {
+    pub base: ParametricBuildingSpec,
+    pub plan_shape: BuildingPlanShape,
+    pub include_interior_rooms: bool,
+    pub include_balcony_canopy: bool,
+    pub include_core_stairwell: bool,
+    pub windows_per_bay: usize,
+    pub include_rebar_3d: bool,
+    pub include_dimensions: bool,
+}
+
+impl Default for DetailedBuildingSpec {
+    fn default() -> Self {
+        Self::for_typology_and_shape("residential", BuildingPlanShape::Rectangular)
+    }
+}
+
+impl DetailedBuildingSpec {
+    pub fn for_typology_and_shape(typology: &str, plan_shape: BuildingPlanShape) -> Self {
+        let mut base = ParametricBuildingSpec::preset_for_typology(typology);
+        let is_office_like = matches!(
+            base.typology.as_str(),
+            "office" | "commercial" | "tower" | "warehouse"
+        );
+        if matches!(plan_shape, BuildingPlanShape::LShape) {
+            base.bays_x = base.bays_x.max(2);
+            base.bays_y = base.bays_y.max(2);
+        } else if matches!(plan_shape, BuildingPlanShape::UShape) {
+            base.bays_x = base.bays_x.max(3);
+            base.bays_y = base.bays_y.max(2);
+        } else if matches!(plan_shape, BuildingPlanShape::PodiumSetback) {
+            base.bays_x = base.bays_x.max(3);
+            base.stories = base.stories.max(2);
+        }
+        Self {
+            base,
+            plan_shape,
+            include_interior_rooms: true,
+            include_balcony_canopy: true,
+            include_core_stairwell: true,
+            windows_per_bay: if is_office_like { 2 } else { 1 },
+            include_rebar_3d: true,
+            include_dimensions: true,
+        }
+    }
+}
+
+/// Summary report returned after synthesizing a detailed multi-story architectural & structural BIM model.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DetailedBuildingReport {
+    pub summary: String,
+    pub plan_shape: String,
+    pub footprint_width_m: f64,
+    pub footprint_depth_m: f64,
+    pub total_height_m: f64,
+    pub gfa_m2: f64,
+    pub levels: usize,
+    pub columns: usize,
+    pub beams: usize,
+    pub walls: usize,
+    pub interior_partitions: usize,
+    pub openings: usize,
+    pub slabs: usize,
+    pub footings: usize,
+    pub rooms_count: usize,
+    pub room_names: Vec<String>,
+    pub rebar_count: usize,
+    pub rebar_weight_kg: f64,
+    pub dimensions_count: usize,
+    pub has_balcony_canopy: bool,
+    pub has_core_stairwell: bool,
+}
+
+impl BimCommandBus {
+    /// Generates an LOD 350+ detailed multi-story building with L/U/Setback/Rectangular morphology,
+    /// interior rooms & doors, multi-bay facade windows, canopy/balconies, stairwell core, plan
+    /// dimensions, and SNI 2847 3D concrete reinforcement in one undoable transaction.
+    pub fn create_detailed_building(
+        &mut self,
+        spec: &DetailedBuildingSpec,
+    ) -> Result<DetailedBuildingReport, String> {
+        let mut nx = spec.base.bays_x.clamp(1, 8);
+        let mut ny = spec.base.bays_y.clamp(1, 8);
+        let mut stories = spec.base.stories.clamp(1, 12);
+        match spec.plan_shape {
+            BuildingPlanShape::Rectangular => {}
+            BuildingPlanShape::LShape => {
+                nx = nx.max(2);
+                ny = ny.max(2);
+            }
+            BuildingPlanShape::UShape => {
+                nx = nx.max(3);
+                ny = ny.max(2);
+            }
+            BuildingPlanShape::PodiumSetback => {
+                nx = nx.max(2);
+                stories = stories.max(2);
+            }
+        }
+
+        let span_x_m = spec.base.span_x_m.clamp(2.5, 18.0);
+        let span_y_m = spec.base.span_y_m.clamp(2.5, 18.0);
+        let span_x_mm = span_x_m * 1000.0;
+        let span_y_mm = span_y_m * 1000.0;
+        let story_h_mm = spec.base.story_height_mm.clamp(2600.0, 6500.0);
+        let col_mm = spec.base.column_mm.clamp(200.0, 1400.0);
+        let beam_w_mm = spec.base.beam_width_mm.clamp(150.0, 800.0);
+        let beam_d_mm = spec.base.beam_depth_mm.clamp(250.0, 1400.0);
+        let slab_t_mm = spec.base.slab_thickness_mm.clamp(100.0, 400.0);
+        let wall_t_mm = spec.base.wall_thickness_mm.clamp(100.0, 600.0);
+        let roof_slope_deg = spec.base.roof_slope_deg.clamp(0.0, 35.0);
+        let win_per_bay = spec.windows_per_bay.clamp(1, 3);
+        let is_steel = spec.base.structural_system.trim().eq_ignore_ascii_case("steel")
+            || spec.base.structural_system.trim().eq_ignore_ascii_case("wf");
+
+        let occupied = |s: usize, ix: usize, iy: usize| -> bool {
+            if ix >= nx || iy >= ny {
+                return false;
+            }
+            match spec.plan_shape {
+                BuildingPlanShape::Rectangular => true,
+                BuildingPlanShape::LShape => !(ix >= nx / 2 && iy >= ny / 2),
+                BuildingPlanShape::UShape => !(ix == nx / 2 && iy == 0),
+                BuildingPlanShape::PodiumSetback => {
+                    if s == 0 {
+                        true
+                    } else {
+                        ix < nx.saturating_sub(1).max(1)
+                    }
+                }
+            }
+        };
+
+        let snapshot = self.project.clone();
+        if spec.base.clear_existing || self.project.levels.is_empty() {
+            self.project = BimProject::empty();
+            let clean_name = spec.base.project_name.trim();
+            if !clean_name.is_empty() {
+                self.project.project_name = clean_name.to_string();
+            }
+        }
+
+        if self.project.levels.is_empty() {
+            let id = self.project.alloc_id();
+            self.project.levels.push(BimLevel {
+                id,
+                name: "Ground Level (+0.00m)".to_string(),
+                elevation_mm: 0.0,
+            });
+        }
+        self.project
+            .levels
+            .sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+        let base_level_idx = self.project.levels.len() - 1;
+        let base_elev = self.project.levels[base_level_idx].elevation_mm;
+        for s in 1..=stories {
+            let elev = base_elev + (s as f64) * story_h_mm;
+            let name = if s == stories && spec.base.include_roof {
+                format!("Roof Deck (+{:.2}m)", elev * 0.001)
+            } else {
+                format!("Level {} (+{:.2}m)", self.project.levels.len() + 1, elev * 0.001)
+            };
+            let _ = self.apply_command(BimCommand::AddLevel {
+                name,
+                elevation_mm: elev,
+            });
+        }
+        self.project
+            .levels
+            .sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+
+        let total_x = (nx as f64) * span_x_mm;
+        let total_y = (ny as f64) * span_y_mm;
+
+        // Structural Grids
+        if self.project.grids.is_empty() {
+            for ix in 0..=nx {
+                let x = (ix as f64) * span_x_mm;
+                let id = self.project.alloc_id();
+                self.project.grids.push(BimGrid {
+                    id,
+                    label: format!("{}", ix + 1),
+                    start: P2(x, -1500.0),
+                    end: P2(x, total_y + 1500.0),
+                });
+            }
+            for iy in 0..=ny {
+                let y = (iy as f64) * span_y_mm;
+                let id = self.project.alloc_id();
+                let ch = (b'A' + (iy % 26) as u8) as char;
+                self.project.grids.push(BimGrid {
+                    id,
+                    label: ch.to_string(),
+                    start: P2(-1500.0, y),
+                    end: P2(total_x + 1500.0, y),
+                });
+            }
+        }
+
+        // Pad footings under every ground-story active node
+        if spec.base.include_footings {
+            let foot_lvl_id = self.project.levels[base_level_idx].id;
+            let foot_w = (col_mm * 3.2 + (stories as f64) * 100.0).clamp(1200.0, 3200.0);
+            let foot_t = (350.0 + (stories as f64) * 45.0).clamp(350.0, 950.0);
+            for ix in 0..=nx {
+                for iy in 0..=ny {
+                    let touches_cell = (ix > 0 && iy > 0 && occupied(0, ix - 1, iy - 1))
+                        || (ix < nx && iy > 0 && occupied(0, ix, iy - 1))
+                        || (ix > 0 && iy < ny && occupied(0, ix - 1, iy))
+                        || (ix < nx && iy < ny && occupied(0, ix, iy));
+                    if touches_cell {
+                        let _ = self.apply_command(BimCommand::AddFooting {
+                            level_id: foot_lvl_id,
+                            pos: P2((ix as f64) * span_x_mm, (iy as f64) * span_y_mm),
+                            width_mm: foot_w,
+                            length_mm: foot_w,
+                            thickness_mm: foot_t,
+                        });
+                    }
+                }
+            }
+        }
+
+        let col_profile = if is_steel {
+            format!("WF {:.0}x{:.0}", col_mm, col_mm)
+        } else {
+            format!("RC {:.0}x{:.0}", col_mm, col_mm)
+        };
+        let beam_profile = if is_steel {
+            format!("WF {:.0}x{:.0}", beam_d_mm, beam_w_mm)
+        } else {
+            format!("RC {:.0}x{:.0}", beam_w_mm, beam_d_mm)
+        };
+
+        let core_ix = 0usize;
+        let core_iy = ny.saturating_sub(1).min(1);
+        let has_core = spec.include_core_stairwell && stories >= 2;
+        let mut interior_partitions = 0usize;
+        let mut total_gfa_m2 = 0.0_f64;
+
+        for s in 0..stories {
+            let b_lvl = self.project.levels[base_level_idx + s].id;
+            let t_lvl = self.project.levels[base_level_idx + s + 1].id;
+
+            // Columns at all vertices bordering an occupied cell on story s
+            for ix in 0..=nx {
+                for iy in 0..=ny {
+                    let active_node = (ix > 0 && iy > 0 && occupied(s, ix - 1, iy - 1))
+                        || (ix < nx && iy > 0 && occupied(s, ix, iy - 1))
+                        || (ix > 0 && iy < ny && occupied(s, ix - 1, iy))
+                        || (ix < nx && iy < ny && occupied(s, ix, iy));
+                    if active_node {
+                        let id = self.project.alloc_id();
+                        self.project.columns.push(BimColumn {
+                            id,
+                            name: format!("Col C{}-({},{})", s + 1, ix + 1, iy + 1),
+                            base_level_id: b_lvl,
+                            top_level_id: t_lvl,
+                            pos: P2((ix as f64) * span_x_mm, (iy as f64) * span_y_mm),
+                            width_mm: col_mm,
+                            depth_mm: col_mm,
+                            rotation_deg: 0.0,
+                            is_round: false,
+                            is_wf_profile: is_steel,
+                            profile_name: col_profile.clone(),
+                        });
+                    }
+                }
+            }
+
+            // Primary X Beams & Interior/Exterior X Walls
+            let mut front_entrance_placed = false;
+            for iy in 0..=ny {
+                let y = (iy as f64) * span_y_mm;
+                for ix in 0..nx {
+                    let below = iy > 0 && occupied(s, ix, iy - 1);
+                    let above = iy < ny && occupied(s, ix, iy);
+                    if !below && !above {
+                        continue;
+                    }
+                    let start = P2((ix as f64) * span_x_mm, y);
+                    let end = P2(((ix + 1) as f64) * span_x_mm, y);
+                    let bid = self.project.alloc_id();
+                    self.project.runs.push(BimRun {
+                        id: bid,
+                        name: format!("Girder GX{}-{}-{}", s + 1, iy + 1, ix + 1),
+                        category: RunCategory::StructuralBeam,
+                        level_id: t_lvl,
+                        start,
+                        end,
+                        start_offset_mm: 0.0,
+                        end_offset_mm: 0.0,
+                        justify: RunJustify::Top,
+                        profile_name: beam_profile.clone(),
+                        width_mm: beam_w_mm,
+                        depth_mm: beam_d_mm,
+                        is_round: false,
+                        is_wf_profile: is_steel,
+                        system_name: "Primary Structural Frame".to_string(),
+                    });
+
+                    if !spec.base.include_walls {
+                        continue;
+                    }
+                    let is_exterior = below != above;
+                    if is_exterior {
+                        let wid = self.project.alloc_id();
+                        let (w_start, w_end) = if below { (end, start) } else { (start, end) };
+                        self.project.walls.push(BimWall {
+                            id: wid,
+                            name: format!("Ext Wall X{}-{}-{}", s + 1, iy + 1, ix + 1),
+                            base_level_id: b_lvl,
+                            top_level_id: Some(t_lvl),
+                            unconnected_height_mm: story_h_mm,
+                            start: w_start,
+                            end: w_end,
+                            thickness_mm: wall_t_mm,
+                            is_structural: true,
+                            layers: BimWall::default_compound_layers(wall_t_mm),
+                            openings: Vec::new(),
+                        });
+                        if spec.base.include_openings {
+                            let wlen = w_start.dist(w_end);
+                            if s == 0 && iy == 0 && !front_entrance_placed && wlen >= 1300.0 {
+                                front_entrance_placed = true;
+                                let dw = if wlen >= 3000.0 { 1600.0 } else { 900.0 };
+                                let _ = self.apply_command(BimCommand::AddOpening {
+                                    wall_id: wid,
+                                    kind: if dw >= 1400.0 {
+                                        OpeningKind::DoubleDoor
+                                    } else {
+                                        OpeningKind::SingleDoor
+                                    },
+                                    offset_along_mm: ((wlen - dw) * 0.5).max(60.0),
+                                    width_mm: dw,
+                                    height_mm: 2150.0_f64.min((story_h_mm - 300.0).max(1900.0)),
+                                    sill_height_mm: 0.0,
+                                });
+                            } else if wlen >= 1600.0 {
+                                let slot = wlen / (win_per_bay as f64);
+                                let win_w = (slot * 0.56).clamp(600.0, 1600.0);
+                                if slot >= win_w + 180.0 {
+                                    for w_idx in 0..win_per_bay {
+                                        let off = (w_idx as f64) * slot + (slot - win_w) * 0.5;
+                                        if off >= 60.0 && off + win_w <= wlen - 60.0 {
+                                            let _ = self.apply_command(BimCommand::AddOpening {
+                                                wall_id: wid,
+                                                kind: OpeningKind::CasementWindow,
+                                                offset_along_mm: off,
+                                                width_mm: win_w,
+                                                height_mm: 1250.0_f64.min((story_h_mm - 1200.0).max(900.0)),
+                                                sill_height_mm: 850.0,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if spec.include_interior_rooms {
+                        let is_core_edge = has_core && (ix == core_ix && (iy == core_iy || iy == core_iy + 1));
+                        let pt_thick = if is_core_edge { wall_t_mm } else { 120.0 };
+                        let wid = self.project.alloc_id();
+                        self.project.walls.push(BimWall {
+                            id: wid,
+                            name: if is_core_edge {
+                                format!("Core Wall X{}-{}", s + 1, ix + 1)
+                            } else {
+                                format!("Partition PX{}-{}-{}", s + 1, iy + 1, ix + 1)
+                            },
+                            base_level_id: b_lvl,
+                            top_level_id: Some(t_lvl),
+                            unconnected_height_mm: story_h_mm,
+                            start,
+                            end,
+                            thickness_mm: pt_thick,
+                            is_structural: is_core_edge,
+                            layers: BimWall::default_compound_layers(pt_thick),
+                            openings: Vec::new(),
+                        });
+                        interior_partitions += 1;
+                        let wlen = start.dist(end);
+                        if spec.base.include_openings && wlen >= 1300.0 {
+                            let dw = (wlen - 200.0).clamp(750.0, 900.0);
+                            let _ = self.apply_command(BimCommand::AddOpening {
+                                wall_id: wid,
+                                kind: OpeningKind::SingleDoor,
+                                offset_along_mm: ((wlen - dw) * 0.5).max(60.0),
+                                width_mm: dw,
+                                height_mm: 2100.0_f64.min((story_h_mm - 300.0).max(1900.0)),
+                                sill_height_mm: 0.0,
+                            });
+                        }
+                    }
+                }
+            }
+
+            // Transverse Y Beams & Interior/Exterior Y Walls
+            for ix in 0..=nx {
+                let x = (ix as f64) * span_x_mm;
+                for iy in 0..ny {
+                    let left = ix > 0 && occupied(s, ix - 1, iy);
+                    let right = ix < nx && occupied(s, ix, iy);
+                    if !left && !right {
+                        continue;
+                    }
+                    let start = P2(x, (iy as f64) * span_y_mm);
+                    let end = P2(x, ((iy + 1) as f64) * span_y_mm);
+                    let bid = self.project.alloc_id();
+                    self.project.runs.push(BimRun {
+                        id: bid,
+                        name: format!("Girder GY{}-{}-{}", s + 1, ix + 1, iy + 1),
+                        category: RunCategory::StructuralBeam,
+                        level_id: t_lvl,
+                        start,
+                        end,
+                        start_offset_mm: 0.0,
+                        end_offset_mm: 0.0,
+                        justify: RunJustify::Top,
+                        profile_name: beam_profile.clone(),
+                        width_mm: beam_w_mm,
+                        depth_mm: beam_d_mm,
+                        is_round: false,
+                        is_wf_profile: is_steel,
+                        system_name: "Primary Structural Frame".to_string(),
+                    });
+
+                    if !spec.base.include_walls {
+                        continue;
+                    }
+                    let is_exterior = left != right;
+                    if is_exterior {
+                        let wid = self.project.alloc_id();
+                        let (w_start, w_end) = if left { (start, end) } else { (end, start) };
+                        self.project.walls.push(BimWall {
+                            id: wid,
+                            name: format!("Ext Wall Y{}-{}-{}", s + 1, ix + 1, iy + 1),
+                            base_level_id: b_lvl,
+                            top_level_id: Some(t_lvl),
+                            unconnected_height_mm: story_h_mm,
+                            start: w_start,
+                            end: w_end,
+                            thickness_mm: wall_t_mm,
+                            is_structural: true,
+                            layers: BimWall::default_compound_layers(wall_t_mm),
+                            openings: Vec::new(),
+                        });
+                        if spec.base.include_openings {
+                            let wlen = w_start.dist(w_end);
+                            if wlen >= 1600.0 {
+                                let slot = wlen / (win_per_bay as f64);
+                                let win_w = (slot * 0.56).clamp(600.0, 1600.0);
+                                if slot >= win_w + 180.0 {
+                                    for w_idx in 0..win_per_bay {
+                                        let off = (w_idx as f64) * slot + (slot - win_w) * 0.5;
+                                        if off >= 60.0 && off + win_w <= wlen - 60.0 {
+                                            let _ = self.apply_command(BimCommand::AddOpening {
+                                                wall_id: wid,
+                                                kind: OpeningKind::CasementWindow,
+                                                offset_along_mm: off,
+                                                width_mm: win_w,
+                                                height_mm: 1250.0_f64.min((story_h_mm - 1200.0).max(900.0)),
+                                                sill_height_mm: 850.0,
+                                            });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if spec.include_interior_rooms {
+                        let is_core_edge = has_core && (iy == core_iy && (ix == core_ix || ix == core_ix + 1));
+                        let pt_thick = if is_core_edge { wall_t_mm } else { 120.0 };
+                        let wid = self.project.alloc_id();
+                        self.project.walls.push(BimWall {
+                            id: wid,
+                            name: if is_core_edge {
+                                format!("Core Wall Y{}-{}", s + 1, iy + 1)
+                            } else {
+                                format!("Partition PY{}-{}-{}", s + 1, ix + 1, iy + 1)
+                            },
+                            base_level_id: b_lvl,
+                            top_level_id: Some(t_lvl),
+                            unconnected_height_mm: story_h_mm,
+                            start,
+                            end,
+                            thickness_mm: pt_thick,
+                            is_structural: is_core_edge,
+                            layers: BimWall::default_compound_layers(pt_thick),
+                            openings: Vec::new(),
+                        });
+                        interior_partitions += 1;
+                        let wlen = start.dist(end);
+                        if spec.base.include_openings && wlen >= 1300.0 {
+                            let dw = (wlen - 200.0).clamp(750.0, 900.0);
+                            let _ = self.apply_command(BimCommand::AddOpening {
+                                wall_id: wid,
+                                kind: OpeningKind::SingleDoor,
+                                offset_along_mm: ((wlen - dw) * 0.5).max(60.0),
+                                width_mm: dw,
+                                height_mm: 2100.0_f64.min((story_h_mm - 300.0).max(1900.0)),
+                                sill_height_mm: 0.0,
+                            });
+                        }
+                    }
+                }
+            }
+
+            // Story Slab Boundary Matching Morphology + Stairwell Cutout
+            let slab_boundary = match spec.plan_shape {
+                BuildingPlanShape::Rectangular => vec![
+                    P2(0.0, 0.0),
+                    P2(total_x, 0.0),
+                    P2(total_x, total_y),
+                    P2(0.0, total_y),
+                ],
+                BuildingPlanShape::LShape => {
+                    let x_mid = (nx / 2) as f64 * span_x_mm;
+                    let y_mid = (ny / 2) as f64 * span_y_mm;
+                    vec![
+                        P2(0.0, 0.0),
+                        P2(total_x, 0.0),
+                        P2(total_x, y_mid),
+                        P2(x_mid, y_mid),
+                        P2(x_mid, total_y),
+                        P2(0.0, total_y),
+                    ]
+                }
+                BuildingPlanShape::UShape => {
+                    let nx0 = (nx / 2) as f64 * span_x_mm;
+                    let nx1 = (nx / 2 + 1) as f64 * span_x_mm;
+                    vec![
+                        P2(0.0, 0.0),
+                        P2(nx0, 0.0),
+                        P2(nx0, span_y_mm),
+                        P2(nx1, span_y_mm),
+                        P2(nx1, 0.0),
+                        P2(total_x, 0.0),
+                        P2(total_x, total_y),
+                        P2(0.0, total_y),
+                    ]
+                }
+                BuildingPlanShape::PodiumSetback => {
+                    let active_nx = if s == 0 { nx } else { nx.saturating_sub(1).max(1) };
+                    let w_x = (active_nx as f64) * span_x_mm;
+                    vec![
+                        P2(0.0, 0.0),
+                        P2(w_x, 0.0),
+                        P2(w_x, total_y),
+                        P2(0.0, total_y),
+                    ]
+                }
+            };
+            let slab_holes = if has_core
+                && s + 1 < stories
+                && occupied(s + 1, core_ix, core_iy)
+                && span_x_mm >= 2200.0
+                && span_y_mm >= 2200.0
+            {
+                let cx0 = (core_ix as f64) * span_x_mm + 600.0;
+                let cx1 = ((core_ix + 1) as f64) * span_x_mm - 600.0;
+                let cy0 = (core_iy as f64) * span_y_mm + 600.0;
+                let cy1 = ((core_iy + 1) as f64) * span_y_mm - 600.0;
+                vec![vec![P2(cx0, cy0), P2(cx1, cy0), P2(cx1, cy1), P2(cx0, cy1)]]
+            } else {
+                Vec::new()
+            };
+            let is_top_roof = (s + 1 == stories) && spec.base.include_roof;
+            let _ = self.apply_command(BimCommand::AddSlab {
+                level_id: t_lvl,
+                boundary: slab_boundary,
+                openings: slab_holes,
+                thickness_mm: slab_t_mm,
+                is_roof: is_top_roof,
+                roof_slope_deg: if is_top_roof { roof_slope_deg } else { 0.0 },
+            });
+            if let Some(added_slab) = self.project.slabs.last() {
+                total_gfa_m2 += added_slab.net_area_m2();
+            }
+
+            // Cantilevered Front Porch / Carport Canopy & Upper-Floor Balcony Deck + Non-Structural Parapet
+            if spec.include_balcony_canopy && (s == 0 || !is_top_roof) {
+                let proj_y = if s == 0 { -1800.0 } else { -1400.0 };
+                let deck_w = span_x_mm;
+                let _ = self.apply_command(BimCommand::AddSlab {
+                    level_id: t_lvl,
+                    boundary: vec![
+                        P2(0.0, proj_y),
+                        P2(deck_w, proj_y),
+                        P2(deck_w, 0.0),
+                        P2(0.0, 0.0),
+                    ],
+                    openings: Vec::new(),
+                    thickness_mm: 130.0,
+                    is_roof: false,
+                    roof_slope_deg: 0.0,
+                });
+                if s >= 1 {
+                    let rail_id = self.project.alloc_id();
+                    self.project.walls.push(BimWall {
+                        id: rail_id,
+                        name: format!("Balcony Parapet L{}", s + 1),
+                        base_level_id: t_lvl,
+                        top_level_id: None,
+                        unconnected_height_mm: 1050.0,
+                        start: P2(0.0, proj_y),
+                        end: P2(deck_w, proj_y),
+                        thickness_mm: 120.0,
+                        is_structural: false,
+                        layers: BimWall::default_compound_layers(120.0),
+                        openings: Vec::new(),
+                    });
+                }
+            }
+
+            // Room Detection & Typology-Aware Architectural Room Naming
+            if spec.include_interior_rooms {
+                self.project.detect_rooms_on_level(b_lvl);
+            }
+        }
+
+        // Rename detected rooms by architectural typology
+        let is_office_like = matches!(
+            spec.base.typology.as_str(),
+            "office" | "commercial" | "tower"
+        );
+        let is_warehouse = spec.base.typology == "warehouse";
+        for (idx, room) in self.project.rooms.iter_mut().enumerate() {
+            room.number = format!("{:03}", idx + 101);
+            room.name = if is_warehouse {
+                match idx % 3 {
+                    0 => "Main Storage Bay".to_string(),
+                    1 => "Loading & Dispatch".to_string(),
+                    _ => "Operations Mezzanine".to_string(),
+                }
+            } else if is_office_like {
+                match idx % 5 {
+                    0 => "Main Lobby".to_string(),
+                    1 => "Open Office Hall".to_string(),
+                    2 => "Conference Suite".to_string(),
+                    3 => "Executive Workspace".to_string(),
+                    _ => "Core & Service Utility".to_string(),
+                }
+            } else {
+                match idx % 5 {
+                    0 => "Living & Family Hall".to_string(),
+                    1 => "Dining & Kitchen".to_string(),
+                    2 => "Master Bedroom".to_string(),
+                    3 => "Bedroom Suite".to_string(),
+                    _ => "Study & Stair Hall".to_string(),
+                }
+            };
+        }
+
+        // Exterior Plan Dimensions
+        if spec.include_dimensions {
+            let _ = self.apply_command(BimCommand::AddDimension {
+                start: P2(0.0, 0.0),
+                end: P2(total_x, 0.0),
+                offset_mm: -2400.0,
+            });
+            let _ = self.apply_command(BimCommand::AddDimension {
+                start: P2(0.0, 0.0),
+                end: P2(0.0, total_y),
+                offset_mm: -1800.0,
+            });
+        }
+
+        // 3D Concrete Reinforcement Detailing (SNI 2847 / ACI 318)
+        if spec.include_rebar_3d && !is_steel {
+            let _ = self.apply_command(BimCommand::ReinforceAllConcrete {
+                preset: RebarPreset::default(),
+            });
+        }
+
+        let openings_count: usize = self.project.walls.iter().map(|w| w.openings.len()).sum();
+        let rebar_count = self.project.rebars.len();
+        let rebar_weight_kg = self.project.total_rebar_weight_kg();
+        let room_names: Vec<String> = self
+            .project
+            .rooms
+            .iter()
+            .take(8)
+            .map(|r| format!("{} ({:.0}m²)", r.name, r.area_m2))
+            .collect();
+        let footprint_w_m = total_x * 0.001;
+        let footprint_d_m = total_y * 0.001;
+        let total_h_m = (stories as f64) * story_h_mm * 0.001;
+        let summary = format!(
+            "Designed detailed {} '{}' [{}]: {}F ({:.1}x{:.1}m, H={:.1}m, GFA={:.0} m²) -> {} cols, {} beams, {} walls ({} interior), {} openings, {} rooms, {} 3D rebars ({:.0} kg)",
+            spec.base.typology,
+            self.project.project_name,
+            spec.plan_shape.label(),
+            stories,
+            footprint_w_m,
+            footprint_d_m,
+            total_h_m,
+            total_gfa_m2,
+            self.project.columns.len(),
+            self.project.runs.len(),
+            self.project.walls.len(),
+            interior_partitions,
+            openings_count,
+            self.project.rooms.len(),
+            rebar_count,
+            rebar_weight_kg,
+        );
+
+        self.revision = self.revision.wrapping_add(1);
+        self.undo_stack.push(snapshot);
+        self.redo_stack.clear();
+        self.log.push(summary.clone());
+        crate::core::InternalVault::sync_live_bim_state(&self.project, &summary);
+
+        Ok(DetailedBuildingReport {
+            summary,
+            plan_shape: spec.plan_shape.label().to_string(),
+            footprint_width_m: footprint_w_m,
+            footprint_depth_m: footprint_d_m,
+            total_height_m: total_h_m,
+            gfa_m2: total_gfa_m2,
+            levels: self.project.levels.len(),
+            columns: self.project.columns.len(),
+            beams: self.project.runs.len(),
+            walls: self.project.walls.len(),
+            interior_partitions,
+            openings: openings_count,
+            slabs: self.project.slabs.len(),
+            footings: self.project.footings.len(),
+            rooms_count: self.project.rooms.len(),
+            room_names,
+            rebar_count,
+            rebar_weight_kg,
+            dimensions_count: self.project.dimensions.len(),
+            has_balcony_canopy: spec.include_balcony_canopy,
+            has_core_stairwell: has_core,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

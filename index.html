@@ -2190,7 +2190,11 @@ self.onmessage = async (ev) => {
             roof_slope_hint: "pitched_or_gable",
             horizontal_band_score: 0.45,
             dark_opening_ratio: 0.14,
-            dominant_hex: "#94A3B8"
+            dominant_hex: "#94A3B8",
+            estimated_window_bays: 2,
+            estimated_floors_visual: 2,
+            has_canopy_or_porch: true,
+            roof_hex: "#64748B"
           };
           try {
             const data = ctx.getImageData(0, 0, w, h).data;
@@ -2201,10 +2205,24 @@ self.onmessage = async (ev) => {
             let sumR = 0;
             let sumG = 0;
             let sumB = 0;
+            let roofR = 0;
+            let roofG = 0;
+            let roofB = 0;
+            let roofSamples = 0;
             let rowTransitions = 0;
             let colTransitions = 0;
+            const zoneDark = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+            const zoneCount = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+            const midRowChanges = new Array(Math.max(1, Math.floor(h / 2))).fill(0);
+            let colTransitionStripes = 0;
+            let prevColDark = false;
+            const midY = Math.floor(h * 0.52);
+
             for (let y = 0; y < h; y += 2) {
+              const zy = y < h * 0.33 ? 0 : (y < h * 0.67 ? 1 : 2);
               for (let x = 0; x < w; x += 2) {
+                const zx = x < w * 0.33 ? 0 : (x < w * 0.67 ? 1 : 2);
+                const zIdx = zy * 3 + zx;
                 const idx = (y * w + x) * 4;
                 const r = data[idx];
                 const g = data[idx + 1];
@@ -2214,17 +2232,36 @@ self.onmessage = async (ev) => {
                 sumR += r;
                 sumG += g;
                 sumB += b;
-                if (lum < 72) darkPixels += 1;
+                zoneCount[zIdx] += 1;
+                if (lum < 72) {
+                  darkPixels += 1;
+                  zoneDark[zIdx] += 1;
+                }
                 if (y < h * 0.28) {
                   upperTotal += 1;
                   if (lum > 165 || (b > r + 15 && lum > 110)) upperSky += 1;
+                  else {
+                    roofR += r;
+                    roofG += g;
+                    roofB += b;
+                    roofSamples += 1;
+                  }
+                }
+                if (Math.abs(y - midY) <= 1) {
+                  const isDark = lum < 85;
+                  if (isDark !== prevColDark) colTransitionStripes += 1;
+                  prevColDark = isDark;
                 }
                 if (x + 2 < w && y + 2 < h) {
                   const idxRight = (y * w + (x + 2)) * 4;
                   const idxDown = ((y + 2) * w + x) * 4;
                   const lumR = 0.299 * data[idxRight] + 0.587 * data[idxRight + 1] + 0.114 * data[idxRight + 2];
                   const lumD = 0.299 * data[idxDown] + 0.587 * data[idxDown + 1] + 0.114 * data[idxDown + 2];
-                  if (Math.abs(lum - lumD) > 22) rowTransitions += 1;
+                  if (Math.abs(lum - lumD) > 22) {
+                    rowTransitions += 1;
+                    const ry = Math.min(midRowChanges.length - 1, Math.floor(y / 2));
+                    midRowChanges[ry] += 1;
+                  }
                   if (Math.abs(lum - lumR) > 22) colTransitions += 1;
                 }
               }
@@ -2232,16 +2269,27 @@ self.onmessage = async (ev) => {
             const avgR = Math.min(255, Math.round(sumR / Math.max(1, totalPixels)));
             const avgG = Math.min(255, Math.round(sumG / Math.max(1, totalPixels)));
             const avgB = Math.min(255, Math.round(sumB / Math.max(1, totalPixels)));
+            const rfR = Math.min(255, Math.round((roofSamples > 0 ? roofR / roofSamples : avgR * 0.8)));
+            const rfG = Math.min(255, Math.round((roofSamples > 0 ? roofG / roofSamples : avgG * 0.8)));
+            const rfB = Math.min(255, Math.round((roofSamples > 0 ? roofB / roofSamples : avgB * 0.8)));
             const toHex = (n) => n.toString(16).padStart(2, "0").toUpperCase();
             const upperRatio = upperSky / Math.max(1, upperTotal);
             const horizScore = rowTransitions / Math.max(1, rowTransitions + colTransitions);
+            const lowerCenterShadow = zoneDark[7] / Math.max(1, zoneCount[7]);
+            const estimatedBays = Math.max(1, Math.min(4, Math.round(colTransitionStripes / 6)));
+            const strongHorizBands = midRowChanges.filter((v) => v > (w / 6)).length;
+            const estimatedFloors = Math.max(1, Math.min(6, Math.round(strongHorizBands / 6) || (w < h ? 2 : 1)));
             return {
               aspect_ratio: Number((w / Math.max(1, h)).toFixed(3)),
               upper_sky_ratio: Number(upperRatio.toFixed(3)),
               roof_slope_hint: upperRatio > 0.42 ? "pitched_or_gable" : "flat_or_low_slope",
               horizontal_band_score: Number(horizScore.toFixed(3)),
               dark_opening_ratio: Number((darkPixels / Math.max(1, totalPixels)).toFixed(3)),
-              dominant_hex: `#${toHex(avgR)}${toHex(avgG)}${toHex(avgB)}`
+              dominant_hex: `#${toHex(avgR)}${toHex(avgG)}${toHex(avgB)}`,
+              estimated_window_bays: estimatedBays,
+              estimated_floors_visual: estimatedFloors,
+              has_canopy_or_porch: lowerCenterShadow > 0.16,
+              roof_hex: `#${toHex(rfR)}${toHex(rfG)}${toHex(rfB)}`
             };
           } catch (_) {
             return fallback;

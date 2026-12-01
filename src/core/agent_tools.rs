@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::core::bim::{
-    BimCommand, BimCommandBus, BuildingTransformOp, OpeningKind, ParametricBuildingSpec,
-    RebarPreset, RunCategory, RunJustify,
+    BimCommand, BimCommandBus, BuildingPlanShape, BuildingTransformOp, DetailedBuildingSpec,
+    OpeningKind, ParametricBuildingSpec, RebarPreset, RunCategory, RunJustify,
 };
 use crate::core::daylight_interior::{
     evaluate_daylight_interior, DaylightInteriorConfig, InteriorFinishPalette,
@@ -174,7 +174,7 @@ impl ToolExecutionOutcome {
     }
 }
 
-const TOOL_NAMES: [&str; 28] = [
+const TOOL_NAMES: [&str; 29] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -185,6 +185,7 @@ const TOOL_NAMES: [&str; 28] = [
     "evaluate_road_intersections",
     "promote_city_building_to_bim",
     "create_building",
+    "design_detailed_building",
     "draw_bim_element",
     "modify_bim_element",
     "transform_building",
@@ -774,6 +775,34 @@ pub fn gemini_function_declarations() -> Value {
                             "force_nonlinear": { "type": "BOOLEAN", "description": "Force Stage 3 EigenFlow evaluation even if EigenGate passes linearly (default false)." },
                             "capture_ifcx_delta": { "type": "BOOLEAN", "description": "Record retrofitted BIM changes onto the non-destructive IFCX Stage Stack (default true)." },
                             "delta_layer_name": { "type": "STRING", "description": "Optional name for the captured IFCX fusion delta layer." }
+                        }
+                    }
+                }),
+                json!({
+                    "name": "design_detailed_building",
+                    "description": "Design an LOD 350+ detailed multi-story architectural & structural building in one transaction: supports rectangular, L-shape, U-shape, or podium_setback morphology with interior partitions, interior doors, named rooms, multi-bay facade windows, cantilevered porch/carport canopy & upper balconies, stairwell/core shaft, plan dimensions, and SNI 2847 3D concrete rebar.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "project_name": { "type": "STRING", "description": "Optional building or project title." },
+                            "typology": { "type": "STRING", "description": "Archetype: 'residential', 'villa', 'office', 'commercial', 'warehouse', or 'tower'." },
+                            "plan_shape": { "type": "STRING", "description": "Footprint morphology: 'rectangular', 'l_shape', 'u_shape', or 'podium_setback'." },
+                            "bays_x": { "type": "INTEGER", "description": "Number of bays along X (1..8)." },
+                            "bays_y": { "type": "INTEGER", "description": "Number of bays along Y (1..8)." },
+                            "span_x_m": { "type": "NUMBER", "description": "Bay span along X in meters (2.5..18.0)." },
+                            "span_y_m": { "type": "NUMBER", "description": "Bay span along Y in meters (2.5..18.0)." },
+                            "stories": { "type": "INTEGER", "description": "Number of stories above ground (1..12)." },
+                            "story_height_mm": { "type": "NUMBER", "description": "Floor-to-floor height in mm (2600..6500)." },
+                            "roof_slope_deg": { "type": "NUMBER", "description": "Roof slope in degrees (0..35)." },
+                            "structural_system": { "type": "STRING", "description": "'rc' (reinforced concrete) or 'steel' (wide flange)." },
+                            "include_interior_rooms": { "type": "BOOLEAN", "description": "Create interior partitions, interior doors & named rooms (default true)." },
+                            "include_balcony_canopy": { "type": "BOOLEAN", "description": "Add front entrance/carport canopy and upper balcony decks with parapets (default true)." },
+                            "include_core_stairwell": { "type": "BOOLEAN", "description": "Carve stairwell core slab openings and core shear walls on multi-story buildings (default true)." },
+                            "windows_per_bay": { "type": "INTEGER", "description": "Rhythmic facade windows per exterior bay (1..3)." },
+                            "include_rebar_3d": { "type": "BOOLEAN", "description": "Populate SNI 2847 3D longitudinal & seismic stirrup rebars on RC members (default true)." },
+                            "include_dimensions": { "type": "BOOLEAN", "description": "Add associative exterior plan dimensions (default true)." },
+                            "target_lat": { "type": "NUMBER", "description": "Optional Earth latitude (-85..85) to anchor the designed building." },
+                            "target_lon": { "type": "NUMBER", "description": "Optional Earth longitude (-180..180) to anchor the designed building." }
                         }
                     }
                 })
@@ -3514,6 +3543,129 @@ pub fn execute_headless_tool_with_city(
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
         }
+        "design_detailed_building" => {
+            let typology = call
+                .args
+                .get("typology")
+                .and_then(|v| v.as_str())
+                .unwrap_or("residential");
+            let plan_shape = call
+                .args
+                .get("plan_shape")
+                .and_then(|v| v.as_str())
+                .map(BuildingPlanShape::from_str_lossy)
+                .unwrap_or(BuildingPlanShape::Rectangular);
+            let mut spec = DetailedBuildingSpec::for_typology_and_shape(typology, plan_shape);
+            if let Some(pname) = call
+                .args
+                .get("project_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                spec.base.project_name = pname.to_string();
+            }
+            if let Some(bx) = arg_usize(&call.args, "bays_x") {
+                spec.base.bays_x = bx.clamp(1, 8);
+            }
+            if let Some(by) = arg_usize(&call.args, "bays_y") {
+                spec.base.bays_y = by.clamp(1, 8);
+            }
+            if let Some(sx) = arg_f64(&call.args, "span_x_m") {
+                spec.base.span_x_m = sx.clamp(2.5, 18.0);
+            }
+            if let Some(sy) = arg_f64(&call.args, "span_y_m") {
+                spec.base.span_y_m = sy.clamp(2.5, 18.0);
+            }
+            if let Some(st) = arg_usize(&call.args, "stories") {
+                spec.base.stories = st.clamp(1, 12);
+                if arg_f64(&call.args, "column_mm").is_none() {
+                    spec.base.column_mm =
+                        (300.0 + (spec.base.stories as f64) * 45.0).clamp(300.0, 900.0);
+                }
+            }
+            if let Some(sh) = arg_f64(&call.args, "story_height_mm") {
+                spec.base.story_height_mm = sh.clamp(2600.0, 6500.0);
+            }
+            if let Some(rs) = arg_f64(&call.args, "roof_slope_deg") {
+                spec.base.roof_slope_deg = rs.clamp(0.0, 35.0);
+            }
+            if let Some(sys) = call.args.get("structural_system").and_then(|v| v.as_str()) {
+                spec.base.structural_system = sys.trim().to_ascii_lowercase();
+            }
+            if let Some(v) = arg_bool(&call.args, "include_interior_rooms") {
+                spec.include_interior_rooms = v;
+            }
+            if let Some(v) = arg_bool(&call.args, "include_balcony_canopy") {
+                spec.include_balcony_canopy = v;
+            }
+            if let Some(v) = arg_bool(&call.args, "include_core_stairwell") {
+                spec.include_core_stairwell = v;
+            }
+            if let Some(wb) = arg_usize(&call.args, "windows_per_bay") {
+                spec.windows_per_bay = wb.clamp(1, 3);
+            }
+            if let Some(v) = arg_bool(&call.args, "include_rebar_3d") {
+                spec.include_rebar_3d = v;
+            }
+            if let Some(v) = arg_bool(&call.args, "include_dimensions") {
+                spec.include_dimensions = v;
+            }
+            let target_coords = match (
+                arg_f64(&call.args, "target_lat"),
+                arg_f64(&call.args, "target_lon"),
+            ) {
+                (Some(la), Some(lo)) => {
+                    Some((la.clamp(-85.0, 85.0), lo.clamp(-180.0, 180.0), 18.2_f32))
+                }
+                _ => None,
+            };
+
+            match bim_bus.create_detailed_building(&spec) {
+                Ok(rep) => ToolExecutionOutcome {
+                    name: name.to_string(),
+                    ok: true,
+                    summary: rep.summary.clone(),
+                    result_json: json!({
+                        "ok": true,
+                        "summary": rep.summary,
+                        "plan_shape": rep.plan_shape,
+                        "footprint_width_m": rep.footprint_width_m,
+                        "footprint_depth_m": rep.footprint_depth_m,
+                        "total_height_m": rep.total_height_m,
+                        "gfa_m2": rep.gfa_m2,
+                        "target_lat_lon": target_coords.map(|(la, lo, _)| json!([la, lo])),
+                        "counts": {
+                            "levels": rep.levels,
+                            "columns": rep.columns,
+                            "beams": rep.beams,
+                            "walls": rep.walls,
+                            "interior_partitions": rep.interior_partitions,
+                            "openings": rep.openings,
+                            "slabs": rep.slabs,
+                            "footings": rep.footings,
+                            "rooms": rep.rooms_count,
+                            "rebars": rep.rebar_count,
+                            "dimensions": rep.dimensions_count,
+                        },
+                        "room_names": rep.room_names,
+                        "rebar_weight_kg": rep.rebar_weight_kg,
+                        "has_balcony_canopy": rep.has_balcony_canopy,
+                        "has_core_stairwell": rep.has_core_stairwell,
+                    }),
+                    mutated_bim: true,
+                    sync_fem_and_earth: true,
+                    fit_camera: true,
+                    section_box_update: None,
+                    fly_target: target_coords,
+                    vg_command: None,
+                    cad_layer_command: None,
+                    eigenflow_command: None,
+                    research_command: None,
+                },
+                Err(err) => ToolExecutionOutcome::err(name, err),
+            }
+        }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),
     }
 }
@@ -3529,7 +3681,7 @@ mod tests {
         let fn_decls = decls[0]["functionDeclarations"]
             .as_array()
             .expect("functionDeclarations array");
-        assert_eq!(fn_decls.len(), 28);
+        assert_eq!(fn_decls.len(), 29);
         for expected in registered_tool_names() {
             assert!(
                 fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),

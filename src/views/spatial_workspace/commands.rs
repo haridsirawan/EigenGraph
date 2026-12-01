@@ -6251,18 +6251,23 @@ impl SpatialWorkspaceState {
                     *img_h,
                     None,
                 );
-                let mut spec =
-                    crate::core::bim::ParametricBuildingSpec::preset_for_typology(&hints.suggested_typology);
-                spec.project_name = format!("Ref: {img_name}");
-                spec.bays_x = hints.suggested_bays_x;
-                spec.bays_y = hints.suggested_bays_y;
-                spec.span_x_m = hints.suggested_span_x_m;
-                spec.span_y_m = hints.suggested_span_y_m;
-                spec.stories = hints.suggested_stories;
-                spec.roof_slope_deg = hints.suggested_roof_slope_deg;
-                spec.structural_system = hints.suggested_structural_system;
+                let shape = crate::core::bim::BuildingPlanShape::from_str_lossy(&hints.suggested_plan_shape);
+                let mut detailed = crate::core::bim::DetailedBuildingSpec::for_typology_and_shape(
+                    &hints.suggested_typology,
+                    shape,
+                );
+                detailed.base.project_name = format!("Ref: {img_name}");
+                detailed.base.bays_x = hints.suggested_bays_x;
+                detailed.base.bays_y = hints.suggested_bays_y;
+                detailed.base.span_x_m = hints.suggested_span_x_m;
+                detailed.base.span_y_m = hints.suggested_span_y_m;
+                detailed.base.stories = hints.suggested_stories;
+                detailed.base.roof_slope_deg = hints.suggested_roof_slope_deg;
+                detailed.base.structural_system = hints.suggested_structural_system;
+                detailed.windows_per_bay = hints.suggested_windows_per_bay;
+                detailed.include_balcony_canopy = hints.suggested_balcony_canopy;
 
-                if let Ok(rep) = build_view.bim_bus.create_parametric_building(&spec) {
+                if let Ok(rep) = build_view.bim_bus.create_detailed_building(&detailed) {
                     universal_canvas.world_map.set_center(target_lat, target_lon);
                     universal_canvas.world_map.zoom_level = universal_canvas.world_map.zoom_level.max(18.2);
                     universal_canvas.ground_origin_lat_lon = (target_lat, target_lon);
@@ -6475,8 +6480,8 @@ impl SpatialWorkspaceState {
         }
     }
 
-    /// Update `v0.9.1` (`7/10`): Builds the unified Gemini Copilot system prompt,
-    /// dynamically enumerating all 28 registered native function tools (including full building authoring,
+    /// Update `v0.9.1` (`9/10`): Builds the unified Gemini Copilot system prompt,
+    /// dynamically enumerating all 29 registered native function tools (including detailed building synthesis,
     /// modification, and closed-loop 4-pillar `run_eigen_fusion_loop`) alongside live telemetry.
     pub fn build_gemini_copilot_system_prompt(
         &self,
@@ -6670,6 +6675,7 @@ impl SpatialWorkspaceState {
                  Keep tool names & JSON arguments strictly in English schema. Coordinate inputs use meters (`[x, y]`).\n\
                  Authoring & Modification Examples:\n\
                  • Create 3-story 3x2 office building / \"buat gedung kantor 3 lantai 3x2 bentang 6m\": <tool_call>{{\"name\":\"create_building\",\"arguments\":{{\"typology\":\"office\",\"bays_x\":3,\"bays_y\":2,\"span_x_m\":6.0,\"span_y_m\":5.5,\"stories\":3}}}}</tool_call>\n\
+                 • Create LOD 350+ detailed house/villa with L/U/setback shape, interior rooms & doors, balconies, multi-bay windows, stairwell core & 3D rebar / \"buat rumah lengkap kamar, balkon, tulangan\": <tool_call>{{\"name\":\"design_detailed_building\",\"arguments\":{{\"typology\":\"residential\",\"plan_shape\":\"l_shape\",\"stories\":2,\"roof_slope_deg\":14,\"windows_per_bay\":2,\"include_interior_rooms\":true,\"include_balcony_canopy\":true,\"include_rebar_3d\":true}}}}</tool_call>\n\
                  • Draw structural wall from (0,0) to (6,0)m / \"gambar dinding\": <tool_call>{{\"name\":\"draw_bim_element\",\"arguments\":{{\"kind\":\"wall\",\"start_m\":[0,0],\"end_m\":[6,0],\"thickness_mm\":200,\"is_structural\":true}}}}</tool_call>\n\
                  • Add door/window in wall #4 / \"pasang pintu di dinding\": <tool_call>{{\"name\":\"draw_bim_element\",\"arguments\":{{\"kind\":\"door\",\"wall_id\":4,\"opening_kind\":\"double_door\",\"width_mm\":1600}}}}</tool_call>\n\
                  • Move or delete element #5 / \"geser/hapus elemen\": <tool_call>{{\"name\":\"modify_bim_element\",\"arguments\":{{\"action\":\"move\",\"element_id\":5,\"dx_m\":2.0,\"dy_m\":0.0}}}}</tool_call>\n\

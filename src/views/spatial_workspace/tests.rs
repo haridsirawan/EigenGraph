@@ -9675,15 +9675,16 @@ use crate::theme::MacTheme;
         use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
         use crate::core::web_bridge::WebLlmChatReply;
 
-        // 1. Registered tools (28 total including Eigen-Fusion 4-pillar pipeline)
+        // 1. Registered tools (29 total including detailed architectural synthesizer)
         let tool_names = registered_tool_names();
-        assert_eq!(tool_names.len(), 28);
+        assert_eq!(tool_names.len(), 29);
         for req in [
             "query_ifcx_graph",
             "manage_ifcx_stack",
             "manage_ifcx_variants",
             "run_parametric_sweep",
             "create_building",
+            "design_detailed_building",
             "draw_bim_element",
             "modify_bim_element",
             "transform_building",
@@ -9697,7 +9698,7 @@ use crate::theme::MacTheme;
                 .as_array()
                 .map(|a| a.len())
                 .unwrap_or(0),
-            28
+            29
         );
 
         // 2. IFCXQL parser + deterministic query_graph + SHA-256 provenance + CSV
@@ -10193,11 +10194,12 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Registry & Gemini functionDeclarations expose all 28 tools including authoring suite
+        // 1. Registry & Gemini functionDeclarations expose all 29 tools including authoring suite
         let names = registered_tool_names();
-        assert_eq!(names.len(), 28);
+        assert_eq!(names.len(), 29);
         for tool in [
             "create_building",
+            "design_detailed_building",
             "draw_bim_element",
             "modify_bim_element",
             "transform_building",
@@ -10206,7 +10208,7 @@ use crate::theme::MacTheme;
             assert!(names.contains(&tool), "Missing tool {tool}");
         }
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 28);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 29);
 
         let mut bus = crate::core::BimCommandBus::new();
         let site = SiteEnvironmentalCoupling::default();
@@ -10516,12 +10518,12 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Registered tool #28
+        // 1. Registered tools (29 total)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 28);
+        assert_eq!(names.len(), 29);
         assert!(names.contains(&"run_eigen_fusion_loop"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 28);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 29);
 
         // 2. Diagnostic Eigen-Fusion run (forced non-linear escalation check)
         let mut bus = crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
@@ -10764,4 +10766,154 @@ use crate::theme::MacTheme;
                 );
             }
         }
+    }
+
+    #[test]
+    fn test_v0909_detailed_architectural_building_synthesizer_and_3x3_facade_vision() {
+        use crate::core::agent_tools::{
+            execute_headless_tool, gemini_function_declarations, registered_tool_names,
+            GeminiToolCall,
+        };
+        use crate::core::bim::BuildingPlanShape;
+        use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
+        use crate::core::web_bridge::{
+            analyze_reference_image_metadata, ReferenceImagePixelMetrics, WebLlmChatReply,
+        };
+
+        let _guard =
+            crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+
+        // 1. Tool #29 registered in registry & schema
+        let names = registered_tool_names();
+        assert_eq!(names.len(), 29);
+        assert!(names.contains(&"design_detailed_building"));
+        let decls = gemini_function_declarations();
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 29);
+
+        let site = SiteEnvironmentalCoupling::default();
+
+        // 2. Test all 4 morphologies (rectangular, l_shape, u_shape, podium_setback) + full FEM stability
+        for (shape_str, expected_shape, typology, stories) in [
+            ("rectangular", BuildingPlanShape::Rectangular, "residential", 2usize),
+            ("l_shape", BuildingPlanShape::LShape, "villa", 2usize),
+            ("u_shape", BuildingPlanShape::UShape, "office", 2usize),
+            ("podium_setback", BuildingPlanShape::PodiumSetback, "commercial", 3usize),
+        ] {
+            let mut bus = crate::core::BimCommandBus::new();
+            let res = execute_headless_tool(
+                &GeminiToolCall {
+                    name: "design_detailed_building".to_string(),
+                    args: serde_json::json!({
+                        "project_name": format!("Detailed {shape_str}"),
+                        "typology": typology,
+                        "plan_shape": shape_str,
+                        "bays_x": 3,
+                        "bays_y": 2,
+                        "stories": stories,
+                        "windows_per_bay": 2,
+                        "include_interior_rooms": true,
+                        "include_balcony_canopy": true,
+                        "include_core_stairwell": true,
+                        "include_rebar_3d": true,
+                        "include_dimensions": true,
+                    }),
+                },
+                &mut bus,
+                &site,
+                (-6.2088, 106.8456),
+                0,
+                false,
+            );
+            assert!(res.ok, "design_detailed_building ({shape_str}) failed: {}", res.summary);
+            assert_eq!(
+                res.result_json["plan_shape"].as_str(),
+                Some(expected_shape.label())
+            );
+            assert!(res.result_json["counts"]["interior_partitions"].as_u64().unwrap_or(0) > 0);
+            assert!(res.result_json["counts"]["openings"].as_u64().unwrap_or(0) >= 6);
+            assert!(res.result_json["counts"]["rooms"].as_u64().unwrap_or(0) > 0);
+            assert!(res.result_json["rebar_weight_kg"].as_f64().unwrap_or(0.0) > 0.0);
+            assert!(res.result_json["counts"]["dimensions"].as_u64().unwrap_or(0) >= 2);
+            assert_eq!(res.result_json["has_balcony_canopy"].as_bool(), Some(true));
+            assert_eq!(res.result_json["has_core_stairwell"].as_bool(), Some(true));
+
+            let audit = execute_headless_tool(
+                &GeminiToolCall {
+                    name: "run_structural_audit".to_string(),
+                    args: serde_json::json!({}),
+                },
+                &mut bus,
+                &site,
+                (-6.2088, 106.8456),
+                0,
+                false,
+            );
+            assert!(
+                audit.ok,
+                "Structural audit failed for shape {shape_str}: {}",
+                audit.summary
+            );
+            assert_eq!(
+                audit.result_json["kinematic_stable"].as_bool(),
+                Some(true),
+                "Shape {shape_str} must be kinematically stable"
+            );
+
+            // Atomic 1-step Undo reverts back to empty workspace
+            bus.undo().expect("Undo should revert detailed building atomically");
+            assert!(bus.project.is_empty());
+        }
+
+        // 3. Verify 3x3 facade pixel telemetry inference
+        let px_metrics = ReferenceImagePixelMetrics {
+            aspect_ratio: 1.45,
+            upper_sky_ratio: 0.48,
+            roof_slope_hint: "pitched_or_gable".to_string(),
+            horizontal_band_score: 0.65,
+            dark_opening_ratio: 0.19,
+            dominant_hex: "#E2E8F0".to_string(),
+            estimated_window_bays: 3,
+            estimated_floors_visual: 2,
+            has_canopy_or_porch: true,
+            roof_hex: "#475569".to_string(),
+        };
+        let hints = analyze_reference_image_metadata(
+            "villa-l-shape-2lantai-balkon.jpg",
+            1024,
+            706,
+            Some(&px_metrics),
+        );
+        assert_eq!(hints.suggested_plan_shape, "l_shape");
+        assert_eq!(hints.suggested_windows_per_bay, 3);
+        assert!(hints.suggested_balcony_canopy);
+        assert_eq!(hints.suggested_stories, 2);
+
+        // 4. End-to-end EigenThink chain: design_detailed_building + run_eigen_fusion_loop
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let prompt = spatial.build_webllm_geobim_system_prompt(
+            &canvas,
+            &build.bim_bus.project,
+            &[],
+        );
+        assert!(prompt.contains("design_detailed_building"));
+
+        spatial.webllm_tool_loop_depth = 4;
+        let reply = WebLlmChatReply {
+            request_id: 109,
+            ok: true,
+            model: "Qwen3.5-9B-q4f16_1-MLC".to_string(),
+            text: "<tool_call>{\"name\":\"design_detailed_building\",\"arguments\":{\"typology\":\"residential\",\"plan_shape\":\"l_shape\",\"stories\":2,\"windows_per_bay\":2,\"target_lat\":-6.9175,\"target_lon\":107.6191}}</tool_call>\n\
+                   <tool_call>{\"name\":\"run_eigen_fusion_loop\",\"arguments\":{\"force_nonlinear\":true}}</tool_call>"
+                .to_string(),
+            error: None,
+        };
+        let hud = spatial.handle_webllm_reply(reply, &mut canvas, &mut build, &mut ai);
+        assert!(hud.sync_fem_and_earth && hud.fit_camera);
+        assert!((canvas.ground_origin_lat_lon.0 - (-6.9175)).abs() < 1e-4);
+        assert!((canvas.ground_origin_lat_lon.1 - 107.6191).abs() < 1e-4);
+        assert!(!build.bim_bus.project.rooms.is_empty());
+        assert!(!build.bim_bus.project.rebars.is_empty());
     }

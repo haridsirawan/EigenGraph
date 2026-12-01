@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 9B).
 
-Covers all 28 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
+Covers all 29 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
 matching `src/core/agent_tools.rs` and `parse_webllm_geobim_tool_calls()` in `src/core/web_bridge.rs`.
 """
 
@@ -25,6 +25,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "evaluate_road_intersections",
     "promote_city_building_to_bim",
     "create_building",
+    "design_detailed_building",
     "draw_bim_element",
     "modify_bim_element",
     "transform_building",
@@ -330,6 +331,22 @@ def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
                 "total_retrofit_steps": 1,
             },
             "final": "Eigen-Fusion konvergen (ESCALATE -> PASS): 1 langkah auto-retrofit diterapkan, penghematan komputasi EigenGate 88.2%, dan layer UserDelta .ifcx tersimpan.",
+        },
+        {
+            "user": "Desainkan rumah 2 lantai bentuk L lengkap dengan pembagian kamar, pintu dalam, jendela, balkon, kanopi teras, dan tulangan 3D.",
+            "tool": "design_detailed_building",
+            "args": {
+                "typology": "residential",
+                "plan_shape": "l_shape",
+                "stories": 2,
+                "roof_slope_deg": 14,
+                "windows_per_bay": 2,
+                "include_interior_rooms": True,
+                "include_balcony_canopy": True,
+                "include_rebar_3d": True,
+            },
+            "obs": {"ok": True, "plan_shape": "l_shape", "rooms": 6, "rebar_weight_kg": 4120.5},
+            "final": "Rumah 2 lantai bentuk L (6 ruangan berlabel, partisi & pintu interior, kanopi carport + balkon atas, serta tulangan 3D SNI 2847 4.12 ton) selesai dibuat.",
         },
         # Direct conceptual Q&A (no tool invocation)
         {

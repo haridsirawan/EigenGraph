@@ -7,7 +7,15 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.1 (8/10)]
+## [Unreleased — Next: v0.9.1 (9/10)]
+
+### Update 9/10 (`v0.9.0.9` -> `v0.9.1`) — LOD 350+ Detailed Architectural Building Synthesizer (`design_detailed_building` Tool #29) & 3x3 Facade Photo Analyzer
+- **Detailed Architectural & Structural Building Engine ([`src/core/bim.rs`](src/core/bim.rs), [`src/core/mod.rs`](src/core/mod.rs))**:
+  - Added [`BuildingPlanShape`](src/core/bim.rs) (`Rectangular`, `LShape`, `UShape`, `PodiumSetback`), [`DetailedBuildingSpec`](src/core/bim.rs), [`DetailedBuildingReport`](src/core/bim.rs), and [`BimCommandBus::create_detailed_building`](src/core/bim.rs) generating multi-morphology floor/roof slabs, stairwell/core shaft cutouts & core shear walls, interior room partitions with pass-through doors and typology-aware room names (`Living & Family Hall`, `Master Bedroom`, `Main Lobby`, etc.), multi-bay rhythmic facade windows, cantilevered porch/carport canopies & upper balcony decks with parapets, exterior plan dimensions, and SNI 2847 3D longitudinal/stirrup reinforcement in one atomic Undo transaction.
+- **Deterministic Tool #29 (`design_detailed_building`) & 3x3 Facade Photo Analyzer ([`agent_tools.rs`](src/core/agent_tools.rs), `index.html`, [`web_bridge.rs`](src/core/web_bridge.rs), [`commands.rs`](src/views/spatial_workspace/commands.rs), [`generate_dataset.py`](ml/qwen35_geobim/generate_dataset.py))**:
+  - Expanded the registered tool suite (`28 -> 29`) with `design_detailed_building` and geo-anchored `target_lat`/`target_lon` placement.
+  - Upgraded `analyzeCanvasPixels` in `index.html` and [`analyze_reference_image_metadata`](src/core/web_bridge.rs) with 3x3 facade zone inspection (`estimated_window_bays`, `estimated_floors_visual`, `has_canopy_or_porch`, `roof_hex`, `suggested_plan_shape`), routed offline Visual-to-BIM synthesis through `create_detailed_building`, updated `EigenThink` few-shot prompts, and aligned [`generate_dataset.py`](ml/qwen35_geobim/generate_dataset.py) to all `29` tools.
+- **Verification**: Updated tool-count assertions (`28 -> 29`) in [`agent_tools.rs`](src/core/agent_tools.rs) & [`tests.rs`](src/views/spatial_workspace/tests.rs) and added [`test_v0909_detailed_architectural_building_synthesizer_and_3x3_facade_vision`](src/views/spatial_workspace/tests.rs).
 
 ### Update 8/10 (`v0.9.0.8` -> `v0.9.1`) — Reference Image Upload & Geo-Anchored Visual-to-BIM Authoring for `EigenThink`
 - **Browser & Native Reference Photo Bridge (`index.html`, [`src/core/web_bridge.rs`](src/core/web_bridge.rs))**:

@@ -2338,18 +2338,29 @@ pub struct ReferenceImagePixelMetrics {
     pub dark_opening_ratio: f32,
     #[serde(default)]
     pub dominant_hex: String,
+    #[serde(default)]
+    pub estimated_window_bays: usize,
+    #[serde(default)]
+    pub estimated_floors_visual: usize,
+    #[serde(default)]
+    pub has_canopy_or_porch: bool,
+    #[serde(default)]
+    pub roof_hex: String,
 }
 
-/// Structured architectural/structural interpretation inferred from a reference image filename + pixel metrics.
+/// Structured architectural/structural interpretation inferred from a reference image filename + 3x3 pixel metrics.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ReferenceImageArchitecturalHints {
     pub suggested_typology: String,
+    pub suggested_plan_shape: String,
     pub suggested_stories: usize,
     pub suggested_bays_x: usize,
     pub suggested_bays_y: usize,
     pub suggested_span_x_m: f64,
     pub suggested_span_y_m: f64,
     pub suggested_roof_slope_deg: f64,
+    pub suggested_windows_per_bay: usize,
+    pub suggested_balcony_canopy: bool,
     pub suggested_structural_system: String,
     pub visual_summary: String,
 }
@@ -2541,6 +2552,43 @@ pub fn analyze_reference_image_metadata(
         "rc".to_string()
     };
 
+    let suggested_plan_shape = if low.contains("l-shape") || low.contains("l_shape") || low.contains("bentuk l") {
+        "l_shape"
+    } else if low.contains("u-shape") || low.contains("u_shape") || low.contains("bentuk u") {
+        "u_shape"
+    } else if low.contains("podium") || low.contains("setback") || suggested_stories >= 4 {
+        "podium_setback"
+    } else if suggested_typology == "villa" && suggested_stories >= 2 {
+        "l_shape"
+    } else {
+        "rectangular"
+    }
+    .to_string();
+
+    if let Some(m) = metrics {
+        if m.estimated_floors_visual > suggested_stories && m.estimated_floors_visual <= 6 {
+            suggested_stories = m.estimated_floors_visual;
+        }
+    }
+
+    let suggested_windows_per_bay = metrics
+        .and_then(|m| (m.estimated_window_bays > 0).then_some(m.estimated_window_bays.clamp(1, 3)))
+        .unwrap_or_else(|| {
+            if matches!(suggested_typology.as_str(), "office" | "commercial" | "tower") {
+                2
+            } else {
+                1
+            }
+        });
+    let suggested_balcony_canopy = low.contains("balkon")
+        || low.contains("balcony")
+        || low.contains("kanopi")
+        || low.contains("canopy")
+        || low.contains("carport")
+        || low.contains("teras")
+        || metrics.is_some_and(|m| m.has_canopy_or_porch)
+        || matches!(suggested_typology.as_str(), "residential" | "villa");
+
     let roof_desc = if suggested_roof_slope_deg > 0.5 {
         format!("pitched roof ~{suggested_roof_slope_deg:.0} deg")
     } else {
@@ -2549,33 +2597,40 @@ pub fn analyze_reference_image_metadata(
     let color_note = metrics
         .map(|m| {
             format!(
-                " | facade={}, opening_ratio={:.0}%, sky_ratio={:.0}%",
+                " | facade={}, roof={}, opening_ratio={:.0}%, sky_ratio={:.0}%",
                 m.dominant_hex,
+                if m.roof_hex.is_empty() { "#64748B" } else { m.roof_hex.as_str() },
                 m.dark_opening_ratio * 100.0,
                 m.upper_sky_ratio * 100.0
             )
         })
         .unwrap_or_default();
     let visual_summary = format!(
-        "{} typology, ~{} story(s), {}x{} bays @ {:.1}x{:.1}m, {}, system={}{color_note}",
+        "{} [{}] typology, ~{} story(s), {}x{} bays @ {:.1}x{:.1}m, {} win/bay, canopy={}, {}, system={}{color_note}",
         suggested_typology,
+        suggested_plan_shape,
         suggested_stories,
         suggested_bays_x,
         suggested_bays_y,
         suggested_span_x_m,
         suggested_span_y_m,
+        suggested_windows_per_bay,
+        suggested_balcony_canopy,
         roof_desc,
         suggested_structural_system
     );
 
     ReferenceImageArchitecturalHints {
         suggested_typology,
+        suggested_plan_shape,
         suggested_stories,
         suggested_bays_x,
         suggested_bays_y,
         suggested_span_x_m,
         suggested_span_y_m,
         suggested_roof_slope_deg,
+        suggested_windows_per_bay,
+        suggested_balcony_canopy,
         suggested_structural_system,
         visual_summary,
     }
@@ -2610,6 +2665,10 @@ pub fn build_reference_image_from_bytes(filename: &str, bytes: &[u8]) -> Referen
         horizontal_band_score: 0.50,
         dark_opening_ratio: 0.14,
         dominant_hex: "#94A3B8".to_string(),
+        estimated_window_bays: if aspect > 1.4 { 2 } else { 1 },
+        estimated_floors_visual: if aspect < 0.95 { 2 } else { 1 },
+        has_canopy_or_porch: true,
+        roof_hex: "#64748B".to_string(),
     };
     let hints = analyze_reference_image_metadata(filename, width_px, height_px, Some(&metrics));
     // Cap inline data URL payload for overly huge raw images (> 2 MB) while preserving header metrics
