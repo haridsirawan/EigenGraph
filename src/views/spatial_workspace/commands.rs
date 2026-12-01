@@ -2339,37 +2339,46 @@ impl SpatialWorkspaceState {
                     ) {
                         Ok(req_id) => {
                             self.webllm_inflight_req_id = Some(req_id);
-                            self.push_trace(
-                                "EigenThink (Qwen 3.5 9B) ready — running prompt...",
-                                true,
-                            );
+                            self.webllm_pending_user_text = None;
+                            self.push_trace("EigenThink AI ready — running prompt...", true);
                         }
-                        Err(err) => {
-                            ai_assistant.chat_history.push(crate::models::ChatMessage {
-                                is_user: false,
-                                message: format!("[EigenThink Notice]: {err}"),
-                                time: crate::core::web_bridge::unix_timestamp_label(),
-                            });
-                            self.push_trace("EigenThink dispatch failed", false);
+                        Err(_) => {
+                            if let Some(pending_txt) = self.webllm_pending_user_text.take() {
+                                let before_len = ai_assistant.chat_history.len();
+                                ai_assistant.execute_prompt(
+                                    &pending_txt,
+                                    self.active_overlay_pillar
+                                        .unwrap_or(NavigationPillar::GeometryAssembly),
+                                    &[],
+                                    &[],
+                                    &mut Vec::new(),
+                                );
+                                if ai_assistant.chat_history.len() >= before_len + 2 {
+                                    ai_assistant.chat_history.remove(before_len);
+                                }
+                            }
+                            self.push_trace("Answered with built-in EigenThink solver", true);
                         }
                     }
                     self.sessions_dirty = true;
                 }
-            } else if snap.status == "error" {
+            } else if snap.status == "error" || !snap.supported {
                 self.webllm_pending_prompt = None;
-                let err = if snap.last_error.is_empty() {
-                    "WebGPU model initialization failed.".to_string()
-                } else {
-                    snap.last_error
-                };
-                ai_assistant.chat_history.push(crate::models::ChatMessage {
-                    is_user: false,
-                    message: format!(
-                        "[EigenThink Notice]: {err}\nSwitch AI engine to EigenAI Pro in Settings for instant offline deterministic solving."
-                    ),
-                    time: crate::core::web_bridge::unix_timestamp_label(),
-                });
-                self.push_trace("EigenThink WebGPU load failed", false);
+                if let Some(pending_txt) = self.webllm_pending_user_text.take() {
+                    let before_len = ai_assistant.chat_history.len();
+                    ai_assistant.execute_prompt(
+                        &pending_txt,
+                        self.active_overlay_pillar
+                            .unwrap_or(NavigationPillar::GeometryAssembly),
+                        &[],
+                        &[],
+                        &mut Vec::new(),
+                    );
+                    if ai_assistant.chat_history.len() >= before_len + 2 {
+                        ai_assistant.chat_history.remove(before_len);
+                    }
+                }
+                self.push_trace("Answered with built-in EigenThink solver", true);
                 self.sessions_dirty = true;
             }
         }
@@ -6122,10 +6131,10 @@ impl SpatialWorkspaceState {
             }
         }
 
-        // 4b. Local WebGPU EigenThink (Qwen 3.5 9B) zero-config dispatch with auto-load & deterministic fallback
+        // 4b. Local WebGPU EigenThink zero-config dispatch with auto-load & silent deterministic fallback
         if self.is_webllm_armed() {
             let snap = crate::core::web_bridge::webllm_state_snapshot();
-            if snap.supported {
+            if snap.supported && snap.status != "error" {
                 let sys_prompt = self.build_webllm_geobim_system_prompt(
                     universal_canvas,
                     &build_view.bim_bus.project,
@@ -6215,17 +6224,12 @@ impl SpatialWorkspaceState {
                         crate::core::web_bridge::webllm_load_eigenthink();
                     }
                     self.webllm_pending_prompt = Some((sys_prompt, msgs));
-                    self.push_trace(
-                        "Auto-loading EigenThink (Qwen 3.5 9B) into WebGPU VRAM...",
-                        true,
-                    );
+                    self.webllm_pending_user_text = Some(trimmed.to_string());
+                    self.push_trace("Preparing EigenThink AI...", true);
                     return actions;
                 }
             } else {
-                self.push_trace(
-                    "WebGPU unavailable — answered via EigenAI Pro deterministic solver",
-                    true,
-                );
+                self.push_trace("Answered via built-in EigenAI Pro solver", true);
             }
         }
 

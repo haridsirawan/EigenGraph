@@ -2190,19 +2190,19 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_phase62_coastal_glass_palette_integrated_lens_tool_strip_story_clone_and_subsurface_footings() {
-        // 1. Coastal Marine Teal Palette (#0B1427, #2B4963, #5B92A5, #D0EBE1) + Higher-Opacity Frosted Glass
+        // 1. Cloudflare Dark Mode Palette (#121214, #404041, #F48120, #FAAD3F) + Frosted Glass
         let dark = crate::theme::MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
-        assert_eq!(dark.bg_canvas, Color32::from_rgb(11, 20, 39));
-        assert_eq!(dark.bg_card_hover, Color32::from_rgb(43, 73, 99));
-        assert_eq!(dark.accent_blue, Color32::from_rgb(91, 146, 165));
-        assert_eq!(dark.text_primary, Color32::from_rgb(208, 235, 225));
-        assert_eq!(dark.glass_capsule_frame(20, Margin::same(12)).fill.a(), 222);
+        assert_eq!(dark.bg_canvas, Color32::from_rgb(18, 18, 20));
+        assert_eq!(dark.border_subtle, Color32::from_rgb(64, 64, 65));
+        assert_eq!(dark.accent_blue, Color32::from_rgb(244, 129, 32));
+        assert_eq!(dark.accent_orange, Color32::from_rgb(250, 173, 63));
+        assert_eq!(dark.glass_capsule_frame(20, Margin::same(12)).fill.a(), 232);
 
         let light = crate::theme::MacTheme::for_mode(crate::theme::ThemeMode::EngineeringLight);
-        assert_eq!(light.bg_canvas, Color32::from_rgb(208, 235, 225));
-        assert_eq!(light.accent_blue, Color32::from_rgb(43, 73, 99));
-        assert_eq!(light.text_primary, Color32::from_rgb(11, 20, 39));
-        assert_eq!(light.glass_capsule_frame(20, Margin::same(12)).fill.a(), 228);
+        assert_eq!(light.bg_canvas, Color32::from_rgb(246, 246, 247));
+        assert_eq!(light.accent_blue, Color32::from_rgb(244, 129, 32));
+        assert_eq!(light.text_primary, Color32::from_rgb(24, 24, 27));
+        assert_eq!(light.glass_capsule_frame(20, Margin::same(12)).fill.a(), 236);
 
         // 2. Active Lens + Manual Tool Strip unified inside Dynamic Island (1 HUD rect, zero overflow on 1200px & 390px)
         let mut spatial = SpatialWorkspaceState::default();
@@ -11041,5 +11041,78 @@ use crate::theme::MacTheme;
                 max_x <= w + 0.5,
                 "Eigen-Fusion cockpit post-report overflowed {w}px viewport (max_x={max_x})"
             );
+        }
+    }
+
+    #[test]
+    fn test_v0911_cloudflare_dark_palette_clean_settings_horizontal_slide_and_autoload() {
+        use crate::core::web_bridge::parse_image_dimensions_from_bytes;
+        use crate::views::settings::{
+            SettingsSubTab, SettingsView, SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS,
+            SHOW_EXTERNAL_API_SETTINGS,
+        };
+
+        // 1. Verify Cloudflare Dark Mode palette defaults (#121214, #404041, #F48120, #FAAD3F)
+        let dark = MacTheme::default();
+        assert_eq!(dark.mode, crate::theme::ThemeMode::ProDark);
+        assert_eq!(dark.mode.label(), "Cloudflare Dark");
+        assert_eq!(dark.bg_canvas, Color32::from_rgb(18, 18, 20));
+        assert_eq!(dark.border_subtle, Color32::from_rgb(64, 64, 65));
+        assert_eq!(dark.accent_blue, Color32::from_rgb(244, 129, 32));
+        assert_eq!(dark.accent_orange, Color32::from_rgb(250, 173, 63));
+
+        // 2. Clean zero-diagnostic AI settings flags
+        assert!(!SHOW_EXTERNAL_API_SETTINGS);
+        assert!(!SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS);
+
+        // 3. New EigenGraph wireframe horse icons exist and parse cleanly as PNG
+        let mark_bytes = include_bytes!("../../../assets/eigengraph-mark.png");
+        let icon_bytes = include_bytes!("../../../assets/icon.png");
+        assert_eq!(parse_image_dimensions_from_bytes(mark_bytes), Some((512, 512, "image/png")));
+        assert_eq!(parse_image_dimensions_from_bytes(icon_bytes), Some((1024, 1024, "image/png")));
+
+        // 4. Horizontal-slide Settings & About render with zero horizontal overflow at Desktop, Tablet & Mobile
+        let mut settings = SettingsView::default();
+        let mut theme = MacTheme::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut ai_vis = true;
+        let bim = BimProject::default();
+        let members: Vec<crate::models::StructuralMember> = Vec::new();
+        let vars: Vec<crate::models::ParametricVariable> = Vec::new();
+        let mut reg = crate::features::FeatureRegistry::default();
+        let mut pillar = crate::models::NavigationPillar::GeometryAssembly;
+        let ctx = egui::Context::default();
+
+        for subtab in [SettingsSubTab::WorkspaceSettings, SettingsSubTab::About] {
+            settings.active_subtab = subtab;
+            for (w, h) in [(1280.0_f32, 800.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(w, h),
+                    )),
+                    ..Default::default()
+                };
+                let mut max_x = 0.0_f32;
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = settings.show(
+                        ui,
+                        &mut theme,
+                        &mut canvas,
+                        &mut ai_vis,
+                        &bim,
+                        &members,
+                        &vars,
+                        &mut reg,
+                        &mut pillar,
+                    );
+                    max_x = max_x.max(ui.min_rect().right());
+                });
+                out.textures_delta.clear();
+                assert!(
+                    max_x <= w + 0.5,
+                    "Settings {subtab:?} horizontal slide overflowed {w}px viewport (max_x={max_x})"
+                );
+            }
         }
     }

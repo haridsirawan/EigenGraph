@@ -2274,7 +2274,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/theme",
         category: "View",
-        description: "Toggle Pro Obsidian Dark / Engineering Daylight theme",
+        description: "Toggle Cloudflare Dark / Engineering Daylight theme",
         icon: AppIcon::Moon,
     },
     SlashCommandSpec {

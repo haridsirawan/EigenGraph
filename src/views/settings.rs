@@ -14,6 +14,8 @@ use crate::views::universal_canvas::{UniversalCanvasState, WorkspaceCanvasSettin
 
 /// Dormant feature flag: hide external Cloud API configuration while tuning local EigenThink 9B.
 pub const SHOW_EXTERNAL_API_SETTINGS: bool = false;
+/// Dormant diagnostic flag: hide technical WebGPU/VRAM diagnostics and manual load buttons in Settings.
+pub const SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS: bool = false;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSubTab {
@@ -350,21 +352,24 @@ impl SettingsView {
         _registry: &mut FeatureRegistry,
         _active_pillar: &mut NavigationPillar,
     ) -> bool {
+        let avail_w = ui.available_width().max(220.0);
+        ui.set_max_width(avail_w);
         ui_kit::subtab_bar(
             ui,
             theme,
             "settings_subtabs",
             &mut self.active_subtab,
             &[
-                (SettingsSubTab::WorkspaceSettings, "⚙️ Workspace Settings"),
-                (SettingsSubTab::About, "ℹ️ About EigenGraph"),
+                (SettingsSubTab::WorkspaceSettings, "Workspace Settings"),
+                (SettingsSubTab::About, "About EigenGraph"),
             ],
         );
-        ui.add_space(10.0);
+        ui.add_space(6.0);
 
         ScrollArea::vertical()
             .id_salt("settings_scroll_body")
-            .auto_shrink([false, false])
+            .max_width(avail_w)
+            .auto_shrink([false, true])
             .show(ui, |ui| match self.active_subtab {
                 SettingsSubTab::WorkspaceSettings => {
                     self.render_preferences(
@@ -396,678 +401,562 @@ impl SettingsView {
         members: &[StructuralMember],
         variables: &[ParametricVariable],
     ) {
+        let avail_w = ui.available_width().max(220.0);
+        let card_w = (avail_w - 28.0).clamp(210.0, 286.0);
+        let inner_card_w = (card_w - 24.0).max(160.0);
+        ui.set_max_width(avail_w);
+
         crate::icons::icon_label(
             ui,
             crate::icons::AppIcon::SettingsGear,
-            20.0,
+            16.0,
             theme.accent_blue,
             "Workspace Settings",
-            20.0,
+            15.5,
             theme.text_primary,
             true,
         );
         ui.label(
-            RichText::new(
-                "Unified theme, universal 15-module canvas defaults, single-file sync, engineering standards, solver safeguards, and AI copilot configuration.",
-            )
-            .size(12.5)
-            .color(theme.text_secondary),
+            RichText::new("Slide sideways to configure theme, EigenThink AI, canvas, vault, units, and solver rules.")
+                .size(11.0)
+                .color(theme.text_secondary),
         );
-        ui.add_space(12.0);
+        ui.add_space(6.0);
 
         let mut pending_theme_mode: Option<ThemeMode> = None;
-        ui_kit::responsive_two_columns(
-            ui,
-            640.0,
-            |ui| {
-                theme.card_frame().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new("APPEARANCE & AI COPILOT")
-                            .strong()
-                            .size(11.5)
-                            .color(theme.accent_blue),
-                    );
-                    ui.separator();
-                    ui.add_space(8.0);
+        let mut scroll_style = egui::style::ScrollStyle::solid();
+        scroll_style.bar_width = 5.0;
+        scroll_style.bar_inner_margin = 4.0;
+        scroll_style.bar_outer_margin = 1.5;
+        ui.style_mut().spacing.scroll = scroll_style;
 
-                    ui.label(
-                        RichText::new("Workspace Theme Mode:")
-                            .size(12.5)
-                            .color(theme.text_primary),
-                    );
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        for mode in [ThemeMode::ProDark, ThemeMode::EngineeringLight] {
-                            let is_active = theme.mode == mode;
-                            if crate::icons::icon_button(
-                                ui,
-                                mode.app_icon(),
-                                mode.label(),
-                                11.5,
-                                if is_active {
-                                    Color32::WHITE
-                                } else {
-                                    theme.text_primary
-                                },
-                                if is_active {
-                                    theme.accent_blue
-                                } else {
-                                    theme.bg_sidebar
-                                },
-                                Stroke::NONE,
-                                egui::CornerRadius::same(7),
-                                Vec2::ZERO,
-                            )
-                            .clicked()
-                            {
-                                pending_theme_mode = Some(mode);
-                            }
-                        }
-                    });
+        ScrollArea::horizontal()
+            .id_salt("settings_horizontal_slide_tray")
+            .max_width(avail_w)
+            .auto_shrink([false, true])
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+            .show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
 
-                    ui.add_space(12.0);
-                    ui.checkbox(
-                        ai_copilot_visible,
-                        RichText::new("Show Floating AI Copilot Pill (Cmd+K)")
-                            .size(12.0)
-                            .color(theme.text_primary),
+                    // Card 1: Appearance & Copilot
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(card_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_max_width(card_w);
+                            theme.card_frame().show(ui, |ui| {
+                                ui.set_width(inner_card_w);
+                                ui.set_max_width(inner_card_w);
+                                ui.label(
+                                    RichText::new("APPEARANCE & COPILOT")
+                                        .strong()
+                                        .size(11.0)
+                                        .color(theme.accent_blue),
+                                );
+                                ui.separator();
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new("Workspace Theme Mode:")
+                                        .size(11.5)
+                                        .color(theme.text_primary),
+                                );
+                                ui.add_space(4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    for mode in [ThemeMode::ProDark, ThemeMode::EngineeringLight] {
+                                        let is_active = theme.mode == mode;
+                                        if crate::icons::icon_button(
+                                            ui,
+                                            mode.app_icon(),
+                                            mode.label(),
+                                            11.0,
+                                            if is_active { Color32::WHITE } else { theme.text_primary },
+                                            if is_active { theme.accent_blue } else { theme.bg_sidebar },
+                                            Stroke::NONE,
+                                            egui::CornerRadius::same(7),
+                                            Vec2::ZERO,
+                                        )
+                                        .clicked()
+                                        {
+                                            pending_theme_mode = Some(mode);
+                                        }
+                                    }
+                                });
+                                ui.add_space(8.0);
+                                ui.checkbox(
+                                    ai_copilot_visible,
+                                    RichText::new("Show Floating AI Copilot Pill (Cmd+K)")
+                                        .size(11.2)
+                                        .color(theme.text_primary),
+                                );
+                            });
+                        },
                     );
-                    ui.label(
-                        RichText::new(
-                            "Hide or reveal the bottom-right AI Copilot floating pill across all 15 modules.",
-                        )
-                        .size(11.0)
-                        .color(theme.text_muted),
-                    );
-                });
-            },
-            |ui| {
-                theme.card_frame().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new("UNIFIED 15-MODULE CANVAS DEFAULTS")
-                            .strong()
-                            .size(11.5)
-                            .color(theme.accent_blue),
-                    );
-                    ui.separator();
-                    ui.add_space(8.0);
 
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new("Canvas Viewport Height Ratio:")
-                                .size(12.0)
-                                .color(theme.text_primary),
-                        );
-                        ui.add(
-                            egui::Slider::new(
-                                &mut universal_canvas.canvas_height_ratio,
-                                0.45..=1.15,
-                            )
-                            .fixed_decimals(2),
-                        );
-                    });
-                    ui.add_space(6.0);
+                    // Card 2: Clean Zero-Config EigenThink AI Assistant
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(card_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            use crate::core::web_bridge::{
+                                EIGENTHINK_MODEL_ID, WebLlmConfigPrefs, webllm_save_prefs,
+                            };
+                            use crate::icons::{self, AppIcon};
 
-                    if ui
-                        .checkbox(
-                            &mut self.freeze_by_default,
-                            RichText::new("Freeze Canvas by Default (Wheel Scrolls Page Only)")
-                                .size(12.0)
-                                .color(theme.text_primary),
-                        )
-                        .changed()
-                    {
-                        universal_canvas.is_frozen = self.freeze_by_default;
-                    }
-                    ui.checkbox(
-                        &mut universal_canvas.sync_all_layers,
-                        RichText::new("Synchronize Drawings Across All 15 Modules")
-                            .size(12.0)
-                            .color(theme.text_primary),
-                    );
-                    ui.checkbox(
-                        &mut universal_canvas.show_bim_base_layer,
-                        RichText::new("Show BIM Base Plan Underlay")
-                            .size(12.0)
-                            .color(theme.text_primary),
-                    );
-                    ui.checkbox(
-                        &mut universal_canvas.show_domain_overlay,
-                        RichText::new("Show Module Telemetry HUD Overlay")
-                            .size(12.0)
-                            .color(theme.text_primary),
-                    );
-                    ui.horizontal_wrapped(|ui| {
-                        ui.checkbox(
-                            &mut universal_canvas.show_grid,
-                            RichText::new("Grid").size(12.0).color(theme.text_primary),
-                        );
-                        ui.checkbox(
-                            &mut universal_canvas.snap_to_grid,
-                            RichText::new("Snap").size(12.0).color(theme.text_primary),
-                        );
-                        ui.checkbox(
-                            &mut universal_canvas.inspector_open,
-                            RichText::new("Floating Inspector")
-                                .size(12.0)
-                                .color(theme.text_primary),
-                        );
-                    });
+                            ui.set_max_width(card_w);
+                            theme.card_frame().show(ui, |ui| {
+                                ui.set_width(inner_card_w);
+                                ui.set_max_width(inner_card_w);
+                                ui.label(
+                                    RichText::new("EIGENTHINK AI ASSISTANT")
+                                        .strong()
+                                        .size(11.0)
+                                        .color(theme.accent_blue),
+                                );
+                                ui.separator();
+                                ui.add_space(6.0);
 
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(
-                            RichText::new("Grid Spacing (mm):")
-                                .size(12.0)
-                                .color(theme.text_primary),
-                        );
-                        egui::ComboBox::from_id_salt("settings_canvas_grid_spacing")
-                            .selected_text(format!("{:.0} mm", universal_canvas.grid_spacing_mm))
-                            .show_ui(ui, |ui| {
-                                for step in [250.0_f64, 500.0, 1000.0, 1500.0] {
-                                    ui.selectable_value(
-                                        &mut universal_canvas.grid_spacing_mm,
-                                        step,
-                                        format!("{step:.0} mm"),
+                                ui.label(
+                                    RichText::new("Reasoning Engine:")
+                                        .strong()
+                                        .size(11.2)
+                                        .color(theme.text_primary),
+                                );
+                                ui.horizontal_wrapped(|ui| {
+                                    let choices: &[AgentModelChoice] = if SHOW_EXTERNAL_API_SETTINGS {
+                                        &[
+                                            AgentModelChoice::WebLlmLocal,
+                                            AgentModelChoice::EigenAiProFem,
+                                            AgentModelChoice::Gemini25Flash,
+                                            AgentModelChoice::Gemini25Pro,
+                                        ]
+                                    } else {
+                                        &[
+                                            AgentModelChoice::WebLlmLocal,
+                                            AgentModelChoice::EigenAiProFem,
+                                        ]
+                                    };
+                                    for &choice in choices {
+                                        let selected = self.agent_model == choice;
+                                        if icons::icon_button(
+                                            ui,
+                                            AppIcon::Bot,
+                                            choice.short_label(),
+                                            10.8,
+                                            if selected { Color32::WHITE } else { theme.text_primary },
+                                            if selected { theme.accent_blue } else { theme.bg_sidebar },
+                                            Stroke::NONE,
+                                            CornerRadius::same(7),
+                                            Vec2::new(0.0, 24.0),
+                                        )
+                                        .on_hover_text(choice.label())
+                                        .clicked()
+                                        {
+                                            self.agent_model = choice;
+                                        }
+                                    }
+                                });
+
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new("Execution Policy:")
+                                        .strong()
+                                        .size(11.2)
+                                        .color(theme.text_primary),
+                                );
+                                ui.horizontal_wrapped(|ui| {
+                                    for mode in [AgentExecutionMode::Planning, AgentExecutionMode::Fast] {
+                                        let selected = self.agent_mode == mode;
+                                        if icons::icon_button(
+                                            ui,
+                                            AppIcon::SlidersPanel,
+                                            mode.label(),
+                                            10.8,
+                                            if selected { Color32::WHITE } else { theme.text_primary },
+                                            if selected { theme.accent_green } else { theme.bg_sidebar },
+                                            Stroke::NONE,
+                                            CornerRadius::same(7),
+                                            Vec2::new(0.0, 24.0),
+                                        )
+                                        .on_hover_text(mode.description())
+                                        .clicked()
+                                        {
+                                            self.agent_mode = mode;
+                                        }
+                                    }
+                                });
+
+                                ui.add_space(6.0);
+                                if ui
+                                    .checkbox(
+                                        &mut self.webllm_json_tools_enabled,
+                                        RichText::new("Enable 29 GeoBIM/IFCX Solvers")
+                                            .size(11.0)
+                                            .color(theme.text_primary),
+                                    )
+                                    .changed()
+                                {
+                                    webllm_save_prefs(&WebLlmConfigPrefs {
+                                        model_id: EIGENTHINK_MODEL_ID.to_string(),
+                                        custom_model_url: String::new(),
+                                        custom_model_lib_url: String::new(),
+                                        use_json_tool_router: self.webllm_json_tools_enabled,
+                                    });
+                                }
+                                ui.label(
+                                    RichText::new("Auto-managed built-in AI — ready on demand with automatic deterministic fallback.")
+                                        .size(10.2)
+                                        .color(theme.text_muted),
+                                );
+
+                                // Dormant diagnostics (hidden while SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS is false)
+                                if SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS {
+                                    use crate::core::web_bridge::{
+                                        EIGENTHINK_DISPLAY_NAME, EIGENTHINK_VRAM_HINT,
+                                        webllm_clear_cache, webllm_load_eigenthink,
+                                        webllm_state_snapshot, webllm_unload_model,
+                                    };
+                                    let snap = webllm_state_snapshot();
+                                    ui.label(
+                                        RichText::new(format!("{EIGENTHINK_DISPLAY_NAME} ({})", snap.status))
+                                            .size(10.0)
+                                            .color(theme.text_muted),
+                                    );
+                                    ui.label(RichText::new(EIGENTHINK_VRAM_HINT).size(9.5).color(theme.text_muted));
+                                    if ui.button("Reload").clicked() {
+                                        webllm_load_eigenthink();
+                                    }
+                                    if snap.ready && ui.button("Unload").clicked() {
+                                        webllm_unload_model();
+                                    }
+                                    if snap.cached_in_indexeddb && ui.button("Clear Cache").clicked() {
+                                        webllm_clear_cache();
+                                    }
+                                }
+
+                                // Dormant external API configuration (hidden while SHOW_EXTERNAL_API_SETTINGS is false)
+                                if SHOW_EXTERNAL_API_SETTINGS {
+                                    let mut key_changed = false;
+                                    ui.horizontal_wrapped(|ui| {
+                                        let key_resp = ui.add(
+                                            egui::TextEdit::singleline(&mut self.gemini_api_key)
+                                                .password(true)
+                                                .hint_text("Gemini API Key")
+                                                .desired_width((inner_card_w - 60.0).max(110.0)),
+                                        );
+                                        if key_resp.changed() {
+                                            key_changed = true;
+                                        }
+                                        if !self.gemini_api_key.trim().is_empty() && ui.button("Clear").clicked() {
+                                            self.gemini_api_key.clear();
+                                            crate::core::web_bridge::gemini_key_save_device_opt_in(false, "");
+                                        }
+                                    });
+                                    let rem_resp = ui.checkbox(
+                                        &mut self.remember_gemini_key,
+                                        "Remember API key",
+                                    );
+                                    if rem_resp.changed() || (self.remember_gemini_key && key_changed) {
+                                        crate::core::web_bridge::gemini_key_save_device_opt_in(
+                                            self.remember_gemini_key,
+                                            &self.gemini_api_key,
+                                        );
+                                    }
+                                }
+                            });
+                        },
+                    );
+
+                    // Card 3: Canvas & Grid Defaults
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(card_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_max_width(card_w);
+                            theme.card_frame().show(ui, |ui| {
+                                ui.set_width(inner_card_w);
+                                ui.set_max_width(inner_card_w);
+                                ui.label(
+                                    RichText::new("CANVAS & GRID DEFAULTS")
+                                        .strong()
+                                        .size(11.0)
+                                        .color(theme.accent_blue),
+                                );
+                                ui.separator();
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new("Height Ratio:")
+                                            .size(11.0)
+                                            .color(theme.text_primary),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut universal_canvas.canvas_height_ratio,
+                                            0.45..=1.15,
+                                        )
+                                        .fixed_decimals(2),
+                                    );
+                                });
+                                if ui
+                                    .checkbox(
+                                        &mut self.freeze_by_default,
+                                        RichText::new("Freeze Canvas by Default")
+                                            .size(11.0)
+                                            .color(theme.text_primary),
+                                    )
+                                    .changed()
+                                {
+                                    universal_canvas.is_frozen = self.freeze_by_default;
+                                }
+                                ui.checkbox(
+                                    &mut universal_canvas.sync_all_layers,
+                                    RichText::new("Sync Drawings Across 15 Modules")
+                                        .size(11.0)
+                                        .color(theme.text_primary),
+                                );
+                                ui.checkbox(
+                                    &mut universal_canvas.show_bim_base_layer,
+                                    RichText::new("Show BIM Base Plan Underlay")
+                                        .size(11.0)
+                                        .color(theme.text_primary),
+                                );
+                                ui.checkbox(
+                                    &mut universal_canvas.show_domain_overlay,
+                                    RichText::new("Show Telemetry HUD Overlay")
+                                        .size(11.0)
+                                        .color(theme.text_primary),
+                                );
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.checkbox(
+                                        &mut universal_canvas.show_grid,
+                                        RichText::new("Grid").size(11.0).color(theme.text_primary),
+                                    );
+                                    ui.checkbox(
+                                        &mut universal_canvas.snap_to_grid,
+                                        RichText::new("Snap").size(11.0).color(theme.text_primary),
+                                    );
+                                    ui.checkbox(
+                                        &mut universal_canvas.inspector_open,
+                                        RichText::new("Inspector")
+                                            .size(11.0)
+                                            .color(theme.text_primary),
+                                    );
+                                });
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new("Grid (mm):")
+                                            .size(11.0)
+                                            .color(theme.text_primary),
+                                    );
+                                    egui::ComboBox::from_id_salt("settings_canvas_grid_spacing")
+                                        .selected_text(format!("{:.0} mm", universal_canvas.grid_spacing_mm))
+                                        .show_ui(ui, |ui| {
+                                            for step in [250.0_f64, 500.0, 1000.0, 1500.0] {
+                                                ui.selectable_value(
+                                                    &mut universal_canvas.grid_spacing_mm,
+                                                    step,
+                                                    format!("{step:.0} mm"),
+                                                );
+                                            }
+                                        });
+                                });
+                            });
+                        },
+                    );
+
+                    // Card 4: Engineering Vault Connection
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(card_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_max_width(card_w);
+                            self.render_vault_settings_card(ui, theme);
+                        },
+                    );
+
+                    // Card 5: Unified .eigen.json Archive
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(card_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_max_width(card_w);
+                            theme.card_frame().show(ui, |ui| {
+                                ui.set_width(inner_card_w);
+                                ui.set_max_width(inner_card_w);
+                                ui.label(
+                                    RichText::new("WORKSPACE ARCHIVE (.eigen.json)")
+                                        .strong()
+                                        .size(11.0)
+                                        .color(theme.accent_blue),
+                                );
+                                ui.separator();
+                                ui.add_space(6.0);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} canvas • {} FEM • {} vars • {} BIM",
+                                        universal_canvas.entities.len(),
+                                        members.len(),
+                                        variables.len(),
+                                        bim_project.walls.len() + bim_project.columns.len() + bim_project.runs.len(),
+                                    ))
+                                    .size(11.0)
+                                    .color(theme.text_secondary),
+                                );
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    if crate::icons::icon_button(
+                                        ui,
+                                        crate::icons::AppIcon::SaveDisk,
+                                        "Export .eigen.json",
+                                        11.0,
+                                        Color32::WHITE,
+                                        theme.accent_blue,
+                                        Stroke::NONE,
+                                        egui::CornerRadius::same(7),
+                                        Vec2::ZERO,
+                                    )
+                                    .clicked()
+                                    {
+                                        let snap = self.workspace_settings_snapshot(
+                                            theme,
+                                            universal_canvas,
+                                            *ai_copilot_visible,
+                                        );
+                                        universal_canvas.export_unified_file(bim_project, members, variables, snap);
+                                    }
+
+                                    if crate::icons::icon_button(
+                                        ui,
+                                        crate::icons::AppIcon::UploadImport,
+                                        "Import .eigen.json",
+                                        11.0,
+                                        theme.text_primary,
+                                        theme.bg_sidebar,
+                                        Stroke::NONE,
+                                        egui::CornerRadius::same(7),
+                                        Vec2::ZERO,
+                                    )
+                                    .clicked()
+                                    {
+                                        universal_canvas.import_json_open = true;
+                                    }
+                                });
+                                if let Some(status) = &universal_canvas.status_message {
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        RichText::new(status)
+                                            .size(10.5)
+                                            .color(theme.accent_green),
                                     );
                                 }
                             });
-                    });
+                        },
+                    );
+
+                    // Card 6: Engineering Units & Design Standards
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(card_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_max_width(card_w);
+                            theme.card_frame().show(ui, |ui| {
+                                ui.set_width(inner_card_w);
+                                ui.set_max_width(inner_card_w);
+                                ui.label(
+                                    RichText::new("UNITS & DESIGN STANDARDS")
+                                        .strong()
+                                        .size(11.0)
+                                        .color(theme.accent_blue),
+                                );
+                                ui.separator();
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("Active Unit System:").size(11.2).color(theme.text_primary));
+                                egui::ComboBox::from_id_salt("settings_unit_system")
+                                    .selected_text(&self.unit_system)
+                                    .width((inner_card_w - 8.0).max(140.0))
+                                    .show_ui(ui, |ui| {
+                                        for opt in [
+                                            "kN, mm, MPa (Structural Metric)",
+                                            "kN, m, kPa (Civil / Geotech Metric)",
+                                            "kips, in, ksi (US Imperial)",
+                                        ] {
+                                            ui.selectable_value(&mut self.unit_system, opt.to_string(), opt);
+                                        }
+                                    });
+                                ui.add_space(6.0);
+                                ui.label(RichText::new("Design Standard:").size(11.2).color(theme.text_primary));
+                                egui::ComboBox::from_id_salt("settings_design_standard")
+                                    .selected_text(&self.design_standard)
+                                    .width((inner_card_w - 8.0).max(140.0))
+                                    .show_ui(ui, |ui| {
+                                        for opt in [
+                                            "SNI 1729 / AISC 360-16",
+                                            "SNI 2847:2019 / ACI 318-19",
+                                            "Eurocode 2 / Eurocode 3 / EN 1998",
+                                        ] {
+                                            ui.selectable_value(&mut self.design_standard, opt.to_string(), opt);
+                                        }
+                                    });
+                            });
+                        },
+                    );
+
+                    // Card 7: Solver & Numerical Safeguards
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(card_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_max_width(card_w);
+                            theme.card_frame().show(ui, |ui| {
+                                ui.set_width(inner_card_w);
+                                ui.set_max_width(inner_card_w);
+                                ui.label(
+                                    RichText::new("SOLVER SAFEGUARDS")
+                                        .strong()
+                                        .size(11.0)
+                                        .color(theme.accent_blue),
+                                );
+                                ui.separator();
+                                ui.add_space(6.0);
+                                ui.checkbox(
+                                    &mut self.enable_svd_guard,
+                                    RichText::new("SVD Kinematic Guard")
+                                        .size(11.2)
+                                        .color(theme.text_primary),
+                                );
+                                ui.label(
+                                    RichText::new("Detects N-1 mechanism onset rapidly.")
+                                        .size(10.2)
+                                        .color(theme.text_muted),
+                                );
+                                ui.add_space(4.0);
+                                ui.checkbox(
+                                    &mut self.enable_anti_leakage,
+                                    RichText::new("Strict Pre-Analysis Protocol")
+                                        .size(11.2)
+                                        .color(theme.text_primary),
+                                );
+                                ui.label(
+                                    RichText::new("Leakage-free screening on intact model.")
+                                        .size(10.2)
+                                        .color(theme.text_muted),
+                                );
+                                ui.add_space(6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(RichText::new("Threads:").size(11.0).color(theme.text_primary));
+                                    ui.add(egui::Slider::new(&mut self.solver_threads, 1..=32));
+                                });
+                            });
+                        },
+                    );
                 });
-            },
-        );
+            });
+
         if let Some(mode) = pending_theme_mode {
             *theme = MacTheme::for_mode(mode);
             theme.apply_to_ctx(ui.ctx());
         }
-
-        ui.add_space(12.0);
-
-        self.render_vault_settings_card(ui, theme);
-
-        ui.add_space(12.0);
-
-        theme.card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new("1-FILE SYNCHRONIZED WORKSPACE ARCHIVE (.eigen.json)")
-                    .strong()
-                    .size(11.5)
-                    .color(theme.accent_blue),
-            );
-            ui.separator();
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(format!(
-                    "Synchronized state: {} canvas objects • {} structural members • {} parametric variables • {} BIM elements",
-                    universal_canvas.entities.len(),
-                    members.len(),
-                    variables.len(),
-                    bim_project.walls.len() + bim_project.columns.len() + bim_project.runs.len(),
-                ))
-                .size(11.5)
-                .color(theme.text_secondary),
-            );
-            ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                if crate::icons::icon_button(
-                    ui,
-                    crate::icons::AppIcon::SaveDisk,
-                    "Export 1-File Unified Workspace (.eigen.json)",
-                    11.5,
-                    Color32::WHITE,
-                    theme.accent_blue,
-                    Stroke::NONE,
-                    egui::CornerRadius::same(7),
-                    Vec2::ZERO,
-                )
-                .clicked()
-                {
-                    let snap = self.workspace_settings_snapshot(
-                        theme,
-                        universal_canvas,
-                        *ai_copilot_visible,
-                    );
-                    universal_canvas.export_unified_file(bim_project, members, variables, snap);
-                }
-
-                if crate::icons::icon_button(
-                    ui,
-                    crate::icons::AppIcon::UploadImport,
-                    "Import 1-File Archive (.eigen.json)",
-                    11.5,
-                    theme.text_primary,
-                    theme.bg_sidebar,
-                    Stroke::NONE,
-                    egui::CornerRadius::same(7),
-                    Vec2::ZERO,
-                )
-                .clicked()
-                {
-                    universal_canvas.import_json_open = true;
-                }
-            });
-            if let Some(status) = &universal_canvas.status_message {
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(status)
-                        .size(11.0)
-                        .color(theme.accent_green),
-                );
-            }
-        });
-
-        ui.add_space(12.0);
-
-        ui_kit::responsive_two_columns(
-            ui,
-            640.0,
-            |ui| {
-                theme.card_frame().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new("ENGINEERING UNITS & DESIGN STANDARDS")
-                            .strong()
-                            .size(11.5)
-                            .color(theme.accent_blue),
-                    );
-                    ui.separator();
-                    ui.add_space(8.0);
-
-                    ui.label(RichText::new("Active Unit System:").size(12.5).color(theme.text_primary));
-                    egui::ComboBox::from_id_salt("settings_unit_system")
-                        .selected_text(&self.unit_system)
-                        .width(ui.available_width().min(280.0))
-                        .show_ui(ui, |ui| {
-                            for opt in [
-                                "kN, mm, MPa (Structural Metric)",
-                                "kN, m, kPa (Civil / Geotech Metric)",
-                                "kips, in, ksi (US Imperial)",
-                            ] {
-                                ui.selectable_value(&mut self.unit_system, opt.to_string(), opt);
-                            }
-                        });
-
-                    ui.add_space(10.0);
-                    ui.label(RichText::new("Design Standard:").size(12.5).color(theme.text_primary));
-                    egui::ComboBox::from_id_salt("settings_design_standard")
-                        .selected_text(&self.design_standard)
-                        .width(ui.available_width().min(280.0))
-                        .show_ui(ui, |ui| {
-                            for opt in [
-                                "SNI 1729 / AISC 360-16",
-                                "SNI 2847:2019 / ACI 318-19",
-                                "Eurocode 2 / Eurocode 3 / EN 1998",
-                            ] {
-                                ui.selectable_value(&mut self.design_standard, opt.to_string(), opt);
-                            }
-                        });
-                });
-            },
-            |ui| {
-                theme.card_frame().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(
-                        RichText::new("SOLVER & NUMERICAL SAFEGUARDS")
-                            .strong()
-                            .size(11.5)
-                            .color(theme.accent_blue),
-                    );
-                    ui.separator();
-                    ui.add_space(8.0);
-
-                    ui.checkbox(
-                        &mut self.enable_svd_guard,
-                        RichText::new("Enable SVD Kinematic Guard (Sherman-Morrison margin check)")
-                            .color(theme.text_primary),
-                    );
-                    ui.label(
-                        RichText::new("Instantly detects mechanism formation upon N-1 member damage without pseudoinverse.")
-                            .size(11.0)
-                            .color(theme.text_muted),
-                    );
-
-                    ui.add_space(8.0);
-                    ui.checkbox(
-                        &mut self.enable_anti_leakage,
-                        RichText::new("Enforce Strict Pre-Analysis Protocol (Leakage-Free)")
-                            .color(theme.text_primary),
-                    );
-                    ui.label(
-                        RichText::new("Guarantees screening upper bounds are computed 100% from intact structure facts.")
-                            .size(11.0)
-                            .color(theme.text_muted),
-                    );
-
-                    ui.add_space(8.0);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label(RichText::new("Parallel Solver Threads:").color(theme.text_primary));
-                        ui.add(egui::Slider::new(&mut self.solver_threads, 1..=32));
-                    });
-                });
-            },
-        );
-
-        ui.add_space(12.0);
-        theme.card_frame().show(ui, |ui| {
-            use crate::core::web_bridge::{
-                EIGENTHINK_DISPLAY_NAME, EIGENTHINK_MODEL_ID, EIGENTHINK_VRAM_HINT,
-                WebLlmConfigPrefs, webllm_clear_cache, webllm_load_eigenthink, webllm_save_prefs,
-                webllm_state_snapshot, webllm_unload_model,
-            };
-            use crate::icons::{self, AppIcon};
-
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new("EIGENTHINK LOCAL AI (QWEN 3.5 9B • WEBGPU)")
-                    .strong()
-                    .size(11.5)
-                    .color(theme.accent_blue),
-            );
-            ui.separator();
-            ui.add_space(8.0);
-
-            // 1. Active Local Engine Selector (zero external API configuration required)
-            ui.label(
-                RichText::new("Active AI Reasoning Engine:")
-                    .strong()
-                    .size(12.0)
-                    .color(theme.text_primary),
-            );
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                let choices: &[AgentModelChoice] = if SHOW_EXTERNAL_API_SETTINGS {
-                    &[
-                        AgentModelChoice::WebLlmLocal,
-                        AgentModelChoice::EigenAiProFem,
-                        AgentModelChoice::Gemini25Flash,
-                        AgentModelChoice::Gemini25Pro,
-                    ]
-                } else {
-                    &[
-                        AgentModelChoice::WebLlmLocal,
-                        AgentModelChoice::EigenAiProFem,
-                    ]
-                };
-                for &choice in choices {
-                    let selected = self.agent_model == choice;
-                    if icons::icon_button(
-                        ui,
-                        AppIcon::Bot,
-                        choice.short_label(),
-                        11.0,
-                        if selected { Color32::WHITE } else { theme.text_primary },
-                        if selected { theme.accent_blue } else { theme.bg_sidebar },
-                        Stroke::NONE,
-                        CornerRadius::same(7),
-                        Vec2::new(0.0, 24.0),
-                    )
-                    .on_hover_text(choice.label())
-                    .clicked()
-                    {
-                        self.agent_model = choice;
-                    }
-                }
-            });
-
-            ui.add_space(10.0);
-
-            // 2. Agent Execution Policy (Planning vs Fast)
-            ui.label(
-                RichText::new("Agent Execution Policy:")
-                    .strong()
-                    .size(12.0)
-                    .color(theme.text_primary),
-            );
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                for mode in [AgentExecutionMode::Planning, AgentExecutionMode::Fast] {
-                    let selected = self.agent_mode == mode;
-                    if icons::icon_button(
-                        ui,
-                        AppIcon::SlidersPanel,
-                        mode.label(),
-                        11.0,
-                        if selected { Color32::WHITE } else { theme.text_primary },
-                        if selected { theme.accent_green } else { theme.bg_sidebar },
-                        Stroke::NONE,
-                        CornerRadius::same(7),
-                        Vec2::new(0.0, 24.0),
-                    )
-                    .on_hover_text(mode.description())
-                    .clicked()
-                    {
-                        self.agent_mode = mode;
-                    }
-                }
-            });
-            ui.label(
-                RichText::new(format!(
-                    "{}: {}",
-                    self.agent_mode.label(),
-                    self.agent_mode.description()
-                ))
-                .size(11.0)
-                .color(theme.text_muted),
-            );
-
-            // Dormant external API configuration (hidden while SHOW_EXTERNAL_API_SETTINGS is false)
-            if SHOW_EXTERNAL_API_SETTINGS {
-                ui.add_space(10.0);
-                ui.separator();
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new("Google Gemini API Key (Cloud):")
-                        .strong()
-                        .size(12.0)
-                        .color(theme.text_primary),
-                );
-                let field_w = ui.available_width().min(380.0).max(160.0);
-                let mut key_changed = false;
-                ui.horizontal_wrapped(|ui| {
-                    let key_resp = ui.add(
-                        egui::TextEdit::singleline(&mut self.gemini_api_key)
-                            .password(true)
-                            .hint_text("AIza... (optional for Gemini Cloud)")
-                            .desired_width((field_w - 70.0).max(140.0)),
-                    );
-                    if key_resp.changed() {
-                        key_changed = true;
-                    }
-                    if !self.gemini_api_key.trim().is_empty() && ui.button("Clear").clicked() {
-                        self.gemini_api_key.clear();
-                        if matches!(
-                            self.agent_model,
-                            AgentModelChoice::Gemini25Flash | AgentModelChoice::Gemini25Pro
-                        ) {
-                            self.agent_model = AgentModelChoice::EigenAiProFem;
-                        }
-                        crate::core::web_bridge::gemini_key_save_device_opt_in(false, "");
-                    }
-                });
-                let rem_resp = ui.checkbox(
-                    &mut self.remember_gemini_key,
-                    "Remember API key on this device",
-                );
-                if rem_resp.changed() || (self.remember_gemini_key && key_changed) {
-                    crate::core::web_bridge::gemini_key_save_device_opt_in(
-                        self.remember_gemini_key,
-                        &self.gemini_api_key,
-                    );
-                }
-                ui.checkbox(
-                    &mut self.gemini_native_tools_enabled,
-                    "Enable Native Gemini Function Calling",
-                );
-            }
-
-            ui.add_space(10.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            // 3. Built-In Zero-Config EigenThink 9B WebGPU Status & Cache Controls
-            let snap = webllm_state_snapshot();
-            let (badge_txt, badge_col) = if snap.ready {
-                ("READY IN VRAM", theme.accent_green)
-            } else if snap.busy || snap.status == "loading" {
-                ("LOADING", theme.accent_orange)
-            } else if snap.cached_in_indexeddb && snap.supported {
-                ("CACHED OFFLINE", theme.accent_green)
-            } else if !snap.supported {
-                ("WEBGPU UNAVAILABLE", theme.text_muted)
-            } else if snap.status == "error" {
-                ("ERROR", theme.accent_red)
-            } else {
-                ("IDLE", theme.accent_blue)
-            };
-
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new(EIGENTHINK_DISPLAY_NAME)
-                        .strong()
-                        .size(12.0)
-                        .color(theme.text_primary),
-                );
-                Frame::new()
-                    .fill(badge_col.gamma_multiply(0.18))
-                    .stroke(Stroke::new(1.0, badge_col.gamma_multiply(0.6)))
-                    .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::symmetric(8, 2))
-                    .show(ui, |ui| {
-                        ui.label(RichText::new(badge_txt).size(10.0).strong().color(badge_col));
-                    });
-            });
-            ui.label(
-                RichText::new(EIGENTHINK_VRAM_HINT)
-                    .size(10.8)
-                    .color(theme.text_secondary),
-            );
-
-            if snap.busy || snap.status == "loading" {
-                ui.add_space(4.0);
-                ui.add(
-                    egui::ProgressBar::new(snap.progress.clamp(0.0, 1.0))
-                        .show_percentage()
-                        .text(snap.progress_text.clone()),
-                );
-            } else if !snap.progress_text.is_empty() {
-                ui.label(
-                    RichText::new(&snap.progress_text)
-                        .size(11.0)
-                        .color(if snap.last_error.is_empty() {
-                            theme.text_muted
-                        } else {
-                            theme.accent_red
-                        }),
-                );
-            }
-
-            if snap.supported {
-                let f16_lbl = if snap.shader_f16_supported {
-                    "shader-f16: YES"
-                } else {
-                    "shader-f16: NO"
-                };
-                let buf_lbl = if snap.max_buffer_mb > 0 {
-                    format!("{} MB maxBuffer", snap.max_buffer_mb)
-                } else {
-                    "buffer probe pending".to_string()
-                };
-                ui.label(
-                    RichText::new(format!("WebGPU Diagnostics: {f16_lbl} • {buf_lbl}"))
-                        .size(10.5)
-                        .color(theme.text_muted),
-                );
-            }
-
-            ui.add_space(6.0);
-            if ui
-                .checkbox(
-                    &mut self.webllm_json_tools_enabled,
-                    "Enable 23 Deterministic GeoBIM/IFCX Solvers (Auto-Verify Physics)",
-                )
-                .changed()
-            {
-                webllm_save_prefs(&WebLlmConfigPrefs {
-                    model_id: EIGENTHINK_MODEL_ID.to_string(),
-                    custom_model_url: String::new(),
-                    custom_model_lib_url: String::new(),
-                    use_json_tool_router: self.webllm_json_tools_enabled,
-                });
-            }
-
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                if icons::icon_button(
-                    ui,
-                    AppIcon::Bolt,
-                    "Load EigenThink",
-                    11.0,
-                    Color32::WHITE,
-                    theme.accent_blue,
-                    Stroke::NONE,
-                    CornerRadius::same(7),
-                    Vec2::new(0.0, 26.0),
-                )
-                .clicked()
-                {
-                    self.webllm_model_id = EIGENTHINK_MODEL_ID.to_string();
-                    self.webllm_custom_model_url.clear();
-                    self.webllm_custom_model_lib_url.clear();
-                    webllm_save_prefs(&WebLlmConfigPrefs {
-                        model_id: EIGENTHINK_MODEL_ID.to_string(),
-                        custom_model_url: String::new(),
-                        custom_model_lib_url: String::new(),
-                        use_json_tool_router: self.webllm_json_tools_enabled,
-                    });
-                    self.agent_model = AgentModelChoice::WebLlmLocal;
-                    webllm_load_eigenthink();
-                }
-
-                if (snap.ready || snap.busy || snap.status == "loading")
-                    && icons::icon_button(
-                        ui,
-                        AppIcon::Close,
-                        "Unload",
-                        11.0,
-                        theme.text_primary,
-                        theme.bg_sidebar,
-                        Stroke::NONE,
-                        CornerRadius::same(7),
-                        Vec2::new(0.0, 26.0),
-                    )
-                    .clicked()
-                {
-                    webllm_unload_model();
-                }
-
-                if snap.cached_in_indexeddb
-                    && icons::icon_button(
-                        ui,
-                        AppIcon::Trash,
-                        "Clear Cache",
-                        11.0,
-                        theme.accent_red,
-                        theme.bg_sidebar,
-                        Stroke::NONE,
-                        CornerRadius::same(7),
-                        Vec2::new(0.0, 26.0),
-                    )
-                    .clicked()
-                {
-                    webllm_clear_cache();
-                }
-            });
-            ui.label(
-                RichText::new(
-                    "Zero-config on-device inference: EigenThink automatically downloads on first prompt and caches offline in browser IndexedDB.",
-                )
-                .size(10.5)
-                .color(theme.text_muted),
-            );
-        });
     }
 
     fn render_vault_settings_card(&mut self, ui: &mut Ui, theme: &MacTheme) {
@@ -1086,38 +975,38 @@ impl SettingsView {
             0
         };
 
+        let inner_card_w = (ui.available_width() - 24.0).max(160.0);
         theme.card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(inner_card_w);
+            ui.set_max_width(inner_card_w);
             ui.horizontal_wrapped(|ui| {
                 icons::icon_label(
                     ui,
                     AppIcon::Database,
-                    14.0,
+                    13.0,
                     theme.accent_blue,
-                    "PERSONAL ENGINEERING VAULT CONNECTION",
-                    12.0,
+                    "ENGINEERING VAULT",
+                    11.0,
                     theme.accent_blue,
                     true,
                 );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let (badge_txt, badge_col) = if status.connected && status.needs_permission {
-                        ("PERMISSION NEEDED", theme.accent_orange)
-                    } else if status.connected {
-                        ("CONNECTED", theme.accent_green)
-                    } else if status.guest_mode {
-                        ("GUEST SESSION", theme.accent_orange)
-                    } else {
-                        ("DISCONNECTED", theme.text_muted)
-                    };
-                    Frame::new()
-                        .fill(badge_col.gamma_multiply(0.18))
-                        .stroke(Stroke::new(1.0, badge_col.gamma_multiply(0.6)))
-                        .corner_radius(CornerRadius::same(6))
-                        .inner_margin(Margin::symmetric(8, 3))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(badge_txt).size(10.0).strong().color(badge_col));
-                        });
-                });
+                let (badge_txt, badge_col) = if status.connected && status.needs_permission {
+                    ("PERMISSION NEEDED", theme.accent_orange)
+                } else if status.connected {
+                    ("CONNECTED", theme.accent_green)
+                } else if status.guest_mode {
+                    ("GUEST SESSION", theme.accent_orange)
+                } else {
+                    ("DISCONNECTED", theme.text_muted)
+                };
+                Frame::new()
+                    .fill(badge_col.gamma_multiply(0.18))
+                    .stroke(Stroke::new(1.0, badge_col.gamma_multiply(0.6)))
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(6, 2))
+                    .show(ui, |ui| {
+                        ui.label(RichText::new(badge_txt).size(9.5).strong().color(badge_col));
+                    });
             });
             ui.separator();
             ui.add_space(6.0);
@@ -1186,48 +1075,43 @@ impl SettingsView {
     }
 
     fn render_about(&mut self, ui: &mut Ui, theme: &MacTheme) {
+        let avail_w = ui.available_width().max(220.0);
+        let card_w = (avail_w - 32.0).clamp(210.0, 290.0);
+        let inner_card_w = (card_w - 24.0).max(160.0);
+        ui.set_max_width(avail_w);
+
         theme.card_frame().show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let wrap_w = (avail_w - 40.0).max(180.0);
+            ui.set_width(wrap_w);
+            ui.set_max_width(wrap_w);
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new("ABOUT EIGENGRAPH — FEATURE CATALOG & MATHEMATICAL LOGIC")
+                    RichText::new("ABOUT EIGENGRAPH")
                         .strong()
-                        .size(12.5)
+                        .size(12.0)
                         .color(theme.accent_blue),
                 );
                 ui.label(
                     RichText::new(format!("v{}  •  {} Core Engines", env!("CARGO_PKG_VERSION"), ENGINEERING_MATH_CATALOG.len()))
                         .strong()
-                        .size(11.5)
+                        .size(11.0)
                         .color(theme.accent_green),
                 );
             });
             ui.separator();
-            ui.add_space(6.0);
+            ui.add_space(4.0);
 
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Runtime:").strong().size(11.5).color(theme.text_primary));
                 let runtime = if cfg!(target_arch = "wasm32") {
-                    "Browser (Pure WebGPU / WGSL) • WebAssembly (wasm32)"
+                    "Browser (Pure WebGPU / WGSL) • wasm32"
                 } else {
                     "EigenGraph Native & Web Engine (wgpu / WGSL)"
                 };
-                ui.label(RichText::new(runtime).size(11.5).color(theme.text_secondary));
-                ui.label(RichText::new("•  Standards:").strong().size(11.5).color(theme.text_primary));
+                ui.label(RichText::new(runtime).size(10.8).color(theme.text_secondary));
                 ui.label(
-                    RichText::new("AISC 360/358 • ACI 318-19 • ASCE 7-22 / 41-17 • SNI 1726/1729/2847/6389/8460 • ASHRAE / IPC / NFPA 13 • HCM 6th Ed. • BCF 2.1 • ISO 834 / 10137")
-                        .size(11.0)
-                        .color(theme.text_secondary),
-                );
-            });
-
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Integrity & License:").strong().size(11.5).color(theme.text_primary));
-                ui.label(
-                    RichText::new("NIST FIPS 180-4 SHA-256 Validated • Dual MIT / Apache 2.0  •  ")
-                        .size(11.0)
-                        .color(theme.text_secondary),
+                    RichText::new("•  NIST FIPS 180-4 SHA-256  •  ")
+                        .size(10.5)
+                        .color(theme.text_muted),
                 );
                 ui.hyperlink_to(
                     "github.com/haridsirawan/EigenGraph",
@@ -1235,16 +1119,7 @@ impl SettingsView {
                 );
             });
 
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new("DOMAIN FILTER & FORMULA SEARCH")
-                    .strong()
-                    .size(11.5)
-                    .color(theme.accent_blue),
-            );
-            ui.separator();
             ui.add_space(6.0);
-
             ui.horizontal_wrapped(|ui| {
                 for (idx, cat_lbl) in ABOUT_MATH_CATEGORIES.iter().enumerate() {
                     let active = self.about_category_filter == idx;
@@ -1252,7 +1127,7 @@ impl SettingsView {
                         ui,
                         crate::icons::AppIcon::Layers,
                         *cat_lbl,
-                        10.5,
+                        10.2,
                         if active { Color32::WHITE } else { theme.text_primary },
                         if active { theme.accent_blue } else { theme.bg_sidebar },
                         Stroke::NONE,
@@ -1268,104 +1143,38 @@ impl SettingsView {
 
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Search:").strong().size(11.5).color(theme.text_primary));
-                let search_w = (ui.available_width() - 120.0).clamp(180.0, 420.0);
+                ui.label(RichText::new("Search:").strong().size(11.0).color(theme.text_primary));
+                let search_w = (wrap_w - 110.0).clamp(130.0, 360.0);
                 ui.add(
                     egui::TextEdit::singleline(&mut self.about_search_query)
                         .desired_width(search_w)
-                        .hint_text("Filter features, formulas, codes (e.g., Woodbury, OTTV, HHT, ACI)..."),
+                        .hint_text("Filter features, codes (Woodbury, OTTV, ACI)..."),
                 );
                 if !self.about_search_query.is_empty() && ui.button("Clear").clicked() {
                     self.about_search_query.clear();
                 }
             });
 
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             let q = self.about_search_query.trim().to_ascii_lowercase();
-            let mut matched_count = 0usize;
-            for entry in ENGINEERING_MATH_CATALOG {
-                if self.about_category_filter != 0 && entry.category_idx != self.about_category_filter {
-                    continue;
-                }
-                if !q.is_empty()
-                    && !entry.title.to_ascii_lowercase().contains(&q)
-                    && !entry.modules_and_codes.to_ascii_lowercase().contains(&q)
-                    && !entry.capabilities.to_ascii_lowercase().contains(&q)
-                    && !entry.math_logic.to_ascii_lowercase().contains(&q)
-                    && !entry.category_badge.to_ascii_lowercase().contains(&q)
-                {
-                    continue;
-                }
-                matched_count += 1;
-                Frame::new()
-                    .fill(theme.bg_sidebar.gamma_multiply(0.55))
-                    .stroke(Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.32)))
-                    .corner_radius(CornerRadius::same(8))
-                    .inner_margin(Margin::symmetric(12, 9))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal_wrapped(|ui| {
-                            Frame::new()
-                                .fill(theme.accent_blue.gamma_multiply(0.18))
-                                .corner_radius(CornerRadius::same(5))
-                                .inner_margin(Margin::symmetric(6, 2))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(entry.category_badge)
-                                            .size(9.8)
-                                            .strong()
-                                            .color(theme.accent_blue),
-                                    );
-                                });
-                            ui.label(
-                                RichText::new(entry.title)
-                                    .size(12.0)
-                                    .strong()
-                                    .color(theme.text_primary),
-                            );
-                        });
-                        ui.label(
-                            RichText::new(entry.modules_and_codes)
-                                .size(10.2)
-                                .monospace()
-                                .color(theme.accent_green),
-                        );
-                        ui.add_space(3.0);
-                        ui.label(
-                            RichText::new(entry.capabilities)
-                                .size(11.0)
-                                .color(theme.text_secondary),
-                        );
-                        ui.add_space(5.0);
-                        Frame::new()
-                            .fill(theme.bg_canvas.gamma_multiply(0.85))
-                            .stroke(Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.28)))
-                            .corner_radius(CornerRadius::same(6))
-                            .inner_margin(Margin::symmetric(10, 6))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.label(
-                                    RichText::new("Governing Mathematical Logic:")
-                                        .size(9.8)
-                                        .strong()
-                                        .color(theme.accent_blue),
-                                );
-                                ui.label(
-                                    RichText::new(entry.math_logic)
-                                        .size(10.4)
-                                        .monospace()
-                                        .color(theme.text_primary),
-                                );
-                            });
-                    });
-                ui.add_space(6.0);
-            }
+            let filtered_entries: Vec<&AboutFeatureMathSpec> = ENGINEERING_MATH_CATALOG
+                .iter()
+                .filter(|entry| {
+                    (self.about_category_filter == 0 || entry.category_idx == self.about_category_filter)
+                        && (q.is_empty()
+                            || entry.title.to_ascii_lowercase().contains(&q)
+                            || entry.modules_and_codes.to_ascii_lowercase().contains(&q)
+                            || entry.capabilities.to_ascii_lowercase().contains(&q)
+                            || entry.math_logic.to_ascii_lowercase().contains(&q)
+                            || entry.category_badge.to_ascii_lowercase().contains(&q))
+                })
+                .collect();
 
-            if matched_count == 0 {
+            if filtered_entries.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new("No matching feature or mathematical formulation found.")
-                            .size(11.2)
+                            .size(11.0)
                             .color(theme.text_muted),
                     );
                     if ui.button("Reset Filter").clicked() {
@@ -1373,6 +1182,90 @@ impl SettingsView {
                         self.about_search_query.clear();
                     }
                 });
+            } else {
+                let mut scroll_style = egui::style::ScrollStyle::solid();
+                scroll_style.bar_width = 5.0;
+                scroll_style.bar_inner_margin = 4.0;
+                scroll_style.bar_outer_margin = 1.5;
+                ui.style_mut().spacing.scroll = scroll_style;
+
+                ScrollArea::horizontal()
+                    .id_salt("about_catalog_slide_tray")
+                    .max_width(wrap_w)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| {
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            for entry in &filtered_entries {
+                                ui.allocate_ui_with_layout(
+                                    Vec2::new(card_w, 0.0),
+                                    Layout::top_down(Align::Min),
+                                    |ui| {
+                                        ui.set_max_width(card_w);
+                                        Frame::new()
+                                            .fill(theme.bg_sidebar.gamma_multiply(0.75))
+                                            .stroke(Stroke::new(1.0, theme.border_subtle))
+                                            .corner_radius(CornerRadius::same(8))
+                                            .inner_margin(Margin::symmetric(10, 8))
+                                            .show(ui, |ui| {
+                                                ui.set_width(inner_card_w);
+                                                ui.set_max_width(inner_card_w);
+                                                ui.horizontal_wrapped(|ui| {
+                                                    Frame::new()
+                                                        .fill(theme.accent_blue.gamma_multiply(0.18))
+                                                        .corner_radius(CornerRadius::same(5))
+                                                        .inner_margin(Margin::symmetric(6, 2))
+                                                        .show(ui, |ui| {
+                                                            ui.label(
+                                                                RichText::new(entry.category_badge)
+                                                                    .size(9.5)
+                                                                    .strong()
+                                                                    .color(theme.accent_blue),
+                                                            );
+                                                        });
+                                                    ui.label(
+                                                        RichText::new(entry.title)
+                                                            .size(11.2)
+                                                            .strong()
+                                                            .color(theme.text_primary),
+                                                    );
+                                                });
+                                                ui.label(
+                                                    RichText::new(entry.modules_and_codes)
+                                                        .size(9.8)
+                                                        .monospace()
+                                                        .color(theme.accent_orange),
+                                                );
+                                                ui.add_space(3.0);
+                                                ui.label(
+                                                    RichText::new(entry.capabilities)
+                                                        .size(10.5)
+                                                        .color(theme.text_secondary),
+                                                );
+                                                ui.add_space(4.0);
+                                                Frame::new()
+                                                    .fill(theme.bg_canvas.gamma_multiply(0.90))
+                                                    .stroke(Stroke::new(1.0, theme.border_subtle))
+                                                    .corner_radius(CornerRadius::same(6))
+                                                    .inner_margin(Margin::symmetric(8, 5))
+                                                    .show(ui, |ui| {
+                                                        let math_w = (inner_card_w - 18.0).max(140.0);
+                                                        ui.set_width(math_w);
+                                                        ui.set_max_width(math_w);
+                                                        ui.label(
+                                                            RichText::new(entry.math_logic)
+                                                                .size(9.8)
+                                                                .monospace()
+                                                                .color(theme.text_primary),
+                                                        );
+                                                    });
+                                            });
+                                    },
+                                );
+                            }
+                        });
+                    });
             }
         });
     }

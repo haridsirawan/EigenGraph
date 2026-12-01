@@ -13,7 +13,7 @@ pub enum ThemeMode {
 impl ThemeMode {
     pub fn label(self) -> &'static str {
         match self {
-            Self::ProDark => "Pro Obsidian Dark",
+            Self::ProDark => "Cloudflare Dark",
             Self::EngineeringLight => "Engineering Daylight",
         }
     }
@@ -57,45 +57,45 @@ impl MacTheme {
         match mode {
             ThemeMode::ProDark => Self {
                 mode,
-                // Coastal Marine Teal & Abyssal Navy palette (#0B1427 -> #2B4963 -> #5B92A5 -> #D0EBE1)
-                bg_canvas: Color32::from_rgb(11, 20, 39),
-                bg_sidebar: Color32::from_rgb(16, 29, 51),
-                bg_card: Color32::from_rgb(24, 43, 68),
-                bg_card_hover: Color32::from_rgb(43, 73, 99),
-                bg_hero: Color32::from_rgb(32, 58, 82),
-                // Coastal marine cyan-teal accents & high-legibility engineering semantics
-                accent_blue: Color32::from_rgb(91, 146, 165),
-                accent_green: Color32::from_rgb(96, 198, 168),
-                accent_orange: Color32::from_rgb(238, 168, 72),
-                accent_red: Color32::from_rgb(232, 92, 92),
-                // Seafoam-mint typographic hierarchy
-                text_primary: Color32::from_rgb(208, 235, 225),
-                text_secondary: Color32::from_rgb(160, 200, 198),
-                text_muted: Color32::from_rgb(91, 146, 165),
-                // Deep steel-teal architectural hairline borders
-                border_subtle: Color32::from_rgb(43, 73, 99),
-                border_card: Color32::from_rgb(66, 108, 132),
+                // Cloudflare Dark Mode palette (#121214 -> #404041 -> #F48120 -> #FAAD3F)
+                bg_canvas: Color32::from_rgb(18, 18, 20),
+                bg_sidebar: Color32::from_rgb(26, 26, 29),
+                bg_card: Color32::from_rgb(34, 34, 37),
+                bg_card_hover: Color32::from_rgb(46, 46, 50),
+                bg_hero: Color32::from_rgb(42, 36, 32),
+                // Cloudflare Orange (#F48120) primary & Amber (#FAAD3F) highlights
+                accent_blue: Color32::from_rgb(244, 129, 32),
+                accent_green: Color32::from_rgb(34, 197, 94),
+                accent_orange: Color32::from_rgb(250, 173, 63),
+                accent_red: Color32::from_rgb(239, 68, 68),
+                // High-contrast Cloudflare neutral typography
+                text_primary: Color32::from_rgb(244, 244, 245),
+                text_secondary: Color32::from_rgb(212, 212, 216),
+                text_muted: Color32::from_rgb(161, 161, 170),
+                // Cloudflare Charcoal Gray (#404041) structural borders
+                border_subtle: Color32::from_rgb(64, 64, 65),
+                border_card: Color32::from_rgb(82, 82, 85),
             },
             ThemeMode::EngineeringLight => Self {
                 mode,
-                // Seafoam daylight drafting paper & Coastal Marine Teal palette (#D0EBE1 -> #5B92A5 -> #2B4963 -> #0B1427)
-                bg_canvas: Color32::from_rgb(208, 235, 225),
-                bg_sidebar: Color32::from_rgb(192, 223, 213),
-                bg_card: Color32::from_rgb(232, 246, 240),
-                bg_card_hover: Color32::from_rgb(172, 210, 203),
-                bg_hero: Color32::from_rgb(182, 218, 214),
-                // Deep steel-blue & teal engineering accents on daylight seafoam surfaces
-                accent_blue: Color32::from_rgb(43, 73, 99),
-                accent_green: Color32::from_rgb(28, 132, 108),
-                accent_orange: Color32::from_rgb(196, 114, 18),
-                accent_red: Color32::from_rgb(198, 52, 52),
-                // Abyssal navy ink typography
-                text_primary: Color32::from_rgb(11, 20, 39),
-                text_secondary: Color32::from_rgb(43, 73, 99),
-                text_muted: Color32::from_rgb(72, 116, 135),
-                // Clean steel-teal drafting hairlines
-                border_subtle: Color32::from_rgb(91, 146, 165),
-                border_card: Color32::from_rgb(43, 73, 99),
+                // Cloudflare Daylight drafting paper with #F48120 orange & #404041 charcoal ink
+                bg_canvas: Color32::from_rgb(246, 246, 247),
+                bg_sidebar: Color32::from_rgb(238, 238, 240),
+                bg_card: Color32::from_rgb(255, 255, 255),
+                bg_card_hover: Color32::from_rgb(232, 232, 235),
+                bg_hero: Color32::from_rgb(254, 243, 232),
+                // Cloudflare Orange (#F48120) & warm amber accents on daylight canvas
+                accent_blue: Color32::from_rgb(244, 129, 32),
+                accent_green: Color32::from_rgb(22, 163, 74),
+                accent_orange: Color32::from_rgb(217, 119, 6),
+                accent_red: Color32::from_rgb(220, 38, 38),
+                // Deep charcoal ink typography
+                text_primary: Color32::from_rgb(24, 24, 27),
+                text_secondary: Color32::from_rgb(64, 64, 65),
+                text_muted: Color32::from_rgb(113, 113, 122),
+                // Crisp daylight neutral borders
+                border_subtle: Color32::from_rgb(212, 212, 216),
+                border_card: Color32::from_rgb(161, 161, 170),
             },
         }
     }
@@ -171,29 +171,29 @@ impl MacTheme {
         self.glass_capsule_frame(16, Margin::same(14))
     }
 
-    /// Frosted Liquid Glass outer capsule with higher-opacity translucent backdrop,
-    /// Coastal Marine Teal specular rim, and soft ambient drop shadow.
+    /// Frosted Liquid Glass outer capsule with Cloudflare Dark obsidian backdrop,
+    /// warm Cloudflare orange specular rim (#F48120), and soft ambient drop shadow.
     pub fn glass_capsule_frame(&self, corner_r: u8, pad: Margin) -> Frame {
         let (fill, rim_col, shadow) = if self.is_dark() {
             (
-                Color32::from_rgba_unmultiplied(11, 20, 39, 222),
-                Color32::from_rgba_unmultiplied(91, 146, 165, 160),
+                Color32::from_rgba_unmultiplied(20, 20, 22, 232),
+                Color32::from_rgba_unmultiplied(244, 129, 32, 130),
                 egui::epaint::Shadow {
                     offset: [0, 8],
                     blur: 22,
                     spread: 1,
-                    color: Color32::from_black_alpha(125),
+                    color: Color32::from_black_alpha(135),
                 },
             )
         } else {
             (
-                Color32::from_rgba_unmultiplied(208, 235, 225, 228),
-                Color32::from_rgba_unmultiplied(43, 73, 99, 145),
+                Color32::from_rgba_unmultiplied(248, 248, 250, 236),
+                Color32::from_rgba_unmultiplied(64, 64, 65, 110),
                 egui::epaint::Shadow {
                     offset: [0, 6],
                     blur: 18,
                     spread: 0,
-                    color: Color32::from_rgba_unmultiplied(11, 20, 39, 44),
+                    color: Color32::from_rgba_unmultiplied(18, 18, 20, 40),
                 },
             )
         };
@@ -209,13 +209,13 @@ impl MacTheme {
     pub fn glass_subpill_frame(&self, corner_r: u8, pad: Margin) -> Frame {
         let (fill, rim) = if self.is_dark() {
             (
-                Color32::from_rgba_unmultiplied(43, 73, 99, 132),
-                Color32::from_rgba_unmultiplied(91, 146, 165, 105),
+                Color32::from_rgba_unmultiplied(36, 36, 39, 176),
+                Color32::from_rgba_unmultiplied(64, 64, 65, 190),
             )
         } else {
             (
-                Color32::from_rgba_unmultiplied(91, 146, 165, 56),
-                Color32::from_rgba_unmultiplied(43, 73, 99, 84),
+                Color32::from_rgba_unmultiplied(236, 236, 240, 165),
+                Color32::from_rgba_unmultiplied(161, 161, 170, 115),
             )
         };
         Frame::new()
@@ -230,28 +230,28 @@ impl MacTheme {
         if active {
             if self.is_dark() {
                 (
-                    Color32::from_rgb(208, 235, 225),
-                    active_accent.gamma_multiply(0.90),
-                    Stroke::new(1.1, Color32::from_rgba_unmultiplied(208, 235, 225, 210)),
+                    Color32::WHITE,
+                    active_accent.gamma_multiply(0.92),
+                    Stroke::new(1.1, Color32::from_rgba_unmultiplied(250, 173, 63, 215)),
                 )
             } else {
                 (
                     Color32::WHITE,
-                    active_accent.gamma_multiply(0.90),
+                    active_accent.gamma_multiply(0.92),
                     Stroke::new(1.1, Color32::from_rgba_unmultiplied(255, 255, 255, 200)),
                 )
             }
         } else if self.is_dark() {
             (
                 self.text_primary,
-                Color32::from_rgba_unmultiplied(43, 73, 99, 140),
-                Stroke::new(0.85, Color32::from_rgba_unmultiplied(91, 146, 165, 95)),
+                Color32::from_rgba_unmultiplied(40, 40, 43, 185),
+                Stroke::new(0.85, Color32::from_rgba_unmultiplied(64, 64, 65, 165)),
             )
         } else {
             (
                 self.text_primary,
-                Color32::from_rgba_unmultiplied(232, 246, 240, 195),
-                Stroke::new(0.85, Color32::from_rgba_unmultiplied(43, 73, 99, 70)),
+                Color32::from_rgba_unmultiplied(255, 255, 255, 205),
+                Stroke::new(0.85, Color32::from_rgba_unmultiplied(64, 64, 65, 72)),
             )
         }
     }
@@ -267,7 +267,7 @@ impl MacTheme {
             return;
         }
         let sheen_col = if self.is_dark() {
-            Color32::from_rgba_unmultiplied(208, 235, 225, 115)
+            Color32::from_rgba_unmultiplied(250, 173, 63, 95)
         } else {
             Color32::from_rgba_unmultiplied(255, 255, 255, 210)
         };
@@ -281,7 +281,7 @@ impl MacTheme {
         );
     }
 
-    /// Apply modern Pro Dark or Engineering Daylight visuals to the global egui Context
+    /// Apply modern Cloudflare Dark or Engineering Daylight visuals to the global egui Context
     pub fn apply_to_ctx(&self, ctx: &egui::Context) {
         let is_dark = self.is_dark();
         let mut visuals = if is_dark {
@@ -292,14 +292,14 @@ impl MacTheme {
         visuals.panel_fill = self.bg_canvas;
         visuals.window_fill = self.bg_card;
         visuals.extreme_bg_color = if is_dark {
-            Color32::from_rgb(8, 15, 30)
+            Color32::from_rgb(12, 12, 14)
         } else {
-            Color32::from_rgb(192, 223, 213)
+            Color32::from_rgb(236, 236, 240)
         };
         visuals.faint_bg_color = if is_dark {
-            Color32::from_rgb(18, 33, 55)
+            Color32::from_rgb(24, 24, 27)
         } else {
-            Color32::from_rgb(220, 241, 233)
+            Color32::from_rgb(248, 248, 250)
         };
 
         visuals.selection.bg_fill = self.accent_blue.gamma_multiply(0.32);
@@ -312,14 +312,14 @@ impl MacTheme {
         visuals.widgets.noninteractive.corner_radius = CornerRadius::same(8);
 
         visuals.widgets.inactive.bg_fill = if is_dark {
-            Color32::from_rgb(31, 54, 77)
+            Color32::from_rgb(38, 38, 41)
         } else {
-            Color32::from_rgb(184, 219, 210)
+            Color32::from_rgb(232, 232, 236)
         };
         visuals.widgets.inactive.weak_bg_fill = if is_dark {
-            Color32::from_rgb(24, 43, 68)
+            Color32::from_rgb(30, 30, 33)
         } else {
-            Color32::from_rgb(198, 228, 219)
+            Color32::from_rgb(240, 240, 243)
         };
         visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, self.border_card);
         visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, self.text_primary);

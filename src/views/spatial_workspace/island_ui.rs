@@ -115,9 +115,9 @@ impl SpatialWorkspaceState {
         add_contents: impl FnOnce(&mut Ui),
     ) {
         let tray_bg = if matches!(theme.mode, crate::theme::ThemeMode::ProDark) {
-            Color32::from_rgba_unmultiplied(15, 23, 38, 175)
+            Color32::from_rgba_unmultiplied(22, 22, 25, 205)
         } else {
-            Color32::from_rgba_unmultiplied(241, 245, 252, 200)
+            Color32::from_rgba_unmultiplied(248, 248, 250, 218)
         };
         Frame::new()
             .fill(tray_bg)
@@ -3503,9 +3503,8 @@ impl SpatialWorkspaceState {
 
                                     let webllm_snap = crate::core::web_bridge::webllm_state_snapshot();
                                     let eigenthink_loading = self.webllm_pending_prompt.is_some()
-                                        || (self.is_webllm_armed()
-                                            && (webllm_snap.status == "loading"
-                                                || (webllm_snap.busy && !webllm_snap.ready)));
+                                        && (webllm_snap.status == "loading"
+                                            || (webllm_snap.busy && !webllm_snap.ready));
                                     if eigenthink_loading {
                                         Frame::new()
                                             .fill(theme.accent_orange.gamma_multiply(0.10))
@@ -3522,7 +3521,7 @@ impl SpatialWorkspaceState {
                                                         AppIcon::Bolt,
                                                         12.0,
                                                         theme.accent_orange,
-                                                        "Loading EigenThink (Qwen 3.5 9B)...",
+                                                        "Preparing EigenThink AI...",
                                                         10.8,
                                                         theme.accent_orange,
                                                         true,
@@ -3530,8 +3529,9 @@ impl SpatialWorkspaceState {
                                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                                         if ui.small_button("Stop").clicked() {
                                                             self.webllm_pending_prompt = None;
+                                                            self.webllm_pending_user_text = None;
                                                             crate::core::web_bridge::webllm_unload_model();
-                                                            self.push_trace("Cancelled EigenThink WebGPU load", false);
+                                                            self.push_trace("Cancelled EigenThink AI request", false);
                                                         }
                                                     });
                                                 });
@@ -3539,8 +3539,7 @@ impl SpatialWorkspaceState {
                                                 ui.add(
                                                     egui::ProgressBar::new(webllm_snap.progress.clamp(0.0, 1.0))
                                                         .desired_width((card_w - 20.0).max(110.0))
-                                                        .show_percentage()
-                                                        .text(webllm_snap.progress_text.clone()),
+                                                        .show_percentage(),
                                                 );
                                             });
                                         ui.add_space(4.0);
@@ -3577,6 +3576,7 @@ impl SpatialWorkspaceState {
                                                             self.gemini_inflight_req_id = None;
                                                             self.webllm_inflight_req_id = None;
                                                             self.webllm_pending_prompt = None;
+                                                            self.webllm_pending_user_text = None;
                                                             self.push_trace("Cancelled AI request", false);
                                                         }
                                                     });

@@ -11,7 +11,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://eigengraph.net/" />
   <link rel="canonical" href="https://eigengraph.net/" />
-  <meta property="og:image" content="https://eigengraph.net/assets/favicon-circle.png?v=3" />
+  <meta property="og:image" content="https://eigengraph.net/assets/favicon-circle.png?v=4" />
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -21,19 +21,21 @@
       "url": "https://eigengraph.net/"
     }
   </script>
-  <meta name="theme-color" content="#0f1117" />
+  <meta name="theme-color" content="#121214" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.webmanifest" />
 
-  <link rel="icon" href="/favicon.ico?v=3" sizes="48x48" />
-  <link rel="icon" type="image/png" sizes="384x384" href="/assets/favicon-circle.png?v=3" />
-  <link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png?v=3" />
-  <link rel="apple-touch-icon" sizes="1024x1024" href="/assets/icon.png?v=3" />
+  <link rel="icon" href="/favicon.ico?v=4" sizes="48x48" />
+  <link rel="icon" type="image/png" sizes="384x384" href="/assets/favicon-circle.png?v=4" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png?v=4" />
+  <link rel="apple-touch-icon" sizes="1024x1024" href="/assets/icon.png?v=4" />
   <link data-trunk rel="copy-file" href="favicon.ico" />
   <link data-trunk rel="copy-file" href="manifest.webmanifest" />
   <link data-trunk rel="copy-file" href="sw.js" />
   <link data-trunk rel="copy-file" href="assets/icon.png" data-target-path="assets" />
+  <link data-trunk rel="copy-file" href="assets/logo.png" data-target-path="assets" />
+  <link data-trunk rel="copy-file" href="assets/eigengraph-mark.png" data-target-path="assets" />
   <link data-trunk rel="copy-file" href="assets/favicon-circle.png" data-target-path="assets" />
   <link data-trunk rel="copy-file" href="assets/favicon-48.png" data-target-path="assets" />
   <link data-trunk rel="rust" data-bin="eigengraph" data-wasm-opt="0" />
@@ -1534,26 +1536,25 @@ self.onmessage = function (ev) {
 
       window.EigenGraphWebLlmBridge = (function () {
         const PREFS_KEY = "eigengraph_webllm_prefs_v1";
-        const supported = typeof navigator !== "undefined" && Boolean(navigator.gpu) && typeof Worker !== "undefined";
+        const baseSupported = typeof navigator !== "undefined" && Boolean(navigator.gpu) && typeof Worker !== "undefined";
         const EIGENTHINK_MODEL_ID = "Qwen3.5-9B-q4f16_1-MLC";
         const EIGENTHINK_F32_MODEL_ID = "Qwen3.5-9B-q4f32_1-MLC";
         const EIGENTHINK_HF_MODEL_URL = "";
         const EIGENTHINK_HF_WASM_LIB_URL = "";
         let shaderF16Probed = false;
+        let autoLoadScheduled = false;
         let state = {
-          supported,
+          supported: baseSupported,
           webgpu_available: typeof navigator !== "undefined" && Boolean(navigator.gpu),
           shader_f16_supported: false,
           max_buffer_mb: 0,
           cached_in_indexeddb: false,
-          status: supported ? "idle" : "unsupported",
+          status: baseSupported ? "idle" : "unsupported",
           model_id: EIGENTHINK_MODEL_ID,
           custom_model_url: EIGENTHINK_HF_MODEL_URL,
           custom_model_lib_url: EIGENTHINK_HF_WASM_LIB_URL,
           progress: 0.0,
-          progress_text: supported
-            ? "Ready to download & run EigenThink (Qwen 3.5 9B) locally in WebGPU"
-            : "WebGPU unavailable in this browser",
+          progress_text: "",
           streaming_text: "",
           busy: false,
           ready: false,
@@ -1571,7 +1572,8 @@ self.onmessage = function (ev) {
         }
 
         async function probeWebGpuAndCache() {
-          if (typeof navigator !== "undefined" && navigator.gpu) {
+          let adapterCompatible = false;
+          if (state.supported && typeof navigator !== "undefined" && navigator.gpu) {
             try {
               const adapter = await navigator.gpu.requestAdapter();
               if (adapter) {
@@ -1580,10 +1582,28 @@ self.onmessage = function (ev) {
                   ? adapter.limits.maxBufferSize
                   : 0;
                 state.max_buffer_mb = maxBuf > 0 ? Math.round(maxBuf / (1024 * 1024)) : 0;
+                const maxStorageBuf = adapter.limits && typeof adapter.limits.maxStorageBuffersPerShaderStage === "number"
+                  ? adapter.limits.maxStorageBuffersPerShaderStage
+                  : 0;
+                if (maxStorageBuf > 0 && maxStorageBuf < 10) {
+                  console.debug(
+                    `[EigenThink] WebGPU maxStorageBuffersPerShaderStage=${maxStorageBuf} (<10); using built-in deterministic engine.`
+                  );
+                } else {
+                  adapterCompatible = true;
+                }
               }
             } catch (_) {}
           }
           shaderF16Probed = true;
+          if (!adapterCompatible) {
+            state.supported = false;
+            state.status = "unsupported";
+            state.last_error = "";
+            state.progress_text = "";
+            bumpVersion();
+            return;
+          }
           if (typeof indexedDB !== "undefined") {
             try {
               const dbs = typeof indexedDB.databases === "function" ? await indexedDB.databases() : [];
@@ -1597,6 +1617,14 @@ self.onmessage = function (ev) {
             } catch (_) {}
           }
           bumpVersion();
+          if (state.supported && state.status === "idle" && !autoLoadScheduled) {
+            autoLoadScheduled = true;
+            setTimeout(() => {
+              if (state.supported && state.status === "idle" && !state.busy && !state.ready) {
+                startModelLoad(EIGENTHINK_MODEL_ID, "", "");
+              }
+            }, 2000);
+          }
         }
         void probeWebGpuAndCache();
 
@@ -1807,12 +1835,15 @@ self.onmessage = async (ev) => {
               state.last_error = "";
               bumpVersion();
             } else if (d.type === "error") {
-              state.status = "error";
+              const errMsg = String(d.error || "EigenThink initialization unavailable.");
+              console.debug("[EigenThink] Switching to built-in deterministic engine:", errMsg);
+              state.supported = false;
+              state.status = "unsupported";
               state.busy = false;
               state.ready = false;
               state.streaming_text = "";
-              state.last_error = String(d.error || "EigenThink initialization failed.");
-              state.progress_text = state.last_error;
+              state.last_error = "";
+              state.progress_text = "";
               bumpVersion();
             } else if (d.type === "chat_delta") {
               if (Number(d.reqId || 0) === state.active_req_id) {
@@ -1844,34 +1875,37 @@ self.onmessage = async (ev) => {
               });
               bumpVersion();
             } else if (d.type === "cache_cleared") {
-              state.status = supported ? "idle" : "unsupported";
+              state.status = state.supported ? "idle" : "unsupported";
               state.busy = false;
               state.ready = false;
               state.cached_in_indexeddb = false;
               state.loaded_model_id = "";
               state.streaming_text = "";
               state.progress = 0.0;
-              state.progress_text = "Cleared EigenThink IndexedDB cache";
+              state.progress_text = "";
               state.last_error = "";
               bumpVersion();
             } else if (d.type === "unloaded") {
-              state.status = supported ? "idle" : "unsupported";
+              state.status = state.supported ? "idle" : "unsupported";
               state.busy = false;
               state.ready = false;
               state.loaded_model_id = "";
               state.streaming_text = "";
               state.progress = 0.0;
-              state.progress_text = "Unloaded EigenThink from WebGPU VRAM";
+              state.progress_text = "";
               bumpVersion();
             }
           };
           worker.onerror = (err) => {
-            state.status = "error";
+            const errMsg = (err && err.message) ? err.message : "EigenThink WebGPU Web Worker unavailable.";
+            console.debug("[EigenThink] Worker fallback to built-in engine:", errMsg);
+            state.supported = false;
+            state.status = "unsupported";
             state.busy = false;
             state.ready = false;
             state.streaming_text = "";
-            state.last_error = (err && err.message) ? err.message : "EigenThink WebGPU Web Worker error.";
-            state.progress_text = state.last_error;
+            state.last_error = "";
+            state.progress_text = "";
             bumpVersion();
           };
         }
@@ -1884,8 +1918,54 @@ self.onmessage = async (ev) => {
           attachWorkerListeners();
         }
 
+        function startModelLoad(modelId, customModelUrl, customModelLibUrl) {
+          let resolvedId = String(modelId || EIGENTHINK_MODEL_ID).trim() || EIGENTHINK_MODEL_ID;
+          if (shaderF16Probed && !state.shader_f16_supported && resolvedId === EIGENTHINK_MODEL_ID) {
+            resolvedId = EIGENTHINK_F32_MODEL_ID;
+          }
+          state.model_id = resolvedId;
+          state.custom_model_url = String(customModelUrl || EIGENTHINK_HF_MODEL_URL);
+          state.custom_model_lib_url = String(customModelLibUrl || EIGENTHINK_HF_WASM_LIB_URL);
+          if (!state.supported) {
+            state.status = "unsupported";
+            state.busy = false;
+            state.ready = false;
+            state.last_error = "";
+            state.progress_text = "";
+            bumpVersion();
+            return;
+          }
+          cleanupWorker();
+          state.status = "loading";
+          state.busy = true;
+          state.ready = false;
+          state.streaming_text = "";
+          state.progress = 0.01;
+          state.progress_text = "Preparing EigenThink AI...";
+          state.last_error = "";
+          bumpVersion();
+          try {
+            ensureWorkerSpawned();
+            worker.postMessage({
+              type: "load",
+              modelId: state.model_id,
+              customModelUrl: state.custom_model_url,
+              customModelLibUrl: state.custom_model_lib_url
+            });
+          } catch (err) {
+            console.debug("[EigenThink] Falling back to built-in engine:", err);
+            state.supported = false;
+            state.status = "unsupported";
+            state.busy = false;
+            state.ready = false;
+            state.last_error = "";
+            state.progress_text = "";
+            bumpVersion();
+          }
+        }
+
         return {
-          isSupported: () => supported,
+          isSupported: () => Boolean(state.supported),
           getStateJson: () => JSON.stringify(state),
           saveConfig: (jsonStr) => {
             try {
@@ -1899,60 +1979,19 @@ self.onmessage = async (ev) => {
               return "";
             }
           },
-          loadModel: (modelId, customModelUrl, customModelLibUrl) => {
-            let resolvedId = String(modelId || EIGENTHINK_MODEL_ID).trim() || EIGENTHINK_MODEL_ID;
-            if (shaderF16Probed && !state.shader_f16_supported && resolvedId === EIGENTHINK_MODEL_ID) {
-              resolvedId = EIGENTHINK_F32_MODEL_ID;
-            }
-            state.model_id = resolvedId;
-            state.custom_model_url = String(customModelUrl || EIGENTHINK_HF_MODEL_URL);
-            state.custom_model_lib_url = String(customModelLibUrl || EIGENTHINK_HF_WASM_LIB_URL);
-            if (!supported) {
-              state.status = "error";
-              state.busy = false;
-              state.ready = false;
-              state.last_error = "WebGPU or Web Worker is not supported in this browser.";
-              bumpVersion();
-              return;
-            }
-            cleanupWorker();
-            state.status = "loading";
-            state.busy = true;
-            state.ready = false;
-            state.streaming_text = "";
-            state.progress = 0.01;
-            state.progress_text = `Starting WebGPU worker for ${state.model_id}...`;
-            state.last_error = "";
-            bumpVersion();
-            try {
-              ensureWorkerSpawned();
-              worker.postMessage({
-                type: "load",
-                modelId: state.model_id,
-                customModelUrl: state.custom_model_url,
-                customModelLibUrl: state.custom_model_lib_url
-              });
-            } catch (err) {
-              state.status = "error";
-              state.busy = false;
-              state.ready = false;
-              state.last_error = (err && err.message) ? err.message : String(err);
-              state.progress_text = state.last_error;
-              bumpVersion();
-            }
-          },
+          loadModel: startModelLoad,
           unloadModel: () => {
             if (worker) {
               try { worker.postMessage({ type: "unload" }); } catch (_) {}
             }
             cleanupWorker();
-            state.status = supported ? "idle" : "unsupported";
+            state.status = state.supported ? "idle" : "unsupported";
             state.busy = false;
             state.ready = false;
             state.loaded_model_id = "";
             state.streaming_text = "";
             state.progress = 0.0;
-            state.progress_text = "Unloaded EigenThink from WebGPU VRAM";
+            state.progress_text = "";
             state.last_error = "";
             state.active_req_id = 0;
             bumpVersion();
@@ -1967,22 +2006,21 @@ self.onmessage = async (ev) => {
             bumpVersion();
           },
           clearCache: () => {
-            if (!supported) return;
+            if (!state.supported) return;
             try {
               ensureWorkerSpawned();
               state.status = "idle";
               state.ready = false;
-              state.progress_text = "Clearing EigenThink IndexedDB cache...";
+              state.progress_text = "";
               bumpVersion();
               worker.postMessage({ type: "clear_cache", modelId: state.model_id || EIGENTHINK_MODEL_ID });
-            } catch (err) {
-              state.last_error = (err && err.message) ? err.message : String(err);
+            } catch (_) {
               bumpVersion();
             }
           },
           startChat: (reqId, payloadJson) => {
             const numId = Number(reqId || 0);
-            if (!supported) {
+            if (!state.supported) {
               pendingReplies.push({
                 request_id: numId,
                 model: state.model_id,
@@ -2450,9 +2488,9 @@ self.onmessage = async (ev) => {
       align-items: center;
       justify-content: center;
       background:
-        radial-gradient(circle at 22% 20%, rgba(56, 189, 248, 0.16) 0%, transparent 45%),
-        radial-gradient(circle at 80% 78%, rgba(16, 185, 129, 0.14) 0%, transparent 48%),
-        linear-gradient(155deg, #050a14 0%, #0a1628 52%, #07111f 100%);
+        radial-gradient(circle at 20% 20%, rgba(244, 129, 32, 0.16) 0%, transparent 45%),
+        radial-gradient(circle at 82% 80%, rgba(250, 173, 63, 0.12) 0%, transparent 48%),
+        linear-gradient(155deg, #0e0e10 0%, #121214 55%, #161618 100%);
       z-index: 9999;
       padding: 20px;
       overflow: hidden;
@@ -2463,8 +2501,8 @@ self.onmessage = async (ev) => {
       position: absolute;
       inset: 0;
       background-image:
-        linear-gradient(rgba(148, 163, 184, 0.05) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+        linear-gradient(rgba(64, 64, 65, 0.18) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(64, 64, 65, 0.18) 1px, transparent 1px);
       background-size: 36px 36px;
       mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.85) 20%, transparent 78%);
       pointer-events: none;
@@ -2475,11 +2513,11 @@ self.onmessage = async (ev) => {
       width: min(404px, calc(100vw - 32px));
       padding: 30px 26px 24px;
       border-radius: 22px;
-      background: rgba(12, 22, 39, 0.78);
-      border: 1px solid rgba(148, 163, 184, 0.20);
+      background: rgba(24, 24, 27, 0.90);
+      border: 1px solid #404041;
       box-shadow:
-        0 24px 64px rgba(2, 6, 23, 0.72),
-        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        0 24px 64px rgba(0, 0, 0, 0.78),
+        inset 0 1px 0 rgba(250, 173, 63, 0.14);
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
       display: flex;
@@ -2491,19 +2529,35 @@ self.onmessage = async (ev) => {
 
     .eg-emblem-wrap {
       position: relative;
-      width: 68px;
-      height: 68px;
+      width: 86px;
+      height: 86px;
       display: flex;
       align-items: center;
       justify-content: center;
-      border-radius: 18px;
-      background: radial-gradient(circle at 30% 25%, rgba(56, 189, 248, 0.24), rgba(16, 185, 129, 0.08));
-      border: 1px solid rgba(56, 189, 248, 0.32);
-      box-shadow: 0 0 28px rgba(56, 189, 248, 0.18);
+      border-radius: 22px;
+      background: radial-gradient(circle at 30% 25%, rgba(244, 129, 32, 0.18), rgba(20, 20, 22, 0.94));
+      border: 1px solid rgba(244, 129, 32, 0.45);
+      box-shadow: 0 0 32px rgba(244, 129, 32, 0.22);
+    }
+
+    .eg-emblem-ring {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .eg-logo-mark {
+      position: relative;
+      width: 64px;
+      height: 64px;
+      object-fit: contain;
+      filter: drop-shadow(0 2px 10px rgba(244, 129, 32, 0.28));
     }
 
     .eg-orbit-ring {
-      transform-origin: 34px 34px;
+      transform-origin: 43px 43px;
       animation: eg-orbit-spin 8s linear infinite;
     }
 
@@ -2515,14 +2569,14 @@ self.onmessage = async (ev) => {
       font-size: 24px;
       font-weight: 700;
       letter-spacing: -0.025em;
-      color: #f8fafc;
+      color: #f4f4f5;
       margin: 0;
       line-height: 1.15;
     }
 
     .eg-subtitle {
       font-size: 12.5px;
-      color: #94a3b8;
+      color: #a1a1aa;
       margin: -6px 0 0;
       letter-spacing: 0.01em;
     }
@@ -2541,9 +2595,9 @@ self.onmessage = async (ev) => {
       text-transform: uppercase;
       padding: 3px 9px;
       border-radius: 999px;
-      color: #bae6fd;
-      background: rgba(56, 189, 248, 0.10);
-      border: 1px solid rgba(56, 189, 248, 0.24);
+      color: #faad3f;
+      background: rgba(244, 129, 32, 0.12);
+      border: 1px solid rgba(244, 129, 32, 0.34);
     }
 
     .eg-progress-box {
@@ -2560,7 +2614,7 @@ self.onmessage = async (ev) => {
       align-items: center;
       gap: 10px;
       font-size: 12px;
-      color: #cbd5e1;
+      color: #d4d4d8;
     }
 
     #eg_load_stage {
@@ -2573,7 +2627,7 @@ self.onmessage = async (ev) => {
     #eg_load_pct {
       font-weight: 700;
       font-variant-numeric: tabular-nums;
-      color: #38bdf8;
+      color: #f48120;
       flex-shrink: 0;
     }
 
@@ -2582,7 +2636,7 @@ self.onmessage = async (ev) => {
       width: 100%;
       height: 7px;
       border-radius: 999px;
-      background: rgba(148, 163, 184, 0.16);
+      background: rgba(64, 64, 65, 0.52);
       overflow: hidden;
     }
 
@@ -2591,8 +2645,8 @@ self.onmessage = async (ev) => {
       height: 100%;
       width: 4%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #38bdf8 0%, #2dd4bf 55%, #34d399 100%);
-      box-shadow: 0 0 14px rgba(45, 212, 191, 0.55);
+      background: linear-gradient(90deg, #f48120 0%, #faad3f 100%);
+      box-shadow: 0 0 14px rgba(244, 129, 32, 0.55);
       transition: width 160ms ease-out;
     }
 
@@ -2600,7 +2654,7 @@ self.onmessage = async (ev) => {
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
       animation: eg-shimmer 1.4s ease-in-out infinite;
     }
 
@@ -2615,7 +2669,7 @@ self.onmessage = async (ev) => {
       align-items: center;
       gap: 8px;
       font-size: 11px;
-      color: #64748b;
+      color: #a1a1aa;
     }
 
     #eg_load_bytes {
@@ -2630,13 +2684,13 @@ self.onmessage = async (ev) => {
     }
 
     .eg-gpu-pill.is-ok {
-      color: #6ee7b7;
-      background: rgba(16, 185, 129, 0.14);
-      border: 1px solid rgba(16, 185, 129, 0.30);
+      color: #faad3f;
+      background: rgba(244, 129, 32, 0.14);
+      border: 1px solid rgba(244, 129, 32, 0.34);
     }
 
     .eg-gpu-pill.is-warn {
-      color: #fcd34d;
+      color: #fbbf24;
       background: rgba(245, 158, 11, 0.14);
       border: 1px solid rgba(245, 158, 11, 0.30);
     }
@@ -2657,25 +2711,18 @@ self.onmessage = async (ev) => {
 
   <div id="loading_overlay" role="status" aria-live="polite">
     <div class="eg-splash-card">
-      <div class="eg-emblem-wrap" aria-hidden="true">
-        <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
+      <div class="eg-emblem-wrap">
+        <svg class="eg-emblem-ring" width="86" height="86" viewBox="0 0 86 86" fill="none" aria-hidden="true">
           <g class="eg-orbit-ring">
-            <circle cx="34" cy="34" r="24" stroke="rgba(56,189,248,0.35)" stroke-width="1.3" stroke-dasharray="6 5" />
-            <circle cx="34" cy="10" r="2.6" fill="#38bdf8" />
+            <circle cx="43" cy="43" r="37" stroke="rgba(244,129,32,0.34)" stroke-width="1.3" stroke-dasharray="7 6" />
+            <circle cx="43" cy="6" r="2.8" fill="#faad3f" />
           </g>
-          <polygon points="34,17 48,25.5 48,42.5 34,51 20,42.5 20,25.5" stroke="#2dd4bf" stroke-width="1.8" fill="rgba(45,212,191,0.08)" />
-          <line x1="34" y1="17" x2="34" y2="34" stroke="rgba(186,230,253,0.75)" stroke-width="1.4" />
-          <line x1="48" y1="42.5" x2="34" y2="34" stroke="rgba(186,230,253,0.75)" stroke-width="1.4" />
-          <line x1="20" y1="42.5" x2="34" y2="34" stroke="rgba(186,230,253,0.75)" stroke-width="1.4" />
-          <circle cx="34" cy="34" r="3.4" fill="#34d399" />
-          <circle cx="34" cy="17" r="2.2" fill="#e0f2fe" />
-          <circle cx="48" cy="42.5" r="2.2" fill="#e0f2fe" />
-          <circle cx="20" cy="42.5" r="2.2" fill="#e0f2fe" />
         </svg>
+        <img src="/assets/eigengraph-mark.png?v=4" alt="EigenGraph" class="eg-logo-mark" />
       </div>
 
       <h1 class="eg-title">EigenGraph</h1>
-      <p class="eg-subtitle">Pure-Rust WebGPU &bull; OpenBIM IFCX &bull; EigenThink 9B</p>
+      <p class="eg-subtitle">OpenBIM IFCX &bull; Vector Earth &bull; Eigen-Fusion</p>
 
       <div class="eg-badges">
         <span class="eg-badge">WebGPU</span>

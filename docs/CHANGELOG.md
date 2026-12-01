@@ -7,6 +7,21 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.2 (1/10)]
+
+### Update 1/10 (`v0.9.1.1` -> `v0.9.2`) — Cloudflare Dark Mode Palette, Wireframe Horse Splash/Logo, Horizontal-Slide Settings & Zero-Chrome Auto-Load `EigenThink`
+- **Cloudflare Dark Mode Color System & Branding ([`src/theme.rs`](src/theme.rs), [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs), [`manifest.webmanifest`](manifest.webmanifest), [`sw.js`](sw.js), `assets/`)**:
+  - Updated `ProDark` (`Cloudflare Dark`) and `EngineeringLight` themes around Cloudflare's official Dark Charcoal (`#121214`, `#404041`), Primary Orange (`#F48120`), and Amber Highlight (`#FAAD3F`) palette across base surfaces, glass capsules, interactive pills, and horizontal slide trays.
+  - Replaced legacy app/splash emblems with the new **EigenGraph** wireframe jumping horse logo (`assets/eigengraph-mark.png`, `assets/logo.png`, `assets/icon.png`, `assets/favicon-circle.png`, `assets/favicon-48.png`, `favicon.ico`) and redesigned `#loading_overlay` in `index.html` with a Cloudflare Dark loading card and `.eg-bar-fill` gradient (`#F48120 -> #FAAD3F`).
+- **Silent Auto-Load `EigenThink` & WebGPU Limit Guard (`index.html`, [`commands.rs`](src/views/spatial_workspace/commands.rs), [`mod.rs`](src/views/spatial_workspace/mod.rs), [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs))**:
+  - Added `maxStorageBuffersPerShaderStage >= 10` pre-flight compatibility check in `EigenGraphWebLlmBridge::probeWebGpuAndCache()` (silently routing unsupported WebGPU adapters to the built-in deterministic engine without triggering 6 GB downloads or runtime errors) plus automatic background warmup (`2s` idle auto-load) on compatible GPUs.
+  - Wired `webllm_pending_user_text` silent deterministic replay in [`poll_webllm_replies`](src/views/spatial_workspace/commands.rs) so chat never displays raw WebGPU `ERROR` / notice banners.
+- **Horizontal-Slide Dynamic Island Settings & Hidden Diagnostic Chrome ([`src/views/settings.rs`](src/views/settings.rs))**:
+  - Added `SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS = false` to hide technical headers (`EIGENTHINK LOCAL AI (QWEN 3.5 9B • WEBGPU)`), VRAM hints, `WebGPU Diagnostics`, `ERROR` badges, and manual Load/Unload buttons from Settings.
+  - Redesigned `Workspace Settings` and `About EigenGraph` into sleek horizontal-slide card trays (`ScrollArea::horizontal()` matching the Dynamic Island toolbox) with strict viewport width clamping and zero horizontal overflow across Desktop, Tablet, and Mobile (`390px`), adding [`test_v0911_cloudflare_dark_palette_clean_settings_horizontal_slide_and_autoload`](src/views/spatial_workspace/tests.rs).
+
+---
+
 ## [0.9.1] — 2026-12-01
 
 ### Update 10/10 (`v0.9.1` Milestone Release) — `Eigen-Fusion` 4-Pillar Cockpit UI, Dissertation Exporters (`.tex`/`.csv`/`.ifcx`), Version Alignment & Full Native/WASM Verification
