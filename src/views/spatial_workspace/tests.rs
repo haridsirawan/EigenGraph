@@ -9675,14 +9675,18 @@ use crate::theme::MacTheme;
         use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
         use crate::core::web_bridge::WebLlmChatReply;
 
-        // 1. Registered tools #20..#23
+        // 1. Registered tools (27 total including building authoring & transform suite)
         let tool_names = registered_tool_names();
-        assert_eq!(tool_names.len(), 23);
+        assert_eq!(tool_names.len(), 27);
         for req in [
             "query_ifcx_graph",
             "manage_ifcx_stack",
             "manage_ifcx_variants",
             "run_parametric_sweep",
+            "create_building",
+            "draw_bim_element",
+            "modify_bim_element",
+            "transform_building",
         ] {
             assert!(tool_names.contains(&req), "missing tool {req}");
         }
@@ -9692,7 +9696,7 @@ use crate::theme::MacTheme;
                 .as_array()
                 .map(|a| a.len())
                 .unwrap_or(0),
-            23
+            27
         );
 
         // 2. IFCXQL parser + deterministic query_graph + SHA-256 provenance + CSV
@@ -10174,4 +10178,326 @@ use crate::theme::MacTheme;
                 sp.hud_rects[0]
             );
         }
+    }
+
+    #[test]
+    fn test_v0906_eigenthink_building_authoring_and_modification_tools() {
+        use crate::core::agent_tools::{
+            execute_headless_tool, gemini_function_declarations, registered_tool_names,
+            GeminiToolCall, ToolResearchCommand,
+        };
+        use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
+        use crate::core::web_bridge::WebLlmChatReply;
+
+        let _guard =
+            crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+
+        // 1. Registry & Gemini functionDeclarations expose all 27 tools including authoring suite
+        let names = registered_tool_names();
+        assert_eq!(names.len(), 27);
+        for tool in [
+            "create_building",
+            "draw_bim_element",
+            "modify_bim_element",
+            "transform_building",
+        ] {
+            assert!(names.contains(&tool), "Missing tool {tool}");
+        }
+        let decls = gemini_function_declarations();
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 27);
+
+        let mut bus = crate::core::BimCommandBus::new();
+        let site = SiteEnvironmentalCoupling::default();
+
+        // 2. create_building synthesizes complete multi-story structural & architectural building + passes 6-DOF FEM audit
+        let built = execute_headless_tool(
+            &GeminiToolCall {
+                name: "create_building".to_string(),
+                args: serde_json::json!({
+                    "project_name": "Jakarta Tech Hub",
+                    "typology": "office",
+                    "bays_x": 3,
+                    "bays_y": 2,
+                    "span_x_m": 6.0,
+                    "span_y_m": 5.0,
+                    "stories": 3,
+                    "include_walls": true,
+                    "include_openings": true,
+                    "include_footings": true,
+                    "include_roof": true
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(built.ok, "create_building failed: {}", built.summary);
+        assert!(built.mutated_bim && built.sync_fem_and_earth && built.fit_camera);
+        assert_eq!(bus.project.levels.len(), 4);
+        assert_eq!(bus.project.columns.len(), 36); // (3+1)*(2+1)*3
+        assert_eq!(bus.project.runs.len(), 51); // ((3+1)*2 + (2+1)*3)*3 = 17*3
+        assert_eq!(bus.project.walls.len(), 12); // 4 per story * 3
+        assert_eq!(bus.project.footings.len(), 12);
+        assert!(bus.project.walls.iter().map(|w| w.openings.len()).sum::<usize>() >= 4);
+
+        let audit = execute_headless_tool(
+            &GeminiToolCall {
+                name: "run_structural_audit".to_string(),
+                args: serde_json::json!({}),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(audit.ok, "structural audit failed on created building: {}", audit.summary);
+        assert_eq!(audit.result_json["kinematic_stable"].as_bool(), Some(true));
+
+        // 3. draw_bim_element draws individual wall, door, window, column, beam, brace, footing, roof
+        let draw_wall = execute_headless_tool(
+            &GeminiToolCall {
+                name: "draw_bim_element".to_string(),
+                args: serde_json::json!({
+                    "kind": "wall",
+                    "start_m": [6.0, 0.0],
+                    "end_m": [6.0, 10.0],
+                    "thickness_mm": 180.0,
+                    "is_structural": true
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(draw_wall.ok, "draw wall failed: {}", draw_wall.summary);
+        let new_wall_id = draw_wall.result_json["element_id"].as_u64().unwrap() as usize;
+
+        let draw_door = execute_headless_tool(
+            &GeminiToolCall {
+                name: "draw_bim_element".to_string(),
+                args: serde_json::json!({
+                    "kind": "door",
+                    "wall_id": new_wall_id,
+                    "opening_kind": "single_door",
+                    "width_mm": 900.0
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(draw_door.ok, "draw door failed: {}", draw_door.summary);
+
+        let draw_brace = execute_headless_tool(
+            &GeminiToolCall {
+                name: "draw_bim_element".to_string(),
+                args: serde_json::json!({
+                    "kind": "brace",
+                    "start_m": [0.0, 0.0],
+                    "end_m": [6.0, 5.0],
+                    "width_mm": 220.0,
+                    "depth_mm": 220.0
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            1,
+            false,
+        );
+        assert!(draw_brace.ok, "draw brace failed: {}", draw_brace.summary);
+        let brace_id = draw_brace.result_json["element_id"].as_u64().unwrap() as usize;
+
+        // 4. modify_bim_element: move, rotate, resize_wall, reinforce_all, delete, undo, redo
+        let move_wall = execute_headless_tool(
+            &GeminiToolCall {
+                name: "modify_bim_element".to_string(),
+                args: serde_json::json!({
+                    "action": "move",
+                    "element_id": new_wall_id,
+                    "dx_m": 1.5,
+                    "dy_m": 0.0
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(move_wall.ok, "move failed: {}", move_wall.summary);
+
+        let resize_wall = execute_headless_tool(
+            &GeminiToolCall {
+                name: "modify_bim_element".to_string(),
+                args: serde_json::json!({
+                    "action": "resize_wall",
+                    "wall_id": new_wall_id,
+                    "thickness_mm": 250.0,
+                    "is_structural": true
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(resize_wall.ok, "resize_wall failed: {}", resize_wall.summary);
+
+        let rebar_res = execute_headless_tool(
+            &GeminiToolCall {
+                name: "modify_bim_element".to_string(),
+                args: serde_json::json!({ "action": "reinforce_all" }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(rebar_res.ok && !bus.project.rebars.is_empty());
+
+        let del_brace = execute_headless_tool(
+            &GeminiToolCall {
+                name: "modify_bim_element".to_string(),
+                args: serde_json::json!({ "action": "delete", "element_id": brace_id }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(del_brace.ok);
+        assert!(!bus.project.runs.iter().any(|r| r.id == brace_id));
+
+        // 5. transform_building: add_stories, scale_all_columns, add_sloped_roof (with IFCX delta), remove_top_story
+        let add_st = execute_headless_tool(
+            &GeminiToolCall {
+                name: "transform_building".to_string(),
+                args: serde_json::json!({
+                    "operation": "add_stories",
+                    "count": 1,
+                    "story_height_mm": 3600.0
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(add_st.ok, "add_stories failed: {}", add_st.summary);
+        assert_eq!(bus.project.levels.len(), 5);
+
+        let roof_tx = execute_headless_tool(
+            &GeminiToolCall {
+                name: "transform_building".to_string(),
+                args: serde_json::json!({
+                    "operation": "add_sloped_roof",
+                    "roof_slope_deg": 15.0,
+                    "capture_renovation_delta": true,
+                    "delta_layer_name": "Roof Retrofit Delta"
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(roof_tx.ok, "add_sloped_roof failed: {}", roof_tx.summary);
+        assert_eq!(
+            roof_tx.research_command,
+            Some(ToolResearchCommand::ManageIfcxStack {
+                action: "add_delta".to_string(),
+                layer_name: Some("Roof Retrofit Delta".to_string()),
+            })
+        );
+
+        let scale_cols = execute_headless_tool(
+            &GeminiToolCall {
+                name: "transform_building".to_string(),
+                args: serde_json::json!({
+                    "operation": "scale_all_columns",
+                    "width_mm": 550.0,
+                    "depth_mm": 550.0
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(scale_cols.ok);
+        assert!((bus.project.columns[0].width_mm - 550.0).abs() < 1e-6);
+
+        let rem_st = execute_headless_tool(
+            &GeminiToolCall {
+                name: "transform_building".to_string(),
+                args: serde_json::json!({ "operation": "remove_top_story" }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(rem_st.ok && bus.project.levels.len() == 4);
+
+        // 6. Indonesian natural-language offline synthesis
+        let mut nl_bus = crate::core::BimCommandBus::new();
+        let nl_msg = nl_bus
+            .execute_natural_language("buat gedung kantor 3 lantai 2x2 bentang 5m")
+            .expect("Indonesian building synthesis should succeed");
+        assert!(nl_msg.contains("3F"));
+        assert_eq!(nl_bus.project.levels.len(), 4);
+        assert_eq!(nl_bus.project.columns.len(), 27); // (2+1)*(2+1)*3
+
+        // 7. End-to-end EigenThink WebGPU multi-tool authoring loop & system prompt examples
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let prompt = spatial.build_webllm_geobim_system_prompt(
+            &canvas,
+            &build.bim_bus.project,
+            &[],
+        );
+        assert!(prompt.contains("create_building"));
+        assert!(prompt.contains("draw_bim_element"));
+        assert!(prompt.contains("modify_bim_element"));
+        assert!(prompt.contains("transform_building"));
+
+        spatial.webllm_tool_loop_depth = 4; // return directly after deterministic execution
+        let reply = WebLlmChatReply {
+            request_id: 99,
+            ok: true,
+            model: "Qwen3.5-9B-q4f16_1-MLC".to_string(),
+            text: "<think>Creating house and adding partition wall</think>\n\
+                   <tool_call>{\"name\":\"create_building\",\"arguments\":{\"typology\":\"residential\",\"bays_x\":2,\"bays_y\":2,\"stories\":2,\"roof_slope_deg\":14}}</tool_call>\n\
+                   <tool_call>{\"name\":\"draw_bim_element\",\"arguments\":{\"kind\":\"wall\",\"start_m\":[4.5,0],\"end_m\":[4.5,9.0],\"thickness_mm\":150}}</tool_call>\n\
+                   <tool_call>{\"name\":\"run_structural_audit\",\"arguments\":{}}</tool_call>"
+                .to_string(),
+            error: None,
+        };
+        let hud = spatial.handle_webllm_reply(reply, &mut canvas, &mut build, &mut ai);
+        assert!(hud.sync_fem_and_earth && hud.fit_camera);
+        assert_eq!(spatial.active_canvas_mode, SpatialCanvasMode::EarthGlobe);
+        assert!(canvas.ground_origin_anchored);
+        assert_eq!(build.bim_bus.project.levels.len(), 3);
+        assert_eq!(build.bim_bus.project.walls.len(), 9); // 4*2 perimeter + 1 partition
+        assert!(ai
+            .chat_history
+            .last()
+            .is_some_and(|m| m.message.contains("create_building") && m.message.contains("draw_bim_element")));
     }

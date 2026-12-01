@@ -540,6 +540,17 @@ impl AiAssistantView {
             || p_lower.starts_with("footing ")
             || p_lower.starts_with("level ")
             || p_lower.starts_with("create portal")
+            || p_lower.starts_with("create building")
+            || p_lower.starts_with("build house")
+            || p_lower.starts_with("build office")
+            || p_lower.starts_with("build villa")
+            || p_lower.contains("buat gedung")
+            || p_lower.contains("buat bangunan")
+            || p_lower.contains("buat rumah")
+            || p_lower.contains("buat villa")
+            || p_lower.contains("buat kantor")
+            || p_lower.contains("bangun gedung")
+            || p_lower.contains("bangun rumah")
             || matches!(p_lower.trim(), "rebar" | "reinforce" | "clear" | "reset");
         let response_msg = if is_repair_cmd {
             self.pending_bim_nl_command = Some("__repair_critical__".to_string());

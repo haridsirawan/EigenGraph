@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 9B).
 
-Covers all 23 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow tools
+Covers all 27 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Building Authoring tools
 matching `src/core/agent_tools.rs` and `parse_webllm_geobim_tool_calls()` in `src/core/web_bridge.rs`.
 """
 
@@ -24,6 +24,10 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "run_urban_utilities",
     "evaluate_road_intersections",
     "promote_city_building_to_bim",
+    "create_building",
+    "draw_bim_element",
+    "modify_bim_element",
+    "transform_building",
     "resize_column",
     "resize_beam",
     "add_story",
@@ -263,6 +267,54 @@ def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
             },
             "obs": {"ok": True, "parameter": sweep_param, "steps": 5},
             "final": f"Completed 5-step parametric sweep across `{sweep_param}`.",
+        },
+        {
+            "user": "Buatkan gedung kantor beton 3 lantai ukuran 3x2 bentang 6 meter lengkap dengan dinding dan atap.",
+            "tool": "create_building",
+            "args": {
+                "typology": "office",
+                "bays_x": 3,
+                "bays_y": 2,
+                "span_x_m": 6.0,
+                "span_y_m": 6.0,
+                "stories": 3,
+                "include_walls": True,
+                "include_openings": True,
+            },
+            "obs": {"ok": True, "stories": 3, "gfa_m2": 648.0, "columns": 36, "walls": 12},
+            "final": "Gedung kantor beton 3 lantai (3x2 bentang @ 6 m, GFA 648 m^2, 36 kolom, 12 dinding, serta pintu & jendela) berhasil dibuat.",
+        },
+        {
+            "user": "Draw a structural wall from (0, 0) to (6, 0) meters at 200mm thickness.",
+            "tool": "draw_bim_element",
+            "args": {
+                "kind": "wall",
+                "start_m": [0.0, 0.0],
+                "end_m": [6.0, 0.0],
+                "thickness_mm": 200,
+                "is_structural": True,
+            },
+            "obs": {"ok": True, "element_id": 42, "kind": "wall"},
+            "final": "Drew structural wall #42 from (0, 0) to (6, 0) m with 200 mm compound wall thickness.",
+        },
+        {
+            "user": "Geser elemen dinding nomor 42 sejauh 2 meter ke arah timur (+X).",
+            "tool": "modify_bim_element",
+            "args": {"action": "move", "element_id": 42, "dx_m": 2.0, "dy_m": 0.0},
+            "obs": {"ok": True, "action": "move", "message": "Moved Wall #42 by (2000, 0) mm"},
+            "final": "Dinding #42 berhasil digeser +2.0 m sepanjang sumbu timur (+X) dan topologi ruangan diperbarui.",
+        },
+        {
+            "user": "Tambahkan 2 lantai baru di atas gedung ini dan simpan sebagai delta renovasi IFCX.",
+            "tool": "transform_building",
+            "args": {
+                "operation": "add_stories",
+                "count": 2,
+                "story_height_mm": 3500,
+                "capture_renovation_delta": True,
+            },
+            "obs": {"ok": True, "operation": "add_stories", "levels": 6},
+            "final": "Dua lantai baru (tinggi 3.5 m/lantai) telah ditambahkan dengan kolom, balok, pelat, dan dinding keliling beserta layer delta IFCX.",
         },
         # Direct conceptual Q&A (no tool invocation)
         {

@@ -3394,9 +3394,79 @@ impl BimCommandBus {
         }
 
         // Parametric Structural Frame Synthesizer: `portal 3x2 @6m 2floors` / `grid 3x2 @5m` / `box 8x6`
+        // plus bilingual natural-language building synthesizer (`buat gedung kantor 3 lantai 3x2 bentang 6m`)
+        let is_full_building_nl = lower.contains("gedung")
+            || lower.contains("bangunan")
+            || lower.contains("rumah")
+            || lower.contains("villa")
+            || lower.contains("kantor")
+            || lower.contains("gudang")
+            || lower.contains("tower")
+            || lower.contains("house")
+            || lower.contains("office")
+            || lower.contains("warehouse");
         let is_portal = lower.contains("portal") || lower.contains("frame") || lower.contains("building");
         let is_grid = lower.contains("grid");
         let is_box = lower.contains("box") || lower.contains("room") || lower.contains("enclosure");
+
+        if is_full_building_nl && !is_box && !is_grid {
+            let tokens: Vec<&str> = lower.split_whitespace().collect();
+            let dims = tokens.iter().find_map(|t| parse_dims_token(t));
+            let typology = if lower.contains("rumah") || lower.contains("house") {
+                "residential"
+            } else if lower.contains("villa") {
+                "villa"
+            } else if lower.contains("gudang") || lower.contains("warehouse") {
+                "warehouse"
+            } else if lower.contains("tower") {
+                "tower"
+            } else {
+                "office"
+            };
+            let mut spec = ParametricBuildingSpec::preset_for_typology(typology);
+            if let Some((bx, by)) = dims {
+                spec.bays_x = (bx.round() as usize).clamp(1, 8);
+                spec.bays_y = (by.round() as usize).clamp(1, 8);
+            }
+            for (idx, tok) in tokens.iter().enumerate() {
+                if let Some(after_at) = tok.strip_prefix('@') {
+                    let is_mm = after_at.ends_with("mm");
+                    let num = after_at.trim_end_matches("mm").trim_end_matches('m');
+                    if let Ok(v) = num.parse::<f64>() {
+                        let span_m = if is_mm { v * 0.001 } else { v }.clamp(2.5, 18.0);
+                        spec.span_x_m = span_m;
+                        spec.span_y_m = span_m;
+                    }
+                } else if (*tok == "span" || *tok == "bentang") && tokens.get(idx + 1).is_some() {
+                    let next_tok = tokens[idx + 1];
+                    let num = next_tok.trim_end_matches("mm").trim_end_matches('m');
+                    if let Ok(v) = num.parse::<f64>() {
+                        let span_m = (if v > 50.0 { v * 0.001 } else { v }).clamp(2.5, 18.0);
+                        spec.span_x_m = span_m;
+                        spec.span_y_m = span_m;
+                    }
+                }
+                for suffix in [
+                    "floors", "floor", "stories", "story", "storeys", "storey", "lantai", "tingkat",
+                    "lvl", "f",
+                ] {
+                    if let Some(pre) = tok.strip_suffix(suffix) {
+                        if let Ok(n) = pre.parse::<usize>() {
+                            spec.stories = n.clamp(1, 12);
+                        } else if pre.is_empty() && idx > 0 {
+                            if let Ok(n) = tokens[idx - 1].parse::<usize>() {
+                                spec.stories = n.clamp(1, 12);
+                            }
+                        }
+                    }
+                }
+            }
+            if lower.contains("baja") || lower.contains("steel") {
+                spec.structural_system = "steel".to_string();
+            }
+            let rep = self.create_parametric_building(&spec)?;
+            return Ok(rep.summary);
+        }
 
         if is_portal || is_grid || is_box {
             let tokens: Vec<&str> = lower.split_whitespace().collect();
@@ -3946,6 +4016,27 @@ impl BimCommandBus {
                         delta.0, delta.1
                     ));
                 }
+                if let Some(f) = self.project.footings.iter_mut().find(|f| f.id == element_id) {
+                    f.pos = f.pos + delta;
+                    return Ok(format!(
+                        "Moved Footing #{element_id} by ({:.0}, {:.0}) mm",
+                        delta.0, delta.1
+                    ));
+                }
+                if let Some(s) = self.project.slabs.iter_mut().find(|s| s.id == element_id) {
+                    for p in &mut s.boundary {
+                        *p = *p + delta;
+                    }
+                    for loop_pts in &mut s.openings {
+                        for p in loop_pts {
+                            *p = *p + delta;
+                        }
+                    }
+                    return Ok(format!(
+                        "Moved Slab #{element_id} by ({:.0}, {:.0}) mm",
+                        delta.0, delta.1
+                    ));
+                }
                 Err(format!("Element #{element_id} not found"))
             }
             BimCommand::RotateElement {
@@ -3964,6 +4055,12 @@ impl BimCommandBus {
                     let lvl = w.base_level_id;
                     self.project.detect_rooms_on_level(lvl);
                     return Ok(format!("Rotated Wall #{element_id} by {angle_deg:.1}°"));
+                }
+                if let Some(r) = self.project.runs.iter_mut().find(|r| r.id == element_id) {
+                    let mid = (r.start + r.end) * 0.5;
+                    r.start = mid + (r.start - mid).rotate(rad);
+                    r.end = mid + (r.end - mid).rotate(rad);
+                    return Ok(format!("Rotated Run #{element_id} by {angle_deg:.1}°"));
                 }
                 Err(format!("Element #{element_id} not found for rotation"))
             }
@@ -4435,6 +4532,899 @@ pub struct AutoRepairReport {
     pub upgraded_beams: usize,
     pub added_braces: usize,
     pub summary: String,
+}
+
+/// Parametric multi-story OpenBIM building specification executed by AI agents and NL synthesizers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParametricBuildingSpec {
+    pub project_name: String,
+    pub typology: String,
+    pub bays_x: usize,
+    pub bays_y: usize,
+    pub span_x_m: f64,
+    pub span_y_m: f64,
+    pub stories: usize,
+    pub story_height_mm: f64,
+    pub column_mm: f64,
+    pub beam_width_mm: f64,
+    pub beam_depth_mm: f64,
+    pub slab_thickness_mm: f64,
+    pub wall_thickness_mm: f64,
+    pub include_walls: bool,
+    pub include_openings: bool,
+    pub include_footings: bool,
+    pub include_roof: bool,
+    pub roof_slope_deg: f64,
+    pub structural_system: String,
+    pub clear_existing: bool,
+}
+
+impl Default for ParametricBuildingSpec {
+    fn default() -> Self {
+        Self::preset_for_typology("office")
+    }
+}
+
+impl ParametricBuildingSpec {
+    /// Returns smart engineering defaults for residential, villa, office, commercial, warehouse, or tower buildings.
+    pub fn preset_for_typology(typology: &str) -> Self {
+        let norm = typology.trim().to_ascii_lowercase();
+        match norm.as_str() {
+            "residential" | "house" | "villa" | "home" => Self {
+                project_name: "EigenThink Parametric Residence".to_string(),
+                typology: norm,
+                bays_x: 2,
+                bays_y: 2,
+                span_x_m: 4.5,
+                span_y_m: 4.5,
+                stories: 2,
+                story_height_mm: 3200.0,
+                column_mm: 300.0,
+                beam_width_mm: 200.0,
+                beam_depth_mm: 400.0,
+                slab_thickness_mm: 140.0,
+                wall_thickness_mm: 150.0,
+                include_walls: true,
+                include_openings: true,
+                include_footings: true,
+                include_roof: true,
+                roof_slope_deg: 12.0,
+                structural_system: "rc".to_string(),
+                clear_existing: true,
+            },
+            "warehouse" | "industrial" | "hangar" => Self {
+                project_name: "EigenThink Steel Warehouse".to_string(),
+                typology: "warehouse".to_string(),
+                bays_x: 3,
+                bays_y: 2,
+                span_x_m: 8.0,
+                span_y_m: 7.5,
+                stories: 1,
+                story_height_mm: 5200.0,
+                column_mm: 400.0,
+                beam_width_mm: 220.0,
+                beam_depth_mm: 500.0,
+                slab_thickness_mm: 180.0,
+                wall_thickness_mm: 200.0,
+                include_walls: true,
+                include_openings: true,
+                include_footings: true,
+                include_roof: true,
+                roof_slope_deg: 10.0,
+                structural_system: "steel".to_string(),
+                clear_existing: true,
+            },
+            "tower" | "highrise" => Self {
+                project_name: "EigenThink High-Rise Frame".to_string(),
+                typology: "tower".to_string(),
+                bays_x: 3,
+                bays_y: 3,
+                span_x_m: 6.5,
+                span_y_m: 6.5,
+                stories: 6,
+                story_height_mm: 3600.0,
+                column_mm: 600.0,
+                beam_width_mm: 350.0,
+                beam_depth_mm: 650.0,
+                slab_thickness_mm: 180.0,
+                wall_thickness_mm: 200.0,
+                include_walls: true,
+                include_openings: true,
+                include_footings: true,
+                include_roof: true,
+                roof_slope_deg: 0.0,
+                structural_system: "rc".to_string(),
+                clear_existing: true,
+            },
+            _ => Self {
+                project_name: "EigenThink Commercial Office".to_string(),
+                typology: if norm.is_empty() {
+                    "office".to_string()
+                } else {
+                    norm
+                },
+                bays_x: 3,
+                bays_y: 2,
+                span_x_m: 6.0,
+                span_y_m: 5.5,
+                stories: 3,
+                story_height_mm: 3600.0,
+                column_mm: 450.0,
+                beam_width_mm: 300.0,
+                beam_depth_mm: 550.0,
+                slab_thickness_mm: 160.0,
+                wall_thickness_mm: 200.0,
+                include_walls: true,
+                include_openings: true,
+                include_footings: true,
+                include_roof: true,
+                roof_slope_deg: 0.0,
+                structural_system: "rc".to_string(),
+                clear_existing: true,
+            },
+        }
+    }
+}
+
+/// Summary report returned after synthesizing a full multi-story BIM building.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParametricBuildingReport {
+    pub summary: String,
+    pub footprint_width_m: f64,
+    pub footprint_depth_m: f64,
+    pub total_height_m: f64,
+    pub gfa_m2: f64,
+    pub levels: usize,
+    pub columns: usize,
+    pub beams: usize,
+    pub walls: usize,
+    pub openings: usize,
+    pub slabs: usize,
+    pub footings: usize,
+    pub sample_wall_ids: Vec<usize>,
+    pub sample_column_ids: Vec<usize>,
+    pub sample_beam_ids: Vec<usize>,
+}
+
+/// Whole-building geometric/structural modification operations exposed via `transform_building`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum BuildingTransformOp {
+    AddStories {
+        count: usize,
+        story_height_mm: f64,
+    },
+    RemoveTopStory,
+    ScaleAllColumns {
+        width_mm: Option<f64>,
+        depth_mm: Option<f64>,
+        scale_factor: Option<f64>,
+    },
+    ScaleAllBeams {
+        width_mm: Option<f64>,
+        depth_mm: Option<f64>,
+        scale_factor: Option<f64>,
+    },
+    SetUniformStoryHeight {
+        story_height_mm: f64,
+    },
+    AddPerimeterWalls {
+        thickness_mm: f64,
+        include_openings: bool,
+    },
+    AddSlopedRoof {
+        roof_slope_deg: f64,
+        thickness_mm: f64,
+    },
+}
+
+impl BimCommandBus {
+    /// Generates a complete multi-story structural & architectural OpenBIM building inside one undoable transaction.
+    pub fn create_parametric_building(
+        &mut self,
+        spec: &ParametricBuildingSpec,
+    ) -> Result<ParametricBuildingReport, String> {
+        let nx = spec.bays_x.clamp(1, 8);
+        let ny = spec.bays_y.clamp(1, 8);
+        let span_x_m = spec.span_x_m.clamp(2.5, 18.0);
+        let span_y_m = spec.span_y_m.clamp(2.5, 18.0);
+        let span_x_mm = span_x_m * 1000.0;
+        let span_y_mm = span_y_m * 1000.0;
+        let stories = spec.stories.clamp(1, 12);
+        let story_h_mm = spec.story_height_mm.clamp(2600.0, 6500.0);
+        let col_mm = spec.column_mm.clamp(200.0, 1400.0);
+        let beam_w_mm = spec.beam_width_mm.clamp(150.0, 800.0);
+        let beam_d_mm = spec.beam_depth_mm.clamp(250.0, 1400.0);
+        let slab_t_mm = spec.slab_thickness_mm.clamp(100.0, 400.0);
+        let wall_t_mm = spec.wall_thickness_mm.clamp(100.0, 600.0);
+        let roof_slope_deg = spec.roof_slope_deg.clamp(0.0, 35.0);
+        let is_steel = spec.structural_system.trim().eq_ignore_ascii_case("steel")
+            || spec.structural_system.trim().eq_ignore_ascii_case("wf");
+
+        let snapshot = self.project.clone();
+        if spec.clear_existing || self.project.levels.is_empty() {
+            self.project = BimProject::empty();
+            let clean_name = spec.project_name.trim();
+            if !clean_name.is_empty() {
+                self.project.project_name = clean_name.to_string();
+            }
+        }
+
+        // 1. Ensure levels span `Ground Level` + `stories` upper levels
+        if self.project.levels.is_empty() {
+            let id = self.project.alloc_id();
+            self.project.levels.push(BimLevel {
+                id,
+                name: "Ground Level (+0.00m)".to_string(),
+                elevation_mm: 0.0,
+            });
+        }
+        self.project
+            .levels
+            .sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+        let base_level_idx = self.project.levels.len() - 1;
+        let base_elev = self.project.levels[base_level_idx].elevation_mm;
+        for s in 1..=stories {
+            let elev = base_elev + (s as f64) * story_h_mm;
+            let name = if s == stories && spec.include_roof {
+                format!("Roof Deck (+{:.2}m)", elev * 0.001)
+            } else {
+                format!("Level {} (+{:.2}m)", self.project.levels.len() + 1, elev * 0.001)
+            };
+            let _ = self.apply_command(BimCommand::AddLevel {
+                name,
+                elevation_mm: elev,
+            });
+        }
+        self.project
+            .levels
+            .sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+
+        let total_x = (nx as f64) * span_x_mm;
+        let total_y = (ny as f64) * span_y_mm;
+
+        // 2. Structural Grids
+        if self.project.grids.is_empty() {
+            for ix in 0..=nx {
+                let x = (ix as f64) * span_x_mm;
+                let id = self.project.alloc_id();
+                self.project.grids.push(BimGrid {
+                    id,
+                    label: format!("{}", ix + 1),
+                    start: P2(x, -1500.0),
+                    end: P2(x, total_y + 1500.0),
+                });
+            }
+            for iy in 0..=ny {
+                let y = (iy as f64) * span_y_mm;
+                let id = self.project.alloc_id();
+                let ch = (b'A' + (iy % 26) as u8) as char;
+                self.project.grids.push(BimGrid {
+                    id,
+                    label: ch.to_string(),
+                    start: P2(-1500.0, y),
+                    end: P2(total_x + 1500.0, y),
+                });
+            }
+        }
+
+        // 3. Isolated Pad Footings on base level
+        if spec.include_footings {
+            let foot_lvl_id = self.project.levels[base_level_idx].id;
+            let foot_w = (col_mm * 3.2 + (stories as f64) * 100.0).clamp(1200.0, 3200.0);
+            let foot_t = (350.0 + (stories as f64) * 45.0).clamp(350.0, 950.0);
+            for ix in 0..=nx {
+                for iy in 0..=ny {
+                    let _ = self.apply_command(BimCommand::AddFooting {
+                        level_id: foot_lvl_id,
+                        pos: P2((ix as f64) * span_x_mm, (iy as f64) * span_y_mm),
+                        width_mm: foot_w,
+                        length_mm: foot_w,
+                        thickness_mm: foot_t,
+                    });
+                }
+            }
+        }
+
+        let col_profile = if is_steel {
+            format!("WF {:.0}x{:.0}", col_mm, col_mm)
+        } else {
+            format!("RC {:.0}x{:.0}", col_mm, col_mm)
+        };
+        let beam_profile = if is_steel {
+            format!("WF {:.0}x{:.0}", beam_d_mm, beam_w_mm)
+        } else {
+            format!("RC {:.0}x{:.0}", beam_w_mm, beam_d_mm)
+        };
+
+        // 4. Multi-story Columns, Primary Beams, Floor/Roof Slabs & Perimeter Walls + Openings
+        for s in 0..stories {
+            let b_lvl = self.project.levels[base_level_idx + s].id;
+            let t_lvl = self.project.levels[base_level_idx + s + 1].id;
+
+            for ix in 0..=nx {
+                for iy in 0..=ny {
+                    let pos = P2((ix as f64) * span_x_mm, (iy as f64) * span_y_mm);
+                    let id = self.project.alloc_id();
+                    self.project.columns.push(BimColumn {
+                        id,
+                        name: format!("Col C{}-({},{})", s + 1, ix + 1, iy + 1),
+                        base_level_id: b_lvl,
+                        top_level_id: t_lvl,
+                        pos,
+                        width_mm: col_mm,
+                        depth_mm: col_mm,
+                        rotation_deg: 0.0,
+                        is_round: false,
+                        is_wf_profile: is_steel,
+                        profile_name: col_profile.clone(),
+                    });
+                }
+            }
+
+            // Longitudinal X Beams
+            for iy in 0..=ny {
+                let y = (iy as f64) * span_y_mm;
+                for ix in 0..nx {
+                    let id = self.project.alloc_id();
+                    self.project.runs.push(BimRun {
+                        id,
+                        name: format!("Girder GX{}-{}-{}", s + 1, iy + 1, ix + 1),
+                        category: RunCategory::StructuralBeam,
+                        level_id: t_lvl,
+                        start: P2((ix as f64) * span_x_mm, y),
+                        end: P2(((ix + 1) as f64) * span_x_mm, y),
+                        start_offset_mm: 0.0,
+                        end_offset_mm: 0.0,
+                        justify: RunJustify::Top,
+                        profile_name: beam_profile.clone(),
+                        width_mm: beam_w_mm,
+                        depth_mm: beam_d_mm,
+                        is_round: false,
+                        is_wf_profile: is_steel,
+                        system_name: "Primary Structural Frame".to_string(),
+                    });
+                }
+            }
+
+            // Transverse Y Beams
+            for ix in 0..=nx {
+                let x = (ix as f64) * span_x_mm;
+                for iy in 0..ny {
+                    let id = self.project.alloc_id();
+                    self.project.runs.push(BimRun {
+                        id,
+                        name: format!("Girder GY{}-{}-{}", s + 1, ix + 1, iy + 1),
+                        category: RunCategory::StructuralBeam,
+                        level_id: t_lvl,
+                        start: P2(x, (iy as f64) * span_y_mm),
+                        end: P2(x, ((iy + 1) as f64) * span_y_mm),
+                        start_offset_mm: 0.0,
+                        end_offset_mm: 0.0,
+                        justify: RunJustify::Top,
+                        profile_name: beam_profile.clone(),
+                        width_mm: beam_w_mm,
+                        depth_mm: beam_d_mm,
+                        is_round: false,
+                        is_wf_profile: is_steel,
+                        system_name: "Primary Structural Frame".to_string(),
+                    });
+                }
+            }
+
+            // Floor or Roof Slab
+            let is_top_roof = (s + 1 == stories) && spec.include_roof;
+            let _ = self.apply_command(BimCommand::AddSlab {
+                level_id: t_lvl,
+                boundary: vec![
+                    P2(0.0, 0.0),
+                    P2(total_x, 0.0),
+                    P2(total_x, total_y),
+                    P2(0.0, total_y),
+                ],
+                openings: Vec::new(),
+                thickness_mm: slab_t_mm,
+                is_roof: is_top_roof,
+                roof_slope_deg: if is_top_roof { roof_slope_deg } else { 0.0 },
+            });
+
+            // Perimeter Walls & Hosted Doors / Windows
+            if spec.include_walls {
+                let perimeter = [
+                    (P2(0.0, 0.0), P2(total_x, 0.0)),
+                    (P2(total_x, 0.0), P2(total_x, total_y)),
+                    (P2(total_x, total_y), P2(0.0, total_y)),
+                    (P2(0.0, total_y), P2(0.0, 0.0)),
+                ];
+                for (edge_idx, (a, b)) in perimeter.into_iter().enumerate() {
+                    let wall_id = self.project.alloc_id();
+                    self.project.walls.push(BimWall {
+                        id: wall_id,
+                        name: format!("Wall S{}-E{}", s + 1, edge_idx + 1),
+                        base_level_id: b_lvl,
+                        top_level_id: Some(t_lvl),
+                        unconnected_height_mm: story_h_mm,
+                        start: a,
+                        end: b,
+                        thickness_mm: wall_t_mm,
+                        is_structural: true,
+                        layers: BimWall::default_compound_layers(wall_t_mm),
+                        openings: Vec::new(),
+                    });
+                    if spec.include_openings {
+                        let wlen = a.dist(b);
+                        if s == 0 && edge_idx == 0 {
+                            let door_w = if wlen >= 3200.0 { 1600.0 } else { 900.0 };
+                            if wlen >= door_w + 300.0 {
+                                let kind = if door_w >= 1400.0 {
+                                    OpeningKind::DoubleDoor
+                                } else {
+                                    OpeningKind::SingleDoor
+                                };
+                                let offset = ((wlen - door_w) * 0.5).max(80.0);
+                                let _ = self.apply_command(BimCommand::AddOpening {
+                                    wall_id,
+                                    kind,
+                                    offset_along_mm: offset,
+                                    width_mm: door_w,
+                                    height_mm: 2150.0_f64.min((story_h_mm - 300.0).max(1900.0)),
+                                    sill_height_mm: 0.0,
+                                });
+                            }
+                        } else if wlen >= 1800.0 {
+                            let win_w = (wlen * 0.42).clamp(1000.0, 2200.0);
+                            if wlen >= win_w + 300.0 {
+                                let offset = ((wlen - win_w) * 0.5).max(80.0);
+                                let _ = self.apply_command(BimCommand::AddOpening {
+                                    wall_id,
+                                    kind: OpeningKind::CasementWindow,
+                                    offset_along_mm: offset,
+                                    width_mm: win_w,
+                                    height_mm: 1200.0_f64.min((story_h_mm - 1200.0).max(900.0)),
+                                    sill_height_mm: 900.0,
+                                });
+                            }
+                        }
+                    }
+                }
+                self.project.detect_rooms_on_level(b_lvl);
+            }
+        }
+
+        let openings_count: usize = self.project.walls.iter().map(|w| w.openings.len()).sum();
+        let footprint_w_m = total_x * 0.001;
+        let footprint_d_m = total_y * 0.001;
+        let gfa_m2 = footprint_w_m * footprint_d_m * (stories as f64);
+        let total_h_m = (stories as f64) * story_h_mm * 0.001;
+        let sys_lbl = if is_steel { "Steel WF" } else { "RC Frame" };
+        let summary = format!(
+            "Created {} '{}': {}F ({:.1}m x {:.1}m, H={:.1}m, GFA={:.0} m², {}) -> {} cols, {} beams, {} walls, {} openings, {} slabs, {} footings",
+            spec.typology,
+            self.project.project_name,
+            stories,
+            footprint_w_m,
+            footprint_d_m,
+            total_h_m,
+            gfa_m2,
+            sys_lbl,
+            self.project.columns.len(),
+            self.project.runs.len(),
+            self.project.walls.len(),
+            openings_count,
+            self.project.slabs.len(),
+            self.project.footings.len(),
+        );
+
+        self.revision = self.revision.wrapping_add(1);
+        self.undo_stack.push(snapshot);
+        self.redo_stack.clear();
+        self.log.push(summary.clone());
+        crate::core::InternalVault::sync_live_bim_state(&self.project, &summary);
+
+        Ok(ParametricBuildingReport {
+            summary,
+            footprint_width_m: footprint_w_m,
+            footprint_depth_m: footprint_d_m,
+            total_height_m: total_h_m,
+            gfa_m2,
+            levels: self.project.levels.len(),
+            columns: self.project.columns.len(),
+            beams: self.project.runs.len(),
+            walls: self.project.walls.len(),
+            openings: openings_count,
+            slabs: self.project.slabs.len(),
+            footings: self.project.footings.len(),
+            sample_wall_ids: self.project.walls.iter().take(6).map(|w| w.id).collect(),
+            sample_column_ids: self.project.columns.iter().take(6).map(|c| c.id).collect(),
+            sample_beam_ids: self.project.runs.iter().take(6).map(|r| r.id).collect(),
+        })
+    }
+
+    /// Applies whole-building parametric modifications inside one atomic undoable transaction.
+    pub fn transform_building(&mut self, op: BuildingTransformOp) -> Result<String, String> {
+        if self.project.is_empty() && self.project.levels.len() < 2 {
+            return Err(
+                "Active BIM workspace has no building geometry yet. Create a building or draw elements first."
+                    .to_string(),
+            );
+        }
+        let snapshot = self.project.clone();
+        self.project
+            .levels
+            .sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+
+        let msg = match op {
+            BuildingTransformOp::AddStories {
+                count,
+                story_height_mm,
+            } => {
+                if self.project.levels.len() < 2 {
+                    return Err("Need at least Ground + 1 upper level to clone a story.".to_string());
+                }
+                let add_n = count.clamp(1, 6);
+                let h_mm = story_height_mm.clamp(2600.0, 6500.0);
+
+                let prev_base_id = self.project.levels[self.project.levels.len() - 2].id;
+                let prev_top_id = self.project.levels[self.project.levels.len() - 1].id;
+                let top_cols: Vec<BimColumn> = self
+                    .project
+                    .columns
+                    .iter()
+                    .filter(|c| c.top_level_id == prev_top_id)
+                    .cloned()
+                    .collect();
+                let top_beams: Vec<BimRun> = self
+                    .project
+                    .runs
+                    .iter()
+                    .filter(|r| r.level_id == prev_top_id)
+                    .cloned()
+                    .collect();
+                let top_slabs: Vec<BimSlab> = self
+                    .project
+                    .slabs
+                    .iter()
+                    .filter(|s| s.level_id == prev_top_id)
+                    .cloned()
+                    .collect();
+                let top_walls: Vec<BimWall> = self
+                    .project
+                    .walls
+                    .iter()
+                    .filter(|w| w.base_level_id == prev_base_id || w.top_level_id == Some(prev_top_id))
+                    .cloned()
+                    .collect();
+
+                if top_cols.is_empty() && top_walls.is_empty() && top_slabs.is_empty() {
+                    return Err("Top story has no columns, walls, or slabs to replicate.".to_string());
+                }
+
+                // Demote current roof slab(s) to standard floor slab(s)
+                for s in &mut self.project.slabs {
+                    if s.level_id == prev_top_id {
+                        s.is_roof = false;
+                        s.roof_slope_deg = 0.0;
+                    }
+                }
+
+                let mut cur_base_id = prev_top_id;
+                let mut cur_elev = self
+                    .project
+                    .levels
+                    .last()
+                    .map(|l| l.elevation_mm)
+                    .unwrap_or(0.0);
+
+                for step in 0..add_n {
+                    cur_elev += h_mm;
+                    let new_lvl_id = self.project.alloc_id();
+                    let lvl_num = self.project.levels.len() + 1;
+                    let is_last = step + 1 == add_n;
+                    self.project.levels.push(BimLevel {
+                        id: new_lvl_id,
+                        name: if is_last {
+                            format!("Roof Deck (+{:.2}m)", cur_elev * 0.001)
+                        } else {
+                            format!("Level {} (+{:.2}m)", lvl_num, cur_elev * 0.001)
+                        },
+                        elevation_mm: cur_elev,
+                    });
+
+                    for c in &top_cols {
+                        let id = self.project.alloc_id();
+                        let mut nc = c.clone();
+                        nc.id = id;
+                        nc.name = format!("Col C{}-{id}", lvl_num - 1);
+                        nc.base_level_id = cur_base_id;
+                        nc.top_level_id = new_lvl_id;
+                        self.project.columns.push(nc);
+                    }
+                    for r in &top_beams {
+                        let id = self.project.alloc_id();
+                        let mut nr = r.clone();
+                        nr.id = id;
+                        nr.name = format!("Run R{}-{id}", lvl_num);
+                        nr.level_id = new_lvl_id;
+                        self.project.runs.push(nr);
+                    }
+                    for s in &top_slabs {
+                        let id = self.project.alloc_id();
+                        let mut ns = s.clone();
+                        ns.id = id;
+                        ns.level_id = new_lvl_id;
+                        ns.is_roof = is_last && s.is_roof;
+                        ns.roof_slope_deg = if ns.is_roof { s.roof_slope_deg } else { 0.0 };
+                        ns.name = if ns.is_roof {
+                            format!("Roof R-{id}")
+                        } else {
+                            format!("Floor Slab S-{id}")
+                        };
+                        self.project.slabs.push(ns);
+                    }
+                    for w in &top_walls {
+                        let id = self.project.alloc_id();
+                        let mut nw = w.clone();
+                        nw.id = id;
+                        nw.name = format!("Wall W{}-{id}", lvl_num - 1);
+                        nw.base_level_id = cur_base_id;
+                        nw.top_level_id = Some(new_lvl_id);
+                        nw.unconnected_height_mm = h_mm;
+                        for op in &mut nw.openings {
+                            op.id = self.project.alloc_id();
+                        }
+                        self.project.walls.push(nw);
+                    }
+                    self.project.detect_rooms_on_level(cur_base_id);
+                    cur_base_id = new_lvl_id;
+                }
+
+                format!(
+                    "Added {add_n} upper story(s) @ {:.2}m (total {} levels, {} columns, {} beams, {} walls)",
+                    h_mm * 0.001,
+                    self.project.levels.len(),
+                    self.project.columns.len(),
+                    self.project.runs.len(),
+                    self.project.walls.len()
+                )
+            }
+            BuildingTransformOp::RemoveTopStory => {
+                if self.project.levels.len() < 3 {
+                    return Err("Cannot remove top story: at least 2 upper levels (1 story + ground) must remain after removal.".to_string());
+                }
+                let removed_lvl = self.project.levels.pop().unwrap();
+                let new_top_id = self.project.levels.last().map(|l| l.id).unwrap_or(1);
+                let mut removed_ids = Vec::new();
+                self.project.columns.retain(|c| {
+                    let drop = c.top_level_id == removed_lvl.id || c.base_level_id == removed_lvl.id;
+                    if drop {
+                        removed_ids.push(c.id);
+                    }
+                    !drop
+                });
+                self.project.runs.retain(|r| {
+                    let drop = r.level_id == removed_lvl.id;
+                    if drop {
+                        removed_ids.push(r.id);
+                    }
+                    !drop
+                });
+                self.project.slabs.retain(|s| {
+                    let drop = s.level_id == removed_lvl.id;
+                    if drop {
+                        removed_ids.push(s.id);
+                    }
+                    !drop
+                });
+                self.project.walls.retain(|w| {
+                    let drop = w.top_level_id == Some(removed_lvl.id) || w.base_level_id == new_top_id || w.base_level_id == removed_lvl.id;
+                    if drop {
+                        removed_ids.push(w.id);
+                    }
+                    !drop
+                });
+                self.project
+                    .rebars
+                    .retain(|rb| !removed_ids.contains(&rb.host_id));
+                for s in &mut self.project.slabs {
+                    if s.level_id == new_top_id {
+                        s.is_roof = true;
+                    }
+                }
+                format!(
+                    "Removed top level '{}' ({} levels remaining; roof reassigned to Level #{new_top_id})",
+                    removed_lvl.name,
+                    self.project.levels.len()
+                )
+            }
+            BuildingTransformOp::ScaleAllColumns {
+                width_mm,
+                depth_mm,
+                scale_factor,
+            } => {
+                if self.project.columns.is_empty() {
+                    return Err("No columns present to resize.".to_string());
+                }
+                let scale = scale_factor.unwrap_or(1.0).clamp(0.4, 3.0);
+                for c in &mut self.project.columns {
+                    let nw = width_mm.unwrap_or(c.width_mm * scale).clamp(150.0, 2500.0);
+                    let nd = depth_mm.unwrap_or(c.depth_mm * scale).clamp(150.0, 2500.0);
+                    c.width_mm = nw;
+                    c.depth_mm = nd;
+                    let prefix = if c.is_wf_profile { "WF" } else { "RC" };
+                    c.profile_name = format!("{prefix} {:.0}x{:.0}", nw, nd);
+                }
+                let sample = &self.project.columns[0];
+                format!(
+                    "Updated all {} columns (e.g. {})",
+                    self.project.columns.len(),
+                    sample.profile_name
+                )
+            }
+            BuildingTransformOp::ScaleAllBeams {
+                width_mm,
+                depth_mm,
+                scale_factor,
+            } => {
+                let mut count = 0usize;
+                let scale = scale_factor.unwrap_or(1.0).clamp(0.4, 3.0);
+                for r in &mut self.project.runs {
+                    if r.category == RunCategory::StructuralBeam {
+                        let nw = width_mm.unwrap_or(r.width_mm * scale).clamp(120.0, 2000.0);
+                        let nd = depth_mm.unwrap_or(r.depth_mm * scale).clamp(150.0, 2800.0);
+                        r.width_mm = nw;
+                        r.depth_mm = nd;
+                        let prefix = if r.is_wf_profile { "WF" } else { "RC" };
+                        r.profile_name = format!("{prefix} {:.0}x{:.0}", nw, nd);
+                        count += 1;
+                    }
+                }
+                if count == 0 {
+                    return Err("No structural beams present to resize.".to_string());
+                }
+                format!("Updated all {count} structural beams")
+            }
+            BuildingTransformOp::SetUniformStoryHeight { story_height_mm } => {
+                if self.project.levels.len() < 2 {
+                    return Err("Need at least 2 levels to update story height.".to_string());
+                }
+                let h = story_height_mm.clamp(2600.0, 6500.0);
+                for (i, lvl) in self.project.levels.iter_mut().enumerate() {
+                    lvl.elevation_mm = (i as f64) * h;
+                }
+                format!(
+                    "Set uniform floor-to-floor story height to {:.2}m across {} levels",
+                    h * 0.001,
+                    self.project.levels.len()
+                )
+            }
+            BuildingTransformOp::AddPerimeterWalls {
+                thickness_mm,
+                include_openings,
+            } => {
+                let Some(([min_x, min_y], [max_x, max_y])) = self.project.plan_extents_mm() else {
+                    return Err("Cannot infer building footprint for perimeter walls.".to_string());
+                };
+                if (max_x - min_x) < 500.0 || (max_y - min_y) < 500.0 {
+                    return Err("Building footprint too small (< 0.5m) for perimeter walls.".to_string());
+                }
+                let t = thickness_mm.clamp(100.0, 600.0);
+                let mut added_walls = 0usize;
+                for i in 0..self.project.levels.len().saturating_sub(1) {
+                    let b_lvl = self.project.levels[i].id;
+                    let t_lvl = self.project.levels[i + 1].id;
+                    if self.project.walls.iter().any(|w| w.base_level_id == b_lvl) {
+                        continue;
+                    }
+                    let corners = [
+                        (P2(min_x, min_y), P2(max_x, min_y)),
+                        (P2(max_x, min_y), P2(max_x, max_y)),
+                        (P2(max_x, max_y), P2(min_x, max_y)),
+                        (P2(min_x, max_y), P2(min_x, min_y)),
+                    ];
+                    for (edge_idx, (a, b)) in corners.into_iter().enumerate() {
+                        let wid = self.project.alloc_id();
+                        self.project.walls.push(BimWall {
+                            id: wid,
+                            name: format!("Perimeter Wall L{}-E{}", i + 1, edge_idx + 1),
+                            base_level_id: b_lvl,
+                            top_level_id: Some(t_lvl),
+                            unconnected_height_mm: self.project.levels[i + 1].elevation_mm
+                                - self.project.levels[i].elevation_mm,
+                            start: a,
+                            end: b,
+                            thickness_mm: t,
+                            is_structural: true,
+                            layers: BimWall::default_compound_layers(t),
+                            openings: Vec::new(),
+                        });
+                        added_walls += 1;
+                        if include_openings {
+                            let wlen = a.dist(b);
+                            if i == 0 && edge_idx == 0 && wlen >= 1900.0 {
+                                let dw = if wlen >= 3200.0 { 1600.0 } else { 900.0 };
+                                let _ = self.apply_command(BimCommand::AddOpening {
+                                    wall_id: wid,
+                                    kind: if dw >= 1400.0 {
+                                        OpeningKind::DoubleDoor
+                                    } else {
+                                        OpeningKind::SingleDoor
+                                    },
+                                    offset_along_mm: (wlen - dw) * 0.5,
+                                    width_mm: dw,
+                                    height_mm: 2150.0,
+                                    sill_height_mm: 0.0,
+                                });
+                            } else if wlen >= 1800.0 {
+                                let ww = (wlen * 0.42).clamp(1000.0, 2000.0);
+                                if wlen >= ww + 300.0 {
+                                    let _ = self.apply_command(BimCommand::AddOpening {
+                                        wall_id: wid,
+                                        kind: OpeningKind::CasementWindow,
+                                        offset_along_mm: (wlen - ww) * 0.5,
+                                        width_mm: ww,
+                                        height_mm: 1200.0,
+                                        sill_height_mm: 900.0,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    self.project.detect_rooms_on_level(b_lvl);
+                }
+                if added_walls == 0 {
+                    return Err("All stories already have walls on their base levels.".to_string());
+                }
+                format!("Added {added_walls} perimeter enclosure walls around building footprint")
+            }
+            BuildingTransformOp::AddSlopedRoof {
+                roof_slope_deg,
+                thickness_mm,
+            } => {
+                let slope = roof_slope_deg.clamp(0.0, 35.0);
+                let thick = thickness_mm.clamp(100.0, 400.0);
+                let top_lvl_id = self.project.levels.last().map(|l| l.id).unwrap_or(1);
+                if let Some(top_slab) = self
+                    .project
+                    .slabs
+                    .iter_mut()
+                    .find(|s| s.level_id == top_lvl_id || s.is_roof)
+                {
+                    top_slab.is_roof = true;
+                    top_slab.roof_slope_deg = slope;
+                    top_slab.thickness_mm = thick;
+                    format!(
+                        "Updated roof '{}' to slope {:.1}° (thickness {:.0} mm)",
+                        top_slab.name, slope, thick
+                    )
+                } else if let Some(([min_x, min_y], [max_x, max_y])) =
+                    self.project.plan_extents_mm()
+                {
+                    let _ = self.apply_command(BimCommand::AddSlab {
+                        level_id: top_lvl_id,
+                        boundary: vec![
+                            P2(min_x, min_y),
+                            P2(max_x, min_y),
+                            P2(max_x, max_y),
+                            P2(min_x, max_y),
+                        ],
+                        openings: Vec::new(),
+                        thickness_mm: thick,
+                        is_roof: true,
+                        roof_slope_deg: slope,
+                    })?;
+                    format!("Added roof slab on Level #{top_lvl_id} with slope {:.1}°", slope)
+                } else {
+                    return Err("Cannot infer building footprint to place roof slab.".to_string());
+                }
+            }
+        };
+
+        self.revision = self.revision.wrapping_add(1);
+        self.undo_stack.push(snapshot);
+        self.redo_stack.clear();
+        self.log.push(msg.clone());
+        crate::core::InternalVault::sync_live_bim_state(&self.project, &msg);
+        Ok(msg)
+    }
 }
 
 #[cfg(test)]

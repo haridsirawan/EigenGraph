@@ -149,9 +149,10 @@ pub use csg::{
 };
 pub use bim::{
     BimColumn, BimCommand, BimCommandBus, BimDimension, BimElementKind, BimFooting, BimGrid,
-    BimLevel, BimOpening, BimProject, BimRoom, BimRun, BimSlab, BimWall, CompoundLayer,
-    LayerFunction, OpeningKind, RebarBar, RebarPreset, RunCategory, RunJustify,
-    SectionCutProjection, SiteLoadSummary, SnapHit, SnapKind, ViewRange,
+    BimLevel, BimOpening, BimProject, BimRoom, BimRun, BimSlab, BimWall, BuildingTransformOp,
+    CompoundLayer, LayerFunction, OpeningKind, ParametricBuildingReport, ParametricBuildingSpec,
+    RebarBar, RebarPreset, RunCategory, RunJustify, SectionCutProjection, SiteLoadSummary, SnapHit,
+    SnapKind, ViewRange,
 };
 pub use cso::{
     BbsScheduleItem, CsoReport, CuttingItem, CuttingStockOptimizer, MasterStockBar, PlacedCut,

@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.1 (5/10)]
+## [Unreleased — Next: v0.9.1 (6/10)]
+
+### Update 6/10 (`v0.9.0.6` -> `v0.9.1`) — EigenThink AI Building Authoring, Drawing & Parametric Modification Suite (`27` Deterministic GeoBIM Tools)
+- **Full-Building Parametric Synthesis & Atomic Transform Kernel ([`src/core/bim.rs`](src/core/bim.rs), [`src/core/mod.rs`](src/core/mod.rs))**:
+  - Added [`ParametricBuildingSpec`](src/core/bim.rs), [`ParametricBuildingReport`](src/core/bim.rs), [`BimCommandBus::create_parametric_building`](src/core/bim.rs) (one-transaction synthesis of multi-story levels, structural grids, pad footings, RC/Steel WF columns & primary beams, floor/sloped-roof slabs, compound perimeter walls, doors, windows, and room topology), and [`BuildingTransformOp`](src/core/bim.rs) / [`BimCommandBus::transform_building`](src/core/bim.rs) (`AddStories`, `RemoveTopStory`, `ScaleAllColumns`, `ScaleAllBeams`, `SetUniformStoryHeight`, `AddPerimeterWalls`, `AddSlopedRoof`).
+  - Extended `BimCommand::MoveElement` to translate footings and slabs (plus boundaries/openings) and `BimCommand::RotateElement` to rotate beams/runs, and upgraded [`BimCommandBus::execute_natural_language`](src/core/bim.rs) with bilingual EN/ID full-building commands.
+- **Expanded Deterministic AI Tool Registry (`23 -> 27` Tools) ([`src/core/agent_tools.rs`](src/core/agent_tools.rs))**:
+  - Added `create_building`, `draw_bim_element` (`wall`, `column`, `beam`, `brace`, `footing`, `slab`, `roof`, `door`, `window`, `opening` using meter coordinates), `modify_bim_element` (`move`, `rotate`, `delete`, `resize_wall`, `resize_footing`, `resize_column`, `resize_beam`, `offset_wall`, `split_wall`, `trim_extend_walls`, `mirror`, `set_level_elevation`, `reinforce_host`, `reinforce_all`, `auto_detect_rooms`, `undo`, `redo`, `clear`), and `transform_building` (with optional IFCX `UserDelta` capture), and enriched `inspect_model` with wall/slab/footing samples and plan extents.
+- **EigenThink WebGPU Prompting, Offline Fallback & ML Dataset Sync ([`spatial_workspace/commands.rs`](src/views/spatial_workspace/commands.rs), [`ai_assistant.rs`](src/views/ai_assistant.rs), [`generate_dataset.py`](ml/qwen35_geobim/generate_dataset.py))**:
+  - Extended [`handle_webllm_reply`](src/views/spatial_workspace/commands.rs) multi-tool synthesis depth to `4`, anchored newly authored buildings onto `SpatialCanvasMode::EarthGlobe` inside [`apply_agent_tool_outcome`](src/views/spatial_workspace/commands.rs), added bilingual EN/ID few-shot building authoring examples to [`build_webllm_geobim_system_prompt`](src/views/spatial_workspace/commands.rs), expanded [`AiAssistantView`](src/views/ai_assistant.rs) offline NL triggers, and updated `REGISTERED_TOOLS` + SFT scenarios in [`generate_dataset.py`](ml/qwen35_geobim/generate_dataset.py) to all `27` tools.
+- **Verification**: Updated [`test_v0874_headless_tool_registry_and_execution`](src/core/agent_tools.rs) & [`test_v0899_ifcxql_research_tools_20_to_23_and_low_profile_horizontal_island`](src/views/spatial_workspace/tests.rs) (`27` tools) and added [`test_v0906_eigenthink_building_authoring_and_modification_tools`](src/views/spatial_workspace/tests.rs).
 
 ### Update 5/10 (`v0.9.0.5` -> `v0.9.1`) — Real-World Earth Streamer (Live Geocoding, Open-Meteo DEM Contours & OSM Existing Buildings/Roads → IFCX 3D)
 - **Pure-Rust Real-World Earth Streamer ([`src/core/gis/real_world_stream.rs`](src/core/gis/real_world_stream.rs), [`vector_layers.rs`](src/core/gis/vector_layers.rs), [`gis/mod.rs`](src/core/gis/mod.rs), [`core/mod.rs`](src/core/mod.rs))**:

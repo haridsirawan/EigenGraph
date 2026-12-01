@@ -8,12 +8,16 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::core::bim::{BimCommand, BimCommandBus};
+use crate::core::bim::{
+    BimCommand, BimCommandBus, BuildingTransformOp, OpeningKind, ParametricBuildingSpec,
+    RebarPreset, RunCategory, RunJustify,
+};
 use crate::core::daylight_interior::{
     evaluate_daylight_interior, DaylightInteriorConfig, InteriorFinishPalette,
     InteriorSpaceTypology,
 };
 use crate::core::eigengate::EigenGateEngine;
+use crate::core::geom::P2;
 use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
 use crate::core::solar_envelope::{
     evaluate_solar_envelope, GlazingPerformancePreset, SolarEnvelopeConfig, SolarShadingStrategy,
@@ -165,7 +169,7 @@ impl ToolExecutionOutcome {
     }
 }
 
-const TOOL_NAMES: [&str; 23] = [
+const TOOL_NAMES: [&str; 27] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -175,6 +179,10 @@ const TOOL_NAMES: [&str; 23] = [
     "run_urban_utilities",
     "evaluate_road_intersections",
     "promote_city_building_to_bim",
+    "create_building",
+    "draw_bim_element",
+    "modify_bim_element",
+    "transform_building",
     "resize_column",
     "resize_beam",
     "add_story",
@@ -198,9 +206,7 @@ pub fn registered_tool_names() -> &'static [&'static str] {
 
 /// Returns the Gemini REST `tools` array containing `functionDeclarations` for all engineering tools.
 pub fn gemini_function_declarations() -> Value {
-    json!([
-        {
-            "functionDeclarations": [
+    let mut decls = match json!([
                 {
                     "name": "inspect_model",
                     "description": "Inspect the active OpenBIM project geometry, levels, columns, beams, walls, footings, slabs, site seismic/wind parameters, and section box status.",
@@ -605,9 +611,148 @@ pub fn gemini_function_declarations() -> Value {
                         }
                     }
                 }
-            ]
-        }
-    ])
+    ]) {
+        Value::Array(items) => items,
+        _ => Vec::new(),
+    };
+    decls.extend(vec![
+        json!({
+                    "name": "create_building",
+                    "description": "Create a complete multi-story structural and architectural OpenBIM building from scratch (levels, grids, footings, columns, beams, floor/roof slabs, perimeter walls, and doors/windows) in one undoable transaction.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "project_name": { "type": "STRING", "description": "Optional building or project title." },
+                            "typology": { "type": "STRING", "description": "Archetype preset: 'residential', 'villa', 'office', 'commercial', 'warehouse', or 'tower'." },
+                            "bays_x": { "type": "INTEGER", "description": "Number of structural bays along X (1..8)." },
+                            "bays_y": { "type": "INTEGER", "description": "Number of structural bays along Y (1..8)." },
+                            "span_x_m": { "type": "NUMBER", "description": "Bay span along X in meters (2.5..18.0)." },
+                            "span_y_m": { "type": "NUMBER", "description": "Bay span along Y in meters (2.5..18.0)." },
+                            "stories": { "type": "INTEGER", "description": "Number of stories above ground (1..12)." },
+                            "story_height_mm": { "type": "NUMBER", "description": "Floor-to-floor story height in mm (2600..6500)." },
+                            "column_mm": { "type": "NUMBER", "description": "Square column dimension in mm (200..1400)." },
+                            "beam_width_mm": { "type": "NUMBER", "description": "Primary beam width in mm (150..800)." },
+                            "beam_depth_mm": { "type": "NUMBER", "description": "Primary beam depth in mm (250..1400)." },
+                            "slab_thickness_mm": { "type": "NUMBER", "description": "Slab thickness in mm (100..400)." },
+                            "wall_thickness_mm": { "type": "NUMBER", "description": "Perimeter wall thickness in mm (100..600)." },
+                            "include_walls": { "type": "BOOLEAN", "description": "Generate exterior perimeter walls (default true)." },
+                            "include_openings": { "type": "BOOLEAN", "description": "Generate ground entry doors and perimeter windows (default true)." },
+                            "include_footings": { "type": "BOOLEAN", "description": "Generate isolated pad footings at all grid intersections (default true)." },
+                            "include_roof": { "type": "BOOLEAN", "description": "Mark top slab as roof (default true)." },
+                            "roof_slope_deg": { "type": "NUMBER", "description": "Optional hipped roof slope in degrees (0..35)." },
+                            "structural_system": { "type": "STRING", "description": "Material system: 'rc' (reinforced concrete) or 'steel' (wide flange)." },
+                            "clear_existing": { "type": "BOOLEAN", "description": "Replace existing workspace geometry cleanly (default true)." }
+                        }
+                    }
+                }),
+                json!({
+                    "name": "draw_bim_element",
+                    "description": "Draw an individual parametric BIM element (wall, column, beam, brace, footing, slab, roof, door, window, or opening) using meter coordinates [x, y].",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "kind": {
+                                "type": "STRING",
+                                "description": "Element kind: 'wall', 'column', 'beam', 'brace', 'slab', 'roof', 'footing', 'door', 'window', or 'opening'."
+                            },
+                            "start_m": {
+                                "type": "ARRAY",
+                                "items": { "type": "NUMBER" },
+                                "description": "Start [x, y] plan coordinates in meters for wall, beam, or brace."
+                            },
+                            "end_m": {
+                                "type": "ARRAY",
+                                "items": { "type": "NUMBER" },
+                                "description": "End [x, y] plan coordinates in meters for wall, beam, or brace."
+                            },
+                            "pos_m": {
+                                "type": "ARRAY",
+                                "items": { "type": "NUMBER" },
+                                "description": "Point [x, y] coordinates in meters for column or footing."
+                            },
+                            "boundary_m": {
+                                "type": "ARRAY",
+                                "items": { "type": "ARRAY", "items": { "type": "NUMBER" } },
+                                "description": "Polygon vertices [[x, y], ...] in meters for slab or roof."
+                            },
+                            "story_idx": { "type": "INTEGER", "description": "Zero-based story index (0 = ground level, 1 = first upper level)." },
+                            "level_id": { "type": "INTEGER", "description": "Explicit host level ID (overrides story_idx if provided)." },
+                            "width_mm": { "type": "NUMBER", "description": "Element width in mm (column, beam, footing, or opening)." },
+                            "depth_mm": { "type": "NUMBER", "description": "Section depth in mm (column or beam)." },
+                            "length_mm": { "type": "NUMBER", "description": "Footing length in mm." },
+                            "height_mm": { "type": "NUMBER", "description": "Opening height in mm (doors/windows)." },
+                            "thickness_mm": { "type": "NUMBER", "description": "Wall, slab, roof, or footing thickness in mm." },
+                            "sill_height_mm": { "type": "NUMBER", "description": "Window sill height in mm (0 for doors)." },
+                            "offset_along_mm": { "type": "NUMBER", "description": "Offset along host wall in mm (auto-centered if omitted)." },
+                            "wall_id": { "type": "INTEGER", "description": "Host wall ID when drawing a door, window, or opening." },
+                            "opening_kind": { "type": "STRING", "description": "'single_door', 'double_door', 'sliding_door', 'fixed_window', 'casement_window', or 'sliding_window'." },
+                            "is_structural": { "type": "BOOLEAN", "description": "Structural flag for walls (default true)." },
+                            "is_round": { "type": "BOOLEAN", "description": "Circular section flag for columns." },
+                            "roof_slope_deg": { "type": "NUMBER", "description": "Slope angle in degrees (0..35) when kind is 'roof'." },
+                            "profile_name": { "type": "STRING", "description": "Optional structural section designation string." }
+                        },
+                        "required": ["kind"]
+                    }
+                }),
+                json!({
+                    "name": "modify_bim_element",
+                    "description": "Modify existing BIM elements transactionally: move, rotate, delete, resize_wall, resize_footing, resize_column, resize_beam, offset_wall, split_wall, trim_extend_walls, mirror, set_level_elevation, reinforce_host, reinforce_all, auto_detect_rooms, undo, redo, or clear.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "action": {
+                                "type": "STRING",
+                                "description": "Modification operation name."
+                            },
+                            "element_id": { "type": "INTEGER", "description": "Target BIM element ID (wall, column, beam/run, footing, slab, or host)." },
+                            "wall_id": { "type": "INTEGER", "description": "Target wall ID for wall actions (or second wall_b_id when trimming)." },
+                            "wall_b_id": { "type": "INTEGER", "description": "Second wall ID for 'trim_extend_walls'." },
+                            "level_id": { "type": "INTEGER", "description": "Target level ID for 'set_level_elevation' or 'auto_detect_rooms'." },
+                            "dx_m": { "type": "NUMBER", "description": "X translation in meters for 'move'." },
+                            "dy_m": { "type": "NUMBER", "description": "Y translation in meters for 'move'." },
+                            "angle_deg": { "type": "NUMBER", "description": "Rotation angle in degrees for 'rotate'." },
+                            "width_mm": { "type": "NUMBER", "description": "New width in mm." },
+                            "depth_mm": { "type": "NUMBER", "description": "New depth in mm." },
+                            "length_mm": { "type": "NUMBER", "description": "New footing length in mm." },
+                            "thickness_mm": { "type": "NUMBER", "description": "New thickness in mm." },
+                            "offset_mm": { "type": "NUMBER", "description": "Parallel offset distance in mm for 'offset_wall'." },
+                            "elevation_mm": { "type": "NUMBER", "description": "New elevation in mm for 'set_level_elevation'." },
+                            "split_pt_m": {
+                                "type": "ARRAY",
+                                "items": { "type": "NUMBER" },
+                                "description": "Split point [x, y] in meters for 'split_wall'."
+                            },
+                            "is_structural": { "type": "BOOLEAN", "description": "Structural flag for 'resize_wall'." }
+                        },
+                        "required": ["action"]
+                    }
+                }),
+                json!({
+                    "name": "transform_building",
+                    "description": "Perform whole-building architectural/structural modifications and renovations: add_stories, remove_top_story, scale_all_columns, scale_all_beams, set_uniform_story_height, add_perimeter_walls, or add_sloped_roof, optionally recording a non-destructive IFCX Delta layer.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "operation": {
+                                "type": "STRING",
+                                "description": "'add_stories', 'remove_top_story', 'scale_all_columns', 'scale_all_beams', 'set_uniform_story_height', 'add_perimeter_walls', or 'add_sloped_roof'."
+                            },
+                            "count": { "type": "INTEGER", "description": "Stories to add in 'add_stories' mode (1..6, default 1)." },
+                            "story_height_mm": { "type": "NUMBER", "description": "Story height in mm (2600..6500)." },
+                            "width_mm": { "type": "NUMBER", "description": "Target width in mm for batch column/beam scaling." },
+                            "depth_mm": { "type": "NUMBER", "description": "Target depth in mm for batch column/beam scaling." },
+                            "scale_factor": { "type": "NUMBER", "description": "Uniform multiplier (0.4..3.0) when scaling all columns or beams." },
+                            "thickness_mm": { "type": "NUMBER", "description": "Wall or roof slab thickness in mm." },
+                            "roof_slope_deg": { "type": "NUMBER", "description": "Hipped roof slope in degrees (0..35) for 'add_sloped_roof'." },
+                            "include_openings": { "type": "BOOLEAN", "description": "Add doors and windows with 'add_perimeter_walls' (default true)." },
+                            "capture_renovation_delta": { "type": "BOOLEAN", "description": "Snapshot the resulting building change onto the IFCX Stage Stack as a UserDelta layer." },
+                            "delta_layer_name": { "type": "STRING", "description": "Optional name for the captured IFCX renovation delta layer." }
+                        },
+                        "required": ["operation"]
+                    }
+                })
+    ]);
+    json!([{ "functionDeclarations": decls }])
 }
 
 fn arg_f64(args: &Value, key: &str) -> Option<f64> {
@@ -642,6 +787,114 @@ fn arg_vec3(args: &Value, key: &str) -> Option<[f32; 3]> {
     } else {
         None
     }
+}
+
+fn arg_bool(args: &Value, key: &str) -> Option<bool> {
+    args.get(key).and_then(|v| {
+        v.as_bool().or_else(|| {
+            v.as_str().and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+                "true" | "1" | "yes" => Some(true),
+                "false" | "0" | "no" => Some(false),
+                _ => None,
+            })
+        })
+    })
+}
+
+fn parse_pair_val(val: &Value) -> Option<(f64, f64)> {
+    if let Some(arr) = val.as_array() {
+        if arr.len() >= 2 {
+            let x = arr[0].as_f64()?;
+            let y = arr[1].as_f64()?;
+            if x.is_finite() && y.is_finite() {
+                return Some((x, y));
+            }
+        }
+    } else if let Some(s) = val.as_str() {
+        let clean = s.replace(['(', ')', '[', ']'], "");
+        let parts: Vec<f64> = clean
+            .split([',', ';', ' '])
+            .filter_map(|p| p.trim().parse::<f64>().ok())
+            .collect();
+        if parts.len() >= 2 && parts[0].is_finite() && parts[1].is_finite() {
+            return Some((parts[0], parts[1]));
+        }
+    }
+    None
+}
+
+fn arg_p2_mm(args: &Value, key_m: &str, key_mm: &str) -> Option<P2> {
+    if let Some((x_m, y_m)) = args.get(key_m).and_then(parse_pair_val) {
+        return Some(P2(x_m * 1000.0, y_m * 1000.0));
+    }
+    if let Some((x_mm, y_mm)) = args.get(key_mm).and_then(parse_pair_val) {
+        return Some(P2(x_mm, y_mm));
+    }
+    None
+}
+
+fn arg_polygon_mm(args: &Value, key_m: &str, key_mm: &str) -> Option<Vec<P2>> {
+    if let Some(arr) = args.get(key_m).and_then(|v| v.as_array()) {
+        let pts: Vec<P2> = arr
+            .iter()
+            .filter_map(parse_pair_val)
+            .map(|(x, y)| P2(x * 1000.0, y * 1000.0))
+            .collect();
+        if pts.len() >= 3 {
+            return Some(pts);
+        }
+    }
+    if let Some(arr) = args.get(key_mm).and_then(|v| v.as_array()) {
+        let pts: Vec<P2> = arr
+            .iter()
+            .filter_map(parse_pair_val)
+            .map(|(x, y)| P2(x, y))
+            .collect();
+        if pts.len() >= 3 {
+            return Some(pts);
+        }
+    }
+    None
+}
+
+fn resolve_level_id(
+    project: &crate::core::bim::BimProject,
+    explicit_level_id: Option<usize>,
+    story_idx: Option<usize>,
+    default_idx: usize,
+) -> usize {
+    if let Some(lid) = explicit_level_id {
+        if project.levels.iter().any(|l| l.id == lid) {
+            return lid;
+        }
+    }
+    let mut lvls = project.levels.clone();
+    lvls.sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+    let idx = story_idx.unwrap_or(default_idx).min(lvls.len().saturating_sub(1));
+    lvls.get(idx).map(|l| l.id).unwrap_or(1)
+}
+
+fn parse_opening_kind(raw: Option<&str>, fallback_kind: &str) -> OpeningKind {
+    let key = raw
+        .unwrap_or(fallback_kind)
+        .trim()
+        .to_ascii_lowercase();
+    match key.as_str() {
+        "double_door" | "doubledoor" | "double" => OpeningKind::DoubleDoor,
+        "sliding_door" | "slidingdoor" => OpeningKind::SlidingDoor,
+        "fixed_window" | "fixedwindow" => OpeningKind::FixedWindow,
+        "sliding_window" | "slidingwindow" => OpeningKind::SlidingWindow,
+        "casement_window" | "casementwindow" | "window" | "jendela" => OpeningKind::CasementWindow,
+        _ => OpeningKind::SingleDoor,
+    }
+}
+
+fn bim_element_exists(project: &crate::core::bim::BimProject, element_id: usize) -> bool {
+    project.walls.iter().any(|w| w.id == element_id)
+        || project.columns.iter().any(|c| c.id == element_id)
+        || project.runs.iter().any(|r| r.id == element_id)
+        || project.footings.iter().any(|f| f.id == element_id)
+        || project.slabs.iter().any(|s| s.id == element_id)
 }
 
 fn normalize_bim_vg_category(raw: &str) -> Option<&'static str> {
@@ -762,6 +1015,69 @@ pub fn execute_headless_tool_with_city(
             } else {
                 Vec::new()
             };
+            let walls_json: Vec<Value> = if include_elements {
+                proj.walls
+                    .iter()
+                    .take(24)
+                    .map(|w| {
+                        json!({
+                            "id": w.id,
+                            "name": w.name,
+                            "base_level_id": w.base_level_id,
+                            "start_m": [(w.start.0 * 0.001 * 100.0).round() / 100.0, (w.start.1 * 0.001 * 100.0).round() / 100.0],
+                            "end_m": [(w.end.0 * 0.001 * 100.0).round() / 100.0, (w.end.1 * 0.001 * 100.0).round() / 100.0],
+                            "length_m": (w.length_mm() * 0.001 * 100.0).round() / 100.0,
+                            "thickness_mm": w.thickness_mm,
+                            "is_structural": w.is_structural,
+                            "openings_count": w.openings.len(),
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let slabs_json: Vec<Value> = if include_elements {
+                proj.slabs
+                    .iter()
+                    .take(12)
+                    .map(|s| {
+                        json!({
+                            "id": s.id,
+                            "name": s.name,
+                            "level_id": s.level_id,
+                            "thickness_mm": s.thickness_mm,
+                            "is_roof": s.is_roof,
+                            "roof_slope_deg": s.roof_slope_deg,
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let footings_json: Vec<Value> = if include_elements {
+                proj.footings
+                    .iter()
+                    .take(16)
+                    .map(|f| {
+                        json!({
+                            "id": f.id,
+                            "name": f.name,
+                            "pos_m": [(f.pos.0 * 0.001 * 100.0).round() / 100.0, (f.pos.1 * 0.001 * 100.0).round() / 100.0],
+                            "width_mm": f.width_mm,
+                            "length_mm": f.length_mm,
+                            "thickness_mm": f.thickness_mm,
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let plan_extents_m = proj.plan_extents_mm().map(|([min_x, min_y], [max_x, max_y])| {
+                json!({
+                    "min_m": [min_x * 0.001, min_y * 0.001],
+                    "max_m": [max_x * 0.001, max_y * 0.001],
+                })
+            });
             let summary = format!(
                 "{}: {} elements ({} cols, {} beams, {} walls, {} slabs, {} footings), {} levels",
                 proj.project_name,
@@ -789,6 +1105,7 @@ pub fn execute_headless_tool_with_city(
                         "slabs": proj.slabs.len(),
                         "footings": proj.footings.len(),
                     },
+                    "plan_extents_m": plan_extents_m,
                     "site": {
                         "label": site.site_label,
                         "lat_deg": site_lat_lon.0,
@@ -802,6 +1119,9 @@ pub fn execute_headless_tool_with_city(
                     "levels": levels_json,
                     "columns_sample": cols_json,
                     "beams_sample": beams_json,
+                    "walls_sample": walls_json,
+                    "slabs_sample": slabs_json,
+                    "footings_sample": footings_json,
                 }),
                 mutated_bim: false,
                 sync_fem_and_earth: false,
@@ -2263,6 +2583,794 @@ pub fn execute_headless_tool_with_city(
                 }),
             }
         }
+        "create_building" => {
+            let typology = call
+                .args
+                .get("typology")
+                .and_then(|v| v.as_str())
+                .unwrap_or("office");
+            let mut spec = ParametricBuildingSpec::preset_for_typology(typology);
+            if let Some(pname) = call
+                .args
+                .get("project_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                spec.project_name = pname.to_string();
+            }
+            if let Some(bx) = arg_usize(&call.args, "bays_x") {
+                spec.bays_x = bx.clamp(1, 8);
+            }
+            if let Some(by) = arg_usize(&call.args, "bays_y") {
+                spec.bays_y = by.clamp(1, 8);
+            }
+            if let Some(sx) = arg_f64(&call.args, "span_x_m") {
+                spec.span_x_m = sx.clamp(2.5, 18.0);
+            }
+            if let Some(sy) = arg_f64(&call.args, "span_y_m") {
+                spec.span_y_m = sy.clamp(2.5, 18.0);
+            }
+            if let Some(st) = arg_usize(&call.args, "stories") {
+                spec.stories = st.clamp(1, 12);
+                if arg_f64(&call.args, "column_mm").is_none() {
+                    spec.column_mm = (300.0 + (spec.stories as f64) * 45.0).clamp(300.0, 900.0);
+                }
+            }
+            if let Some(sh) = arg_f64(&call.args, "story_height_mm") {
+                spec.story_height_mm = sh.clamp(2600.0, 6500.0);
+            }
+            if let Some(cm) = arg_f64(&call.args, "column_mm") {
+                spec.column_mm = cm.clamp(200.0, 1400.0);
+            }
+            if let Some(bw) = arg_f64(&call.args, "beam_width_mm") {
+                spec.beam_width_mm = bw.clamp(150.0, 800.0);
+            }
+            if let Some(bd) = arg_f64(&call.args, "beam_depth_mm") {
+                spec.beam_depth_mm = bd.clamp(250.0, 1400.0);
+            }
+            if let Some(st) = arg_f64(&call.args, "slab_thickness_mm") {
+                spec.slab_thickness_mm = st.clamp(100.0, 400.0);
+            }
+            if let Some(wt) = arg_f64(&call.args, "wall_thickness_mm") {
+                spec.wall_thickness_mm = wt.clamp(100.0, 600.0);
+            }
+            if let Some(v) = arg_bool(&call.args, "include_walls") {
+                spec.include_walls = v;
+            }
+            if let Some(v) = arg_bool(&call.args, "include_openings") {
+                spec.include_openings = v;
+            }
+            if let Some(v) = arg_bool(&call.args, "include_footings") {
+                spec.include_footings = v;
+            }
+            if let Some(v) = arg_bool(&call.args, "include_roof") {
+                spec.include_roof = v;
+            }
+            if let Some(rs) = arg_f64(&call.args, "roof_slope_deg") {
+                spec.roof_slope_deg = rs.clamp(0.0, 35.0);
+            }
+            if let Some(sys) = call.args.get("structural_system").and_then(|v| v.as_str()) {
+                spec.structural_system = sys.trim().to_ascii_lowercase();
+            }
+            if let Some(clr) = arg_bool(&call.args, "clear_existing") {
+                spec.clear_existing = clr;
+            }
+
+            match bim_bus.create_parametric_building(&spec) {
+                Ok(rep) => ToolExecutionOutcome {
+                    name: name.to_string(),
+                    ok: true,
+                    summary: rep.summary.clone(),
+                    result_json: json!({
+                        "ok": true,
+                        "summary": rep.summary,
+                        "footprint_width_m": rep.footprint_width_m,
+                        "footprint_depth_m": rep.footprint_depth_m,
+                        "total_height_m": rep.total_height_m,
+                        "gfa_m2": rep.gfa_m2,
+                        "counts": {
+                            "levels": rep.levels,
+                            "columns": rep.columns,
+                            "beams": rep.beams,
+                            "walls": rep.walls,
+                            "openings": rep.openings,
+                            "slabs": rep.slabs,
+                            "footings": rep.footings,
+                        },
+                        "sample_wall_ids": rep.sample_wall_ids,
+                        "sample_column_ids": rep.sample_column_ids,
+                        "sample_beam_ids": rep.sample_beam_ids,
+                    }),
+                    mutated_bim: true,
+                    sync_fem_and_earth: true,
+                    fit_camera: true,
+                    section_box_update: None,
+                    fly_target: None,
+                    vg_command: None,
+                    cad_layer_command: None,
+                    eigenflow_command: None,
+                    research_command: None,
+                },
+                Err(err) => ToolExecutionOutcome::err(name, err),
+            }
+        }
+        "draw_bim_element" => {
+            let was_empty = bim_bus.project.is_empty();
+            let raw_kind = call
+                .args
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if raw_kind.is_empty() {
+                return ToolExecutionOutcome::err(name, "Missing string argument 'kind'.");
+            }
+            let req_lvl = arg_usize(&call.args, "level_id");
+            let story_idx = arg_usize(&call.args, "story_idx");
+            let ensure_upper_level = |bus: &mut BimCommandBus| {
+                if bus.project.levels.is_empty() {
+                    let _ = bus.execute(BimCommand::AddLevel {
+                        name: "Ground Level (+0.00m)".to_string(),
+                        elevation_mm: 0.0,
+                    });
+                }
+                if bus.project.levels.len() < 2 {
+                    let top_elev = bus
+                        .project
+                        .levels
+                        .last()
+                        .map(|l| l.elevation_mm)
+                        .unwrap_or(0.0)
+                        + 3500.0;
+                    let _ = bus.execute(BimCommand::AddLevel {
+                        name: format!("Level 2 (+{:.2}m)", top_elev * 0.001),
+                        elevation_mm: top_elev,
+                    });
+                }
+            };
+
+            let res: Result<(String, serde_json::Value), String> = (|| match raw_kind.as_str() {
+                "wall" | "dinding" => {
+                    let start = arg_p2_mm(&call.args, "start_m", "start_mm")
+                        .ok_or_else(|| "wall requires 'start_m': [x, y].".to_string())?;
+                    let end = arg_p2_mm(&call.args, "end_m", "end_mm")
+                        .ok_or_else(|| "wall requires 'end_m': [x, y].".to_string())?;
+                    ensure_upper_level(bim_bus);
+                    let base_level_id = resolve_level_id(
+                        &bim_bus.project,
+                        req_lvl,
+                        story_idx,
+                        0,
+                    );
+                    let thickness_mm =
+                        arg_f64(&call.args, "thickness_mm").unwrap_or(200.0).clamp(80.0, 1200.0);
+                    let is_structural = arg_bool(&call.args, "is_structural").unwrap_or(true);
+                    let msg = bim_bus.execute(BimCommand::AddWall {
+                        base_level_id,
+                        start,
+                        end,
+                        thickness_mm,
+                        is_structural,
+                    })?;
+                    let id = bim_bus.project.walls.last().map(|w| w.id).unwrap_or(0);
+                    Ok((
+                        msg,
+                        json!({ "ok": true, "kind": "wall", "element_id": id, "base_level_id": base_level_id }),
+                    ))
+                }
+                "column" | "col" | "kolom" => {
+                    let pos = arg_p2_mm(&call.args, "pos_m", "pos_mm")
+                        .or_else(|| arg_p2_mm(&call.args, "start_m", "start_mm"))
+                        .ok_or_else(|| "column requires 'pos_m': [x, y].".to_string())?;
+                    ensure_upper_level(bim_bus);
+                    let mut lvls = bim_bus.project.levels.clone();
+                    lvls.sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+                    let b_idx = story_idx.unwrap_or(0).min(lvls.len().saturating_sub(2));
+                    let base_level_id = req_lvl.unwrap_or(lvls[b_idx].id);
+                    let top_level_id = lvls
+                        .iter()
+                        .find(|l| l.elevation_mm > bim_bus.project.level_elevation(base_level_id))
+                        .map(|l| l.id)
+                        .unwrap_or_else(|| lvls.last().map(|l| l.id).unwrap_or(base_level_id));
+                    let width_mm = arg_f64(&call.args, "width_mm").unwrap_or(400.0).clamp(150.0, 2500.0);
+                    let depth_mm = arg_f64(&call.args, "depth_mm").unwrap_or(width_mm).clamp(150.0, 2500.0);
+                    let is_round = arg_bool(&call.args, "is_round").unwrap_or(false);
+                    let profile_name = call
+                        .args
+                        .get("profile_name")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("RC {:.0}x{:.0}", width_mm, depth_mm));
+                    let msg = bim_bus.execute(BimCommand::AddColumn {
+                        base_level_id,
+                        top_level_id,
+                        pos,
+                        width_mm,
+                        depth_mm,
+                        is_round,
+                        profile_name,
+                    })?;
+                    let id = bim_bus.project.columns.last().map(|c| c.id).unwrap_or(0);
+                    Ok((
+                        msg,
+                        json!({ "ok": true, "kind": "column", "element_id": id, "base_level_id": base_level_id, "top_level_id": top_level_id }),
+                    ))
+                }
+                "beam" | "brace" | "balok" | "breis" => {
+                    let start = arg_p2_mm(&call.args, "start_m", "start_mm")
+                        .ok_or_else(|| "beam/brace requires 'start_m': [x, y].".to_string())?;
+                    let end = arg_p2_mm(&call.args, "end_m", "end_mm")
+                        .ok_or_else(|| "beam/brace requires 'end_m': [x, y].".to_string())?;
+                    ensure_upper_level(bim_bus);
+                    let level_id = resolve_level_id(
+                        &bim_bus.project,
+                        req_lvl,
+                        story_idx.or(Some(1)),
+                        1,
+                    );
+                    let category = if raw_kind == "brace" || raw_kind == "breis" {
+                        RunCategory::StructuralBrace
+                    } else {
+                        RunCategory::StructuralBeam
+                    };
+                    let width_mm = arg_f64(&call.args, "width_mm").unwrap_or(300.0).clamp(100.0, 2000.0);
+                    let depth_mm = arg_f64(&call.args, "depth_mm").unwrap_or(550.0).clamp(150.0, 3000.0);
+                    let profile_name = call
+                        .args
+                        .get("profile_name")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.trim().is_empty())
+                        .map(String::from)
+                        .unwrap_or_else(|| format!("RC {:.0}x{:.0}", width_mm, depth_mm));
+                    let msg = bim_bus.execute(BimCommand::AddBeamRun {
+                        level_id,
+                        category,
+                        start,
+                        end,
+                        width_mm,
+                        depth_mm,
+                        justify: RunJustify::Top,
+                        profile_name,
+                    })?;
+                    let id = bim_bus.project.runs.last().map(|r| r.id).unwrap_or(0);
+                    Ok((
+                        msg,
+                        json!({ "ok": true, "kind": raw_kind, "element_id": id, "level_id": level_id }),
+                    ))
+                }
+                "footing" | "pondasi" => {
+                    let pos = arg_p2_mm(&call.args, "pos_m", "pos_mm")
+                        .or_else(|| arg_p2_mm(&call.args, "start_m", "start_mm"))
+                        .ok_or_else(|| "footing requires 'pos_m': [x, y].".to_string())?;
+                    let level_id = resolve_level_id(&bim_bus.project, req_lvl, story_idx, 0);
+                    let width_mm = arg_f64(&call.args, "width_mm").unwrap_or(1400.0).clamp(600.0, 8000.0);
+                    let length_mm = arg_f64(&call.args, "length_mm").unwrap_or(width_mm).clamp(600.0, 8000.0);
+                    let thickness_mm = arg_f64(&call.args, "thickness_mm").unwrap_or(450.0).clamp(250.0, 2500.0);
+                    let msg = bim_bus.execute(BimCommand::AddFooting {
+                        level_id,
+                        pos,
+                        width_mm,
+                        length_mm,
+                        thickness_mm,
+                    })?;
+                    let id = bim_bus.project.footings.last().map(|f| f.id).unwrap_or(0);
+                    Ok((
+                        msg,
+                        json!({ "ok": true, "kind": "footing", "element_id": id, "level_id": level_id }),
+                    ))
+                }
+                "slab" | "roof" | "pelat" | "atap" => {
+                    let boundary = arg_polygon_mm(&call.args, "boundary_m", "boundary_mm")
+                        .or_else(|| {
+                            let a = arg_p2_mm(&call.args, "start_m", "start_mm")?;
+                            let b = arg_p2_mm(&call.args, "end_m", "end_mm")?;
+                            Some(vec![a, P2(b.0, a.1), b, P2(a.0, b.1)])
+                        })
+                        .ok_or_else(|| {
+                            "slab/roof requires 'boundary_m': [[x,y], ...] with >= 3 vertices (or start_m & end_m box corners)."
+                                .to_string()
+                        })?;
+                    ensure_upper_level(bim_bus);
+                    let is_roof = raw_kind == "roof" || raw_kind == "atap";
+                    let top_idx = bim_bus.project.levels.len().saturating_sub(1);
+                    let level_id = resolve_level_id(
+                        &bim_bus.project,
+                        req_lvl,
+                        story_idx.or(Some(if is_roof { top_idx } else { 1.min(top_idx) })),
+                        1.min(top_idx),
+                    );
+                    let thickness_mm = arg_f64(&call.args, "thickness_mm").unwrap_or(160.0).clamp(80.0, 600.0);
+                    let roof_slope_deg = if is_roof {
+                        arg_f64(&call.args, "roof_slope_deg").unwrap_or(12.0).clamp(0.0, 35.0)
+                    } else {
+                        0.0
+                    };
+                    let msg = bim_bus.execute(BimCommand::AddSlab {
+                        level_id,
+                        boundary,
+                        openings: Vec::new(),
+                        thickness_mm,
+                        is_roof,
+                        roof_slope_deg,
+                    })?;
+                    let id = bim_bus.project.slabs.last().map(|s| s.id).unwrap_or(0);
+                    Ok((
+                        msg,
+                        json!({ "ok": true, "kind": if is_roof { "roof" } else { "slab" }, "element_id": id, "level_id": level_id }),
+                    ))
+                }
+                "opening" | "door" | "window" | "pintu" | "jendela" => {
+                    let requested_wall = arg_usize(&call.args, "wall_id")
+                        .or_else(|| arg_usize(&call.args, "element_id"));
+                    let host_wall = if let Some(wid) = requested_wall {
+                        bim_bus
+                            .project
+                            .walls
+                            .iter()
+                            .find(|w| w.id == wid)
+                            .ok_or_else(|| format!("Wall #{wid} not found"))?
+                    } else {
+                        bim_bus
+                            .project
+                            .walls
+                            .last()
+                            .ok_or_else(|| "No walls exist yet; draw a wall first before placing a door or window.".to_string())?
+                    };
+                    let wall_id = host_wall.id;
+                    let wall_len = host_wall.length_mm();
+                    let kind = parse_opening_kind(
+                        call.args.get("opening_kind").and_then(|v| v.as_str()),
+                        &raw_kind,
+                    );
+                    let is_door = matches!(
+                        kind,
+                        OpeningKind::SingleDoor | OpeningKind::DoubleDoor | OpeningKind::SlidingDoor
+                    );
+                    let default_w = if matches!(kind, OpeningKind::DoubleDoor) {
+                        1600.0
+                    } else if is_door {
+                        900.0
+                    } else {
+                        1500.0
+                    };
+                    let max_open_w = (wall_len - 120.0).max(300.0);
+                    let width_mm = arg_f64(&call.args, "width_mm")
+                        .unwrap_or(default_w)
+                        .clamp(300.0, max_open_w);
+                    let height_mm = arg_f64(&call.args, "height_mm")
+                        .unwrap_or(if is_door { 2150.0 } else { 1200.0 })
+                        .clamp(500.0, 3200.0);
+                    let sill_height_mm = arg_f64(&call.args, "sill_height_mm")
+                        .unwrap_or(if is_door { 0.0 } else { 900.0 })
+                        .clamp(0.0, 2200.0);
+                    let raw_offset = arg_f64(&call.args, "offset_along_mm")
+                        .unwrap_or_else(|| (wall_len - width_mm) * 0.5);
+                    let max_offset = (wall_len - width_mm - 55.0).max(55.0);
+                    let offset_along_mm = raw_offset.clamp(55.0, max_offset);
+                    let msg = bim_bus.execute(BimCommand::AddOpening {
+                        wall_id,
+                        kind,
+                        offset_along_mm,
+                        width_mm,
+                        height_mm,
+                        sill_height_mm,
+                    })?;
+                    Ok((
+                        msg,
+                        json!({
+                            "ok": true,
+                            "kind": raw_kind,
+                            "wall_id": wall_id,
+                            "width_mm": width_mm,
+                            "height_mm": height_mm,
+                            "offset_along_mm": offset_along_mm,
+                        }),
+                    ))
+                }
+                _ => Err(format!(
+                    "Unsupported draw_bim_element kind '{raw_kind}'. Use 'wall', 'column', 'beam', 'brace', 'footing', 'slab', 'roof', 'door', 'window', or 'opening'."
+                )),
+            })();
+
+            match res {
+                Ok((msg, mut payload)) => {
+                    payload["message"] = json!(msg.clone());
+                    ToolExecutionOutcome {
+                        name: name.to_string(),
+                        ok: true,
+                        summary: msg,
+                        result_json: payload,
+                        mutated_bim: true,
+                        sync_fem_and_earth: true,
+                        fit_camera: was_empty,
+                        section_box_update: None,
+                        fly_target: None,
+                        vg_command: None,
+                        cad_layer_command: None,
+                        eigenflow_command: None,
+                        research_command: None,
+                    }
+                }
+                Err(err) => ToolExecutionOutcome::err(name, err),
+            }
+        }
+        "modify_bim_element" => {
+            let action = call
+                .args
+                .get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let el_id = arg_usize(&call.args, "element_id");
+            let wall_id_opt = arg_usize(&call.args, "wall_id").or(el_id);
+            let res: Result<(String, bool), String> = (|| match action.as_str() {
+                "move" => {
+                    let id = el_id
+                        .or_else(|| bim_bus.project.latest_element_id())
+                        .ok_or_else(|| "No element_id provided or available to move.".to_string())?;
+                    let dx_mm = arg_f64(&call.args, "dx_mm")
+                        .or_else(|| arg_f64(&call.args, "dx_m").map(|m| m * 1000.0))
+                        .unwrap_or(0.0);
+                    let dy_mm = arg_f64(&call.args, "dy_mm")
+                        .or_else(|| arg_f64(&call.args, "dy_m").map(|m| m * 1000.0))
+                        .unwrap_or(0.0);
+                    let msg = bim_bus.execute(BimCommand::MoveElement {
+                        element_id: id,
+                        delta: P2(dx_mm, dy_mm),
+                    })?;
+                    Ok((msg, false))
+                }
+                "rotate" => {
+                    let id = el_id
+                        .or_else(|| bim_bus.project.latest_element_id())
+                        .ok_or_else(|| "No element_id provided or available to rotate.".to_string())?;
+                    let angle_deg = arg_f64(&call.args, "angle_deg").unwrap_or(90.0);
+                    let msg = bim_bus.execute(BimCommand::RotateElement {
+                        element_id: id,
+                        angle_deg,
+                    })?;
+                    Ok((msg, false))
+                }
+                "delete" | "remove" => {
+                    let id = el_id
+                        .or(wall_id_opt)
+                        .ok_or_else(|| "Missing 'element_id' for delete.".to_string())?;
+                    if !bim_element_exists(&bim_bus.project, id) {
+                        return Err(format!("Element #{id} not found in active BIM project."));
+                    }
+                    let msg = bim_bus.execute(BimCommand::DeleteElement { element_id: id })?;
+                    Ok((msg, false))
+                }
+                "resize_wall" => {
+                    let wid = wall_id_opt
+                        .or_else(|| bim_bus.project.latest_wall_id())
+                        .ok_or_else(|| "Missing 'wall_id' (or 'element_id') for resize_wall.".to_string())?;
+                    let cur_struct = bim_bus
+                        .project
+                        .walls
+                        .iter()
+                        .find(|w| w.id == wid)
+                        .map(|w| w.is_structural)
+                        .unwrap_or(true);
+                    let thickness_mm = arg_f64(&call.args, "thickness_mm")
+                        .unwrap_or(200.0)
+                        .clamp(80.0, 1200.0);
+                    let is_structural =
+                        arg_bool(&call.args, "is_structural").unwrap_or(cur_struct);
+                    let msg = bim_bus.execute(BimCommand::ResizeWall {
+                        wall_id: wid,
+                        thickness_mm,
+                        is_structural,
+                    })?;
+                    Ok((msg, false))
+                }
+                "resize_footing" => {
+                    let fid = el_id
+                        .or_else(|| bim_bus.project.footings.first().map(|f| f.id))
+                        .ok_or_else(|| "No footing found to resize.".to_string())?;
+                    let width_mm = arg_f64(&call.args, "width_mm").unwrap_or(1800.0).clamp(600.0, 8000.0);
+                    let length_mm = arg_f64(&call.args, "length_mm").unwrap_or(width_mm).clamp(600.0, 8000.0);
+                    let thickness_mm = arg_f64(&call.args, "thickness_mm").unwrap_or(550.0).clamp(250.0, 2500.0);
+                    let msg = bim_bus.execute(BimCommand::ResizeFooting {
+                        footing_id: fid,
+                        width_mm,
+                        length_mm,
+                        thickness_mm,
+                    })?;
+                    Ok((msg, false))
+                }
+                "resize_column" => {
+                    let cid = el_id
+                        .or_else(|| bim_bus.project.columns.first().map(|c| c.id))
+                        .ok_or_else(|| "No column found to resize.".to_string())?;
+                    let width_mm = arg_f64(&call.args, "width_mm").unwrap_or(450.0).clamp(150.0, 2500.0);
+                    let depth_mm = arg_f64(&call.args, "depth_mm").unwrap_or(width_mm).clamp(150.0, 2500.0);
+                    let rot = bim_bus
+                        .project
+                        .columns
+                        .iter()
+                        .find(|c| c.id == cid)
+                        .map(|c| c.rotation_deg)
+                        .unwrap_or(0.0);
+                    let msg = bim_bus.execute(BimCommand::ResizeColumn {
+                        column_id: cid,
+                        width_mm,
+                        depth_mm,
+                        rotation_deg: rot,
+                        profile_name: format!("RC {:.0}x{:.0}", width_mm, depth_mm),
+                    })?;
+                    Ok((msg, false))
+                }
+                "resize_beam" => {
+                    let rid = el_id
+                        .or_else(|| bim_bus.project.runs.first().map(|r| r.id))
+                        .ok_or_else(|| "No beam run found to resize.".to_string())?;
+                    let width_mm = arg_f64(&call.args, "width_mm").unwrap_or(300.0).clamp(120.0, 2000.0);
+                    let depth_mm = arg_f64(&call.args, "depth_mm").unwrap_or(600.0).clamp(150.0, 2500.0);
+                    let msg = bim_bus.execute(BimCommand::ResizeRun {
+                        run_id: rid,
+                        width_mm,
+                        depth_mm,
+                        profile_name: format!("RC {:.0}x{:.0}", width_mm, depth_mm),
+                    })?;
+                    Ok((msg, false))
+                }
+                "offset_wall" => {
+                    let wid = wall_id_opt
+                        .or_else(|| bim_bus.project.latest_wall_id())
+                        .ok_or_else(|| "No wall available to offset.".to_string())?;
+                    let offset_mm = arg_f64(&call.args, "offset_mm").unwrap_or(1000.0);
+                    let msg = bim_bus.execute(BimCommand::OffsetWall {
+                        wall_id: wid,
+                        offset_mm,
+                    })?;
+                    Ok((msg, false))
+                }
+                "split_wall" => {
+                    let wid = wall_id_opt
+                        .or_else(|| bim_bus.project.latest_wall_id())
+                        .ok_or_else(|| "No wall available to split.".to_string())?;
+                    let split_pt = arg_p2_mm(&call.args, "split_pt_m", "split_pt_mm").or_else(|| {
+                        bim_bus
+                            .project
+                            .walls
+                            .iter()
+                            .find(|w| w.id == wid)
+                            .map(|w| (w.start + w.end) * 0.5)
+                    }).ok_or_else(|| format!("Wall #{wid} not found"))?;
+                    let msg = bim_bus.execute(BimCommand::SplitWall {
+                        wall_id: wid,
+                        split_pt,
+                    })?;
+                    Ok((msg, false))
+                }
+                "trim_extend_walls" => {
+                    let wa = wall_id_opt
+                        .ok_or_else(|| "Missing 'wall_id' for trim_extend_walls.".to_string())?;
+                    let wb = arg_usize(&call.args, "wall_b_id")
+                        .ok_or_else(|| "Missing 'wall_b_id' for trim_extend_walls.".to_string())?;
+                    let msg = bim_bus.execute(BimCommand::TrimExtendWalls {
+                        wall_a_id: wa,
+                        wall_b_id: wb,
+                    })?;
+                    Ok((msg, false))
+                }
+                "mirror" => {
+                    let cx = bim_bus
+                        .project
+                        .plan_extents_mm()
+                        .map_or(0.0, |(a, b)| 0.5 * (a[0] + b[0]));
+                    let msg = bim_bus.execute(BimCommand::MirrorElements {
+                        axis_a: P2(cx, -10_000.0),
+                        axis_b: P2(cx, 10_000.0),
+                    })?;
+                    Ok((msg, true))
+                }
+                "set_level_elevation" => {
+                    let lid = resolve_level_id(
+                        &bim_bus.project,
+                        arg_usize(&call.args, "level_id").or(el_id),
+                        None,
+                        bim_bus.project.levels.len().saturating_sub(1),
+                    );
+                    let elevation_mm = arg_f64(&call.args, "elevation_mm")
+                        .ok_or_else(|| "Missing 'elevation_mm' for set_level_elevation.".to_string())?;
+                    let msg = bim_bus.execute(BimCommand::SetLevelElevation {
+                        level_id: lid,
+                        elevation_mm,
+                    })?;
+                    Ok((msg, true))
+                }
+                "reinforce_host" => {
+                    let hid = el_id
+                        .ok_or_else(|| "Missing 'element_id' for reinforce_host.".to_string())?;
+                    let msg = bim_bus.execute(BimCommand::ReinforceHost {
+                        host_id: hid,
+                        preset: RebarPreset::default(),
+                    })?;
+                    Ok((msg, false))
+                }
+                "reinforce_all" => {
+                    let msg = bim_bus.execute(BimCommand::ReinforceAllConcrete {
+                        preset: RebarPreset::default(),
+                    })?;
+                    Ok((msg, false))
+                }
+                "auto_detect_rooms" => {
+                    let lid = resolve_level_id(
+                        &bim_bus.project,
+                        arg_usize(&call.args, "level_id"),
+                        None,
+                        0,
+                    );
+                    let msg = bim_bus.execute(BimCommand::AutoDetectRooms { level_id: lid })?;
+                    Ok((msg, false))
+                }
+                "undo" => {
+                    let msg = bim_bus
+                        .undo()
+                        .ok_or_else(|| "Nothing left on BIM undo stack.".to_string())?;
+                    Ok((msg, true))
+                }
+                "redo" => {
+                    let msg = bim_bus
+                        .redo()
+                        .ok_or_else(|| "Nothing left on BIM redo stack.".to_string())?;
+                    Ok((msg, true))
+                }
+                "clear" => {
+                    let msg = bim_bus.execute_natural_language("clear")?;
+                    Ok((msg, true))
+                }
+                _ => Err(format!(
+                    "Unknown modify_bim_element action '{action}'. Use 'move', 'rotate', 'delete', 'resize_wall', 'resize_footing', 'resize_column', 'resize_beam', 'offset_wall', 'split_wall', 'trim_extend_walls', 'mirror', 'set_level_elevation', 'reinforce_host', 'reinforce_all', 'auto_detect_rooms', 'undo', 'redo', or 'clear'."
+                )),
+            })();
+
+            match res {
+                Ok((msg, fit_cam)) => ToolExecutionOutcome {
+                    name: name.to_string(),
+                    ok: true,
+                    summary: msg.clone(),
+                    result_json: json!({
+                        "ok": true,
+                        "action": action,
+                        "message": msg,
+                        "counts": {
+                            "columns": bim_bus.project.columns.len(),
+                            "beams": bim_bus.project.runs.len(),
+                            "walls": bim_bus.project.walls.len(),
+                            "slabs": bim_bus.project.slabs.len(),
+                            "footings": bim_bus.project.footings.len(),
+                            "rebars": bim_bus.project.rebars.len(),
+                        }
+                    }),
+                    mutated_bim: true,
+                    sync_fem_and_earth: true,
+                    fit_camera: fit_cam,
+                    section_box_update: None,
+                    fly_target: None,
+                    vg_command: None,
+                    cad_layer_command: None,
+                    eigenflow_command: None,
+                    research_command: None,
+                },
+                Err(err) => ToolExecutionOutcome::err(name, err),
+            }
+        }
+        "transform_building" => {
+            let op_name = call
+                .args
+                .get("operation")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let capture_delta = arg_bool(&call.args, "capture_renovation_delta").unwrap_or(false);
+            let delta_layer_name = call
+                .args
+                .get("delta_layer_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("EigenThink Renovation Delta")
+                .to_string();
+
+            let (op, fit_cam) = match op_name.as_str() {
+                "add_stories" => (
+                    BuildingTransformOp::AddStories {
+                        count: arg_usize(&call.args, "count").unwrap_or(1),
+                        story_height_mm: arg_f64(&call.args, "story_height_mm").unwrap_or(3500.0),
+                    },
+                    true,
+                ),
+                "remove_top_story" => (BuildingTransformOp::RemoveTopStory, true),
+                "scale_all_columns" => (
+                    BuildingTransformOp::ScaleAllColumns {
+                        width_mm: arg_f64(&call.args, "width_mm"),
+                        depth_mm: arg_f64(&call.args, "depth_mm"),
+                        scale_factor: arg_f64(&call.args, "scale_factor"),
+                    },
+                    false,
+                ),
+                "scale_all_beams" => (
+                    BuildingTransformOp::ScaleAllBeams {
+                        width_mm: arg_f64(&call.args, "width_mm"),
+                        depth_mm: arg_f64(&call.args, "depth_mm"),
+                        scale_factor: arg_f64(&call.args, "scale_factor"),
+                    },
+                    false,
+                ),
+                "set_uniform_story_height" => (
+                    BuildingTransformOp::SetUniformStoryHeight {
+                        story_height_mm: arg_f64(&call.args, "story_height_mm").unwrap_or(3600.0),
+                    },
+                    true,
+                ),
+                "add_perimeter_walls" => (
+                    BuildingTransformOp::AddPerimeterWalls {
+                        thickness_mm: arg_f64(&call.args, "thickness_mm").unwrap_or(200.0),
+                        include_openings: arg_bool(&call.args, "include_openings").unwrap_or(true),
+                    },
+                    false,
+                ),
+                "add_sloped_roof" => (
+                    BuildingTransformOp::AddSlopedRoof {
+                        roof_slope_deg: arg_f64(&call.args, "roof_slope_deg").unwrap_or(14.0),
+                        thickness_mm: arg_f64(&call.args, "thickness_mm").unwrap_or(160.0),
+                    },
+                    true,
+                ),
+                _ => {
+                    return ToolExecutionOutcome::err(
+                        name,
+                        "Unknown operation for transform_building. Use 'add_stories', 'remove_top_story', 'scale_all_columns', 'scale_all_beams', 'set_uniform_story_height', 'add_perimeter_walls', or 'add_sloped_roof'.",
+                    );
+                }
+            };
+
+            match bim_bus.transform_building(op) {
+                Ok(msg) => ToolExecutionOutcome {
+                    name: name.to_string(),
+                    ok: true,
+                    summary: msg.clone(),
+                    result_json: json!({
+                        "ok": true,
+                        "operation": op_name,
+                        "message": msg,
+                        "capture_renovation_delta": capture_delta,
+                        "counts": {
+                            "levels": bim_bus.project.levels.len(),
+                            "columns": bim_bus.project.columns.len(),
+                            "beams": bim_bus.project.runs.len(),
+                            "walls": bim_bus.project.walls.len(),
+                            "slabs": bim_bus.project.slabs.len(),
+                        }
+                    }),
+                    mutated_bim: true,
+                    sync_fem_and_earth: true,
+                    fit_camera: fit_cam,
+                    section_box_update: None,
+                    fly_target: None,
+                    vg_command: None,
+                    cad_layer_command: None,
+                    eigenflow_command: None,
+                    research_command: if capture_delta {
+                        Some(ToolResearchCommand::ManageIfcxStack {
+                            action: "add_delta".to_string(),
+                            layer_name: Some(delta_layer_name),
+                        })
+                    } else {
+                        None
+                    },
+                },
+                Err(err) => ToolExecutionOutcome::err(name, err),
+            }
+        }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),
     }
 }
@@ -2278,7 +3386,7 @@ mod tests {
         let fn_decls = decls[0]["functionDeclarations"]
             .as_array()
             .expect("functionDeclarations array");
-        assert_eq!(fn_decls.len(), 23);
+        assert_eq!(fn_decls.len(), 27);
         for expected in registered_tool_names() {
             assert!(
                 fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),

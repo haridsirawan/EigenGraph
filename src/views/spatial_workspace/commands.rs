@@ -1068,6 +1068,15 @@ impl SpatialWorkspaceState {
         if outcome.sync_fem_and_earth {
             out.sync_fem_and_earth = true;
         }
+        if outcome.mutated_bim {
+            let max_story = build_view.bim_bus.project.levels.len().saturating_sub(1);
+            self.active_story_idx = self.active_story_idx.min(max_story);
+            if outcome.fit_camera {
+                self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                universal_canvas.globe_mode = true;
+                universal_canvas.ground_origin_anchored = true;
+            }
+        }
         if outcome.fit_camera {
             out.fit_camera = true;
         }
@@ -2516,7 +2525,7 @@ impl SpatialWorkspaceState {
                     rep.cascade.waves.len().saturating_sub(1);
             }
 
-            if self.webllm_tool_loop_depth < 3 {
+            if self.webllm_tool_loop_depth < 4 {
                 self.webllm_tool_loop_messages.push(serde_json::json!({
                     "role": "assistant",
                     "content": reply.text.clone()
@@ -6261,9 +6270,9 @@ impl SpatialWorkspaceState {
         }
     }
 
-    /// Update `v0.8.8.4` (`4/10` -> `v0.8.9`): Builds the unified Gemini Copilot system prompt,
-    /// dynamically enumerating all 17 registered native function tools alongside live MEP, Clash,
-    /// Subsurface Utilities, Road Intersections, City-to-BIM, Section Box, Visibility/Graphics & CAD layer telemetry.
+    /// Update `v0.9.1` (`6/10`): Builds the unified Gemini Copilot system prompt,
+    /// dynamically enumerating all 27 registered native function tools (including full building authoring,
+    /// drawing, modification, and whole-building transformation tools) alongside live telemetry.
     pub fn build_gemini_copilot_system_prompt(
         &self,
         universal_canvas: &UniversalCanvasState,
@@ -6437,12 +6446,17 @@ impl SpatialWorkspaceState {
         let tool_list = crate::core::agent_tools::registered_tool_names().join(", ");
         let tool_guidance = if self.webllm_json_tools_enabled {
             format!(
-                "Never guess structural forces, DCR/ARI numbers, or coordinates. To invoke deterministic Rust GeoBIM/IFCX solvers, emit:\n\
+                "Never guess structural forces, DCR/ARI numbers, or coordinates. To invoke deterministic Rust GeoBIM/IFCX solvers and 3D BIM building authoring tools, emit:\n\
                  <tool_call>{{\"name\":\"TOOL_NAME\",\"arguments\":{{}}}}</tool_call>\n\
-                 Keep tool names & JSON arguments strictly in English schema. \
-                 Examples: audit structure -> <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>; \
-                 resize column 1 to 500x500 -> <tool_call>{{\"name\":\"resize_column\",\"arguments\":{{\"column_id\":1,\"width_mm\":500,\"depth_mm\":500}}}}</tool_call>; \
-                 list columns -> <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>. \
+                 Keep tool names & JSON arguments strictly in English schema. Coordinate inputs use meters (`[x, y]`).\n\
+                 Authoring & Modification Examples:\n\
+                 • Create 3-story 3x2 office building / \"buat gedung kantor 3 lantai 3x2 bentang 6m\": <tool_call>{{\"name\":\"create_building\",\"arguments\":{{\"typology\":\"office\",\"bays_x\":3,\"bays_y\":2,\"span_x_m\":6.0,\"span_y_m\":5.5,\"stories\":3}}}}</tool_call>\n\
+                 • Draw structural wall from (0,0) to (6,0)m / \"gambar dinding\": <tool_call>{{\"name\":\"draw_bim_element\",\"arguments\":{{\"kind\":\"wall\",\"start_m\":[0,0],\"end_m\":[6,0],\"thickness_mm\":200,\"is_structural\":true}}}}</tool_call>\n\
+                 • Add door/window in wall #4 / \"pasang pintu di dinding\": <tool_call>{{\"name\":\"draw_bim_element\",\"arguments\":{{\"kind\":\"door\",\"wall_id\":4,\"opening_kind\":\"double_door\",\"width_mm\":1600}}}}</tool_call>\n\
+                 • Move or delete element #5 / \"geser/hapus elemen\": <tool_call>{{\"name\":\"modify_bim_element\",\"arguments\":{{\"action\":\"move\",\"element_id\":5,\"dx_m\":2.0,\"dy_m\":0.0}}}}</tool_call>\n\
+                 • Add 2 stories or sloped roof / \"tambah lantai / renovasi atap\": <tool_call>{{\"name\":\"transform_building\",\"arguments\":{{\"operation\":\"add_stories\",\"count\":2,\"capture_renovation_delta\":true}}}}</tool_call>\n\
+                 • Audit structure & inspect IDs: <tool_call>{{\"name\":\"inspect_model\",\"arguments\":{{\"include_elements\":true}}}}</tool_call> and <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>\n\
+                 • Resize column 1 or query IFCX: <tool_call>{{\"name\":\"resize_column\",\"arguments\":{{\"column_id\":1,\"width_mm\":500,\"depth_mm\":500}}}}</tool_call>, <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>.\n\
                  Registered tools: {tool_list}."
             )
         } else {
