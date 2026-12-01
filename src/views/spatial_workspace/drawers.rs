@@ -2403,6 +2403,7 @@ impl SpatialWorkspaceState {
                 (0usize, "Woodbury P1->P2"),
                 (1usize, "Pushover & ADRS"),
                 (2usize, "Cascade & Retrofit"),
+                (3usize, "Eigen-Fusion"),
             ] {
                 if Self::glass_pill_button(
                     ui,
@@ -2499,7 +2500,7 @@ impl SpatialWorkspaceState {
                             .monospace()
                             .color(theme.text_primary),
                     );
-                } else {
+                } else if tab == 2 {
                     let n_waves = universal_canvas
                         .last_eigenflow_report
                         .as_ref()
@@ -2541,6 +2542,72 @@ impl SpatialWorkspaceState {
                     if Self::glass_pill_button(ui, theme, None, "Run Sensitivity", false, theme.accent_green, "Recompute Cascade + EigenGate Retrofit Advisor").clicked() {
                         actions.run_eigenflow_studio = true;
                     }
+                } else {
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Bolt),
+                        "Run Fusion",
+                        false,
+                        theme.accent_blue,
+                        "Execute 4-pillar EigenGraph -> EigenGate -> EigenFlow closed-loop audit",
+                    )
+                    .clicked()
+                    {
+                        actions.run_eigen_fusion_audit = true;
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::CheckCircle),
+                        "Auto-Converge & Delta",
+                        false,
+                        theme.accent_green,
+                        "Auto-apply optimal Delta .ifcx retrofits and re-verify until convergence",
+                    )
+                    .clicked()
+                    {
+                        actions.run_eigen_fusion_auto_converge = true;
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Document),
+                        "LaTeX .tex",
+                        false,
+                        theme.accent_orange,
+                        "Export publication-ready Eigen-Fusion verification table (.tex)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_eigen_fusion_latex = true;
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Document),
+                        "CSV",
+                        false,
+                        theme.accent_blue,
+                        "Export closed-loop iteration telemetry (.csv)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_eigen_fusion_csv = true;
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Layers),
+                        "Fusion .ifcx",
+                        false,
+                        theme.accent_green,
+                        "Export eigengraph::fusion overlay (.ifcx)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_eigen_fusion_ifcx = true;
+                    }
                 }
                 if Self::glass_pill_button(
                     ui,
@@ -2576,6 +2643,166 @@ impl SpatialWorkspaceState {
                     let mut set_wave_opt: Option<usize> = None;
                     let mut test_elem_opt: Option<usize> = None;
                     let mut apply_cand_opt: Option<(usize, crate::core::RetrofitStrategyKind)> = None;
+                    if tab == 3 {
+                        if let Some(ref fusion) = universal_canvas.last_eigen_fusion_report {
+                            let overlay = fusion.to_ifcx_overlay();
+                            if is_left {
+                                ui.label(
+                                    RichText::new("Eigen-Fusion 4-Pillar Pipeline")
+                                        .size(10.0)
+                                        .strong()
+                                        .color(theme.text_primary),
+                                );
+                                let gate_color = |d: crate::core::eigen_fusion::FusionGateDecision| match d {
+                                    crate::core::eigen_fusion::FusionGateDecision::PassLinear => theme.accent_green,
+                                    crate::core::eigen_fusion::FusionGateDecision::EscalateNonlinear => theme.accent_orange,
+                                    crate::core::eigen_fusion::FusionGateDecision::KinematicReject => theme.accent_red,
+                                };
+                                let nl_invoked_count = fusion.iterations.iter().filter(|r| r.eigenflow_invoked).count();
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.set_max_width(inner_w);
+                                    icons::pill_badge(
+                                        ui,
+                                        AppIcon::Layers,
+                                        format!(
+                                            "1. EigenGraph {}->{}",
+                                            fusion.baseline_ifcx_sha256_prefix,
+                                            fusion.final_ifcx_sha256_prefix
+                                        ),
+                                        theme.accent_blue,
+                                    );
+                                    icons::pill_badge(
+                                        ui,
+                                        AppIcon::Shield,
+                                        format!(
+                                            "2. EigenGate {}->{}",
+                                            fusion.initial_gate_decision.short_code(),
+                                            fusion.final_gate_decision.short_code()
+                                        ),
+                                        gate_color(fusion.final_gate_decision),
+                                    );
+                                    let ef_lbl = if nl_invoked_count > 0 {
+                                        format!(
+                                            "3. EigenFlow {}x (Sav {:.1}%)",
+                                            nl_invoked_count, fusion.compute_savings_pct
+                                        )
+                                    } else {
+                                        format!("3. EigenFlow Skipped (Sav {:.1}%)", fusion.compute_savings_pct)
+                                    };
+                                    icons::pill_badge(
+                                        ui,
+                                        AppIcon::Waves,
+                                        ef_lbl,
+                                        if nl_invoked_count > 0 { theme.accent_orange } else { theme.accent_green },
+                                    );
+                                    icons::pill_badge(
+                                        ui,
+                                        AppIcon::CheckCircle,
+                                        format!(
+                                            "4. EigenThink {} ({} ret)",
+                                            if fusion.converged { "Converged" } else { "Review" },
+                                            fusion.total_retrofit_steps
+                                        ),
+                                        if fusion.converged { theme.accent_green } else { theme.accent_orange },
+                                    );
+                                });
+                                ui.add_space(3.0);
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Site: {} ({:.4}, {:.4})",
+                                        fusion.site_label, fusion.site_lat_lon.0, fusion.site_lat_lon.1
+                                    ))
+                                    .size(8.4)
+                                    .monospace()
+                                    .color(theme.text_muted),
+                                );
+                                ui.label(
+                                    RichText::new(&fusion.summary_verdict)
+                                        .size(8.6)
+                                        .color(if fusion.converged { theme.accent_green } else { theme.text_primary }),
+                                );
+                            } else {
+                                ui.label(
+                                    RichText::new("Before -> After Convergence & Iteration Trace")
+                                        .size(10.0)
+                                        .strong()
+                                        .color(theme.text_primary),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Min ARI: {:.3} -> {:.3} | Max DCR: {:.1}% -> {:.1}%",
+                                        overlay.baseline_min_ari,
+                                        overlay.final_min_ari,
+                                        overlay.baseline_max_dcr_pct,
+                                        overlay.final_max_dcr_pct
+                                    ))
+                                    .size(8.6)
+                                    .monospace()
+                                    .color(theme.accent_blue),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Cascade: {} | RRR: {:.3} | Added: +{:.0}kg (${:.0})",
+                                        overlay.final_cascade_verdict,
+                                        overlay.final_rrr,
+                                        overlay.total_added_mass_kg,
+                                        overlay.total_added_cost_usd
+                                    ))
+                                    .size(8.4)
+                                    .monospace()
+                                    .color(theme.text_secondary),
+                                );
+                                ui.add_space(3.0);
+                                for rec in fusion.iterations.iter().take(4) {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Iter {} | {} | {} | ARI {:.3} | DCR {:.1}% | N-2:{} | Sav {:.0}%",
+                                            rec.iteration,
+                                            rec.action_taken,
+                                            rec.gate_decision.short_code(),
+                                            rec.min_eigengate_ari,
+                                            rec.max_dcr_pct,
+                                            rec.n2_mechanism_pairs,
+                                            rec.compute_savings_pct
+                                        ))
+                                        .size(8.2)
+                                        .monospace()
+                                        .color(theme.text_primary),
+                                    );
+                                }
+                            }
+                        } else if is_left {
+                            ui.label(
+                                RichText::new("Eigen-Fusion 4-Pillar Closed-Loop")
+                                    .size(10.0)
+                                    .strong()
+                                    .color(theme.text_primary),
+                            );
+                            ui.label(
+                                RichText::new("1. EigenGraph (IFCX SHA-256) -> 2. EigenGate (SVD + N-1/N-2) -> 3. EigenFlow (Selective P1->P2 + ADRS) -> 4. EigenThink (Delta .ifcx Retrofit).")
+                                    .size(8.6)
+                                    .color(theme.text_secondary),
+                            );
+                            ui.label(
+                                RichText::new("Click Run Fusion or Auto-Converge & Delta (or type /fusion) to evaluate.")
+                                    .size(8.6)
+                                    .color(theme.accent_blue),
+                            );
+                        } else {
+                            ui.label(
+                                RichText::new("Dissertation Benchmarks & Exports")
+                                    .size(10.0)
+                                    .strong()
+                                    .color(theme.text_primary),
+                            );
+                            ui.label(
+                                RichText::new("• LaTeX .tex: publication verification table across iterations.\n• CSV: Excel-ready EigenGate / EigenFlow telemetry trace.\n• Fusion .ifcx: non-destructive eigengraph::fusion overlay.")
+                                    .size(8.5)
+                                    .color(theme.text_secondary),
+                            );
+                        }
+                        return;
+                    }
                     let Some(rep) = universal_canvas.last_eigenflow_report.clone() else {
                         ui.label(RichText::new("Evaluating EigenFlow Non-Linear Studio...").size(9.5).color(theme.text_muted));
                         return;

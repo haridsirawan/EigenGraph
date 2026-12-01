@@ -10917,3 +10917,129 @@ use crate::theme::MacTheme;
         assert!(!build.bim_bus.project.rooms.is_empty());
         assert!(!build.bim_bus.project.rebars.is_empty());
     }
+
+    #[test]
+    fn test_v0910_eigen_fusion_cockpit_ui_and_v091_release_readiness() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.1");
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::EngineeringLight);
+        let ctx = egui::Context::default();
+
+        // 1. Pre-report Tab 3 (Eigen-Fusion) opens and renders cleanly at Desktop, Tablet & Mobile
+        spatial.open_eigenflow_drawer(3);
+        assert!(spatial.eigenflow_drawer_open);
+        assert_eq!(spatial.eigenflow_drawer_tab, 3);
+
+        for (w, h) in [(1280.0_f32, 800.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(w, h),
+                )),
+                ..Default::default()
+            };
+            let mut max_x = 0.0_f32;
+            let mut out = ctx.run_ui(raw, |ui| {
+                let cap_w = (w - 16.0).min(620.0);
+                let mut acts = SpatialHudActions::default();
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(cap_w, 420.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        spatial.render_eigenflow_drawer(
+                            ui,
+                            &theme,
+                            &mut canvas,
+                            &mut acts,
+                            cap_w,
+                            w < 640.0,
+                        );
+                    },
+                );
+                max_x = max_x.max(ui.min_rect().right());
+            });
+            out.textures_delta.clear();
+            assert!(
+                max_x <= w + 0.5,
+                "Eigen-Fusion cockpit pre-report overflowed {w}px viewport (max_x={max_x})"
+            );
+        }
+
+        // 2. Seed compact 2x2x2 structural building, run closed-loop Eigen-Fusion pipeline and verify exporters & Cockpit UI
+        let spec = crate::core::bim::ParametricBuildingSpec {
+            bays_x: 2,
+            bays_y: 2,
+            stories: 2,
+            ..Default::default()
+        };
+        build
+            .bim_bus
+            .create_parametric_building(&spec)
+            .expect("Compact 2x2x2 building synthesis should succeed");
+        let cfg = crate::core::eigen_fusion::EigenFusionConfig {
+            auto_retrofit: true,
+            max_iterations: 1,
+            force_nonlinear: true,
+            capture_ifcx_delta: true,
+            ..Default::default()
+        };
+        let rep = canvas
+            .run_eigen_fusion_studio(&mut build.bim_bus, &cfg)
+            .expect("Eigen-Fusion studio run must succeed on 2x2x2 building");
+        assert!(!rep.to_latex_table().trim().is_empty());
+        assert!(rep.to_latex_table().contains(r"\begin{table}"));
+        assert!(rep.to_csv().contains("iteration,action,kinematic_stable,gate_decision"));
+        assert_eq!(rep.to_ifcx_overlay().schema_version, "eigenfusion-ifcx-v1");
+
+        let slash_acts = spatial.execute_spatial_input(
+            "/fusion",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &[],
+            &Vec::new(),
+            &mut Vec::new(),
+        );
+        let _ = slash_acts;
+        assert!(spatial.eigenflow_drawer_open);
+        assert_eq!(spatial.eigenflow_drawer_tab, 3);
+
+        for (w, h) in [(1280.0_f32, 800.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(w, h),
+                )),
+                ..Default::default()
+            };
+            let mut max_x = 0.0_f32;
+            let mut out = ctx.run_ui(raw, |ui| {
+                let cap_w = (w - 16.0).min(620.0);
+                let mut acts = SpatialHudActions::default();
+                ui.allocate_ui_with_layout(
+                    egui::Vec2::new(cap_w, 420.0),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        spatial.render_eigenflow_drawer(
+                            ui,
+                            &theme,
+                            &mut canvas,
+                            &mut acts,
+                            cap_w,
+                            w < 640.0,
+                        );
+                    },
+                );
+                max_x = max_x.max(ui.min_rect().right());
+            });
+            out.textures_delta.clear();
+            assert!(
+                max_x <= w + 0.5,
+                "Eigen-Fusion cockpit post-report overflowed {w}px viewport (max_x={max_x})"
+            );
+        }
+    }

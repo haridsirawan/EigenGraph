@@ -4565,6 +4565,135 @@ impl EigenGraphApp {
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
         }
+        if hud_actions.run_eigen_fusion_audit {
+            let cfg = crate::core::eigen_fusion::EigenFusionConfig::default();
+            match self
+                .universal_canvas
+                .run_eigen_fusion_studio(&mut self.build_view.bim_bus, &cfg)
+            {
+                Ok(rep) => {
+                    self.spatial_workspace
+                        .push_trace(rep.summary_verdict, rep.converged);
+                }
+                Err(err) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Eigen-Fusion error: {err}"), false);
+                }
+            }
+        }
+        if hud_actions.run_eigen_fusion_auto_converge {
+            let cfg = crate::core::eigen_fusion::EigenFusionConfig {
+                auto_retrofit: true,
+                max_iterations: 2,
+                capture_ifcx_delta: true,
+                ..Default::default()
+            };
+            match self
+                .universal_canvas
+                .run_eigen_fusion_studio(&mut self.build_view.bim_bus, &cfg)
+            {
+                Ok(rep) => {
+                    if rep.total_retrofit_steps > 0 {
+                        self.parametric_view.bim_bus.project =
+                            self.build_view.bim_bus.project.clone();
+                        self.sync_bim_to_fem();
+                        self.sync_earth_maps();
+                    }
+                    self.spatial_workspace
+                        .push_trace(rep.summary_verdict, rep.converged);
+                }
+                Err(err) => {
+                    self.spatial_workspace
+                        .push_trace(format!("Eigen-Fusion auto-converge error: {err}"), false);
+                }
+            }
+        }
+        if hud_actions.export_eigen_fusion_latex
+            || hud_actions.export_eigen_fusion_csv
+            || hud_actions.export_eigen_fusion_ifcx
+        {
+            if self.universal_canvas.last_eigen_fusion_report.is_none() {
+                let cfg = crate::core::eigen_fusion::EigenFusionConfig::default();
+                let _ = self
+                    .universal_canvas
+                    .run_eigen_fusion_studio(&mut self.build_view.bim_bus, &cfg);
+            }
+            if let Some(rep) = self.universal_canvas.last_eigen_fusion_report.clone() {
+                let raw_name =
+                    Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+                if hud_actions.export_eigen_fusion_latex {
+                    let tex = rep.to_latex_table();
+                    let fname = format!("{raw_name}_eigen_fusion.tex");
+                    match crate::core::web_bridge::save_text_file(
+                        &fname,
+                        &tex,
+                        "application/x-tex;charset=utf-8",
+                    ) {
+                        Ok(dest) => {
+                            self.spatial_workspace
+                                .push_trace(format!("Exported Eigen-Fusion LaTeX -> {dest}"), true);
+                        }
+                        Err(err) => self.spatial_workspace.push_trace(err, false),
+                    }
+                }
+                if hud_actions.export_eigen_fusion_csv {
+                    let csv = rep.to_csv();
+                    let fname = format!("{raw_name}_eigen_fusion.csv");
+                    match crate::core::web_bridge::save_text_file(
+                        &fname,
+                        &csv,
+                        "text/csv;charset=utf-8",
+                    ) {
+                        Ok(dest) => {
+                            self.spatial_workspace
+                                .push_trace(format!("Exported Eigen-Fusion CSV -> {dest}"), true);
+                        }
+                        Err(err) => self.spatial_workspace.push_trace(err, false),
+                    }
+                }
+                if hud_actions.export_eigen_fusion_ifcx {
+                    let overlay = rep.to_ifcx_overlay();
+                    let doc = serde_json::json!({
+                        "header": {
+                            "schemaVersion": "https://ifcx.dev/schemas/ifc5/v0.1",
+                            "author": "EigenGraph Eigen-Fusion Studio",
+                            "project": self.build_view.bim_bus.project.project_name,
+                            "namespace": crate::core::eigen_fusion::NS_EG_FUSION
+                        },
+                        "data": [
+                            {
+                                "path": "/EigenGraph/Analysis/EigenFusionOverlay",
+                                "attributes": {
+                                    (crate::core::eigen_fusion::NS_EG_FUSION): overlay
+                                }
+                            }
+                        ]
+                    });
+                    match serde_json::to_string_pretty(&doc) {
+                        Ok(json_str) => {
+                            let fname = format!("{raw_name}_eigen_fusion.ifcx");
+                            match crate::core::web_bridge::save_text_file(
+                                &fname,
+                                &json_str,
+                                "application/json;charset=utf-8",
+                            ) {
+                                Ok(dest) => {
+                                    self.spatial_workspace.push_trace(
+                                        format!("Exported Eigen-Fusion Overlay .ifcx -> {dest}"),
+                                        true,
+                                    );
+                                }
+                                Err(err) => self.spatial_workspace.push_trace(err, false),
+                            }
+                        }
+                        Err(err) => {
+                            self.spatial_workspace
+                                .push_trace(format!("Fusion IFCX serialize error: {err}"), false);
+                        }
+                    }
+                }
+            }
+        }
         if hud_actions.run_zoning_agent {
             let rep = self
                 .universal_canvas

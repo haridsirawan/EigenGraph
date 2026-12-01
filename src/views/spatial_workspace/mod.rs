@@ -770,10 +770,10 @@ impl SpatialWorkspaceState {
         self.field_qaqc_drawer_open = true;
     }
 
-    /// Idempotently opens the EigenFlow Non-Linear Studio drawer (`0` = Woodbury `P1->P2`, `1` = Pushover & ADRS, `2` = Cascade & Retrofit).
+    /// Idempotently opens the EigenFlow Non-Linear Studio drawer (`0` = Woodbury `P1->P2`, `1` = Pushover & ADRS, `2` = Cascade & Retrofit, `3` = Eigen-Fusion 4-Pillar Cockpit).
     pub fn open_eigenflow_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.eigenflow_drawer_tab = tab.min(2);
+        self.eigenflow_drawer_tab = tab.min(3);
         self.eigenflow_drawer_open = true;
     }
 

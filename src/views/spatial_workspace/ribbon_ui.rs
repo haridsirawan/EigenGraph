@@ -2830,7 +2830,7 @@ impl SpatialWorkspaceState {
                         theme,
                         AppIcon::Waves,
                         "EigenFlow",
-                        self.eigenflow_drawer_open,
+                        self.eigenflow_drawer_open && self.eigenflow_drawer_tab != 3,
                         theme.accent_green,
                         "Open EigenFlow Non-Linear Pushover & Solver Studio",
                     )
@@ -2838,6 +2838,20 @@ impl SpatialWorkspaceState {
                     {
                         self.open_eigenflow_drawer(0);
                         actions.run_eigenflow_studio = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Shield,
+                        "Eigen-Fusion",
+                        self.eigenflow_drawer_open && self.eigenflow_drawer_tab == 3,
+                        theme.accent_blue,
+                        "Open 4-Pillar Eigen-Fusion Cockpit (EigenGraph + EigenGate + EigenFlow + EigenThink)",
+                    )
+                    .clicked()
+                    {
+                        self.open_eigenflow_drawer(3);
+                        actions.run_eigen_fusion_audit = true;
                     }
                     if Self::ribbon_tool_tile(
                         ui,
@@ -3079,6 +3093,32 @@ impl SpatialWorkspaceState {
                     .clicked()
                     {
                         actions.export_variant_latex = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Document,
+                        "Fusion .tex",
+                        false,
+                        theme.accent_orange,
+                        "Export Eigen-Fusion 4-pillar verification table as LaTeX (.tex)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_eigen_fusion_latex = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Document,
+                        "Fusion .csv",
+                        false,
+                        theme.accent_blue,
+                        "Export Eigen-Fusion closed-loop iteration telemetry (.csv)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_eigen_fusion_csv = true;
                     }
                     if Self::ribbon_tool_tile(
                         ui,

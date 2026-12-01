@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.1 (9/10)]
+## [0.9.1] — 2026-12-01
+
+### Update 10/10 (`v0.9.1` Milestone Release) — `Eigen-Fusion` 4-Pillar Cockpit UI, Dissertation Exporters (`.tex`/`.csv`/`.ifcx`), Version Alignment & Full Native/WASM Verification
+- **Unified `Eigen-Fusion` 4-Pillar Cockpit & Dissertation Exporters ([`drawers.rs`](src/views/spatial_workspace/drawers.rs), [`ribbon_ui.rs`](src/views/spatial_workspace/ribbon_ui.rs), [`types.rs`](src/views/spatial_workspace/types.rs), [`mod.rs`](src/views/spatial_workspace/mod.rs), [`commands.rs`](src/views/spatial_workspace/commands.rs), [`app.rs`](src/app.rs))**:
+  - Added Tab `3` (`Eigen-Fusion`) inside the EigenFlow/Cascade Dynamic Island drawer (`open_eigenflow_drawer(3)`), rendering a 4-pillar stepper (`EigenGraph` SHA-256 provenance -> `EigenGate` gatekeeper classification -> selective `EigenFlow` invocations & `compute_savings_pct` -> `EigenThink` retrofit convergence), Before/After ARI/DCR/RRR convergence metrics, iteration telemetry, and 1-click `Run Fusion`, `Auto-Converge & Delta`, `LaTeX .tex`, `CSV`, and `Fusion .ifcx` (`eigengraph::fusion`) buttons.
+  - Added an `Eigen-Fusion` quick-launch tile under `Construction -> Field QA/QC`, `Fusion .tex` & `Fusion .csv` tiles in the `Export` ribbon tab, and routed `/fusion` & `SyncFusionReport` directly to the new cockpit tab.
+- **Release Alignment & Full Milestone Verification (`Cargo.toml`, `sw.js`, [`settings.rs`](src/views/settings.rs), [`docs/IFCX Earth.md`](docs/IFCX%20Earth.md))**:
+  - Bumped crate version (`0.9.0` -> `0.9.1`), refreshed [`sw.js`](sw.js) PWA cache key (`eigengraph-pwa-v0.9.1`), added the 22nd `Eigen-Fusion` / LOD 350+ / Real-World Earth catalog entry to `Settings -> About EigenGraph`, documented Phase 91 in [`docs/IFCX Earth.md`](docs/IFCX%20Earth.md), added [`test_v0910_eigen_fusion_cockpit_ui_and_v091_release_readiness`](src/views/spatial_workspace/tests.rs), and ran full `cargo test --lib` + `wasm32-unknown-unknown` debug/release verification prior to deploying `eigengraph.net`.
 
 ### Update 9/10 (`v0.9.0.9` -> `v0.9.1`) — LOD 350+ Detailed Architectural Building Synthesizer (`design_detailed_building` Tool #29) & 3x3 Facade Photo Analyzer
 - **Detailed Architectural & Structural Building Engine ([`src/core/bim.rs`](src/core/bim.rs), [`src/core/mod.rs`](src/core/mod.rs))**:

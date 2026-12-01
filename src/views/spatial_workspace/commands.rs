@@ -1352,7 +1352,7 @@ impl SpatialWorkspaceState {
                             .capture_ifcx_delta_layer(&build_view.bim_bus.project, Some(&dname));
                     }
                     if open_studio {
-                        self.open_eigenflow_drawer(2);
+                        self.open_eigenflow_drawer(3);
                     }
                 }
             }
@@ -3485,7 +3485,7 @@ impl SpatialWorkspaceState {
                             if rep.total_retrofit_steps > 0 {
                                 actions.sync_fem_and_earth = true;
                             }
-                            self.open_eigenflow_drawer(2);
+                            self.open_eigenflow_drawer(3);
                             self.command_bar_expanded = true;
                             ai_assistant.chat_history.push(crate::models::ChatMessage {
                                 is_user: false,

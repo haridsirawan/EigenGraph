@@ -3919,6 +3919,12 @@ pub struct SpatialHudActions {
     pub export_sweep_svg: bool,
     // Update v0.9.0.5 (5/10 -> v0.9.1): Real-World Earth Pad Grading shortcut
     pub auto_grade_pad: bool,
+    // Update v0.9.10 (10/10 -> v0.9.1): Eigen-Fusion 4-Pillar Cockpit & Dissertation Exporters
+    pub run_eigen_fusion_audit: bool,
+    pub run_eigen_fusion_auto_converge: bool,
+    pub export_eigen_fusion_latex: bool,
+    pub export_eigen_fusion_csv: bool,
+    pub export_eigen_fusion_ifcx: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4426,5 +4432,10 @@ impl SpatialHudActions {
         self.export_sweep_latex |= other.export_sweep_latex;
         self.export_sweep_svg |= other.export_sweep_svg;
         self.auto_grade_pad |= other.auto_grade_pad;
+        self.run_eigen_fusion_audit |= other.run_eigen_fusion_audit;
+        self.run_eigen_fusion_auto_converge |= other.run_eigen_fusion_auto_converge;
+        self.export_eigen_fusion_latex |= other.export_eigen_fusion_latex;
+        self.export_eigen_fusion_csv |= other.export_eigen_fusion_csv;
+        self.export_eigen_fusion_ifcx |= other.export_eigen_fusion_ifcx;
     }
 }

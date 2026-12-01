@@ -279,6 +279,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Unites 100% IFCX-first 2D drafting overlays, USD-style Stage Stack deltas (mute/solo/lock/flatten), non-destructive Variant Sets & Parametric Experiment Sweeps (.ifcx/.csv/.tex/.svg), 1-click Retrofit Delta validation, IFCXQL graph queries with SHA-256 provenance, low-profile horizontal-slide Dynamic Island, unified Export Ribbon hub, and local WebGPU Qwen 3.5 inference grounded on 23 deterministic Rust solvers.",
         math_logic: "Stage Composition: S_active = fold(Base, Delta_k[!muted]) ;  IFCXQL: filter(class, storey, ns, dcr, eg) + SHA-256_16\nParametric Sweep: p in linspace(a, b, N) -> (EigenGate_min(p), DCR_max(p), Cascade, T_1, CO2e)\nWebLLM Routing: Qwen 3.5 <tool_call> / JSON -> execute_headless_tool_with_city (23 tools)",
     },
+    AboutFeatureMathSpec {
+        category_idx: 2,
+        category_badge: "EigenGate & Flow",
+        title: "Eigen-Fusion 4-Pillar Closed-Loop, LOD 350+ AI Building Synthesizer, Photo-to-BIM & Real-World Earth (29 Tools)",
+        modules_and_codes: "core/eigen_fusion.rs, core/gis/real_world_stream.rs, core/bim.rs, core/agent_tools.rs • Qwen3.5-9B WebGPU, Open-Meteo DEM, OSM",
+        capabilities: "Fuses EigenGraph (IFCX SHA-256 + Real-World Earth DEM/OSM streaming) -> EigenGate (SVD + N-1/N-2 gatekeeper) -> EigenFlow (selective P1->P2 cascade & ADRS) -> EigenThink (Qwen3.5-9B WebGPU 29-tool synthesis, design_detailed_building LOD 350+ multi-morphology generator, and 3x3 facade Photo-to-BIM) with 1-click Delta .ifcx convergence and .tex/.csv dissertation exports.",
+        math_logic: "Gatekeeper Savings: compute_savings_pct = (1 - k_escalated / N_total) * 100\nClosed-Loop Retrofit: argmax_i (Delta_ARI_i / Delta_m_i) -> UserDelta .ifcx + Atomic Rollback Guard\nPhoto-to-BIM Grid: 3x3 Facade Vision + SOF/IHDR Metadata -> design_detailed_building(typology, shape, target_lat, target_lon)",
+    },
 ];
 
 impl SettingsView {
@@ -1417,7 +1425,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 21);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 22);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -1481,8 +1489,8 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.0");
-        assert!(ENGINEERING_MATH_CATALOG.len() >= 21);
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.1");
+        assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.title.contains("Building MEP Systems") && s.modules_and_codes.contains("S-116..S-117")));
@@ -1492,5 +1500,8 @@ mod tests {
         assert!(ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.title.contains("IFCXQL") && s.title.contains("WebLLM")));
+        assert!(ENGINEERING_MATH_CATALOG
+            .iter()
+            .any(|s| s.title.contains("Eigen-Fusion") && s.title.contains("29 Tools")));
     }
 }
