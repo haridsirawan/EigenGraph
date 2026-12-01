@@ -76,6 +76,15 @@ impl UrbanVectorLayerCache {
         }
     }
 
+    pub fn replace_features(&self, mut items: Vec<UrbanVectorFeature>) {
+        if items.len() > Self::MAX_CACHED_FEATURES {
+            items.truncate(Self::MAX_CACHED_FEATURES);
+        }
+        if let Ok(mut guard) = self.features.lock() {
+            *guard = items;
+        }
+    }
+
     pub fn snapshot_visible(
         &self,
         min_lat: f64,

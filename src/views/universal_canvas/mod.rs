@@ -282,6 +282,9 @@ pub struct UniversalCanvasState {
     // Update v0.8.9.7 (7/10 -> v0.9.0): Parametric Experiment Sweep Runner
     pub experiment_sweep_config: crate::core::ExperimentSweepConfig,
     pub last_experiment_sweep: Option<crate::core::ExperimentSweepReport>,
+    // Update v0.9.0.5 (5/10 -> v0.9.1): Real-World Earth Streamer Telemetry
+    pub last_real_world_site_summary: Option<String>,
+    pub last_real_world_bundle_meta: Option<(f64, f64, String, usize, usize, f32, f32)>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -497,6 +500,8 @@ impl Default for UniversalCanvasState {
             last_retrofit_delta_validation: None,
             experiment_sweep_config: crate::core::ExperimentSweepConfig::default(),
             last_experiment_sweep: None,
+            last_real_world_site_summary: None,
+            last_real_world_bundle_meta: None,
         }
     }
 }
@@ -596,6 +601,58 @@ impl UniversalCanvasState {
             ));
             self.site_tin_from_ifc = false;
         }
+    }
+
+    /// Applies a streamed or offline-synthesized Real-World Earth bundle (DEM TIN terrain,
+    /// OSM existing buildings as promotable `IfcxSpatialZone`s, and `IfcRoad` network) to the canvas.
+    pub fn apply_real_world_site_bundle(&mut self, bundle: crate::core::gis::RealWorldSiteBundle) {
+        self.ground_origin_lat_lon = (bundle.origin_lat, bundle.origin_lon);
+        self.world_map.set_center(bundle.origin_lat, bundle.origin_lon);
+        self.world_map.zoom_level = 16.5;
+        self.world_map.show_elevation_contours = true;
+        self.globe_mode = true;
+        self.earth_world.camera.tilt_deg = 45.0;
+        self.show_terrain_contours = true;
+        self.realistic_landscape_enabled = true;
+        self.site_tin_from_ifc = false;
+        self.active_site_tin = Some(bundle.tin);
+        self.urban_vectors.replace_features(bundle.urban_features);
+
+        let max_id = bundle
+            .city_roads
+            .iter()
+            .map(|r| r.id)
+            .chain(bundle.city_zones.iter().map(|z| z.id))
+            .max()
+            .unwrap_or(0);
+        self.city_scene.roads = bundle.city_roads;
+        self.city_scene.zones = bundle.city_zones;
+        self.city_scene.promoted_zone_id = None;
+        self.city_scene.next_id = max_id + 1;
+
+        let summary = format!(
+            "{} ({:.4}, {:.4}) | DEM {:.1}..{:.1} m (relief {:.1} m) | {} buildings, {} roads [{}]",
+            bundle.place_label,
+            bundle.origin_lat,
+            bundle.origin_lon,
+            bundle.min_elev_m,
+            bundle.max_elev_m,
+            bundle.relief_m,
+            bundle.building_count,
+            bundle.road_count,
+            bundle.source_label,
+        );
+        self.last_real_world_bundle_meta = Some((
+            bundle.origin_lat,
+            bundle.origin_lon,
+            bundle.place_label,
+            bundle.building_count,
+            bundle.road_count,
+            bundle.min_elev_m,
+            bundle.max_elev_m,
+        ));
+        self.last_real_world_site_summary = Some(summary.clone());
+        self.status_message = Some(summary);
     }
 
     /// Switches to a realistic landscape morphology preset (mountains, valleys, and coastal sea),

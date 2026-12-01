@@ -2010,6 +2010,151 @@ self.onmessage = async (ev) => {
         };
       })();
 
+      window.EigenGraphGeoStreamBridge = (function () {
+        let pendingEvents = [];
+
+        function enuToLatLon(originLat, originLon, eastM, northM) {
+          const R = 6378137.0;
+          const rad = Math.PI / 180.0;
+          const cosLat = Math.max(0.15, Math.cos(originLat * rad));
+          const lat = originLat + (northM / R) / rad;
+          const lon = originLon + (eastM / (R * cosLat)) / rad;
+          return [lat, lon];
+        }
+
+        async function fetchWithTimeout(url, options, timeoutMs) {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, timeoutMs) : null;
+          try {
+            const resp = await fetch(url, ctrl ? { ...(options || {}), signal: ctrl.signal } : options);
+            return resp;
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+        }
+
+        async function fetchOpenMeteoElevation(lat, lon, radiusM, gridRes) {
+          const n = Math.max(5, Math.min(13, Number(gridRes || 9)));
+          const r = Math.max(60, Math.min(1200, Number(radiusM || 220)));
+          const lats = [];
+          const lons = [];
+          const denom = n - 1;
+          for (let iy = 0; iy < n; iy++) {
+            const northM = -r + 2.0 * r * (iy / denom);
+            for (let ix = 0; ix < n; ix++) {
+              const eastM = -r + 2.0 * r * (ix / denom);
+              const [la, lo] = enuToLatLon(lat, lon, eastM, northM);
+              lats.push(la.toFixed(6));
+              lons.push(lo.toFixed(6));
+            }
+          }
+          const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats.join(",")}&longitude=${lons.join(",")}`;
+          const res = await fetchWithTimeout(url, { method: "GET" }, 12000);
+          if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
+          return await res.text();
+        }
+
+        async function fetchOverpassOsm(lat, lon, radiusM) {
+          const r = Math.round(Math.max(80, Math.min(900, Number(radiusM || 220))));
+          const ql = `[out:json][timeout:14];(way["building"](around:${r},${lat},${lon});way["highway"](around:${r},${lat},${lon});way["waterway"](around:${r},${lat},${lon});way["natural"="water"](around:${r},${lat},${lon}););out geom 260;`;
+          const endpoints = [
+            "https://overpass-api.de/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter"
+          ];
+          let lastErr = null;
+          for (const ep of endpoints) {
+            try {
+              const body = new URLSearchParams({ data: ql }).toString();
+              const res = await fetchWithTimeout(
+                ep,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+                  body
+                },
+                15000
+              );
+              if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
+              return await res.text();
+            } catch (err) {
+              lastErr = err;
+            }
+          }
+          throw lastErr || new Error("Overpass endpoints unavailable");
+        }
+
+        return {
+          geocodeSearch: (reqId, query) => {
+            const numId = Number(reqId || 0);
+            const q = String(query || "").trim();
+            (async () => {
+              try {
+                const url = `https://nominatim.openstreetmap.org/search?format=json&limit=6&q=${encodeURIComponent(q)}`;
+                const res = await fetchWithTimeout(url, { headers: { "Accept": "application/json" } }, 10000);
+                if (!res.ok) throw new Error(`Nominatim HTTP ${res.status}`);
+                const json = await res.text();
+                pendingEvents.push({
+                  kind: "geocode",
+                  request_id: numId,
+                  ok: true,
+                  query: q,
+                  json,
+                  error: null
+                });
+              } catch (err) {
+                pendingEvents.push({
+                  kind: "geocode",
+                  request_id: numId,
+                  ok: false,
+                  query: q,
+                  json: "[]",
+                  error: (err && err.message) ? err.message : String(err)
+                });
+              }
+            })();
+            return true;
+          },
+          fetchRealWorldSite: (reqId, lat, lon, radiusM, gridRes, placeLabel) => {
+            const numId = Number(reqId || 0);
+            const la = Number(lat || 0);
+            const lo = Number(lon || 0);
+            const r = Number(radiusM || 220);
+            const n = Number(gridRes || 9);
+            const label = String(placeLabel || `${la.toFixed(4)}, ${lo.toFixed(4)}`);
+            (async () => {
+              const [demRes, osmRes] = await Promise.allSettled([
+                fetchOpenMeteoElevation(la, lo, r, n),
+                fetchOverpassOsm(la, lo, r)
+              ]);
+              const elevationJson = demRes.status === "fulfilled" ? demRes.value : null;
+              const overpassJson = osmRes.status === "fulfilled" ? osmRes.value : null;
+              const errs = [];
+              if (demRes.status === "rejected") errs.push("DEM: " + String(demRes.reason));
+              if (osmRes.status === "rejected") errs.push("OSM: " + String(osmRes.reason));
+              pendingEvents.push({
+                kind: "site_bundle",
+                request_id: numId,
+                ok: Boolean(elevationJson || overpassJson),
+                lat: la,
+                lon: lo,
+                radius_m: r,
+                grid_res: n,
+                place_label: label,
+                elevation_json: elevationJson,
+                overpass_json: overpassJson,
+                error: errs.length > 0 ? errs.join(" | ") : null
+              });
+            })();
+            return true;
+          },
+          pollEventsJson: () => {
+            if (pendingEvents.length === 0) return "";
+            const drained = pendingEvents.splice(0, pendingEvents.length);
+            return JSON.stringify(drained);
+          }
+        };
+      })();
+
       window.addEventListener("dragover", (e) => {
         if (e && e.dataTransfer && e.dataTransfer.types && Array.from(e.dataTransfer.types).includes("Files")) {
           e.preventDefault();

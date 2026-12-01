@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.1 (4/10)]
+## [Unreleased — Next: v0.9.1 (5/10)]
+
+### Update 5/10 (`v0.9.0.5` -> `v0.9.1`) — Real-World Earth Streamer (Live Geocoding, Open-Meteo DEM Contours & OSM Existing Buildings/Roads → IFCX 3D)
+- **Pure-Rust Real-World Earth Streamer ([`src/core/gis/real_world_stream.rs`](src/core/gis/real_world_stream.rs), [`vector_layers.rs`](src/core/gis/vector_layers.rs), [`gis/mod.rs`](src/core/gis/mod.rs), [`core/mod.rs`](src/core/mod.rs))**:
+  - Added [`RealWorldGeocodeHit`](src/core/gis/real_world_stream.rs), [`RealWorldSiteBundle`](src/core/gis/real_world_stream.rs), `parse_raw_lat_lon`, `search_offline_city_catalog`, `parse_nominatim_geocode_json`, `parse_open_meteo_elevation_to_tin` (watertight `TinSurfaceMesh` grid), `parse_overpass_osm_to_geobim` (converting OSM buildings into promotable `IfcxSpatialZone` parcels, highways into `IfcxRoadSegment`s, and waterways into `UrbanVectorFeature`s), offline geodetic fallback synthesis, and composable `eigengraph::gis::real_world_site` IFCX nodes.
+- **Browser Geo Stream Bridge & Canvas Integration (`index.html`, [`web_bridge.rs`](src/core/web_bridge.rs), [`universal_canvas/mod.rs`](src/views/universal_canvas/mod.rs))**:
+  - Added non-blocking `EigenGraphGeoStreamBridge` in `index.html` querying Nominatim, Open-Meteo `/v1/elevation`, and Overpass OSM (`overpass-api.de` + `overpass.kumi.systems` fallback) alongside [`GeoStreamEvent`](src/core/web_bridge.rs) polling and [`UniversalCanvasState::apply_real_world_site_bundle`](src/views/universal_canvas/mod.rs).
+- **Dynamic Island `Real-World Earth` Tab, Ribbon Tile & Slash Commands ([`spatial_workspace/{mod.rs, types.rs, commands.rs, drawers.rs, ribbon_ui.rs}`](src/views/spatial_workspace/drawers.rs), [`app.rs`](src/app.rs))**:
+  - Added Tab `2` (`Real-World Earth`) inside City Hub with address/coordinate search, `150m`–`500m` radius presets, `Fly & Load`, live DEM/OSM telemetry, and 1-click `Contours ON/OFF`, `Promote Building -> BIM`, and `Auto-Grade Cut/Fill Pad` shortcuts, plus the `Planning -> Site & GIS -> Real Earth` ribbon tile and `/real-earth` & `/load-site` commands.
+- **Verification**: Added [`test_v0905_real_world_earth_streamer_dem_osm_and_ui`](src/views/spatial_workspace/tests.rs) verifying Nominatim/DEM/OSM parsing, IFCX node generation, `/real-earth` bundle hydration, and zero-overflow UI rendering across Desktop, Tablet, and Mobile.
 
 ### Update 4/10 (`v0.9.0.4` -> `v0.9.1`) — Prebuilt `Qwen3.5-9B` MLC WebGPU (`q4f16_1`/`q4f32_1` Auto-Fallback) & Live WASM Download Splash Screen
 - **Zero-Setup Prebuilt `EigenThink` Runtime (`src/core/web_bridge.rs`, `index.html`, `src/views/spatial_workspace/commands.rs`)**:

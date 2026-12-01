@@ -413,6 +413,13 @@ pub use gis::city_promotion::{
     CityRoadIntersection, CityToBimPromotionSummary, IntersectionKind, IntersectionLosGrade,
     NS_EG_CITY_INTERSECTIONS,
 };
+pub use gis::real_world_stream::{
+    build_elevation_sample_grid, build_real_world_bundle_from_payloads,
+    build_real_world_ifcx_node, build_tin_from_elevation_grid, parse_nominatim_geocode_json,
+    parse_open_meteo_elevation_to_tin, parse_overpass_osm_to_geobim, parse_raw_lat_lon,
+    search_offline_city_catalog, synthesize_offline_real_world_bundle, RealWorldGeocodeHit,
+    RealWorldSiteBundle, NS_EG_REAL_WORLD_SITE,
+};
 pub use ifcx::{
     evaluate_bim_variant_metrics, evaluate_bim_variant_metrics_with_lambda, parse_ifcxql_expression,
     run_parametric_experiment_sweep, ExperimentSweepConfig, ExperimentSweepParameter,

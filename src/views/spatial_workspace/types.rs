@@ -1948,6 +1948,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {
+        cmd: "/real-earth",
+        category: "GIS",
+        description: "Search real-world address or lat,lon and stream DEM contours + OSM buildings/roads",
+        icon: AppIcon::Globe,
+    },
+    SlashCommandSpec {
+        cmd: "/load-site",
+        category: "GIS",
+        description: "Stream real-world DEM elevation contours & OSM buildings/roads at current Earth center",
+        icon: AppIcon::MapPin,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",
@@ -3874,6 +3886,8 @@ pub struct SpatialHudActions {
     pub export_sweep_csv: bool,
     pub export_sweep_latex: bool,
     pub export_sweep_svg: bool,
+    // Update v0.9.0.5 (5/10 -> v0.9.1): Real-World Earth Pad Grading shortcut
+    pub auto_grade_pad: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4379,5 +4393,6 @@ impl SpatialHudActions {
         self.export_sweep_csv |= other.export_sweep_csv;
         self.export_sweep_latex |= other.export_sweep_latex;
         self.export_sweep_svg |= other.export_sweep_svg;
+        self.auto_grade_pad |= other.auto_grade_pad;
     }
 }

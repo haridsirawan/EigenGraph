@@ -214,6 +214,25 @@ mod js_vault {
         #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = clearCache)]
         pub fn webllm_clear_cache();
     }
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = EigenGraphGeoStreamBridge, js_name = geocodeSearch)]
+        pub fn geo_geocode_search(req_id: u32, query: &str) -> bool;
+
+        #[wasm_bindgen(js_namespace = EigenGraphGeoStreamBridge, js_name = fetchRealWorldSite)]
+        pub fn geo_fetch_real_world_site(
+            req_id: u32,
+            lat: f64,
+            lon: f64,
+            radius_m: f64,
+            grid_res: u32,
+            place_label: &str,
+        ) -> bool;
+
+        #[wasm_bindgen(js_namespace = EigenGraphGeoStreamBridge, js_name = pollEventsJson)]
+        pub fn geo_poll_events_json() -> String;
+    }
 }
 
 /// Returns true when the browser environment supports inline Blob WebWorker background execution.
@@ -2180,6 +2199,119 @@ pub fn parse_webllm_geobim_tool_calls(
     }
 
     (cleaned.trim().to_string(), Vec::new())
+}
+
+/// Asynchronous Real-World Earth stream event (Nominatim geocoding or DEM + OSM site payload).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GeoStreamEvent {
+    Geocode {
+        request_id: u64,
+        ok: bool,
+        query: String,
+        json: String,
+        error: Option<String>,
+    },
+    SiteBundle {
+        request_id: u64,
+        ok: bool,
+        lat: f64,
+        lon: f64,
+        radius_m: f64,
+        grid_res: usize,
+        place_label: String,
+        elevation_json: Option<String>,
+        overpass_json: Option<String>,
+        error: Option<String>,
+    },
+}
+
+static PENDING_GEO_EVENTS: std::sync::Mutex<Vec<GeoStreamEvent>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Queues a GeoStreamEvent (used by native offline fallback & unit tests).
+pub fn push_geo_stream_event(ev: GeoStreamEvent) {
+    if let Ok(mut queue) = PENDING_GEO_EVENTS.lock() {
+        queue.push(ev);
+    }
+}
+
+/// Dispatches non-blocking Nominatim geocoding on browser wasm32 (or immediate catalog hits on native).
+pub fn geo_stream_geocode(query: &str) -> u64 {
+    let req_id = NEXT_GEMINI_REQ_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = js_vault::geo_geocode_search(req_id as u32, query);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        push_geo_stream_event(GeoStreamEvent::Geocode {
+            request_id: req_id,
+            ok: true,
+            query: query.to_string(),
+            json: "[]".to_string(),
+            error: None,
+        });
+    }
+    req_id
+}
+
+/// Dispatches non-blocking real-world DEM + OSM Overpass fetch on browser wasm32 (or immediate fallback on native).
+pub fn geo_stream_fetch_site(
+    lat: f64,
+    lon: f64,
+    radius_m: f64,
+    grid_res: usize,
+    place_label: &str,
+) -> u64 {
+    let req_id = NEXT_GEMINI_REQ_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = js_vault::geo_fetch_real_world_site(
+            req_id as u32,
+            lat,
+            lon,
+            radius_m,
+            grid_res as u32,
+            place_label,
+        );
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        push_geo_stream_event(GeoStreamEvent::SiteBundle {
+            request_id: req_id,
+            ok: false,
+            lat,
+            lon,
+            radius_m,
+            grid_res,
+            place_label: place_label.to_string(),
+            elevation_json: None,
+            overpass_json: None,
+            error: Some("Native offline geodetic synthesis".to_string()),
+        });
+    }
+    req_id
+}
+
+/// Drains completed Real-World Earth stream events without blocking UI rendering.
+pub fn geo_stream_poll_events() -> Vec<GeoStreamEvent> {
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
+    let mut out = if let Ok(mut queue) = PENDING_GEO_EVENTS.lock() {
+        std::mem::take(&mut *queue)
+    } else {
+        Vec::new()
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let raw = js_vault::geo_poll_events_json();
+        if !raw.trim().is_empty() {
+            if let Ok(mut js_evs) = serde_json::from_str::<Vec<GeoStreamEvent>>(&raw) {
+                out.append(&mut js_evs);
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]

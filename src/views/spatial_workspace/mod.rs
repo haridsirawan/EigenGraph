@@ -231,6 +231,12 @@ pub struct SpatialWorkspaceState {
     pub island_height_expanded: bool,
     pub ifcxql_query_input: String,
     pub last_ifcxql_result: Option<crate::core::IfcxQueryResult>,
+    // Update v0.9.0.5 (5/10 -> v0.9.1): Real-World Earth Streamer (Geocoding, DEM & OSM)
+    pub geo_search_query: String,
+    pub geo_search_hits: Vec<crate::core::gis::RealWorldGeocodeHit>,
+    pub geo_stream_radius_m: f64,
+    pub geo_stream_busy: bool,
+    pub geo_stream_status: String,
 }
 
 impl Default for SpatialWorkspaceState {
@@ -402,6 +408,11 @@ impl Default for SpatialWorkspaceState {
             island_height_expanded: false,
             ifcxql_query_input: "class:IfcColumn".to_string(),
             last_ifcxql_result: None,
+            geo_search_query: "Bandung".to_string(),
+            geo_search_hits: Vec::new(),
+            geo_stream_radius_m: 220.0,
+            geo_stream_busy: false,
+            geo_stream_status: "Search any address/coordinates or load real DEM + OSM here.".to_string(),
         }
     }
 }
@@ -920,7 +931,7 @@ impl SpatialWorkspaceState {
     /// (`0` = City-to-BIM Promote, `1` = Smart Intersections & LOS).
     pub fn open_city_hub_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.city_hub_drawer_tab = tab.min(1);
+        self.city_hub_drawer_tab = tab.min(2);
         self.city_hub_drawer_open = true;
     }
 

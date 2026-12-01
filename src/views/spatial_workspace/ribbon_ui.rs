@@ -1165,6 +1165,19 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::MapPin,
+                        "Real Earth",
+                        self.city_hub_drawer_open && self.city_hub_drawer_tab == 2,
+                        theme.accent_green,
+                        "Search any address or coordinate and stream real DEM contours + OSM buildings/roads",
+                    )
+                    .clicked()
+                    {
+                        self.open_city_hub_drawer(2);
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::Palette,
                         "Basemap",
                         false,

@@ -2354,6 +2354,93 @@ impl SpatialWorkspaceState {
         out
     }
 
+    /// Triggers an asynchronous Real-World Earth DEM + OSM Overpass fetch at `(lat, lon)`.
+    pub fn trigger_real_world_site_load(&mut self, lat: f64, lon: f64, label: &str) {
+        let radius = self.geo_stream_radius_m.clamp(80.0, 900.0);
+        self.geo_stream_busy = true;
+        self.geo_stream_status = format!("Streaming real-world DEM & OSM around {label} ({lat:.4}, {lon:.4})...");
+        let _ = crate::core::web_bridge::geo_stream_fetch_site(lat, lon, radius, 9, label);
+    }
+
+    /// Drains asynchronous Real-World Earth geocoding and DEM/OSM site payloads onto `UniversalCanvasState`.
+    pub fn poll_geo_stream_events(&mut self, universal_canvas: &mut UniversalCanvasState) {
+        use crate::core::gis::{
+            build_real_world_bundle_from_payloads, parse_nominatim_geocode_json,
+            search_offline_city_catalog,
+        };
+        use crate::core::web_bridge::{geo_stream_poll_events, GeoStreamEvent};
+
+        let events = geo_stream_poll_events();
+        for ev in events {
+            match ev {
+                GeoStreamEvent::Geocode {
+                    ok,
+                    query,
+                    json,
+                    error,
+                    ..
+                } => {
+                    self.geo_stream_busy = false;
+                    let mut hits = if ok {
+                        parse_nominatim_geocode_json(&json).unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
+                    for off in search_offline_city_catalog(&query) {
+                        if !hits.iter().any(|h| {
+                            (h.lat - off.lat).abs() < 0.01 && (h.lon - off.lon).abs() < 0.01
+                        }) {
+                            hits.push(off);
+                        }
+                    }
+                    if hits.is_empty() {
+                        self.geo_stream_status = error.unwrap_or_else(|| {
+                            format!("No places matched '{query}'. Try 'lat, lon' coordinates.")
+                        });
+                    } else {
+                        self.geo_stream_status = format!(
+                            "Found {} location(s) for '{query}' — click Fly & Load.",
+                            hits.len()
+                        );
+                    }
+                    self.geo_search_hits = hits;
+                }
+                GeoStreamEvent::SiteBundle {
+                    lat,
+                    lon,
+                    radius_m,
+                    grid_res,
+                    place_label,
+                    elevation_json,
+                    overpass_json,
+                    ..
+                } => {
+                    self.geo_stream_busy = false;
+                    let bundle = build_real_world_bundle_from_payloads(
+                        lat,
+                        lon,
+                        &place_label,
+                        radius_m,
+                        grid_res,
+                        elevation_json.as_deref(),
+                        overpass_json.as_deref(),
+                    );
+                    let chip = format!(
+                        "Real Earth loaded: {} (DEM {:.1}..{:.1}m, {} buildings, {} roads)",
+                        bundle.place_label,
+                        bundle.min_elev_m,
+                        bundle.max_elev_m,
+                        bundle.building_count,
+                        bundle.road_count
+                    );
+                    self.geo_stream_status = chip.clone();
+                    universal_canvas.apply_real_world_site_bundle(bundle);
+                    self.push_trace(chip, true);
+                }
+            }
+        }
+    }
+
     /// Processes a single EigenThink WebGPU response, executing deterministic Rust GeoBIM/IFCX tools when emitted.
     pub fn handle_webllm_reply(
         &mut self,
@@ -3315,6 +3402,28 @@ impl SpatialWorkspaceState {
                 }
                 "/intersections-ifcx" => {
                     actions.export_intersections_ifcx = true;
+                }
+                "/real-earth" => {
+                    self.open_city_hub_drawer(2);
+                    let q = arg.trim();
+                    if let Some((la, lo)) = crate::core::gis::parse_raw_lat_lon(q) {
+                        self.geo_search_query = q.to_string();
+                        self.trigger_real_world_site_load(la, lo, &format!("{la:.4}, {lo:.4}"));
+                    } else if !q.is_empty() {
+                        self.geo_search_query = q.to_string();
+                        self.geo_stream_busy = true;
+                        self.geo_stream_status = format!("Searching '{q}'...");
+                        let _ = crate::core::web_bridge::geo_stream_geocode(q);
+                        self.push_trace(format!("Searching Real Earth for '{q}'..."), true);
+                    } else {
+                        let (la, lo) = universal_canvas.ground_origin_lat_lon;
+                        self.trigger_real_world_site_load(la, lo, "Active Site");
+                    }
+                }
+                "/load-site" => {
+                    self.open_city_hub_drawer(2);
+                    let (la, lo) = universal_canvas.ground_origin_lat_lon;
+                    self.trigger_real_world_site_load(la, lo, &format!("Site ({la:.4}, {lo:.4})"));
                 }
                 "/iso" | "/3d" | "/bim" => {
                     self.apply_camera_preset(build_view, universal_canvas, "iso");

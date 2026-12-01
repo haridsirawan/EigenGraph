@@ -10027,3 +10027,151 @@ use crate::theme::MacTheme;
             );
         }
     }
+
+    #[test]
+    fn test_v0905_real_world_earth_streamer_dem_osm_and_ui() {
+        use crate::core::gis::{
+            build_real_world_bundle_from_payloads, build_real_world_ifcx_node,
+            parse_nominatim_geocode_json, parse_open_meteo_elevation_to_tin,
+            parse_overpass_osm_to_geobim, parse_raw_lat_lon, search_offline_city_catalog,
+            NS_EG_REAL_WORLD_SITE,
+        };
+
+        // 1. Raw coordinate parsing, offline catalog & Nominatim JSON
+        assert_eq!(parse_raw_lat_lon("-6.9175, 107.6191"), Some((-6.9175, 107.6191)));
+        assert_eq!(parse_raw_lat_lon("99.0, 107.0"), None);
+        let offline = search_offline_city_catalog("Bandung");
+        assert!(!offline.is_empty());
+        assert_eq!(offline[0].display_name, "Bandung");
+
+        let nom_json = r#"[{"display_name":"Jalan Ir. H. Juanda, Bandung","lat":"-6.8901","lon":"107.6132","type":"road"}]"#;
+        let nom_hits = parse_nominatim_geocode_json(nom_json).unwrap();
+        assert_eq!(nom_hits.len(), 1);
+        assert!((nom_hits[0].lat - (-6.8901)).abs() < 1e-4);
+
+        // 2. Open-Meteo 5x5 elevation grid -> watertight TinSurfaceMesh
+        let elevs: Vec<f32> = (0..25).map(|i| 700.0 + (i as f32) * 0.8).collect();
+        let elev_json = serde_json::json!({ "elevation": elevs }).to_string();
+        let tin = parse_open_meteo_elevation_to_tin(&elev_json, -6.9175, 107.6191, 200.0, 5).unwrap();
+        assert_eq!(tin.points.len(), 25);
+        assert_eq!(tin.triangles.len(), 32); // (5-1)*(5-1)*2
+        assert!((tin.min_elevation - 700.0).abs() < 1e-3);
+        assert!((tin.max_elevation - 719.2).abs() < 1e-2);
+
+        // 3. Overpass OSM out geom -> buildings (IfcxSpatialZone), roads (IfcRoad), waterways
+        let osm_json = serde_json::json!({
+            "elements": [
+                {
+                    "type": "way",
+                    "id": 1001,
+                    "tags": { "building": "commercial", "name": "Dago Tower", "building:levels": "6" },
+                    "geometry": [
+                        { "lat": -6.9175, "lon": 107.6191 },
+                        { "lat": -6.9175, "lon": 107.6193 },
+                        { "lat": -6.9177, "lon": 107.6193 },
+                        { "lat": -6.9177, "lon": 107.6191 },
+                        { "lat": -6.9175, "lon": 107.6191 }
+                    ]
+                },
+                {
+                    "type": "way",
+                    "id": 1002,
+                    "tags": { "highway": "primary", "name": "Jl. Dago" },
+                    "geometry": [
+                        { "lat": -6.9180, "lon": 107.6185 },
+                        { "lat": -6.9170, "lon": 107.6195 }
+                    ]
+                },
+                {
+                    "type": "way",
+                    "id": 1003,
+                    "tags": { "waterway": "river", "name": "Cikapundung" },
+                    "geometry": [
+                        { "lat": -6.9182, "lon": 107.6180 },
+                        { "lat": -6.9168, "lon": 107.6182 }
+                    ]
+                }
+            ]
+        })
+        .to_string();
+        let (uv, roads, zones) =
+            parse_overpass_osm_to_geobim(&osm_json, -6.9175, 107.6191, Some(&tin)).unwrap();
+        assert_eq!(uv.len(), 3);
+        assert_eq!(roads.len(), 1);
+        assert_eq!(zones.len(), 1);
+        assert_eq!(zones[0].name, "Dago Tower");
+
+        let bundle = build_real_world_bundle_from_payloads(
+            -6.9175,
+            107.6191,
+            "Bandung Dago",
+            200.0,
+            5,
+            Some(&elev_json),
+            Some(&osm_json),
+        );
+        assert!(bundle.source_label.contains("Live Open-Meteo DEM"));
+        assert!(bundle.source_label.contains("Live OSM Overpass"));
+        let ifcx_node = build_real_world_ifcx_node(&bundle);
+        assert!(ifcx_node.attributes.contains_key(NS_EG_REAL_WORLD_SITE));
+
+        // 4. UniversalCanvasState + /real-earth slash command + poll_geo_stream_events
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members = vec![StructuralMember::default()];
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let _ = spatial.execute_spatial_input(
+            "/real-earth -6.9175, 107.6191",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(spatial.city_hub_drawer_open);
+        assert_eq!(spatial.city_hub_drawer_tab, 2);
+        spatial.poll_geo_stream_events(&mut canvas);
+        assert!(!spatial.geo_stream_busy);
+        assert!(canvas.active_site_tin.is_some());
+        assert!(canvas.last_real_world_bundle_meta.is_some());
+        assert!(!canvas.city_scene.zones.is_empty());
+
+        // 5. Responsive zero-overflow rendering across Desktop, Tablet & Mobile
+        let theme = theme_helper_for_test();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let mut sp = SpatialWorkspaceState::default();
+            sp.open_city_hub_drawer(2);
+            sp.geo_search_hits = offline.clone();
+            let ctx = egui::Context::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = sp.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(sp.hud_rects.len(), 1);
+            assert!(
+                sp.hud_rects[0].right() <= win_w + 1.0,
+                "Real-World Earth drawer overflowed @ {win_w}x{win_h}: {:?}",
+                sp.hud_rects[0]
+            );
+        }
+    }

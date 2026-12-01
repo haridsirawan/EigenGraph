@@ -8618,7 +8618,11 @@ impl SpatialWorkspaceState {
                 theme.text_primary,
                 true,
             );
-            for (idx, lbl) in [(0usize, "City-to-BIM Promote"), (1usize, "Smart Intersections")] {
+            for (idx, lbl) in [
+                (0usize, "City-to-BIM Promote"),
+                (1usize, "Smart Intersections"),
+                (2usize, "Real-World Earth"),
+            ] {
                 if Self::glass_pill_button(
                     ui,
                     theme,
@@ -8838,6 +8842,224 @@ impl SpatialWorkspaceState {
                                         .color(theme.text_muted),
                                 );
                             }
+                        }
+                    } else if tab == 2 {
+                        if is_left {
+                            ui.label(
+                                RichText::new("Real-World Earth Search & Stream (DEM + OSM)")
+                                    .size(9.8)
+                                    .strong()
+                                    .color(theme.text_primary),
+                            );
+                            ui.add_space(3.0);
+                            ui.horizontal_wrapped(|ui| {
+                                let te_w = (inner_w - 76.0).max(110.0);
+                                let resp = ui.add(
+                                    egui::TextEdit::singleline(&mut self.geo_search_query)
+                                        .hint_text("Address, city, or lat, lon")
+                                        .desired_width(te_w),
+                                );
+                                let enter = resp.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Search),
+                                    "Search",
+                                    false,
+                                    theme.accent_blue,
+                                    "Search global address via Nominatim + offline city catalog",
+                                )
+                                .clicked()
+                                    || enter
+                                {
+                                    let q = self.geo_search_query.trim().to_string();
+                                    if !q.is_empty() {
+                                        if let Some((la, lo)) =
+                                            crate::core::gis::parse_raw_lat_lon(&q)
+                                        {
+                                            self.trigger_real_world_site_load(
+                                                la,
+                                                lo,
+                                                &format!("{la:.4}, {lo:.4}"),
+                                            );
+                                        } else {
+                                            self.geo_stream_busy = true;
+                                            self.geo_stream_status = format!("Searching '{q}'...");
+                                            let _ = crate::core::web_bridge::geo_stream_geocode(&q);
+                                        }
+                                    }
+                                }
+                            });
+                            ui.add_space(3.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(
+                                    RichText::new("Radius:")
+                                        .size(8.6)
+                                        .color(theme.text_muted),
+                                );
+                                for r_m in [150.0_f64, 220.0, 350.0, 500.0] {
+                                    let active = (self.geo_stream_radius_m - r_m).abs() < 1.0;
+                                    if Self::glass_pill_button(
+                                        ui,
+                                        theme,
+                                        None,
+                                        format!("{r_m:.0}m"),
+                                        active,
+                                        theme.accent_blue,
+                                        "Site streaming radius in meters",
+                                    )
+                                    .clicked()
+                                    {
+                                        self.geo_stream_radius_m = r_m;
+                                    }
+                                }
+                            });
+                            ui.add_space(3.0);
+                            let (la, lo) = universal_canvas.ground_origin_lat_lon;
+                            if Self::glass_pill_button(
+                                ui,
+                                theme,
+                                Some(AppIcon::Globe),
+                                if self.geo_stream_busy {
+                                    "Streaming Real Earth..."
+                                } else {
+                                    "Load Real Earth Here (DEM + OSM)"
+                                },
+                                self.geo_stream_busy,
+                                theme.accent_green,
+                                "Fetch real Open-Meteo elevation TIN & OpenStreetMap buildings/roads at active coordinate",
+                            )
+                            .clicked()
+                            {
+                                self.trigger_real_world_site_load(
+                                    la,
+                                    lo,
+                                    &format!("Site ({la:.4}, {lo:.4})"),
+                                );
+                            }
+                            if !self.geo_search_hits.is_empty() {
+                                ui.add_space(3.0);
+                                let mut picked_hit: Option<(f64, f64, String)> = None;
+                                for hit in self.geo_search_hits.iter().take(4) {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(
+                                            RichText::new(format!(
+                                                "{} ({:.3}, {:.3})",
+                                                hit.display_name, hit.lat, hit.lon
+                                            ))
+                                            .size(8.4)
+                                            .color(theme.text_secondary),
+                                        );
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            Some(AppIcon::MapPin),
+                                            "Fly & Load",
+                                            false,
+                                            theme.accent_green,
+                                            "Fly Earth camera here and stream real DEM contours + OSM buildings/roads",
+                                        )
+                                        .clicked()
+                                        {
+                                            picked_hit = Some((
+                                                hit.lat,
+                                                hit.lon,
+                                                hit.display_name.clone(),
+                                            ));
+                                        }
+                                    });
+                                }
+                                if let Some((h_lat, h_lon, h_lbl)) = picked_hit {
+                                    self.trigger_real_world_site_load(h_lat, h_lon, &h_lbl);
+                                }
+                            }
+                        } else {
+                            ui.label(
+                                RichText::new("Real-World Site Telemetry & Actions")
+                                    .size(9.8)
+                                    .strong()
+                                    .color(theme.text_primary),
+                            );
+                            ui.add_space(3.0);
+                            ui.label(
+                                RichText::new(self.geo_stream_status.clone())
+                                    .size(8.6)
+                                    .color(if self.geo_stream_busy {
+                                        theme.accent_orange
+                                    } else {
+                                        theme.accent_blue
+                                    }),
+                            );
+                            if let Some((la, lo, ref lbl, b_cnt, r_cnt, min_z, max_z)) =
+                                universal_canvas.last_real_world_bundle_meta
+                            {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{lbl} ({la:.4}, {lo:.4})\nDEM: {min_z:.1}..{max_z:.1} m (relief {:.1} m)\nOSM Context: {b_cnt} buildings • {r_cnt} roads",
+                                        (max_z - min_z).max(0.0),
+                                    ))
+                                    .size(8.4)
+                                    .monospace()
+                                    .color(theme.text_secondary),
+                                );
+                            } else {
+                                let (la, lo) = universal_canvas.ground_origin_lat_lon;
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Active Earth Center: ({la:.4}, {lo:.4}). Click 'Load Real Earth Here' to fetch real topography & buildings."
+                                    ))
+                                    .size(8.5)
+                                    .color(theme.text_muted),
+                                );
+                            }
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Mountain),
+                                    if universal_canvas.show_terrain_contours {
+                                        "Contours: ON"
+                                    } else {
+                                        "Contours: OFF"
+                                    },
+                                    universal_canvas.show_terrain_contours,
+                                    theme.accent_green,
+                                    "Toggle 3D TIN iso-elevation contours",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.show_terrain_contours =
+                                        !universal_canvas.show_terrain_contours;
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Building),
+                                    "Promote Building -> BIM",
+                                    false,
+                                    theme.accent_blue,
+                                    "Convert largest OSM building into editable 6-DOF Revit BIM",
+                                )
+                                .clicked()
+                                {
+                                    actions.promote_city_zone_to_bim = Some(None);
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Wrench),
+                                    "Auto-Grade Cut/Fill Pad",
+                                    false,
+                                    theme.accent_orange,
+                                    "Grade flat foundation pad onto real DEM TIN & compute Cut/Fill m3",
+                                )
+                                .clicked()
+                                {
+                                    actions.auto_grade_pad = true;
+                                }
+                            });
                         }
                     } else if is_left {
                         ui.label(

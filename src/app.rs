@@ -1266,9 +1266,12 @@ impl EigenGraphApp {
             &mut self.ai_assistant_view,
         );
         self.apply_spatial_hud_actions(webllm_actions, workspace_snapshot);
+        self.spatial_workspace
+            .poll_geo_stream_events(&mut self.universal_canvas);
         if self.spatial_workspace.gemini_inflight_req_id.is_some()
             || self.spatial_workspace.webllm_inflight_req_id.is_some()
             || self.spatial_workspace.webllm_pending_prompt.is_some()
+            || self.spatial_workspace.geo_stream_busy
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -5129,6 +5132,35 @@ impl EigenGraphApp {
             let rep = self.universal_canvas.run_road_intersections();
             self.spatial_workspace
                 .push_trace(rep.summary_verdict, rep.all_los_acceptable);
+        }
+        if hud_actions.auto_grade_pad {
+            let tin = self.universal_canvas.active_site_tin.get_or_insert_with(|| {
+                crate::core::gis::TinSurfaceMesh::generate_from_dem_preset(
+                    self.universal_canvas.site_tin_preset,
+                    400.0,
+                    400.0,
+                    36,
+                    36,
+                    1.0,
+                )
+            });
+            let pad = self
+                .universal_canvas
+                .city_scene
+                .auto_grade_building_pad(&self.build_view.bim_bus.project, tin);
+            self.universal_canvas.show_terrain_contours = true;
+            self.spatial_workspace.push_trace(
+                format!(
+                    "Graded {} ({:.0}x{:.0}m @ {:.1}m): Cut {:.0} m3 | Fill {:.0} m3",
+                    pad.name,
+                    pad.width_m,
+                    pad.depth_m,
+                    pad.target_elev_m,
+                    pad.cut_volume_m3,
+                    pad.fill_volume_m3
+                ),
+                true,
+            );
         }
         if hud_actions.toggle_roundabout_mode {
             self.universal_canvas.intersection_config.prefer_roundabouts =

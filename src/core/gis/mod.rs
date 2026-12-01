@@ -16,6 +16,15 @@ pub mod city_builder;
 pub mod city_promotion;
 pub mod district_hazard;
 pub mod urban_utilities;
+pub mod real_world_stream;
+
+pub use real_world_stream::{
+    build_elevation_sample_grid, build_real_world_bundle_from_payloads,
+    build_real_world_ifcx_node, build_tin_from_elevation_grid, parse_nominatim_geocode_json,
+    parse_open_meteo_elevation_to_tin, parse_overpass_osm_to_geobim, parse_raw_lat_lon,
+    search_offline_city_catalog, synthesize_offline_real_world_bundle, RealWorldGeocodeHit,
+    RealWorldSiteBundle, NS_EG_REAL_WORLD_SITE,
+};
 
 pub use city_promotion::{
     detect_and_evaluate_road_intersections, promote_city_building_to_bim,
