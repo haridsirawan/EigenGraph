@@ -1505,17 +1505,24 @@ pub fn apply_eigengate_retrofit_to_bim(
                     RetrofitStrategyKind::SectionUpgrade50Pct => 1.225,
                     RetrofitStrategyKind::AddParallelTieOrBrace => 1.10,
                 };
-                let (col_pos, base_lvl, col_name, new_w, new_d) = {
+                let (col_pos, base_lvl, top_lvl, col_name, new_w, new_d) = {
                     let col = &mut project.columns[col_idx];
                     col.width_mm = (col.width_mm * scale).round().min(1800.0);
                     col.depth_mm = (col.depth_mm * scale).round().min(1800.0);
                     if !col.profile_name.contains(tag) {
                         col.profile_name = format!("{} {tag}", col.profile_name);
                     }
-                    (col.pos, col.base_level_id, col.name.clone(), col.width_mm, col.depth_mm)
+                    (
+                        col.pos,
+                        col.base_level_id,
+                        col.top_level_id,
+                        col.name.clone(),
+                        col.width_mm,
+                        col.depth_mm,
+                    )
                 };
                 if strategy == RetrofitStrategyKind::AddParallelTieOrBrace {
-                    if let Some(peer) = project
+                    if let Some(peer_pos) = project
                         .columns
                         .iter()
                         .filter(|c| c.id != bim_id && c.base_level_id == base_lvl)
@@ -1524,23 +1531,20 @@ pub fn apply_eigengate_retrofit_to_bim(
                             let db = (b.pos.0 - col_pos.0).hypot(b.pos.1 - col_pos.1);
                             da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
                         })
+                        .map(|c| c.pos)
                     {
-                        let next_id = project.runs.iter().map(|r| r.id).max().unwrap_or(0) + 1;
-                        let brace_lvl = project
-                            .levels
-                            .iter()
-                            .find(|l| l.id != base_lvl)
-                            .map(|l| l.id)
-                            .unwrap_or(base_lvl);
+                        let base_elev = project.level_elevation(base_lvl);
+                        let top_elev = project.level_elevation(top_lvl);
+                        let next_id = project.alloc_id();
                         project.runs.push(BimRun {
                             id: next_id,
                             name: format!("EG-Tie C{bim_id}"),
                             category: RunCategory::StructuralBrace,
-                            level_id: brace_lvl,
+                            level_id: top_lvl,
                             start: col_pos,
-                            end: peer.pos,
-                            start_offset_mm: 0.0,
-                            end_offset_mm: -1200.0,
+                            end: peer_pos,
+                            start_offset_mm: base_elev - top_elev,
+                            end_offset_mm: 0.0,
                             justify: RunJustify::Centre,
                             profile_name: "EG-TieBrace".to_string(),
                             width_mm: 220.0,
@@ -1563,7 +1567,7 @@ pub fn apply_eigengate_retrofit_to_bim(
                     RetrofitStrategyKind::SectionUpgrade50Pct => (1.20, 1.25),
                     RetrofitStrategyKind::AddParallelTieOrBrace => (1.06, 1.12),
                 };
-                let cloned_tie = {
+                let (run_lvl, mut tie) = {
                     let run = &mut project.runs[run_idx];
                     run.width_mm = (run.width_mm * w_scale).round().min(1500.0);
                     run.depth_mm = (run.depth_mm * d_scale).round().min(1800.0);
@@ -1572,18 +1576,25 @@ pub fn apply_eigengate_retrofit_to_bim(
                     }
                     let mut tie = run.clone();
                     tie.category = RunCategory::StructuralBrace;
-                    tie.start_offset_mm -= 280.0;
-                    tie.end_offset_mm -= 280.0;
                     tie.width_mm = 220.0;
                     tie.depth_mm = 220.0;
                     tie.profile_name = "EG-TieBrace".to_string();
                     tie.system_name = "EigenGate Retrofit".to_string();
-                    tie
+                    (run.level_id, tie)
                 };
                 if strategy == RetrofitStrategyKind::AddParallelTieOrBrace {
-                    let next_id = project.runs.iter().map(|r| r.id).max().unwrap_or(0) + 1;
-                    let mut tie = cloned_tie;
-                    tie.id = next_id;
+                    let run_elev = project.level_elevation(run_lvl);
+                    let lower_elev = project
+                        .levels
+                        .iter()
+                        .map(|l| l.elevation_mm)
+                        .filter(|&e| e < run_elev - 100.0)
+                        .fold(None, |acc: Option<f64>, e| {
+                            Some(acc.map_or(e, |prev| prev.max(e)))
+                        });
+                    tie.start_offset_mm = lower_elev.map_or(0.0, |le| le - run_elev);
+                    tie.end_offset_mm = 0.0;
+                    tie.id = project.alloc_id();
                     tie.name = format!("EG-Tie B{bim_id}");
                     project.runs.push(tie);
                 }

@@ -186,6 +186,7 @@ pub struct UniversalCanvasState {
     pub last_eigenflow_report: Option<crate::core::eigenflow::EigenFlowStudioReport>,
     pub eigenflow_active_cascade_wave: usize,
     pub last_eigengate_sensitivity: Option<crate::core::eigengate::EigenGateSensitivityReport>,
+    pub last_eigen_fusion_report: Option<crate::core::eigen_fusion::EigenFusionReport>,
     pub eigenflow_pushover_playing: bool,
     pub eigenflow_play_accum_sec: f32,
     // Phase 84: Extreme Events Studio (Blast UFC 3-340-02 & Structural Fire ISO 834/EC)
@@ -431,6 +432,7 @@ impl Default for UniversalCanvasState {
             last_eigenflow_report: None,
             eigenflow_active_cascade_wave: 0,
             last_eigengate_sensitivity: None,
+            last_eigen_fusion_report: None,
             eigenflow_pushover_playing: false,
             eigenflow_play_accum_sec: 0.0,
             extreme_events_overlay_visible: false,
@@ -2087,6 +2089,43 @@ impl UniversalCanvasState {
         rep
     }
 
+    /// Executes the unified 4-pillar closed-loop Eigen-Fusion pipeline and synchronizes
+    /// EigenGate sensitivity, EigenFlow cascade overlays, and IFCX stage delta layers.
+    pub fn run_eigen_fusion_studio(
+        &mut self,
+        bim_bus: &mut crate::core::bim::BimCommandBus,
+        cfg: &crate::core::eigen_fusion::EigenFusionConfig,
+    ) -> Result<crate::core::eigen_fusion::EigenFusionReport, String> {
+        let site = self.active_site_coupling();
+        let rep = crate::core::eigen_fusion::run_eigen_fusion_pipeline(
+            bim_bus,
+            &site,
+            self.ground_origin_lat_lon,
+            cfg,
+        )?;
+        if let Some(ref ef) = rep.eigenflow_studio {
+            self.last_eigenflow_report = Some(ef.clone());
+            self.eigenflow_active_cascade_wave = ef.cascade.waves.len().saturating_sub(1);
+            self.eigenflow_overlay_visible = true;
+        }
+        if let Some(ref sens) = rep.sensitivity_report {
+            self.last_eigengate_sensitivity = Some(sens.clone());
+        } else {
+            let _ = self.run_eigengate_sensitivity(&bim_bus.project);
+        }
+        if cfg.capture_ifcx_delta && rep.total_retrofit_steps > 0 {
+            if self.ifcx_stage_stack.is_empty() {
+                self.sync_ifcx_base_layer(&bim_bus.project);
+            }
+            let _ = self.capture_ifcx_delta_layer(
+                &bim_bus.project,
+                Some("Eigen-Fusion Auto-Retrofit Delta"),
+            );
+        }
+        self.last_eigen_fusion_report = Some(rep.clone());
+        Ok(rep)
+    }
+
     /// Evaluates Phase 84 Extreme Events (Blast `UFC 3-340-02` & Fire `ISO 834/EC`) + EigenFlow coupling.
     pub fn run_extreme_events_audit(
         &mut self,
@@ -2944,6 +2983,7 @@ impl UniversalCanvasState {
         self.last_eigenflow_report = None;
         self.eigenflow_active_cascade_wave = 0;
         self.last_eigengate_sensitivity = None;
+        self.last_eigen_fusion_report = None;
         self.extreme_events_config = archive.extreme_events_config;
         self.last_extreme_events_report = None;
         self.isolation_studio_config = archive.isolation_studio_config;

@@ -72,6 +72,7 @@ pub mod vector_dossier;
 pub mod agent_tools;
 pub mod mep_engine;
 pub mod clash_engine;
+pub mod eigen_fusion;
 
 pub use linalg::{CsrMatrix, Matrix};
 pub use model::{
@@ -402,6 +403,10 @@ pub use mep_engine::{
 pub use clash_engine::{
     evaluate_spatial_clashes, SpatialClashConfig, SpatialClashIfcxOverlay, SpatialClashPairKind,
     SpatialClashRecord3D, SpatialClashReport, SpatialClashSeverity, NS_EG_CLASH_GUARDRAIL,
+};
+pub use eigen_fusion::{
+    run_eigen_fusion_pipeline, EigenFusionConfig, EigenFusionIfcxOverlay,
+    EigenFusionIterationRecord, EigenFusionReport, FusionGateDecision, NS_EG_FUSION,
 };
 pub use gis::urban_utilities::{
     evaluate_urban_utilities, UrbanUtilitiesConfig, UrbanUtilitiesIfcxOverlay,

@@ -1335,6 +1335,26 @@ impl SpatialWorkspaceState {
                     }
                     self.open_eigenflow_drawer(2);
                 }
+                crate::core::agent_tools::ToolEigenFlowCommand::SyncFusionReport {
+                    open_studio,
+                    show_3d,
+                    capture_delta_name,
+                } => {
+                    *refresh_eigenflow_after_batch = true;
+                    if show_3d {
+                        universal_canvas.eigenflow_overlay_visible = true;
+                    }
+                    if let Some(dname) = capture_delta_name {
+                        if universal_canvas.ifcx_stage_stack.is_empty() {
+                            universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
+                        }
+                        let _ = universal_canvas
+                            .capture_ifcx_delta_layer(&build_view.bim_bus.project, Some(&dname));
+                    }
+                    if open_studio {
+                        self.open_eigenflow_drawer(2);
+                    }
+                }
             }
         }
         if let Some(res_cmd) = outcome.research_command.clone() {
@@ -3433,6 +3453,42 @@ impl SpatialWorkspaceState {
                     self.open_city_hub_drawer(2);
                     let (la, lo) = universal_canvas.ground_origin_lat_lon;
                     self.trigger_real_world_site_load(la, lo, &format!("Site ({la:.4}, {lo:.4})"));
+                }
+                "/fusion" => {
+                    let arg_low = arg.trim().to_ascii_lowercase();
+                    let auto_ret = matches!(arg_low.as_str(), "auto" | "retrofit" | "fix" | "converge");
+                    let force_nl = arg_low.contains("full") || !auto_ret;
+                    let cfg = crate::core::eigen_fusion::EigenFusionConfig {
+                        auto_retrofit: auto_ret,
+                        force_nonlinear: force_nl,
+                        capture_ifcx_delta: true,
+                        ..Default::default()
+                    };
+                    match universal_canvas.run_eigen_fusion_studio(&mut build_view.bim_bus, &cfg) {
+                        Ok(rep) => {
+                            if rep.total_retrofit_steps > 0 {
+                                actions.sync_fem_and_earth = true;
+                            }
+                            self.open_eigenflow_drawer(2);
+                            self.command_bar_expanded = true;
+                            ai_assistant.chat_history.push(crate::models::ChatMessage {
+                                is_user: false,
+                                message: format!(
+                                    "[Eigen-Fusion 4-Pillar Pipeline]\n• Verdict: {}\n• Baseline SHA-256: `{}` -> Final: `{}`\n• Compute Savings: {:.1}% | Iterations: {}",
+                                    rep.summary_verdict,
+                                    rep.baseline_ifcx_sha256_prefix,
+                                    rep.final_ifcx_sha256_prefix,
+                                    rep.compute_savings_pct,
+                                    rep.iterations.len()
+                                ),
+                                time: crate::core::web_bridge::unix_timestamp_label(),
+                            });
+                            self.push_trace(rep.summary_verdict, rep.converged);
+                        }
+                        Err(err) => {
+                            self.push_trace(format!("Eigen-Fusion error: {err}"), false);
+                        }
+                    }
                 }
                 "/iso" | "/3d" | "/bim" => {
                     self.apply_camera_preset(build_view, universal_canvas, "iso");
@@ -6270,9 +6326,9 @@ impl SpatialWorkspaceState {
         }
     }
 
-    /// Update `v0.9.1` (`6/10`): Builds the unified Gemini Copilot system prompt,
-    /// dynamically enumerating all 27 registered native function tools (including full building authoring,
-    /// drawing, modification, and whole-building transformation tools) alongside live telemetry.
+    /// Update `v0.9.1` (`7/10`): Builds the unified Gemini Copilot system prompt,
+    /// dynamically enumerating all 28 registered native function tools (including full building authoring,
+    /// modification, and closed-loop 4-pillar `run_eigen_fusion_loop`) alongside live telemetry.
     pub fn build_gemini_copilot_system_prompt(
         &self,
         universal_canvas: &UniversalCanvasState,
@@ -6412,12 +6468,26 @@ impl SpatialWorkspaceState {
             })
             .unwrap_or_default();
 
+        let fusion_ctx = universal_canvas
+            .last_eigen_fusion_report
+            .as_ref()
+            .map(|f| {
+                format!(
+                    " | Eigen-Fusion: {} -> {}, converged={}, savings={:.1}%",
+                    f.initial_gate_decision.short_code(),
+                    f.final_gate_decision.short_code(),
+                    f.converged,
+                    f.compute_savings_pct
+                )
+            })
+            .unwrap_or_default();
+
         format!(
             "You are EigenAI inside EigenGraph (Geospatial Earth + OpenBIM/6-DOF FEM + MEP/BCF/Urban Infra platform). \
              Respond concisely in professional civil & structural engineering English. \
              Prefer calling the registered engineering function tools ({tool_list}) to inspect deterministic physics and verify modifications rather than guessing numbers. \
              Current Earth Site: ({lat:.3} deg, {lon:.3} deg), Elevation={:.1}m, Seismic Ss={:.2}g, Wind={:.1}m/s, SectionBox={sec_box}. \
-             Active BIM '{}': elements={}, Slabs={}, FEM members={}. Top members: {crit_ctx}{mep_ctx}{clash_ctx}{util_ctx}{int_ctx}{promo_ctx}{vg_ctx}{cad_ctx}{cascade_ctx}{sens_ctx}. \
+             Active BIM '{}': elements={}, Slabs={}, FEM members={}. Top members: {crit_ctx}{mep_ctx}{clash_ctx}{util_ctx}{int_ctx}{promo_ctx}{vg_ctx}{cad_ctx}{cascade_ctx}{sens_ctx}{fusion_ctx}. \
              City Scene: {} roads, {} zones. Pure-Vector Sheets available: S-000, S-100..S-118; IFCX-native 2D drafting & VG-filtered IFCX exports supported via tools. \
              For legacy studio sheets not covered by function declarations, you may append bracket directives such as \
              [[OPEN_SHEET:Analysis|Scheduling|Budgeting|Sustainability|Safety|Report]].",
@@ -6455,6 +6525,7 @@ impl SpatialWorkspaceState {
                  • Add door/window in wall #4 / \"pasang pintu di dinding\": <tool_call>{{\"name\":\"draw_bim_element\",\"arguments\":{{\"kind\":\"door\",\"wall_id\":4,\"opening_kind\":\"double_door\",\"width_mm\":1600}}}}</tool_call>\n\
                  • Move or delete element #5 / \"geser/hapus elemen\": <tool_call>{{\"name\":\"modify_bim_element\",\"arguments\":{{\"action\":\"move\",\"element_id\":5,\"dx_m\":2.0,\"dy_m\":0.0}}}}</tool_call>\n\
                  • Add 2 stories or sloped roof / \"tambah lantai / renovasi atap\": <tool_call>{{\"name\":\"transform_building\",\"arguments\":{{\"operation\":\"add_stories\",\"count\":2,\"capture_renovation_delta\":true}}}}</tool_call>\n\
+                 • Full 4-pillar EigenGraph -> EigenGate -> EigenFlow closed-loop fusion / \"jalankan fusion lengkap & perkuat otomatis\": <tool_call>{{\"name\":\"run_eigen_fusion_loop\",\"arguments\":{{\"auto_retrofit\":true,\"capture_ifcx_delta\":true}}}}</tool_call>\n\
                  • Audit structure & inspect IDs: <tool_call>{{\"name\":\"inspect_model\",\"arguments\":{{\"include_elements\":true}}}}</tool_call> and <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>\n\
                  • Resize column 1 or query IFCX: <tool_call>{{\"name\":\"resize_column\",\"arguments\":{{\"column_id\":1,\"width_mm\":500,\"depth_mm\":500}}}}</tool_call>, <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>.\n\
                  Registered tools: {tool_list}."

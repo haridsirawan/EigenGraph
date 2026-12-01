@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 9B).
 
-Covers all 27 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Building Authoring tools
+Covers all 28 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
 matching `src/core/agent_tools.rs` and `parse_webllm_geobim_tool_calls()` in `src/core/web_bridge.rs`.
 """
 
@@ -38,6 +38,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "manage_cad_layers",
     "run_eigengate_n2_sensitivity",
     "run_eigenflow_cascade",
+    "run_eigen_fusion_loop",
     "query_ifcx_graph",
     "manage_ifcx_stack",
     "manage_ifcx_variants",
@@ -315,6 +316,20 @@ def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
             },
             "obs": {"ok": True, "operation": "add_stories", "levels": 6},
             "final": "Dua lantai baru (tinggi 3.5 m/lantai) telah ditambahkan dengan kolom, balok, pelat, dan dinding keliling beserta layer delta IFCX.",
+        },
+        {
+            "user": "Jalankan alur fusion lengkap EigenGraph, EigenGate, EigenFlow dengan auto-retrofit sampai aman lalu simpan delta IFCX.",
+            "tool": "run_eigen_fusion_loop",
+            "args": {"auto_retrofit": True, "max_iterations": 2, "capture_ifcx_delta": True},
+            "obs": {
+                "ok": True,
+                "initial_gate_decision": "ESCALATE",
+                "final_gate_decision": "PASS",
+                "converged": True,
+                "compute_savings_pct": 88.2,
+                "total_retrofit_steps": 1,
+            },
+            "final": "Eigen-Fusion konvergen (ESCALATE -> PASS): 1 langkah auto-retrofit diterapkan, penghematan komputasi EigenGate 88.2%, dan layer UserDelta .ifcx tersimpan.",
         },
         # Direct conceptual Q&A (no tool invocation)
         {

@@ -7,7 +7,15 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.1 (6/10)]
+## [Unreleased — Next: v0.9.1 (7/10)]
+
+### Update 7/10 (`v0.9.0.7` -> `v0.9.1`) — Closed-Loop 4-Pillar `Eigen-Fusion` Orchestrator (`EigenGraph` + `EigenGate` + `EigenFlow` + `EigenThink`)
+- **Unified `Eigen-Fusion` Core Pipeline ([`src/core/eigen_fusion.rs`](src/core/eigen_fusion.rs), [`src/core/mod.rs`](src/core/mod.rs))**:
+  - Added [`run_eigen_fusion_pipeline`](src/core/eigen_fusion.rs), [`EigenFusionConfig`](src/core/eigen_fusion.rs), [`FusionGateDecision`](src/core/eigen_fusion.rs) (`PassLinear`, `EscalateNonlinear`, `KinematicReject`), [`EigenFusionIterationRecord`](src/core/eigen_fusion.rs), [`EigenFusionIfcxOverlay`](src/core/eigen_fusion.rs) (`eigengraph::fusion`), and [`EigenFusionReport`](src/core/eigen_fusion.rs) with built-in `.tex` (`to_latex_table`) and `.csv` (`to_csv`) dissertation benchmark exporters.
+  - Bridges Stage 1 (`EigenGraph` IFCX SHA-256 baseline + Earth environmental coupling) into Stage 2 (`EigenGate` SVD Kinematic Guard + $N-1$ / Woodbury $N-2$ screening), selectively escalates only critical bottlenecks into Stage 3 (`EigenFlow` $P_1 \to P_2$ cascade + ADRS pushover while reporting `compute_savings_pct`), and optionally executes Stage 4 closed-loop $\Delta\text{ARI}/\text{ton}$ retrofits & re-verification inside one atomic `BimCommandBus` Undo transaction.
+- **Deterministic AI Tool #28 (`run_eigen_fusion_loop`) & `/fusion` Command ([`agent_tools.rs`](src/core/agent_tools.rs), [`universal_canvas/mod.rs`](src/views/universal_canvas/mod.rs), [`spatial_workspace/commands.rs`](src/views/spatial_workspace/commands.rs), [`generate_dataset.py`](ml/qwen35_geobim/generate_dataset.py))**:
+  - Expanded registered tools (`27 -> 28`) with [`run_eigen_fusion_loop`](src/core/agent_tools.rs) and `ToolEigenFlowCommand::SyncFusionReport`, wired `UniversalCanvasState::last_eigen_fusion_report` & [`run_eigen_fusion_studio`](src/views/universal_canvas/mod.rs), added `/fusion` & `/fusion auto` slash commands, enriched [`build_webllm_geobim_system_prompt`](src/views/spatial_workspace/commands.rs), and aligned [`generate_dataset.py`](ml/qwen35_geobim/generate_dataset.py).
+- **Verification**: Fixed floating analytical node offsets in [`apply_eigengate_retrofit_to_bim`](src/core/eigengate.rs) (`AddParallelTieOrBrace` now connects strictly between existing level/column joints), updated `27 -> 28` tool registry checks in [`agent_tools.rs`](src/core/agent_tools.rs) & [`tests.rs`](src/views/spatial_workspace/tests.rs), and added [`test_v0907_eigen_fusion_four_pillar_closed_loop_pipeline`](src/views/spatial_workspace/tests.rs).
 
 ### Update 6/10 (`v0.9.0.6` -> `v0.9.1`) — EigenThink AI Building Authoring, Drawing & Parametric Modification Suite (`27` Deterministic GeoBIM Tools)
 - **Full-Building Parametric Synthesis & Atomic Transform Kernel ([`src/core/bim.rs`](src/core/bim.rs), [`src/core/mod.rs`](src/core/mod.rs))**:

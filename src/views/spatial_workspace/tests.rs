@@ -9675,9 +9675,9 @@ use crate::theme::MacTheme;
         use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
         use crate::core::web_bridge::WebLlmChatReply;
 
-        // 1. Registered tools (27 total including building authoring & transform suite)
+        // 1. Registered tools (28 total including Eigen-Fusion 4-pillar pipeline)
         let tool_names = registered_tool_names();
-        assert_eq!(tool_names.len(), 27);
+        assert_eq!(tool_names.len(), 28);
         for req in [
             "query_ifcx_graph",
             "manage_ifcx_stack",
@@ -9687,6 +9687,7 @@ use crate::theme::MacTheme;
             "draw_bim_element",
             "modify_bim_element",
             "transform_building",
+            "run_eigen_fusion_loop",
         ] {
             assert!(tool_names.contains(&req), "missing tool {req}");
         }
@@ -9696,7 +9697,7 @@ use crate::theme::MacTheme;
                 .as_array()
                 .map(|a| a.len())
                 .unwrap_or(0),
-            27
+            28
         );
 
         // 2. IFCXQL parser + deterministic query_graph + SHA-256 provenance + CSV
@@ -10192,19 +10193,20 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Registry & Gemini functionDeclarations expose all 27 tools including authoring suite
+        // 1. Registry & Gemini functionDeclarations expose all 28 tools including authoring suite
         let names = registered_tool_names();
-        assert_eq!(names.len(), 27);
+        assert_eq!(names.len(), 28);
         for tool in [
             "create_building",
             "draw_bim_element",
             "modify_bim_element",
             "transform_building",
+            "run_eigen_fusion_loop",
         ] {
             assert!(names.contains(&tool), "Missing tool {tool}");
         }
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 27);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 28);
 
         let mut bus = crate::core::BimCommandBus::new();
         let site = SiteEnvironmentalCoupling::default();
@@ -10500,4 +10502,115 @@ use crate::theme::MacTheme;
             .chat_history
             .last()
             .is_some_and(|m| m.message.contains("create_building") && m.message.contains("draw_bim_element")));
+    }
+
+    #[test]
+    fn test_v0907_eigen_fusion_four_pillar_closed_loop_pipeline() {
+        use crate::core::agent_tools::{
+            gemini_function_declarations, registered_tool_names,
+        };
+        use crate::core::eigen_fusion::{run_eigen_fusion_pipeline, EigenFusionConfig};
+        use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
+        use crate::core::web_bridge::WebLlmChatReply;
+
+        let _guard =
+            crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+
+        // 1. Registered tool #28
+        let names = registered_tool_names();
+        assert_eq!(names.len(), 28);
+        assert!(names.contains(&"run_eigen_fusion_loop"));
+        let decls = gemini_function_declarations();
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 28);
+
+        // 2. Diagnostic Eigen-Fusion run (forced non-linear escalation check)
+        let mut bus = crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let site = SiteEnvironmentalCoupling::default();
+        let diag_cfg = EigenFusionConfig {
+            auto_retrofit: false,
+            force_nonlinear: true,
+            ..Default::default()
+        };
+        let diag_rep =
+            run_eigen_fusion_pipeline(&mut bus, &site, (-6.2088, 106.8456), &diag_cfg)
+                .expect("Diagnostic Eigen-Fusion pipeline should succeed");
+        assert_eq!(diag_rep.baseline_ifcx_sha256_prefix.len(), 16);
+        assert_eq!(
+            diag_rep.final_ifcx_sha256_prefix,
+            diag_rep.baseline_ifcx_sha256_prefix
+        );
+        assert_eq!(diag_rep.total_retrofit_steps, 0);
+        assert!(diag_rep.eigenflow_studio.is_some());
+        assert!(diag_rep.compute_savings_pct > 0.0);
+        let overlay = diag_rep.to_ifcx_overlay();
+        assert_eq!(overlay.schema_version, "eigenfusion-ifcx-v1");
+        let latex = diag_rep.to_latex_table();
+        assert!(latex.contains(r"\begin{table}") && latex.contains("Min ARI"));
+        let csv = diag_rep.to_csv();
+        assert!(csv.starts_with("iteration,action,kinematic_stable,gate_decision"));
+
+        // 3. Closed-loop auto-retrofit under strict tau=0.92 + atomic single-step undo
+        let before_cols = bus.project.columns.clone();
+        let before_runs = bus.project.runs.len();
+        let auto_cfg = EigenFusionConfig {
+            ari_threshold_tau: 0.92,
+            dcr_threshold: 0.70,
+            auto_retrofit: true,
+            max_iterations: 2,
+            ..Default::default()
+        };
+        let auto_rep =
+            run_eigen_fusion_pipeline(&mut bus, &site, (-6.2088, 106.8456), &auto_cfg)
+                .expect("Auto-retrofit Eigen-Fusion pipeline should succeed");
+        assert!(auto_rep.total_retrofit_steps >= 1);
+        assert!(auto_rep.iterations.len() >= 2);
+        assert_ne!(
+            auto_rep.final_ifcx_sha256_prefix,
+            auto_rep.baseline_ifcx_sha256_prefix
+        );
+        bus.undo().expect("Undo should atomically revert fusion auto-retrofit");
+        assert_eq!(bus.project.runs.len(), before_runs);
+        assert!((bus.project.columns[0].width_mm - before_cols[0].width_mm).abs() < 1e-6);
+
+        // 4. End-to-end EigenThink WebGPU multi-tool chain + /fusion auto slash command
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let prompt = spatial.build_webllm_geobim_system_prompt(
+            &canvas,
+            &build.bim_bus.project,
+            &[],
+        );
+        assert!(prompt.contains("run_eigen_fusion_loop"));
+
+        spatial.webllm_tool_loop_depth = 4;
+        let reply = WebLlmChatReply {
+            request_id: 107,
+            ok: true,
+            model: "Qwen3.5-9B-q4f16_1-MLC".to_string(),
+            text: "<tool_call>{\"name\":\"create_building\",\"arguments\":{\"typology\":\"office\",\"bays_x\":2,\"bays_y\":2,\"stories\":2}}</tool_call>\n\
+                   <tool_call>{\"name\":\"run_eigen_fusion_loop\",\"arguments\":{\"ari_threshold_tau\":0.92,\"auto_retrofit\":true,\"max_iterations\":1,\"capture_ifcx_delta\":true}}</tool_call>"
+                .to_string(),
+            error: None,
+        };
+        let hud = spatial.handle_webllm_reply(reply, &mut canvas, &mut build, &mut ai);
+        assert!(hud.sync_fem_and_earth);
+        assert!(canvas.ifcx_stage_stack.layers.len() >= 2);
+
+        let slash_actions = spatial.execute_spatial_input(
+            "/fusion auto",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &[],
+            &Vec::new(),
+            &mut Vec::new(),
+        );
+        assert!(canvas.last_eigen_fusion_report.is_some());
+        assert!(ai
+            .chat_history
+            .last()
+            .is_some_and(|m| m.message.contains("Eigen-Fusion 4-Pillar Pipeline")));
+        let _ = slash_actions;
     }

@@ -104,6 +104,11 @@ pub enum ToolEigenFlowCommand {
         show_3d: bool,
     },
     OpenSensitivityAdvisor,
+    SyncFusionReport {
+        open_studio: bool,
+        show_3d: bool,
+        capture_delta_name: Option<String>,
+    },
 }
 
 /// Research workflow action (#20-#23) shared between Gemini Cloud & Local WebGPU Qwen 3.5.
@@ -169,7 +174,7 @@ impl ToolExecutionOutcome {
     }
 }
 
-const TOOL_NAMES: [&str; 27] = [
+const TOOL_NAMES: [&str; 28] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -193,6 +198,7 @@ const TOOL_NAMES: [&str; 27] = [
     "manage_cad_layers",
     "run_eigengate_n2_sensitivity",
     "run_eigenflow_cascade",
+    "run_eigen_fusion_loop",
     "query_ifcx_graph",
     "manage_ifcx_stack",
     "manage_ifcx_variants",
@@ -749,6 +755,24 @@ pub fn gemini_function_declarations() -> Value {
                             "delta_layer_name": { "type": "STRING", "description": "Optional name for the captured IFCX renovation delta layer." }
                         },
                         "required": ["operation"]
+                    }
+                }),
+                json!({
+                    "name": "run_eigen_fusion_loop",
+                    "description": "Execute the unified 4-pillar closed-loop dissertation pipeline: EigenGraph (IFCX + Earth) -> EigenGate (SVD Kinematic Guard + N-1/N-2 pre-analysis gatekeeper) -> selective EigenFlow (P1->P2 cascade + ADRS pushover) -> optional automated retrofit & IFCX Delta capture.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "ari_threshold_tau": { "type": "NUMBER", "description": "Minimum Edge-Disjoint ARI threshold tau before escalating to EigenFlow (0.10..0.95, default 0.60)." },
+                            "dcr_threshold": { "type": "NUMBER", "description": "Maximum linear DCR threshold before escalating (0.30..1.50, default 0.85)." },
+                            "top_k_escalations": { "type": "INTEGER", "description": "Maximum critical bottleneck members to escalate into EigenFlow (1..5, default 2)." },
+                            "lambda": { "type": "NUMBER", "description": "Post-yield stiffness retention factor [0.0..0.90] (default 0.0)." },
+                            "auto_retrofit": { "type": "BOOLEAN", "description": "If true, automatically apply highest-efficiency delta-ARI/ton retrofit steps & re-verify until convergence." },
+                            "max_iterations": { "type": "INTEGER", "description": "Maximum closed-loop retrofit iterations (1..4, default 2)." },
+                            "force_nonlinear": { "type": "BOOLEAN", "description": "Force Stage 3 EigenFlow evaluation even if EigenGate passes linearly (default false)." },
+                            "capture_ifcx_delta": { "type": "BOOLEAN", "description": "Record retrofitted BIM changes onto the non-destructive IFCX Stage Stack (default true)." },
+                            "delta_layer_name": { "type": "STRING", "description": "Optional name for the captured IFCX fusion delta layer." }
+                        }
                     }
                 })
     ]);
@@ -3371,6 +3395,113 @@ pub fn execute_headless_tool_with_city(
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
         }
+        "run_eigen_fusion_loop" => {
+            use crate::core::eigen_fusion::{run_eigen_fusion_pipeline, EigenFusionConfig};
+
+            let mut cfg = EigenFusionConfig::default();
+            if let Some(tau) = arg_f64(&call.args, "ari_threshold_tau") {
+                cfg.ari_threshold_tau = tau;
+            }
+            if let Some(dcr) = arg_f64(&call.args, "dcr_threshold") {
+                cfg.dcr_threshold = dcr;
+            }
+            if let Some(k) = arg_usize(&call.args, "top_k_escalations") {
+                cfg.top_k_escalations = k;
+            }
+            if let Some(lam) = arg_f64(&call.args, "lambda") {
+                cfg.stiffness_retention_lambda = lam;
+            }
+            if let Some(ar) = arg_bool(&call.args, "auto_retrofit") {
+                cfg.auto_retrofit = ar;
+            }
+            if let Some(mi) = arg_usize(&call.args, "max_iterations") {
+                cfg.max_iterations = mi;
+            }
+            if let Some(fnl) = arg_bool(&call.args, "force_nonlinear") {
+                cfg.force_nonlinear = fnl;
+            }
+            if let Some(cap) = arg_bool(&call.args, "capture_ifcx_delta") {
+                cfg.capture_ifcx_delta = cap;
+            }
+            let delta_layer_name = call
+                .args
+                .get("delta_layer_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Eigen-Fusion Auto-Retrofit Delta")
+                .to_string();
+
+            match run_eigen_fusion_pipeline(bim_bus, site, site_lat_lon, &cfg) {
+                Ok(rep) => {
+                    let mutated = rep.total_retrofit_steps > 0;
+                    let capture_delta_name = if cfg.capture_ifcx_delta && mutated {
+                        Some(delta_layer_name.clone())
+                    } else {
+                        None
+                    };
+                    let iters_json: Vec<Value> = rep
+                        .iterations
+                        .iter()
+                        .map(|r| {
+                            json!({
+                                "iteration": r.iteration,
+                                "action_taken": r.action_taken,
+                                "gate_decision": r.gate_decision.short_code(),
+                                "min_ari": r.min_eigengate_ari,
+                                "max_dcr_pct": r.max_dcr_pct,
+                                "n2_mechanism_pairs": r.n2_mechanism_pairs,
+                                "eigenflow_invoked": r.eigenflow_invoked,
+                                "cascade_verdict": r.cascade_verdict,
+                                "residual_reserve_rrr": r.residual_reserve_rrr,
+                                "compute_savings_pct": r.compute_savings_pct,
+                            })
+                        })
+                        .collect();
+                    let latex_preview = rep.to_latex_table();
+                    ToolExecutionOutcome {
+                        name: name.to_string(),
+                        ok: true,
+                        summary: rep.summary_verdict.clone(),
+                        result_json: json!({
+                            "ok": true,
+                            "baseline_ifcx_sha256_prefix": rep.baseline_ifcx_sha256_prefix,
+                            "final_ifcx_sha256_prefix": rep.final_ifcx_sha256_prefix,
+                            "initial_gate_decision": rep.initial_gate_decision.label(),
+                            "final_gate_decision": rep.final_gate_decision.label(),
+                            "converged": rep.converged,
+                            "compute_savings_pct": rep.compute_savings_pct,
+                            "total_retrofit_steps": rep.total_retrofit_steps,
+                            "total_added_mass_kg": rep.total_added_mass_kg,
+                            "total_added_cost_usd": rep.total_added_cost_usd,
+                            "bottleneck_member_ids": rep.bottleneck_member_ids,
+                            "iterations": iters_json,
+                            "summary_verdict": rep.summary_verdict,
+                            "latex_table_preview": latex_preview,
+                        }),
+                        mutated_bim: mutated,
+                        sync_fem_and_earth: mutated,
+                        fit_camera: false,
+                        section_box_update: None,
+                        fly_target: None,
+                        vg_command: None,
+                        cad_layer_command: None,
+                        eigenflow_command: Some(ToolEigenFlowCommand::SyncFusionReport {
+                            open_studio: true,
+                            show_3d: rep.eigenflow_studio.is_some(),
+                            capture_delta_name: capture_delta_name.clone(),
+                        }),
+                        research_command: capture_delta_name.map(|lname| {
+                            ToolResearchCommand::ManageIfcxStack {
+                                action: "add_delta".to_string(),
+                                layer_name: Some(lname),
+                            }
+                        }),
+                    }
+                }
+                Err(err) => ToolExecutionOutcome::err(name, err),
+            }
+        }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),
     }
 }
@@ -3386,7 +3517,7 @@ mod tests {
         let fn_decls = decls[0]["functionDeclarations"]
             .as_array()
             .expect("functionDeclarations array");
-        assert_eq!(fn_decls.len(), 27);
+        assert_eq!(fn_decls.len(), 28);
         for expected in registered_tool_names() {
             assert!(
                 fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),
