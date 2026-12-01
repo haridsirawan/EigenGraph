@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.0 (7/10)]
+## [Unreleased — Next: v0.9.0 (8/10)]
+
+### Update 8/10 (`v0.8.9.8` -> `v0.9.0`) — Monorepo WebLLM Local WebGPU (Qwen 3.5 GeoBIM) Bridge & Unified AI Configuration in `Settings`
+- **Monorepo ML Guardrails (`.gitignore`, `.github/workflows/deploy.yml`, [`ml/qwen35_geobim/README.md`](ml/qwen35_geobim/README.md))**:
+  - Ignored Python virtual environments, checkpoints, raw datasets, and MLC `.wasm`/`.safetensors`/`.bin` weight shards under `ml/**` so heavy fine-tuning assets stay on local SSD / HuggingFace Hub outside Git & Google Drive.
+  - Added `paths-ignore: ["ml/**"]` to `.github/workflows/deploy.yml` so ML iterations do not trigger Rust/WASM Cloudflare Workers builds.
+- **Browser WebGPU WebLLM Worker Bridge (`index.html`, [`src/core/web_bridge.rs`](src/core/web_bridge.rs))**:
+  - Added `EigenGraphWebLlmBridge` in `index.html` running `@mlc-ai/web-llm@0.2.87` inside an ES Module Web Worker with IndexedDB caching, VRAM load/unload progress streaming, and custom fine-tuned HuggingFace Qwen 3.5 MLC URL + WebGPU `.wasm` overrides.
+  - Added `WEBLLM_PRESETS` (`Qwen3.5-2B-q4f16_1-MLC`, `Qwen3.5-4B-q4f16_1-MLC`, `Qwen3.5-0.8B-q4f16_1-MLC`, `Qwen2.5-3B`, `Llama-3.2-3B`), `WebLlmEngineSnapshot`, `WebLlmConfigPrefs`, `webllm_send_messages`, `webllm_poll_responses`, and deterministic [`parse_webllm_geobim_tool_calls`](src/core/web_bridge.rs) supporting Qwen `<tool_call>` blocks and fenced JSON envelopes.
+- **Agent Model Routing & Dynamic Island Cleanup ([`types.rs`](src/views/spatial_workspace/types.rs), [`mod.rs`](src/views/spatial_workspace/mod.rs), [`commands.rs`](src/views/spatial_workspace/commands.rs), [`ribbon_ui.rs`](src/views/spatial_workspace/ribbon_ui.rs), [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs), [`settings.rs`](src/views/settings.rs), [`app.rs`](src/app.rs))**:
+  - Added `AgentModelChoice::WebLlmLocal`, `build_webllm_geobim_system_prompt`, `poll_webllm_replies`, shared [`apply_agent_tool_outcome`](src/views/spatial_workspace/commands.rs) deterministic solver routing, and `/model webllm`, `/webllm`, `/webllm-load`, `/webllm-unload` slash commands.
+  - Removed the `Configure Gemini API Key` (`Lock`), `Agent Mode / Planning` (`SlidersPanel`), and `AI Model / EigenAI Pro` (`Bot`) utility icons from both Dynamic Island bars (`ribbon_ui.rs` and `island_ui.rs`), consolidating all AI Engine, Agent Execution Policy (`Planning` / `Fast`), Gemini API Key / Custom Model ID / Native Tools, and Local WebGPU Qwen 3.5 controls into **Settings -> Workspace Settings -> AI COPILOT, AGENT MODE & LOCAL WEBLLM (QWEN 3.5)**.
+- **Verification**: Added [`test_v0898_webllm_qwen35_bridge_and_settings_consolidation`](src/views/spatial_workspace/tests.rs) verifying WebLLM/Gemini exclusivity, Qwen `<tool_call>` + JSON tool parsing, preferences round-trip, deterministic solver dispatch, and responsive `SettingsView` + Dynamic Island layout across Desktop & Mobile.
 
 ### Update 7/10 (`v0.8.9.7` -> `v0.9.0`) — Parametric Experiment Sweep Runner (`eigengraph::ifcx::experiment_sweep`), Live Sensitivity Curve & Publication Exports (`.ifcx` / `.csv` / `.tex` / `.svg`)
 - **Parametric Experiment Sweep Core Engine (`src/core/{ifcx.rs, mod.rs}`)**:

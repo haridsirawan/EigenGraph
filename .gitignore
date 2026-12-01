@@ -24,3 +24,22 @@ dmg_staging/
 *.swp
 *~
 .gemini/
+
+# Monorepo ML / Qwen 3.5 Fine-Tuning Artifacts (keep heavy weights & venv outside Git/Google Drive)
+ml/**/.venv/
+ml/**/venv/
+ml/**/__pycache__/
+ml/**/*.pyc
+ml/**/checkpoints/
+ml/**/models/
+ml/**/dist_mlc/
+ml/**/datasets/raw/
+ml/**/runs/
+ml/**/wandb/
+ml/**/*.safetensors
+ml/**/*.gguf
+ml/**/*.bin
+ml/**/*.pt
+ml/**/*.pth
+ml/**/*.wasm
+ml/**/*.parquet

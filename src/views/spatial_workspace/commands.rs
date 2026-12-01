@@ -1056,6 +1056,280 @@ impl SpatialWorkspaceState {
         out
     }
 
+    /// Applies side-effects produced by deterministic Rust engineering tools (`Gemini` and `WebLLM` shared router).
+    fn apply_agent_tool_outcome(
+        &mut self,
+        outcome: &crate::core::agent_tools::ToolExecutionOutcome,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        out: &mut SpatialHudActions,
+        refresh_eigenflow_after_batch: &mut bool,
+    ) {
+        if outcome.sync_fem_and_earth {
+            out.sync_fem_and_earth = true;
+        }
+        if outcome.fit_camera {
+            out.fit_camera = true;
+        }
+        if let Some((t_lat, t_lon, t_zoom)) = outcome.fly_target {
+            universal_canvas.active_tool =
+                crate::views::universal_canvas::UniversalCanvasTool::SelectPan;
+            universal_canvas.world_map.set_center(t_lat, t_lon);
+            universal_canvas.world_map.zoom_level = t_zoom;
+            universal_canvas.ground_origin_lat_lon = (t_lat, t_lon);
+            universal_canvas.ground_origin_anchored = true;
+        }
+        if let Some(sb_cmd) = outcome.section_box_update.clone() {
+            match sb_cmd {
+                crate::core::agent_tools::ToolSectionBoxCommand::Fit => {
+                    universal_canvas
+                        .section_box
+                        .fit_to_bim_project(&build_view.bim_bus.project, 2.5);
+                    universal_canvas.section_box.enabled = true;
+                    universal_canvas.section_box.level_cut_mode = false;
+                }
+                crate::core::agent_tools::ToolSectionBoxCommand::Disable => {
+                    universal_canvas.section_box.enabled = false;
+                    universal_canvas.section_box.level_cut_mode = false;
+                }
+                crate::core::agent_tools::ToolSectionBoxCommand::LevelCut {
+                    z_m,
+                    story_idx,
+                } => {
+                    if let Some(z) = z_m {
+                        universal_canvas
+                            .section_box
+                            .fit_to_bim_project(&build_view.bim_bus.project, 6.0);
+                        universal_canvas.section_box.min_enu_m[2] =
+                            universal_canvas.section_box.min_enu_m[2].min(z - 1.5);
+                        universal_canvas.section_box.max_enu_m[2] = z;
+                        universal_canvas.section_box.enabled = true;
+                        universal_canvas.section_box.level_cut_mode = true;
+                    } else {
+                        universal_canvas.section_box.apply_level_cut(
+                            &build_view.bim_bus.project,
+                            story_idx.unwrap_or(self.active_story_idx),
+                        );
+                    }
+                }
+                crate::core::agent_tools::ToolSectionBoxCommand::SetBounds {
+                    min_enu_m,
+                    max_enu_m,
+                    clip_terrain,
+                } => {
+                    universal_canvas.section_box.min_enu_m = min_enu_m;
+                    universal_canvas.section_box.max_enu_m = max_enu_m;
+                    universal_canvas.section_box.clip_terrain_and_city = clip_terrain;
+                    universal_canvas.section_box.enabled = true;
+                    universal_canvas.section_box.level_cut_mode = false;
+                }
+            }
+        }
+        if let Some(vg_cmd) = outcome.vg_command.clone() {
+            match vg_cmd {
+                crate::core::agent_tools::ToolVgCommand::ResetAll => {
+                    universal_canvas.visibility_graphics.bim.reset_all();
+                }
+                crate::core::agent_tools::ToolVgCommand::ShowAllBim => {
+                    universal_canvas.visibility_graphics.bim.show_all();
+                }
+                crate::core::agent_tools::ToolVgCommand::ClearOverlays => {
+                    universal_canvas.hide_all_engineering_overlays();
+                }
+                crate::core::agent_tools::ToolVgCommand::IsolateCategory { category } => {
+                    universal_canvas
+                        .visibility_graphics
+                        .bim
+                        .isolate_category(&category);
+                }
+                crate::core::agent_tools::ToolVgCommand::SetCategory {
+                    category,
+                    visible,
+                    locked,
+                } => {
+                    let bim_vg = &mut universal_canvas.visibility_graphics.bim;
+                    match category.as_str() {
+                        "columns" => {
+                            if let Some(v) = visible {
+                                bim_vg.show_columns = v;
+                            }
+                            if let Some(l) = locked {
+                                bim_vg.lock_columns = l;
+                            }
+                        }
+                        "beams" => {
+                            if let Some(v) = visible {
+                                bim_vg.show_beams = v;
+                            }
+                            if let Some(l) = locked {
+                                bim_vg.lock_beams = l;
+                            }
+                        }
+                        "walls" => {
+                            if let Some(v) = visible {
+                                bim_vg.show_walls = v;
+                            }
+                            if let Some(l) = locked {
+                                bim_vg.lock_walls = l;
+                            }
+                        }
+                        "slabs" => {
+                            if let Some(v) = visible {
+                                bim_vg.show_slabs = v;
+                            }
+                            if let Some(l) = locked {
+                                bim_vg.lock_slabs = l;
+                            }
+                        }
+                        "footings" => {
+                            if let Some(v) = visible {
+                                bim_vg.show_footings = v;
+                            }
+                            if let Some(l) = locked {
+                                bim_vg.lock_footings = l;
+                            }
+                        }
+                        "grid" => {
+                            if let Some(v) = visible {
+                                bim_vg.show_grid_and_axes = v;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                crate::core::agent_tools::ToolVgCommand::ExportVgIfcx => {
+                    out.export_vg_filtered_ifcx = true;
+                }
+            }
+        }
+        if let Some(cad_cmd) = outcome.cad_layer_command.clone() {
+            match cad_cmd {
+                crate::core::agent_tools::ToolCadLayerCommand::AddLayer { name, color_rgb } => {
+                    let added = universal_canvas
+                        .visibility_graphics
+                        .add_custom_layer(&name, color_rgb);
+                    if !added {
+                        if let Some(existing) = universal_canvas
+                            .visibility_graphics
+                            .cad_layers
+                            .iter()
+                            .find(|l| {
+                                l.id.eq_ignore_ascii_case(&name)
+                                    || l.name.eq_ignore_ascii_case(&name)
+                            })
+                            .map(|l| l.id.clone())
+                        {
+                            universal_canvas.visibility_graphics.active_cad_layer_id = existing;
+                        }
+                    }
+                }
+                crate::core::agent_tools::ToolCadLayerCommand::SetActiveLayer { name } => {
+                    if let Some(found) = universal_canvas
+                        .visibility_graphics
+                        .cad_layers
+                        .iter()
+                        .find(|l| {
+                            l.id.eq_ignore_ascii_case(&name) || l.name.eq_ignore_ascii_case(&name)
+                        })
+                        .map(|l| l.id.clone())
+                    {
+                        universal_canvas.visibility_graphics.active_cad_layer_id = found;
+                    }
+                }
+                crate::core::agent_tools::ToolCadLayerCommand::ConfigureLayer {
+                    name,
+                    visible,
+                    locked,
+                } => {
+                    if let Some(layer) = universal_canvas
+                        .visibility_graphics
+                        .cad_layers
+                        .iter_mut()
+                        .find(|l| {
+                            l.id.eq_ignore_ascii_case(&name) || l.name.eq_ignore_ascii_case(&name)
+                        })
+                    {
+                        if let Some(v) = visible {
+                            layer.visible = v;
+                        }
+                        if let Some(l) = locked {
+                            layer.locked = l;
+                        }
+                    }
+                }
+                crate::core::agent_tools::ToolCadLayerCommand::ExportDraftingIfcx => {
+                    out.export_drafting_ifcx = true;
+                }
+                crate::core::agent_tools::ToolCadLayerCommand::SetByLayer { enabled } => {
+                    universal_canvas.visibility_graphics.color_by_layer = enabled;
+                }
+                crate::core::agent_tools::ToolCadLayerCommand::IsolateLayer { name } => {
+                    if let Some(found) = universal_canvas
+                        .visibility_graphics
+                        .cad_layers
+                        .iter()
+                        .find(|l| {
+                            l.id.eq_ignore_ascii_case(&name) || l.name.eq_ignore_ascii_case(&name)
+                        })
+                        .map(|l| l.id.clone())
+                    {
+                        universal_canvas.visibility_graphics.isolate_cad_layer(&found);
+                    }
+                }
+                crate::core::agent_tools::ToolCadLayerCommand::ShowAllLayers => {
+                    universal_canvas.visibility_graphics.show_all_cad_layers();
+                }
+                crate::core::agent_tools::ToolCadLayerCommand::DeleteLayer { name } => {
+                    if let Some(found) = universal_canvas
+                        .visibility_graphics
+                        .cad_layers
+                        .iter()
+                        .find(|l| {
+                            l.id.eq_ignore_ascii_case(&name) || l.name.eq_ignore_ascii_case(&name)
+                        })
+                        .map(|l| l.id.clone())
+                    {
+                        let _ = universal_canvas.delete_cad_layer_and_reassign_entities(&found);
+                    }
+                }
+                crate::core::agent_tools::ToolCadLayerCommand::ApplyPreset { preset } => {
+                    let std_preset = if preset == "iso13567" {
+                        crate::views::universal_canvas::CadLayerStandardPreset::Iso13567
+                    } else {
+                        crate::views::universal_canvas::CadLayerStandardPreset::AiaStructural
+                    };
+                    let _ = universal_canvas
+                        .visibility_graphics
+                        .apply_standard_preset(std_preset);
+                }
+            }
+        }
+        if let Some(ef_cmd) = outcome.eigenflow_command.clone() {
+            match ef_cmd {
+                crate::core::agent_tools::ToolEigenFlowCommand::OpenSensitivityAdvisor => {
+                    *refresh_eigenflow_after_batch = true;
+                    self.open_eigenflow_drawer(2);
+                }
+                crate::core::agent_tools::ToolEigenFlowCommand::RunCascade {
+                    disrupted_element_id,
+                    lambda,
+                    show_3d,
+                } => {
+                    if let Some(eid) = disrupted_element_id {
+                        universal_canvas.eigenflow_config.disrupted_element_id = Some(eid);
+                    }
+                    universal_canvas.eigenflow_config.stiffness_retention_lambda =
+                        lambda.clamp(0.0, 0.90);
+                    *refresh_eigenflow_after_batch = true;
+                    if show_3d {
+                        universal_canvas.eigenflow_overlay_visible = true;
+                    }
+                    self.open_eigenflow_drawer(2);
+                }
+            }
+        }
+    }
+
     /// Processes a single Gemini REST reply: executes native `functionCall` parts in a closed
     /// physics-verification loop, or renders text + legacy `[[...]]` directives.
     pub fn handle_gemini_reply(
@@ -1076,11 +1350,11 @@ impl SpatialWorkspaceState {
             ai_assistant.chat_history.push(crate::models::ChatMessage {
                 is_user: false,
                 message: format!(
-                    "[Gemini API Notice]: {err}\nClick the Key icon in Dynamic Island to verify your Gemini API Key or switch model to EigenAI Pro (offline FEM engine)."
+                    "[Gemini API Notice]: {err}\nOpen Settings -> Workspace Settings -> AI Copilot & Local WebLLM to verify your Gemini API Key or switch model to EigenAI Pro / WebLLM Qwen 3.5."
                 ),
                 time: crate::core::web_bridge::unix_timestamp_label(),
             });
-            self.push_trace("Gemini API request failed (check Key)", false);
+            self.push_trace("Gemini API request failed (check Settings)", false);
             self.sessions_dirty = true;
             return out;
         }
@@ -1105,280 +1379,13 @@ impl SpatialWorkspaceState {
                     universal_canvas.active_site_tin.as_ref(),
                     universal_canvas.sea_level_m,
                 );
-                if outcome.sync_fem_and_earth {
-                    out.sync_fem_and_earth = true;
-                }
-                if outcome.fit_camera {
-                    out.fit_camera = true;
-                }
-                if let Some((t_lat, t_lon, t_zoom)) = outcome.fly_target {
-                    universal_canvas.active_tool =
-                        crate::views::universal_canvas::UniversalCanvasTool::SelectPan;
-                    universal_canvas.world_map.set_center(t_lat, t_lon);
-                    universal_canvas.world_map.zoom_level = t_zoom;
-                    universal_canvas.ground_origin_lat_lon = (t_lat, t_lon);
-                    universal_canvas.ground_origin_anchored = true;
-                }
-                if let Some(sb_cmd) = outcome.section_box_update.clone() {
-                    match sb_cmd {
-                        crate::core::agent_tools::ToolSectionBoxCommand::Fit => {
-                            universal_canvas
-                                .section_box
-                                .fit_to_bim_project(&build_view.bim_bus.project, 2.5);
-                            universal_canvas.section_box.enabled = true;
-                            universal_canvas.section_box.level_cut_mode = false;
-                        }
-                        crate::core::agent_tools::ToolSectionBoxCommand::Disable => {
-                            universal_canvas.section_box.enabled = false;
-                            universal_canvas.section_box.level_cut_mode = false;
-                        }
-                        crate::core::agent_tools::ToolSectionBoxCommand::LevelCut {
-                            z_m,
-                            story_idx,
-                        } => {
-                            if let Some(z) = z_m {
-                                universal_canvas
-                                    .section_box
-                                    .fit_to_bim_project(&build_view.bim_bus.project, 6.0);
-                                universal_canvas.section_box.min_enu_m[2] =
-                                    universal_canvas.section_box.min_enu_m[2].min(z - 1.5);
-                                universal_canvas.section_box.max_enu_m[2] = z;
-                                universal_canvas.section_box.enabled = true;
-                                universal_canvas.section_box.level_cut_mode = true;
-                            } else {
-                                universal_canvas.section_box.apply_level_cut(
-                                    &build_view.bim_bus.project,
-                                    story_idx.unwrap_or(self.active_story_idx),
-                                );
-                            }
-                        }
-                        crate::core::agent_tools::ToolSectionBoxCommand::SetBounds {
-                            min_enu_m,
-                            max_enu_m,
-                            clip_terrain,
-                        } => {
-                            universal_canvas.section_box.min_enu_m = min_enu_m;
-                            universal_canvas.section_box.max_enu_m = max_enu_m;
-                            universal_canvas.section_box.clip_terrain_and_city = clip_terrain;
-                            universal_canvas.section_box.enabled = true;
-                            universal_canvas.section_box.level_cut_mode = false;
-                        }
-                    }
-                }
-                if let Some(vg_cmd) = outcome.vg_command.clone() {
-                    match vg_cmd {
-                        crate::core::agent_tools::ToolVgCommand::ResetAll => {
-                            universal_canvas.visibility_graphics.bim.reset_all();
-                        }
-                        crate::core::agent_tools::ToolVgCommand::ShowAllBim => {
-                            universal_canvas.visibility_graphics.bim.show_all();
-                        }
-                        crate::core::agent_tools::ToolVgCommand::ClearOverlays => {
-                            universal_canvas.hide_all_engineering_overlays();
-                        }
-                        crate::core::agent_tools::ToolVgCommand::IsolateCategory { category } => {
-                            universal_canvas
-                                .visibility_graphics
-                                .bim
-                                .isolate_category(&category);
-                        }
-                        crate::core::agent_tools::ToolVgCommand::SetCategory {
-                            category,
-                            visible,
-                            locked,
-                        } => {
-                            let bim_vg = &mut universal_canvas.visibility_graphics.bim;
-                            match category.as_str() {
-                                "columns" => {
-                                    if let Some(v) = visible {
-                                        bim_vg.show_columns = v;
-                                    }
-                                    if let Some(l) = locked {
-                                        bim_vg.lock_columns = l;
-                                    }
-                                }
-                                "beams" => {
-                                    if let Some(v) = visible {
-                                        bim_vg.show_beams = v;
-                                    }
-                                    if let Some(l) = locked {
-                                        bim_vg.lock_beams = l;
-                                    }
-                                }
-                                "walls" => {
-                                    if let Some(v) = visible {
-                                        bim_vg.show_walls = v;
-                                    }
-                                    if let Some(l) = locked {
-                                        bim_vg.lock_walls = l;
-                                    }
-                                }
-                                "slabs" => {
-                                    if let Some(v) = visible {
-                                        bim_vg.show_slabs = v;
-                                    }
-                                    if let Some(l) = locked {
-                                        bim_vg.lock_slabs = l;
-                                    }
-                                }
-                                "footings" => {
-                                    if let Some(v) = visible {
-                                        bim_vg.show_footings = v;
-                                    }
-                                    if let Some(l) = locked {
-                                        bim_vg.lock_footings = l;
-                                    }
-                                }
-                                "grid" => {
-                                    if let Some(v) = visible {
-                                        bim_vg.show_grid_and_axes = v;
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                        crate::core::agent_tools::ToolVgCommand::ExportVgIfcx => {
-                            out.export_vg_filtered_ifcx = true;
-                        }
-                    }
-                }
-                if let Some(cad_cmd) = outcome.cad_layer_command.clone() {
-                    match cad_cmd {
-                        crate::core::agent_tools::ToolCadLayerCommand::AddLayer {
-                            name,
-                            color_rgb,
-                        } => {
-                            let added = universal_canvas
-                                .visibility_graphics
-                                .add_custom_layer(&name, color_rgb);
-                            if !added {
-                                if let Some(existing) = universal_canvas
-                                    .visibility_graphics
-                                    .cad_layers
-                                    .iter()
-                                    .find(|l| {
-                                        l.id.eq_ignore_ascii_case(&name)
-                                            || l.name.eq_ignore_ascii_case(&name)
-                                    })
-                                    .map(|l| l.id.clone())
-                                {
-                                    universal_canvas.visibility_graphics.active_cad_layer_id =
-                                        existing;
-                                }
-                            }
-                        }
-                        crate::core::agent_tools::ToolCadLayerCommand::SetActiveLayer { name } => {
-                            if let Some(found) = universal_canvas
-                                .visibility_graphics
-                                .cad_layers
-                                .iter()
-                                .find(|l| {
-                                    l.id.eq_ignore_ascii_case(&name)
-                                        || l.name.eq_ignore_ascii_case(&name)
-                                })
-                                .map(|l| l.id.clone())
-                            {
-                                universal_canvas.visibility_graphics.active_cad_layer_id = found;
-                            }
-                        }
-                        crate::core::agent_tools::ToolCadLayerCommand::ConfigureLayer {
-                            name,
-                            visible,
-                            locked,
-                        } => {
-                            if let Some(layer) = universal_canvas
-                                .visibility_graphics
-                                .cad_layers
-                                .iter_mut()
-                                .find(|l| {
-                                    l.id.eq_ignore_ascii_case(&name)
-                                        || l.name.eq_ignore_ascii_case(&name)
-                                })
-                            {
-                                if let Some(v) = visible {
-                                    layer.visible = v;
-                                }
-                                if let Some(l) = locked {
-                                    layer.locked = l;
-                                }
-                            }
-                        }
-                        crate::core::agent_tools::ToolCadLayerCommand::ExportDraftingIfcx => {
-                            out.export_drafting_ifcx = true;
-                        }
-                        crate::core::agent_tools::ToolCadLayerCommand::SetByLayer { enabled } => {
-                            universal_canvas.visibility_graphics.color_by_layer = enabled;
-                        }
-                        crate::core::agent_tools::ToolCadLayerCommand::IsolateLayer { name } => {
-                            if let Some(found) = universal_canvas
-                                .visibility_graphics
-                                .cad_layers
-                                .iter()
-                                .find(|l| {
-                                    l.id.eq_ignore_ascii_case(&name)
-                                        || l.name.eq_ignore_ascii_case(&name)
-                                })
-                                .map(|l| l.id.clone())
-                            {
-                                universal_canvas.visibility_graphics.isolate_cad_layer(&found);
-                            }
-                        }
-                        crate::core::agent_tools::ToolCadLayerCommand::ShowAllLayers => {
-                            universal_canvas
-                                .visibility_graphics
-                                .show_all_cad_layers();
-                        }
-                        crate::core::agent_tools::ToolCadLayerCommand::DeleteLayer { name } => {
-                            if let Some(found) = universal_canvas
-                                .visibility_graphics
-                                .cad_layers
-                                .iter()
-                                .find(|l| {
-                                    l.id.eq_ignore_ascii_case(&name)
-                                        || l.name.eq_ignore_ascii_case(&name)
-                                })
-                                .map(|l| l.id.clone())
-                            {
-                                let _ = universal_canvas
-                                    .delete_cad_layer_and_reassign_entities(&found);
-                            }
-                        }
-                        crate::core::agent_tools::ToolCadLayerCommand::ApplyPreset { preset } => {
-                            let std_preset = if preset == "iso13567" {
-                                crate::views::universal_canvas::CadLayerStandardPreset::Iso13567
-                            } else {
-                                crate::views::universal_canvas::CadLayerStandardPreset::AiaStructural
-                            };
-                            let _ = universal_canvas
-                                .visibility_graphics
-                                .apply_standard_preset(std_preset);
-                        }
-                    }
-                }
-                if let Some(ef_cmd) = outcome.eigenflow_command.clone() {
-                    match ef_cmd {
-                        crate::core::agent_tools::ToolEigenFlowCommand::OpenSensitivityAdvisor => {
-                            refresh_eigenflow_after_batch = true;
-                            self.open_eigenflow_drawer(2);
-                        }
-                        crate::core::agent_tools::ToolEigenFlowCommand::RunCascade {
-                            disrupted_element_id,
-                            lambda,
-                            show_3d,
-                        } => {
-                            if let Some(eid) = disrupted_element_id {
-                                universal_canvas.eigenflow_config.disrupted_element_id = Some(eid);
-                            }
-                            universal_canvas.eigenflow_config.stiffness_retention_lambda =
-                                lambda.clamp(0.0, 0.90);
-                            refresh_eigenflow_after_batch = true;
-                            if show_3d {
-                                universal_canvas.eigenflow_overlay_visible = true;
-                            }
-                            self.open_eigenflow_drawer(2);
-                        }
-                    }
-                }
+                self.apply_agent_tool_outcome(
+                    &outcome,
+                    universal_canvas,
+                    build_view,
+                    &mut out,
+                    &mut refresh_eigenflow_after_batch,
+                );
                 self.push_trace(format!("Tool {} -> {}", call.name, outcome.summary), outcome.ok);
                 summaries.push(format!("• `{}`: {}", call.name, outcome.summary));
                 response_parts.push(serde_json::json!({
@@ -2124,6 +2131,176 @@ impl SpatialWorkspaceState {
         out
     }
 
+    /// Polls asynchronous local WebGPU WebLLM (Qwen 3.5) replies and routes JSON-grounded GeoBIM/IFCX tools.
+    pub fn poll_webllm_replies(
+        &mut self,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        ai_assistant: &mut AiAssistantView,
+    ) -> SpatialHudActions {
+        let replies = crate::core::web_bridge::webllm_poll_responses();
+        let mut out = SpatialHudActions::default();
+        for reply in replies {
+            let sub = self.handle_webllm_reply(reply, universal_canvas, build_view, ai_assistant);
+            out.merge(sub);
+        }
+        out
+    }
+
+    /// Processes a single WebLLM WebGPU response, executing deterministic Rust GeoBIM/IFCX tools when emitted.
+    pub fn handle_webllm_reply(
+        &mut self,
+        reply: crate::core::web_bridge::WebLlmChatReply,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        ai_assistant: &mut AiAssistantView,
+    ) -> SpatialHudActions {
+        let mut out = SpatialHudActions::default();
+        if self.webllm_inflight_req_id == Some(reply.request_id) {
+            self.webllm_inflight_req_id = None;
+        }
+        if !reply.ok {
+            let err = reply
+                .error
+                .unwrap_or_else(|| "Unknown WebLLM WebGPU error".to_string());
+            ai_assistant.chat_history.push(crate::models::ChatMessage {
+                is_user: false,
+                message: format!(
+                    "[WebLLM Notice]: {err}\nOpen Settings -> Workspace Settings -> AI Copilot & Local WebLLM to load Qwen 3.5 in WebGPU or switch to EigenAI Pro / Gemini."
+                ),
+                time: crate::core::web_bridge::unix_timestamp_label(),
+            });
+            self.push_trace("WebLLM request failed (check Settings)", false);
+            self.sessions_dirty = true;
+            return out;
+        }
+
+        let (prose, tool_calls) =
+            crate::core::web_bridge::parse_webllm_geobim_tool_calls(&reply.text);
+        if self.webllm_json_tools_enabled && !tool_calls.is_empty() {
+            let (lat, lon) = universal_canvas.ground_origin_lat_lon;
+            let site =
+                compute_site_environmental_coupling(lat, lon, &universal_canvas.earth_world);
+            let mut summaries = Vec::with_capacity(tool_calls.len());
+            let mut tool_results_json = Vec::with_capacity(tool_calls.len());
+            let mut refresh_eigenflow_after_batch = false;
+
+            for call in &tool_calls {
+                let outcome = crate::core::agent_tools::execute_headless_tool_with_city(
+                    call,
+                    &mut build_view.bim_bus,
+                    &site,
+                    (lat, lon),
+                    self.active_story_idx,
+                    universal_canvas.section_box.enabled,
+                    Some(&universal_canvas.city_scene),
+                    universal_canvas.active_site_tin.as_ref(),
+                    universal_canvas.sea_level_m,
+                );
+                self.apply_agent_tool_outcome(
+                    &outcome,
+                    universal_canvas,
+                    build_view,
+                    &mut out,
+                    &mut refresh_eigenflow_after_batch,
+                );
+                self.push_trace(
+                    format!("WebLLM Tool {} -> {}", call.name, outcome.summary),
+                    outcome.ok,
+                );
+                summaries.push(format!("• `{}`: {}", call.name, outcome.summary));
+                tool_results_json.push(serde_json::json!({
+                    "name": outcome.name,
+                    "ok": outcome.ok,
+                    "summary": outcome.summary,
+                    "result": outcome.result_json
+                }));
+            }
+            if refresh_eigenflow_after_batch {
+                let rep = universal_canvas.run_eigenflow_studio(&build_view.bim_bus.project);
+                universal_canvas.eigenflow_active_cascade_wave =
+                    rep.cascade.waves.len().saturating_sub(1);
+            }
+
+            if self.webllm_tool_loop_depth < 3 {
+                self.webllm_tool_loop_messages.push(serde_json::json!({
+                    "role": "assistant",
+                    "content": reply.text.clone()
+                }));
+                let obs_payload = serde_json::json!({
+                    "deterministic_tool_results": tool_results_json,
+                    "instruction": "Synthesize a concise engineering answer strictly from these verified Rust solver results. Do not call more tools unless critical parameters are missing."
+                });
+                self.webllm_tool_loop_messages.push(serde_json::json!({
+                    "role": "user",
+                    "content": obs_payload.to_string()
+                }));
+                self.webllm_tool_loop_depth += 1;
+                let model_id = if reply.model.trim().is_empty() {
+                    self.webllm_model_id.clone()
+                } else {
+                    reply.model.clone()
+                };
+                if let Ok(next_id) = crate::core::web_bridge::webllm_send_messages(
+                    &model_id,
+                    &self.webllm_tool_loop_system_prompt,
+                    &self.webllm_tool_loop_messages,
+                ) {
+                    self.webllm_inflight_req_id = Some(next_id);
+                    self.sessions_dirty = true;
+                    return out;
+                }
+            }
+
+            let msg_idx = ai_assistant.chat_history.len();
+            let mut msg_lines = vec![format!(
+                "[{} • Deterministic Tools ({})]:",
+                reply.model,
+                tool_calls.len()
+            )];
+            if !prose.is_empty() {
+                msg_lines.push(prose);
+            }
+            msg_lines.extend(summaries);
+            ai_assistant.chat_history.push(crate::models::ChatMessage {
+                is_user: false,
+                message: msg_lines.join("\n"),
+                time: crate::core::web_bridge::unix_timestamp_label(),
+            });
+            self.turn_metadata.push(AntigravityTurnMeta {
+                msg_index: msg_idx,
+                mode_label: self.agent_mode.label().to_string(),
+                model_label: self.active_model_display_label(),
+                context_chips: Vec::new(),
+                trace_steps: vec![format!("WebLLM ({}) verified {} tool(s)", reply.model, tool_calls.len())],
+            });
+            self.sessions_dirty = true;
+            return out;
+        }
+
+        let clean_display = if prose.is_empty() {
+            reply.text.trim().to_string()
+        } else {
+            prose
+        };
+        let msg_idx = ai_assistant.chat_history.len();
+        ai_assistant.chat_history.push(crate::models::ChatMessage {
+            is_user: false,
+            message: format!("[{}]:\n{}", reply.model, clean_display),
+            time: crate::core::web_bridge::unix_timestamp_label(),
+        });
+        self.turn_metadata.push(AntigravityTurnMeta {
+            msg_index: msg_idx,
+            mode_label: self.agent_mode.label().to_string(),
+            model_label: self.active_model_display_label(),
+            context_chips: Vec::new(),
+            trace_steps: vec![format!("WebLLM ({}) replied", reply.model)],
+        });
+        self.push_trace(format!("WebLLM {} ready", reply.model), true);
+        self.sessions_dirty = true;
+        out
+    }
+
     /// Formats all attached context pills into prompt metadata, trace step labels, and UI chip strings.
     pub fn build_enriched_context_payload(
         &self,
@@ -2762,14 +2939,30 @@ impl SpatialWorkspaceState {
                 }
                 "/model" => {
                     let sub = arg.trim();
+                    let sub_low = sub.to_ascii_lowercase();
                     if sub.is_empty() {
                         let model_lbl = self.active_model_display_label();
                         let api_id = self.active_gemini_model_id();
                         self.push_trace(
-                            format!("Active AI Model: {model_lbl} (API ID: {api_id})"),
+                            format!("Active AI Model: {model_lbl} (Gemini ID: {api_id})"),
                             true,
                         );
-                    } else if matches!(sub.to_ascii_lowercase().as_str(), "reset" | "default" | "clear") {
+                    } else if matches!(sub_low.as_str(), "webllm" | "qwen" | "qwen3.5" | "local") {
+                        self.agent_model = AgentModelChoice::WebLlmLocal;
+                        self.push_trace(
+                            format!("AI Model switched -> {}", self.active_model_display_label()),
+                            true,
+                        );
+                    } else if matches!(sub_low.as_str(), "eigenai" | "pro-fem" | "fem") {
+                        self.agent_model = AgentModelChoice::EigenAiProFem;
+                        self.push_trace("AI Model switched -> EigenAI Pro (FEM+EigenGate)", true);
+                    } else if sub_low == "flash" {
+                        self.agent_model = AgentModelChoice::Gemini25Flash;
+                        self.push_trace("AI Model switched -> Gemini 2.5 Flash", true);
+                    } else if sub_low == "pro" {
+                        self.agent_model = AgentModelChoice::Gemini25Pro;
+                        self.push_trace("AI Model switched -> Gemini 2.5 Pro", true);
+                    } else if matches!(sub_low.as_str(), "reset" | "default" | "clear") {
                         self.custom_gemini_model_id.clear();
                         self.push_trace(
                             format!("Reset to preset model: {}", self.agent_model.label()),
@@ -2777,11 +2970,41 @@ impl SpatialWorkspaceState {
                         );
                     } else {
                         self.custom_gemini_model_id = sub.to_string();
-                        if self.agent_model == AgentModelChoice::EigenAiProFem {
+                        if self.agent_model == AgentModelChoice::EigenAiProFem
+                            || self.agent_model == AgentModelChoice::WebLlmLocal
+                        {
                             self.agent_model = AgentModelChoice::Gemini25Pro;
                         }
                         self.push_trace(format!("Custom Gemini Model ID -> {sub}"), true);
                     }
+                }
+                "/webllm" => {
+                    let snap = crate::core::web_bridge::webllm_state_snapshot();
+                    self.agent_model = AgentModelChoice::WebLlmLocal;
+                    actions.open_settings = true;
+                    self.push_trace(
+                        format!(
+                            "WebLLM ({}) status: {} — {}",
+                            self.webllm_model_id, snap.status, snap.progress_text
+                        ),
+                        true,
+                    );
+                }
+                "/webllm-load" => {
+                    self.agent_model = AgentModelChoice::WebLlmLocal;
+                    crate::core::web_bridge::webllm_load_model(
+                        &self.webllm_model_id,
+                        &self.webllm_custom_model_url,
+                        &self.webllm_custom_model_lib_url,
+                    );
+                    self.push_trace(
+                        format!("Loading WebGPU WebLLM model '{}'...", self.webllm_model_id),
+                        true,
+                    );
+                }
+                "/webllm-unload" => {
+                    crate::core::web_bridge::webllm_unload_model();
+                    self.push_trace("Unloaded WebLLM model from WebGPU VRAM", true);
                 }
                 "/tools" => {
                     let sub = arg.trim().to_ascii_lowercase();
@@ -5421,6 +5644,82 @@ impl SpatialWorkspaceState {
             }
         }
 
+        // 4b. Local WebGPU WebLLM (Qwen 3.5 GeoBIM) asynchronous worker dispatch
+        if self.is_webllm_armed() {
+            let sys_prompt = self.build_webllm_geobim_system_prompt(
+                universal_canvas,
+                &build_view.bim_bus.project,
+                members,
+            );
+            let mut msgs: Vec<serde_json::Value> = ai_assistant
+                .chat_history
+                .iter()
+                .rev()
+                .take(6)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .filter(|m| !m.message.trim().is_empty())
+                .map(|m| {
+                    serde_json::json!({
+                        "role": if m.is_user { "user" } else { "assistant" },
+                        "content": m.message.trim()
+                    })
+                })
+                .collect();
+            msgs.push(serde_json::json!({
+                "role": "user",
+                "content": enriched_prompt.clone()
+            }));
+
+            self.webllm_tool_loop_messages = msgs.clone();
+            self.webllm_tool_loop_system_prompt = sys_prompt.clone();
+            self.webllm_tool_loop_depth = 0;
+
+            let model_lbl = self.active_model_display_label();
+            let user_idx = ai_assistant.chat_history.len();
+            ai_assistant.chat_history.push(crate::models::ChatMessage {
+                is_user: true,
+                message: trimmed.to_string(),
+                time: crate::core::web_bridge::unix_timestamp_label(),
+            });
+            if !chip_labels.is_empty() || !step_traces.is_empty() {
+                self.turn_metadata.push(AntigravityTurnMeta {
+                    msg_index: user_idx,
+                    mode_label: self.agent_mode.label().to_string(),
+                    model_label: model_lbl.clone(),
+                    context_chips: chip_labels.clone(),
+                    trace_steps: step_traces.clone(),
+                });
+            }
+            self.command_bar_expanded = true;
+            self.context_picker_open = false;
+            self.sessions_dirty = true;
+
+            match crate::core::web_bridge::webllm_send_messages(
+                &self.webllm_model_id,
+                &sys_prompt,
+                &msgs,
+            ) {
+                Ok(req_id) => {
+                    self.webllm_inflight_req_id = Some(req_id);
+                    self.push_trace(format!("Querying {model_lbl}..."), true);
+                    return actions;
+                }
+                Err(err) => {
+                    ai_assistant.chat_history.push(crate::models::ChatMessage {
+                        is_user: false,
+                        message: format!(
+                            "[WebLLM Notice]: {err}\nConfigure or load Qwen 3.5 in Settings -> AI Copilot & Local WebLLM, or switch AI Model to EigenAI Pro / Gemini."
+                        ),
+                        time: crate::core::web_bridge::unix_timestamp_label(),
+                    });
+                    self.push_trace("WebLLM unavailable in current runtime (see Settings)", false);
+                    return actions;
+                }
+            }
+        }
+
         let user_idx = ai_assistant.chat_history.len();
         self.command_bar_expanded = true;
         self.context_picker_open = false;
@@ -5739,7 +6038,7 @@ impl SpatialWorkspaceState {
              Prefer calling the registered engineering function tools ({tool_list}) to inspect deterministic physics and verify modifications rather than guessing numbers. \
              Current Earth Site: ({lat:.3} deg, {lon:.3} deg), Elevation={:.1}m, Seismic Ss={:.2}g, Wind={:.1}m/s, SectionBox={sec_box}. \
              Active BIM '{}': elements={}, Slabs={}, FEM members={}. Top members: {crit_ctx}{mep_ctx}{clash_ctx}{util_ctx}{int_ctx}{promo_ctx}{vg_ctx}{cad_ctx}{cascade_ctx}{sens_ctx}. \
-             City Scene: {} roads, {} zones. Pure-Vector Sheets available: S-000, S-100..S-118; CAD DXF & VG-filtered IFCX exports supported via tools. \
+             City Scene: {} roads, {} zones. Pure-Vector Sheets available: S-000, S-100..S-118; IFCX-native 2D drafting & VG-filtered IFCX exports supported via tools. \
              For legacy studio sheets not covered by function declarations, you may append bracket directives such as \
              [[OPEN_SHEET:Analysis|Scheduling|Budgeting|Sustainability|Safety|Report]].",
             site.elevation_m,
@@ -5751,6 +6050,44 @@ impl SpatialWorkspaceState {
             members.len(),
             universal_canvas.city_scene.roads.len(),
             universal_canvas.city_scene.zones.len(),
+        )
+    }
+
+    /// Builds a compact, deterministic JSON-tool-grounded system prompt tailored for local WebGPU Qwen 3.5 inference.
+    pub fn build_webllm_geobim_system_prompt(
+        &self,
+        universal_canvas: &UniversalCanvasState,
+        project: &BimProject,
+        members: &[StructuralMember],
+    ) -> String {
+        let (lat, lon) = universal_canvas.ground_origin_lat_lon;
+        let site = compute_site_environmental_coupling(lat, lon, &universal_canvas.earth_world);
+        let crit_ctx = Self::format_critical_bim_context(project, members);
+        let tool_list = crate::core::agent_tools::registered_tool_names().join(", ");
+        let tool_guidance = if self.webllm_json_tools_enabled {
+            format!(
+                "Never guess structural forces, DRC/ARI numbers, or coordinates. To invoke deterministic Rust GeoBIM/IFCX solvers, emit:\n<tool_call>{{\"name\":\"TOOL_NAME\",\"arguments\":{{}}}}</tool_call>\nRegistered tools: {tool_list}."
+            )
+        } else {
+            "Answer concisely using the provided IFCX/GeoBIM context telemetry.".to_string()
+        };
+
+        format!(
+            "You are EigenAI GeoBIM running locally via WebGPU Qwen 3.5 inside EigenGraph (100% IFCX-first OpenBIM + 6-DOF FEM + EigenGate/EigenFlow + Planetary Earth). \
+             Respond concisely in professional civil & structural engineering English. \
+             Earth Site: ({lat:.3} deg, {lon:.3} deg), Elev={:.1}m, Seismic Ss={:.2}g, Wind={:.1}m/s. \
+             BIM '{}': elements={}, Slabs={}, FEM members={}, City Scene: {} roads, {} zones. \
+             Key Telemetry: {crit_ctx}. Mode={}. {tool_guidance}",
+            site.elevation_m,
+            site.seismic_pga_ss_g,
+            site.design_wind_ms,
+            project.project_name,
+            project.element_count(),
+            project.slabs.len(),
+            members.len(),
+            universal_canvas.city_scene.roads.len(),
+            universal_canvas.city_scene.zones.len(),
+            self.agent_mode.label(),
         )
     }
 }

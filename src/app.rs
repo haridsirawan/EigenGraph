@@ -106,6 +106,14 @@ impl Default for EigenGraphApp {
         let settings_view = SettingsView::default();
         spatial_workspace.gemini_api_key_draft = settings_view.gemini_api_key.clone();
         spatial_workspace.remember_gemini_key = settings_view.remember_gemini_key;
+        spatial_workspace.agent_model = settings_view.agent_model;
+        spatial_workspace.agent_mode = settings_view.agent_mode;
+        spatial_workspace.custom_gemini_model_id = settings_view.custom_gemini_model_id.clone();
+        spatial_workspace.gemini_native_tools_enabled = settings_view.gemini_native_tools_enabled;
+        spatial_workspace.webllm_model_id = settings_view.webllm_model_id.clone();
+        spatial_workspace.webllm_custom_model_url = settings_view.webllm_custom_model_url.clone();
+        spatial_workspace.webllm_custom_model_lib_url = settings_view.webllm_custom_model_lib_url.clone();
+        spatial_workspace.webllm_json_tools_enabled = settings_view.webllm_json_tools_enabled;
         Self {
             theme: MacTheme::default(),
             active_pillar: NavigationPillar::MyLibrary,
@@ -485,11 +493,38 @@ impl App for EigenGraphApp {
             if self.spatial_workspace.gemini_api_key_draft != self.settings_view.gemini_api_key
                 || self.spatial_workspace.remember_gemini_key
                     != self.settings_view.remember_gemini_key
+                || self.spatial_workspace.agent_model != self.settings_view.agent_model
+                || self.spatial_workspace.agent_mode != self.settings_view.agent_mode
+                || self.spatial_workspace.custom_gemini_model_id
+                    != self.settings_view.custom_gemini_model_id
+                || self.spatial_workspace.gemini_native_tools_enabled
+                    != self.settings_view.gemini_native_tools_enabled
+                || self.spatial_workspace.webllm_model_id != self.settings_view.webllm_model_id
+                || self.spatial_workspace.webllm_custom_model_url
+                    != self.settings_view.webllm_custom_model_url
+                || self.spatial_workspace.webllm_custom_model_lib_url
+                    != self.settings_view.webllm_custom_model_lib_url
+                || self.spatial_workspace.webllm_json_tools_enabled
+                    != self.settings_view.webllm_json_tools_enabled
             {
                 self.spatial_workspace.gemini_api_key_draft =
                     self.settings_view.gemini_api_key.clone();
                 self.spatial_workspace.remember_gemini_key =
                     self.settings_view.remember_gemini_key;
+                self.spatial_workspace.agent_model = self.settings_view.agent_model;
+                self.spatial_workspace.agent_mode = self.settings_view.agent_mode;
+                self.spatial_workspace.custom_gemini_model_id =
+                    self.settings_view.custom_gemini_model_id.clone();
+                self.spatial_workspace.gemini_native_tools_enabled =
+                    self.settings_view.gemini_native_tools_enabled;
+                self.spatial_workspace.webllm_model_id =
+                    self.settings_view.webllm_model_id.clone();
+                self.spatial_workspace.webllm_custom_model_url =
+                    self.settings_view.webllm_custom_model_url.clone();
+                self.spatial_workspace.webllm_custom_model_lib_url =
+                    self.settings_view.webllm_custom_model_lib_url.clone();
+                self.spatial_workspace.webllm_json_tools_enabled =
+                    self.settings_view.webllm_json_tools_enabled;
             }
         }
         if self.spatial_workspace.sessions_dirty && crate::core::InternalVault::has_connected_vault()
@@ -1225,8 +1260,20 @@ impl EigenGraphApp {
             &mut self.ai_assistant_view,
         );
         self.apply_spatial_hud_actions(gemini_actions, workspace_snapshot);
-        if self.spatial_workspace.gemini_inflight_req_id.is_some() {
+        let webllm_actions = self.spatial_workspace.poll_webllm_replies(
+            &mut self.universal_canvas,
+            &mut self.build_view,
+            &mut self.ai_assistant_view,
+        );
+        self.apply_spatial_hud_actions(webllm_actions, workspace_snapshot);
+        if self.spatial_workspace.gemini_inflight_req_id.is_some()
+            || self.spatial_workspace.webllm_inflight_req_id.is_some()
+        {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        #[cfg(target_arch = "wasm32")]
+        if crate::core::web_bridge::webllm_state_snapshot().busy {
+            ctx.request_repaint_after(std::time::Duration::from_millis(150));
         }
 
         let active_embedded = if self.show_settings {
@@ -1379,10 +1426,37 @@ impl EigenGraphApp {
         if !self.show_settings
             && (self.settings_view.gemini_api_key != self.spatial_workspace.gemini_api_key_draft
                 || self.settings_view.remember_gemini_key
-                    != self.spatial_workspace.remember_gemini_key)
+                    != self.spatial_workspace.remember_gemini_key
+                || self.settings_view.agent_model != self.spatial_workspace.agent_model
+                || self.settings_view.agent_mode != self.spatial_workspace.agent_mode
+                || self.settings_view.custom_gemini_model_id
+                    != self.spatial_workspace.custom_gemini_model_id
+                || self.settings_view.gemini_native_tools_enabled
+                    != self.spatial_workspace.gemini_native_tools_enabled
+                || self.settings_view.webllm_model_id != self.spatial_workspace.webllm_model_id
+                || self.settings_view.webllm_custom_model_url
+                    != self.spatial_workspace.webllm_custom_model_url
+                || self.settings_view.webllm_custom_model_lib_url
+                    != self.spatial_workspace.webllm_custom_model_lib_url
+                || self.settings_view.webllm_json_tools_enabled
+                    != self.spatial_workspace.webllm_json_tools_enabled)
         {
             self.settings_view.gemini_api_key = self.spatial_workspace.gemini_api_key_draft.clone();
             self.settings_view.remember_gemini_key = self.spatial_workspace.remember_gemini_key;
+            self.settings_view.agent_model = self.spatial_workspace.agent_model;
+            self.settings_view.agent_mode = self.spatial_workspace.agent_mode;
+            self.settings_view.custom_gemini_model_id =
+                self.spatial_workspace.custom_gemini_model_id.clone();
+            self.settings_view.gemini_native_tools_enabled =
+                self.spatial_workspace.gemini_native_tools_enabled;
+            self.settings_view.webllm_model_id =
+                self.spatial_workspace.webllm_model_id.clone();
+            self.settings_view.webllm_custom_model_url =
+                self.spatial_workspace.webllm_custom_model_url.clone();
+            self.settings_view.webllm_custom_model_lib_url =
+                self.spatial_workspace.webllm_custom_model_lib_url.clone();
+            self.settings_view.webllm_json_tools_enabled =
+                self.spatial_workspace.webllm_json_tools_enabled;
         }
         self.apply_spatial_hud_actions(hud_actions, workspace_snapshot);
     }

@@ -387,23 +387,10 @@ impl SpatialWorkspaceState {
         &mut self,
         ui: &mut Ui,
         theme: &MacTheme,
-        has_key: bool,
-        needs_key: bool,
         actions: &mut SpatialHudActions,
         reversed: bool,
     ) {
-        let key_accent = if has_key {
-            theme.accent_green
-        } else if needs_key {
-            theme.accent_orange
-        } else {
-            theme.accent_blue
-        };
-        let order: [usize; 6] = if reversed {
-            [0, 1, 2, 3, 4, 5]
-        } else {
-            [5, 4, 3, 2, 1, 0]
-        };
+        let order: [usize; 3] = if reversed { [0, 1, 2] } else { [2, 1, 0] };
         for idx in order {
             match idx {
                 0 => {
@@ -427,32 +414,14 @@ impl SpatialWorkspaceState {
                         AppIcon::SettingsGear,
                         false,
                         theme.text_secondary,
-                        "Open Workspace Settings inside Dynamic Island",
+                        "Open Workspace Settings (AI Model, Planning Mode, Gemini Key & WebLLM)",
                     )
                     .clicked()
                     {
                         actions.open_settings = true;
                     }
                 }
-                2 => {
-                    if Self::glass_icon_button(
-                        ui,
-                        theme,
-                        AppIcon::Lock,
-                        self.api_key_popover_open || has_key || needs_key,
-                        key_accent,
-                        if has_key {
-                            "Gemini API Key configured"
-                        } else {
-                            "Configure Gemini API Key"
-                        },
-                    )
-                    .clicked()
-                    {
-                        self.toggle_exclusive_drawer("api_key");
-                    }
-                }
-                3 => {
+                _ => {
                     if Self::glass_icon_button(
                         ui,
                         theme,
@@ -466,41 +435,12 @@ impl SpatialWorkspaceState {
                         self.toggle_exclusive_drawer("history");
                     }
                 }
-                4 => {
-                    if Self::glass_icon_button(
-                        ui,
-                        theme,
-                        AppIcon::SlidersPanel,
-                        true,
-                        theme.accent_blue,
-                        &format!("{}: {}", self.agent_mode.label(), self.agent_mode.description()),
-                    )
-                    .clicked()
-                    {
-                        self.agent_mode = self.agent_mode.next();
-                    }
-                }
-                _ => {
-                    let model_lbl = self.active_model_display_label();
-                    if Self::glass_icon_button(
-                        ui,
-                        theme,
-                        AppIcon::Bot,
-                        false,
-                        theme.accent_blue,
-                        &format!("AI Model: {model_lbl} (click to cycle preset)"),
-                    )
-                    .clicked()
-                    {
-                        self.agent_model = self.agent_model.next();
-                    }
-                }
             }
         }
     }
 
     /// Renders Layer 1 of the Smart Dynamic Island:
-    /// Quick-Access Top Bar + 10 Icon-Only AEC Lifecycle Category Tabs beside Properties +
+    /// Quick-Access Top Bar + 11 Icon-Only AEC & Export Category Tabs beside Properties +
     /// Horizontal Grouped Icon-Above-Caption Ribbon Strip.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_categorized_ribbon_deck(
@@ -524,12 +464,6 @@ impl SpatialWorkspaceState {
             !build_view.bim_bus.undo_stack.is_empty() || !universal_canvas.undo_stack.is_empty();
         let can_redo =
             !build_view.bim_bus.redo_stack.is_empty() || !universal_canvas.redo_stack.is_empty();
-        let has_key = !self.gemini_api_key_draft.trim().is_empty();
-        let needs_key = (matches!(
-            self.agent_model,
-            AgentModelChoice::Gemini25Flash | AgentModelChoice::Gemini25Pro
-        ) || !self.custom_gemini_model_id.trim().is_empty())
-            && !has_key;
         let (_, _, story_lbl, _) = self.active_base_and_top_levels(&build_view.bim_bus.project);
         let lvl_cnt = build_view.bim_bus.project.levels.len().max(1);
         let proj_name = if build_view.bim_bus.project.project_name.trim().is_empty() {
@@ -559,14 +493,7 @@ impl SpatialWorkspaceState {
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    self.render_ribbon_row_a_utilities(
-                        ui,
-                        theme,
-                        has_key,
-                        needs_key,
-                        actions,
-                        true,
-                    );
+                    self.render_ribbon_row_a_utilities(ui, theme, actions, true);
                 });
             });
         } else {
@@ -593,14 +520,7 @@ impl SpatialWorkspaceState {
                             actions,
                         );
                         ui.separator();
-                        self.render_ribbon_row_a_utilities(
-                            ui,
-                            theme,
-                            has_key,
-                            needs_key,
-                            actions,
-                            false,
-                        );
+                        self.render_ribbon_row_a_utilities(ui, theme, actions, false);
                     });
                 });
         }

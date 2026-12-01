@@ -1419,6 +1419,329 @@ self.onmessage = function (ev) {
         };
       })();
 
+      window.EigenGraphWebLlmBridge = (function () {
+        const PREFS_KEY = "eigengraph_webllm_prefs_v1";
+        const supported = typeof navigator !== "undefined" && Boolean(navigator.gpu) && typeof Worker !== "undefined";
+        const DEFAULT_QWEN35_WASM_LIB = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/Qwen3.5-2B-q4f16_1-ctx4k_cs1k-webgpu.wasm";
+        let state = {
+          supported,
+          webgpu_available: typeof navigator !== "undefined" && Boolean(navigator.gpu),
+          status: supported ? "idle" : "unsupported",
+          model_id: "Qwen3.5-2B-q4f16_1-MLC",
+          custom_model_url: "",
+          custom_model_lib_url: "",
+          progress: 0.0,
+          progress_text: supported ? "Idle — ready to load local WebGPU Qwen 3.5 weights" : "WebGPU unavailable in this browser",
+          busy: false,
+          ready: false,
+          loaded_model_id: "",
+          last_error: "",
+          active_req_id: 0,
+          version: 1
+        };
+        let worker = null;
+        let workerUrl = null;
+        let pendingReplies = [];
+
+        const WEBLLM_WORKER_SRC = `
+let engine = null;
+let currentModelId = "";
+let webllmMod = null;
+
+async function ensureWebLlm() {
+  if (webllmMod) return webllmMod;
+  const cdns = [
+    "https://esm.run/@mlc-ai/web-llm@0.2.87",
+    "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.87/+esm"
+  ];
+  let lastErr = null;
+  for (const url of cdns) {
+    try {
+      webllmMod = await import(url);
+      return webllmMod;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw new Error("Failed to load @mlc-ai/web-llm runtime: " + (lastErr && lastErr.message ? lastErr.message : String(lastErr)));
+}
+
+self.onmessage = async (ev) => {
+  const msg = ev.data || {};
+  if (msg.type === "load") {
+    try {
+      self.postMessage({ type: "progress", progress: 0.02, text: "Importing @mlc-ai/web-llm WebGPU runtime..." });
+      const webllm = await ensureWebLlm();
+      const requestedId = String(msg.modelId || "Qwen3.5-2B-q4f16_1-MLC").trim();
+      const customUrl = String(msg.customModelUrl || "").trim();
+      const customLib = String(msg.customModelLibUrl || "").trim();
+      const baseList = Array.isArray(webllm?.prebuiltAppConfig?.model_list) ? webllm.prebuiltAppConfig.model_list : [];
+      const appConfig = {
+        ...(webllm.prebuiltAppConfig || {}),
+        useIndexedDBCache: true,
+        model_list: baseList.slice()
+      };
+      let targetId = requestedId;
+      if (customUrl.length > 0) {
+        const customEntryId = requestedId || "Custom-Qwen3.5-GeoBIM";
+        const matchedLib = baseList.find((m) => m && typeof m.model_id === "string" && (m.model_id === requestedId || m.model_id.includes("Qwen3.5")));
+        const modelLib = customLib.length > 0
+          ? customLib
+          : (matchedLib && matchedLib.model_lib ? matchedLib.model_lib : "${DEFAULT_QWEN35_WASM_LIB}");
+        appConfig.model_list.unshift({
+          model: customUrl,
+          model_id: customEntryId,
+          model_lib: modelLib
+        });
+        targetId = customEntryId;
+      }
+      if (engine && typeof engine.unload === "function") {
+        try { await engine.unload(); } catch (_) {}
+      }
+      engine = await webllm.CreateMLCEngine(targetId, {
+        appConfig,
+        initProgressCallback: (report) => {
+          const p = report && typeof report.progress === "number" ? report.progress : 0.0;
+          const t = report && typeof report.text === "string" ? report.text : "Initializing WebGPU model...";
+          self.postMessage({ type: "progress", progress: p, text: t });
+        }
+      });
+      currentModelId = targetId;
+      self.postMessage({ type: "loaded", modelId: targetId });
+    } catch (err) {
+      self.postMessage({ type: "error", error: (err && err.message) ? err.message : String(err) });
+    }
+  } else if (msg.type === "chat") {
+    const reqId = Number(msg.reqId || 0);
+    if (!engine) {
+      self.postMessage({ type: "chat_error", reqId, modelId: currentModelId, error: "WebLLM engine is not loaded in WebGPU." });
+      return;
+    }
+    try {
+      const resp = await engine.chat.completions.create({
+        messages: Array.isArray(msg.messages) ? msg.messages : [],
+        temperature: typeof msg.temperature === "number" ? msg.temperature : 0.2,
+        max_tokens: typeof msg.maxTokens === "number" ? msg.maxTokens : 1024
+      });
+      const text = resp && resp.choices && resp.choices[0] && resp.choices[0].message && typeof resp.choices[0].message.content === "string"
+        ? resp.choices[0].message.content
+        : "";
+      self.postMessage({ type: "chat_done", reqId, modelId: currentModelId, text });
+    } catch (err) {
+      self.postMessage({ type: "chat_error", reqId, modelId: currentModelId, error: (err && err.message) ? err.message : String(err) });
+    }
+  } else if (msg.type === "unload") {
+    if (engine && typeof engine.unload === "function") {
+      try { await engine.unload(); } catch (_) {}
+    }
+    engine = null;
+    currentModelId = "";
+    self.postMessage({ type: "unloaded" });
+  }
+};`;
+
+        function bumpVersion() {
+          state.version = (state.version || 0) + 1;
+        }
+
+        function cleanupWorker() {
+          if (worker) {
+            try { worker.terminate(); } catch (_) {}
+            worker = null;
+          }
+          if (workerUrl) {
+            try { URL.revokeObjectURL(workerUrl); } catch (_) {}
+            workerUrl = null;
+          }
+        }
+
+        return {
+          isSupported: () => supported,
+          getStateJson: () => JSON.stringify(state),
+          saveConfig: (jsonStr) => {
+            try {
+              window.localStorage.setItem(PREFS_KEY, String(jsonStr || "{}"));
+            } catch (_) {}
+          },
+          loadConfigJson: () => {
+            try {
+              return window.localStorage.getItem(PREFS_KEY) || "";
+            } catch (_) {
+              return "";
+            }
+          },
+          loadModel: (modelId, customModelUrl, customModelLibUrl) => {
+            state.model_id = String(modelId || "Qwen3.5-2B-q4f16_1-MLC");
+            state.custom_model_url = String(customModelUrl || "");
+            state.custom_model_lib_url = String(customModelLibUrl || "");
+            if (!supported) {
+              state.status = "error";
+              state.busy = false;
+              state.ready = false;
+              state.last_error = "WebGPU or Web Worker is not supported in this browser.";
+              bumpVersion();
+              return;
+            }
+            cleanupWorker();
+            state.status = "loading";
+            state.busy = true;
+            state.ready = false;
+            state.progress = 0.01;
+            state.progress_text = `Starting WebGPU worker for ${state.model_id}...`;
+            state.last_error = "";
+            bumpVersion();
+            try {
+              const blob = new Blob([WEBLLM_WORKER_SRC], { type: "application/javascript" });
+              workerUrl = URL.createObjectURL(blob);
+              worker = new Worker(workerUrl, { type: "module" });
+              worker.onmessage = (ev) => {
+                const d = ev.data || {};
+                if (d.type === "progress") {
+                  state.status = "loading";
+                  state.busy = true;
+                  state.progress = Math.max(0.0, Math.min(1.0, Number(d.progress || 0)));
+                  state.progress_text = String(d.text || "Downloading/compiling WebGPU shaders...");
+                  bumpVersion();
+                } else if (d.type === "loaded") {
+                  state.status = "ready";
+                  state.busy = false;
+                  state.ready = true;
+                  state.progress = 1.0;
+                  state.loaded_model_id = String(d.modelId || state.model_id);
+                  state.progress_text = `Ready in WebGPU VRAM (${state.loaded_model_id})`;
+                  state.last_error = "";
+                  bumpVersion();
+                } else if (d.type === "error") {
+                  state.status = "error";
+                  state.busy = false;
+                  state.ready = false;
+                  state.last_error = String(d.error || "WebLLM initialization failed.");
+                  state.progress_text = state.last_error;
+                  bumpVersion();
+                } else if (d.type === "chat_done") {
+                  state.busy = false;
+                  state.active_req_id = 0;
+                  pendingReplies.push({
+                    request_id: Number(d.reqId || 0),
+                    model: String(d.modelId || state.loaded_model_id || state.model_id),
+                    ok: true,
+                    text: String(d.text || ""),
+                    error: null
+                  });
+                  bumpVersion();
+                } else if (d.type === "chat_error") {
+                  state.busy = false;
+                  state.active_req_id = 0;
+                  pendingReplies.push({
+                    request_id: Number(d.reqId || 0),
+                    model: String(d.modelId || state.loaded_model_id || state.model_id),
+                    ok: false,
+                    text: "",
+                    error: String(d.error || "WebLLM inference failed.")
+                  });
+                  bumpVersion();
+                } else if (d.type === "unloaded") {
+                  state.status = "idle";
+                  state.busy = false;
+                  state.ready = false;
+                  state.loaded_model_id = "";
+                  state.progress = 0.0;
+                  state.progress_text = "Unloaded from WebGPU VRAM";
+                  bumpVersion();
+                }
+              };
+              worker.onerror = (err) => {
+                state.status = "error";
+                state.busy = false;
+                state.ready = false;
+                state.last_error = (err && err.message) ? err.message : "WebLLM Web Worker error.";
+                state.progress_text = state.last_error;
+                bumpVersion();
+              };
+              worker.postMessage({
+                type: "load",
+                modelId: state.model_id,
+                customModelUrl: state.custom_model_url,
+                customModelLibUrl: state.custom_model_lib_url
+              });
+            } catch (err) {
+              state.status = "error";
+              state.busy = false;
+              state.ready = false;
+              state.last_error = (err && err.message) ? err.message : String(err);
+              state.progress_text = state.last_error;
+              bumpVersion();
+            }
+          },
+          unloadModel: () => {
+            if (worker) {
+              try { worker.postMessage({ type: "unload" }); } catch (_) {}
+            }
+            cleanupWorker();
+            state.status = supported ? "idle" : "unsupported";
+            state.busy = false;
+            state.ready = false;
+            state.loaded_model_id = "";
+            state.progress = 0.0;
+            state.progress_text = "Unloaded from WebGPU VRAM";
+            state.last_error = "";
+            state.active_req_id = 0;
+            bumpVersion();
+          },
+          startChat: (reqId, payloadJson) => {
+            const numId = Number(reqId || 0);
+            if (!supported) {
+              pendingReplies.push({
+                request_id: numId,
+                model: state.model_id,
+                ok: false,
+                text: "",
+                error: "WebGPU or Web Worker is not supported in this browser."
+              });
+              return true;
+            }
+            if (!state.ready || !worker) {
+              pendingReplies.push({
+                request_id: numId,
+                model: state.model_id,
+                ok: false,
+                text: "",
+                error: "WebLLM model is not loaded yet. Open Settings -> AI Copilot & Local WebLLM and click 'Load Model in WebGPU'."
+              });
+              return true;
+            }
+            try {
+              const p = JSON.parse(String(payloadJson || "{}"));
+              state.busy = true;
+              state.active_req_id = numId;
+              bumpVersion();
+              worker.postMessage({
+                type: "chat",
+                reqId: numId,
+                messages: Array.isArray(p.messages) ? p.messages : [],
+                temperature: typeof p.temperature === "number" ? p.temperature : 0.2,
+                maxTokens: typeof p.max_tokens === "number" ? p.max_tokens : 1024
+              });
+              return true;
+            } catch (err) {
+              pendingReplies.push({
+                request_id: numId,
+                model: state.model_id,
+                ok: false,
+                text: "",
+                error: (err && err.message) ? err.message : String(err)
+              });
+              return true;
+            }
+          },
+          pollRepliesJson: () => {
+            if (pendingReplies.length === 0) return "";
+            const drained = pendingReplies.splice(0, pendingReplies.length);
+            return JSON.stringify(drained);
+          }
+        };
+      })();
+
       window.addEventListener("dragover", (e) => {
         if (e && e.dataTransfer && e.dataTransfer.types && Array.from(e.dataTransfer.types).includes("Files")) {
           e.preventDefault();

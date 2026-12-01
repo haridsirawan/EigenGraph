@@ -181,6 +181,33 @@ mod js_vault {
         #[wasm_bindgen(js_namespace = EigenGraphWorkerBridge, js_name = cancelJob)]
         pub fn worker_cancel_job(job_id: u32);
     }
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = isSupported)]
+        pub fn webllm_is_supported() -> bool;
+
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = getStateJson)]
+        pub fn webllm_get_state_json() -> String;
+
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = loadModel)]
+        pub fn webllm_load_model(model_id: &str, custom_model_url: &str, custom_model_lib_url: &str);
+
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = unloadModel)]
+        pub fn webllm_unload_model();
+
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = startChat)]
+        pub fn webllm_start_chat(req_id: u32, payload_json: &str) -> bool;
+
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = pollRepliesJson)]
+        pub fn webllm_poll_replies_json() -> String;
+
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = saveConfig)]
+        pub fn webllm_save_config(json: &str);
+
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = loadConfigJson)]
+        pub fn webllm_load_config_json() -> String;
+    }
 }
 
 /// Returns true when the browser environment supports inline Blob WebWorker background execution.
@@ -1622,6 +1649,410 @@ pub fn gemini_poll_responses() -> Vec<GeminiApiReply> {
     } else {
         Vec::new()
     }
+}
+
+/// Curated local WebGPU WebLLM preset metadata for Qwen 3.5 GeoBIM and fallback SLMs.
+#[derive(Debug, Clone, Copy)]
+pub struct WebLlmPresetSpec {
+    pub model_id: &'static str,
+    pub label: &'static str,
+    pub vram_hint: &'static str,
+}
+
+/// Ordered preset catalog favoring Qwen 3.5 hybrid Gated DeltaNet models for compact WebGPU KV/state footprint.
+pub const WEBLLM_PRESETS: &[WebLlmPresetSpec] = &[
+    WebLlmPresetSpec {
+        model_id: "Qwen3.5-2B-q4f16_1-MLC",
+        label: "Qwen 3.5 2B (GeoBIM Recommended)",
+        vram_hint: "~1.6 GB VRAM",
+    },
+    WebLlmPresetSpec {
+        model_id: "Qwen3.5-4B-q4f16_1-MLC",
+        label: "Qwen 3.5 4B (Research High-Accuracy)",
+        vram_hint: "~3.0 GB VRAM",
+    },
+    WebLlmPresetSpec {
+        model_id: "Qwen3.5-0.8B-q4f16_1-MLC",
+        label: "Qwen 3.5 0.8B (Ultra-Light WebGPU)",
+        vram_hint: "~0.8 GB VRAM",
+    },
+    WebLlmPresetSpec {
+        model_id: "Qwen2.5-3B-Instruct-q4f16_1-MLC",
+        label: "Qwen 2.5 3B Instruct (Prebuilt Fallback)",
+        vram_hint: "~2.2 GB VRAM",
+    },
+    WebLlmPresetSpec {
+        model_id: "Llama-3.2-3B-Instruct-q4f16_1-MLC",
+        label: "Llama 3.2 3B Instruct (Prebuilt Fallback)",
+        vram_hint: "~2.2 GB VRAM",
+    },
+];
+
+/// Live status snapshot of the browser WebGPU WebLLM worker.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct WebLlmEngineSnapshot {
+    #[serde(default)]
+    pub supported: bool,
+    #[serde(default)]
+    pub webgpu_available: bool,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub model_id: String,
+    #[serde(default)]
+    pub custom_model_url: String,
+    #[serde(default)]
+    pub custom_model_lib_url: String,
+    #[serde(default)]
+    pub progress: f32,
+    #[serde(default)]
+    pub progress_text: String,
+    #[serde(default)]
+    pub busy: bool,
+    #[serde(default)]
+    pub ready: bool,
+    #[serde(default)]
+    pub loaded_model_id: String,
+    #[serde(default)]
+    pub last_error: String,
+    #[serde(default)]
+    pub version: u64,
+}
+
+/// Device-local WebLLM preferences (never exported inside `.eigen` project files unless configured).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WebLlmConfigPrefs {
+    #[serde(default = "default_webllm_model_id")]
+    pub model_id: String,
+    #[serde(default)]
+    pub custom_model_url: String,
+    #[serde(default)]
+    pub custom_model_lib_url: String,
+    #[serde(default = "default_true_flag")]
+    pub use_json_tool_router: bool,
+}
+
+fn default_webllm_model_id() -> String {
+    "Qwen3.5-2B-q4f16_1-MLC".to_string()
+}
+
+fn default_true_flag() -> bool {
+    true
+}
+
+impl Default for WebLlmConfigPrefs {
+    fn default() -> Self {
+        Self {
+            model_id: default_webllm_model_id(),
+            custom_model_url: String::new(),
+            custom_model_lib_url: String::new(),
+            use_json_tool_router: true,
+        }
+    }
+}
+
+/// Asynchronous response returned by the local WebGPU WebLLM worker.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebLlmChatReply {
+    pub request_id: u64,
+    pub model: String,
+    pub ok: bool,
+    pub text: String,
+    pub error: Option<String>,
+}
+
+static PENDING_WEBLLM_REPLIES: std::sync::Mutex<Vec<WebLlmChatReply>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Queues a local WebLLM chat reply (used by tests or native simulation).
+pub fn push_webllm_reply(reply: WebLlmChatReply) {
+    if let Ok(mut queue) = PENDING_WEBLLM_REPLIES.lock() {
+        queue.push(reply);
+    }
+}
+
+/// Returns whether WebLLM WebGPU local inference is available in the current runtime.
+pub fn webllm_is_supported() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_vault::webllm_is_supported()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        false
+    }
+}
+
+/// Returns the non-blocking status snapshot of the browser WebGPU WebLLM worker.
+pub fn webllm_state_snapshot() -> WebLlmEngineSnapshot {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let raw = js_vault::webllm_get_state_json();
+        serde_json::from_str::<WebLlmEngineSnapshot>(&raw).unwrap_or_default()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        WebLlmEngineSnapshot {
+            supported: false,
+            webgpu_available: false,
+            status: "native_stub".to_string(),
+            model_id: default_webllm_model_id(),
+            progress_text: "Browser WebGPU WebLLM runs on wasm32 (eigengraph.net)".to_string(),
+            ..Default::default()
+        }
+    }
+}
+
+/// Starts asynchronous loading/downloading of a preset or custom fine-tuned Qwen 3.5 WebGPU model.
+pub fn webllm_load_model(model_id: &str, custom_model_url: &str, custom_model_lib_url: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_vault::webllm_load_model(model_id, custom_model_url, custom_model_lib_url);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (model_id, custom_model_url, custom_model_lib_url);
+    }
+}
+
+/// Releases the loaded WebLLM WebGPU worker and frees browser VRAM.
+pub fn webllm_unload_model() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_vault::webllm_unload_model();
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn native_webllm_prefs_path() -> std::path::PathBuf {
+    if let Ok(home) = std::env::var("HOME") {
+        let p = std::path::PathBuf::from(home).join(".eigengraph");
+        if std::fs::create_dir_all(&p).is_ok() {
+            return p.join("webllm_prefs.json");
+        }
+    }
+    std::env::temp_dir().join("eigengraph_webllm_prefs.json")
+}
+
+/// Saves device-local WebLLM preferences to an explicit path.
+pub fn webllm_save_prefs_at(path: &std::path::Path, prefs: &WebLlmConfigPrefs) {
+    if let Ok(json) = serde_json::to_string_pretty(prefs) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+/// Loads device-local WebLLM preferences from an explicit path.
+pub fn webllm_load_prefs_at(path: &std::path::Path) -> WebLlmConfigPrefs {
+    if let Ok(raw) = std::fs::read_to_string(path) {
+        if let Ok(parsed) = serde_json::from_str::<WebLlmConfigPrefs>(&raw) {
+            return parsed;
+        }
+    }
+    WebLlmConfigPrefs::default()
+}
+
+/// Persists device-local WebLLM model preset & custom fine-tuned HuggingFace URLs.
+pub fn webllm_save_prefs(prefs: &WebLlmConfigPrefs) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Ok(json) = serde_json::to_string(prefs) {
+            js_vault::webllm_save_config(&json);
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = native_webllm_prefs_path();
+        webllm_save_prefs_at(&path, prefs);
+    }
+}
+
+/// Restores device-local WebLLM model preferences.
+pub fn webllm_load_prefs() -> WebLlmConfigPrefs {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let raw = js_vault::webllm_load_config_json();
+        if let Ok(parsed) = serde_json::from_str::<WebLlmConfigPrefs>(&raw) {
+            return parsed;
+        }
+        WebLlmConfigPrefs::default()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = native_webllm_prefs_path();
+        webllm_load_prefs_at(&path)
+    }
+}
+
+/// Dispatches a non-blocking multi-turn chat request to the WebGPU WebLLM worker.
+pub fn webllm_send_messages(
+    model_id: &str,
+    system_prompt: &str,
+    messages: &[serde_json::Value],
+) -> Result<u64, String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let req_id = NEXT_GEMINI_REQ_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut full_msgs = Vec::with_capacity(messages.len() + 1);
+        if !system_prompt.trim().is_empty() {
+            full_msgs.push(serde_json::json!({
+                "role": "system",
+                "content": system_prompt
+            }));
+        }
+        for m in messages {
+            full_msgs.push(m.clone());
+        }
+        let payload = serde_json::json!({
+            "model_id": model_id,
+            "messages": full_msgs,
+            "temperature": 0.2,
+            "max_tokens": 1024
+        })
+        .to_string();
+        if js_vault::webllm_start_chat(req_id as u32, &payload) {
+            Ok(req_id)
+        } else {
+            Err("Failed to dispatch chat request to WebLLM WebGPU worker.".to_string())
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (model_id, system_prompt, messages);
+        Err("WebLLM WebGPU worker runs in browser WebAssembly (wasm32). Switch model to EigenAI Pro or Gemini Cloud on native desktop.".to_string())
+    }
+}
+
+/// Polls completed asynchronous WebLLM responses (draining JS bridge queue on `wasm32` + test queue).
+pub fn webllm_poll_responses() -> Vec<WebLlmChatReply> {
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
+    let mut out = if let Ok(mut queue) = PENDING_WEBLLM_REPLIES.lock() {
+        std::mem::take(&mut *queue)
+    } else {
+        Vec::new()
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let raw = js_vault::webllm_poll_replies_json();
+        if !raw.trim().is_empty() {
+            if let Ok(mut js_replies) = serde_json::from_str::<Vec<WebLlmChatReply>>(&raw) {
+                out.append(&mut js_replies);
+            }
+        }
+    }
+    out
+}
+
+fn json_value_to_tool_call(val: &serde_json::Value) -> Option<crate::core::agent_tools::GeminiToolCall> {
+    let name = val
+        .get("name")
+        .or_else(|| val.get("tool"))
+        .and_then(|v| v.as_str())?
+        .trim();
+    if name.is_empty() {
+        return None;
+    }
+    let args = val
+        .get("args")
+        .or_else(|| val.get("arguments"))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    Some(crate::core::agent_tools::GeminiToolCall {
+        name: name.to_string(),
+        args,
+    })
+}
+
+fn strip_markdown_json_fence(input: &str) -> &str {
+    let t = input.trim();
+    if let Some(after_open) = t.strip_prefix("```json") {
+        after_open
+            .trim()
+            .strip_suffix("```")
+            .map(str::trim)
+            .unwrap_or_else(|| after_open.trim())
+    } else if let Some(after_open) = t.strip_prefix("```") {
+        after_open
+            .trim()
+            .strip_suffix("```")
+            .map(str::trim)
+            .unwrap_or_else(|| after_open.trim())
+    } else {
+        t
+    }
+}
+
+/// Parses Qwen 3.5 `<tool_call>...</tool_call>` blocks or structured JSON tool-call envelopes into
+/// deterministic [`crate::core::agent_tools::GeminiToolCall`] invocations alongside cleaned prose.
+pub fn parse_webllm_geobim_tool_calls(
+    raw_text: &str,
+) -> (String, Vec<crate::core::agent_tools::GeminiToolCall>) {
+    let mut calls = Vec::new();
+    let mut prose = String::new();
+    let mut rest = raw_text;
+
+    while let Some(start) = rest.find("<tool_call>") {
+        let before = &rest[..start];
+        if !before.trim().is_empty() {
+            if !prose.is_empty() {
+                prose.push('\n');
+            }
+            prose.push_str(before.trim());
+        }
+        let after_open = &rest[start + "<tool_call>".len()..];
+        if let Some(end) = after_open.find("</tool_call>") {
+            let block = strip_markdown_json_fence(&after_open[..end]);
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(block) {
+                if let Some(arr) = val.get("tool_calls").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        if let Some(c) = json_value_to_tool_call(item) {
+                            calls.push(c);
+                        }
+                    }
+                } else if let Some(c) = json_value_to_tool_call(&val) {
+                    calls.push(c);
+                }
+            }
+            rest = &after_open[end + "</tool_call>".len()..];
+        } else {
+            break;
+        }
+    }
+    if !calls.is_empty() {
+        if !rest.trim().is_empty() {
+            if !prose.is_empty() {
+                prose.push('\n');
+            }
+            prose.push_str(rest.trim());
+        }
+        return (prose.trim().to_string(), calls);
+    }
+
+    let candidate = strip_markdown_json_fence(raw_text);
+    if candidate.starts_with('{') {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(candidate) {
+            if let Some(arr) = val.get("tool_calls").and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let Some(c) = json_value_to_tool_call(item) {
+                        calls.push(c);
+                    }
+                }
+            } else if let Some(c) = json_value_to_tool_call(&val) {
+                calls.push(c);
+            }
+            if !calls.is_empty() {
+                let reply_txt = val
+                    .get("reply")
+                    .or_else(|| val.get("message"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                return (reply_txt, calls);
+            }
+        }
+    }
+
+    (raw_text.trim().to_string(), Vec::new())
 }
 
 #[cfg(test)]

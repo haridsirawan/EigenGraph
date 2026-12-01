@@ -3,8 +3,10 @@ name: Build & Deploy EigenGraph Web App (Cloudflare Workers)
 on:
   push:
     branches: ["main"]
+    paths-ignore: ["ml/**"]
   pull_request:
     branches: ["main"]
+    paths-ignore: ["ml/**"]
   workflow_dispatch:
 
 permissions:

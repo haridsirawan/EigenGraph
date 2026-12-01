@@ -269,6 +269,7 @@ pub enum AgentModelChoice {
     EigenAiProFem,
     Gemini25Flash,
     Gemini25Pro,
+    WebLlmLocal,
 }
 
 impl AgentModelChoice {
@@ -277,6 +278,7 @@ impl AgentModelChoice {
             Self::EigenAiProFem => "EigenAI Pro (FEM+EigenGate)",
             Self::Gemini25Flash => "Gemini 2.5 Flash",
             Self::Gemini25Pro => "Gemini 2.5 Pro",
+            Self::WebLlmLocal => "WebLLM Local (WebGPU Qwen 3.5)",
         }
     }
 
@@ -285,6 +287,7 @@ impl AgentModelChoice {
             Self::EigenAiProFem => "EigenAI Pro",
             Self::Gemini25Flash => "Gemini 2.5 Flash",
             Self::Gemini25Pro => "Gemini 2.5 Pro",
+            Self::WebLlmLocal => "WebLLM Qwen 3.5",
         }
     }
 
@@ -292,7 +295,7 @@ impl AgentModelChoice {
         match self {
             Self::Gemini25Flash => "gemini-2.5-flash",
             Self::Gemini25Pro => "gemini-2.5-pro",
-            Self::EigenAiProFem => "",
+            Self::EigenAiProFem | Self::WebLlmLocal => "",
         }
     }
 
@@ -300,7 +303,8 @@ impl AgentModelChoice {
         match self {
             Self::EigenAiProFem => Self::Gemini25Flash,
             Self::Gemini25Flash => Self::Gemini25Pro,
-            Self::Gemini25Pro => Self::EigenAiProFem,
+            Self::Gemini25Pro => Self::WebLlmLocal,
+            Self::WebLlmLocal => Self::EigenAiProFem,
         }
     }
 }
@@ -1904,8 +1908,26 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/model",
         category: "AI",
-        description: "Show or set a custom Gemini model ID (e.g. `/model gemini-3.0-pro` or `/model reset`)",
+        description: "Show or switch active AI model (`eigenai`, `flash`, `pro`, `webllm`, custom Gemini ID, or `reset`)",
         icon: AppIcon::Bot,
+    },
+    SlashCommandSpec {
+        cmd: "/webllm",
+        category: "AI",
+        description: "Open Settings WebLLM panel & inspect local WebGPU Qwen 3.5 status",
+        icon: AppIcon::Bot,
+    },
+    SlashCommandSpec {
+        cmd: "/webllm-load",
+        category: "AI",
+        description: "Load the configured WebGPU Qwen 3.5 GeoBIM model into browser VRAM",
+        icon: AppIcon::Bolt,
+    },
+    SlashCommandSpec {
+        cmd: "/webllm-unload",
+        category: "AI",
+        description: "Unload WebLLM worker to free browser WebGPU VRAM",
+        icon: AppIcon::Close,
     },
     SlashCommandSpec {
         cmd: "/tools",

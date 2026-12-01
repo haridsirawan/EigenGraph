@@ -217,6 +217,15 @@ pub struct SpatialWorkspaceState {
     // Update v0.8.9.5 (5/10 -> v0.9.0): IFCX Variant Sets Sub-Tab & Capture Name
     pub ifcx_stack_subtab: usize,
     pub new_ifcx_variant_name: String,
+    // Update v0.8.9.8 (8/10 -> v0.9.0): Local WebGPU WebLLM (Qwen 3.5 GeoBIM) Bridge & Tool Loop
+    pub webllm_model_id: String,
+    pub webllm_custom_model_url: String,
+    pub webllm_custom_model_lib_url: String,
+    pub webllm_json_tools_enabled: bool,
+    pub webllm_inflight_req_id: Option<u64>,
+    pub webllm_tool_loop_messages: Vec<serde_json::Value>,
+    pub webllm_tool_loop_system_prompt: String,
+    pub webllm_tool_loop_depth: u8,
 }
 
 impl Default for SpatialWorkspaceState {
@@ -376,6 +385,14 @@ impl Default for SpatialWorkspaceState {
             new_ifcx_layer_name: String::new(),
             ifcx_stack_subtab: 0,
             new_ifcx_variant_name: String::new(),
+            webllm_model_id: "Qwen3.5-2B-q4f16_1-MLC".to_string(),
+            webllm_custom_model_url: String::new(),
+            webllm_custom_model_lib_url: String::new(),
+            webllm_json_tools_enabled: true,
+            webllm_inflight_req_id: None,
+            webllm_tool_loop_messages: Vec::new(),
+            webllm_tool_loop_system_prompt: String::new(),
+            webllm_tool_loop_depth: 0,
         }
     }
 }
@@ -393,16 +410,32 @@ impl SpatialWorkspaceState {
 
     /// Returns a human-readable label for the currently selected AI reasoning model.
     pub fn active_model_display_label(&self) -> String {
-        let custom = self.custom_gemini_model_id.trim();
-        if !custom.is_empty() {
-            format!("Gemini ({custom})")
+        if self.agent_model == AgentModelChoice::WebLlmLocal {
+            if !self.webllm_custom_model_url.trim().is_empty() {
+                "WebLLM (Custom Qwen 3.5)".to_string()
+            } else {
+                format!("WebLLM ({})", self.webllm_model_id)
+            }
         } else {
-            self.agent_model.short_label().to_string()
+            let custom = self.custom_gemini_model_id.trim();
+            if !custom.is_empty() {
+                format!("Gemini ({custom})")
+            } else {
+                self.agent_model.short_label().to_string()
+            }
         }
+    }
+
+    /// Returns true when the local WebGPU WebLLM (Qwen 3.5) reasoning engine is active.
+    pub fn is_webllm_armed(&self) -> bool {
+        self.agent_model == AgentModelChoice::WebLlmLocal
     }
 
     /// Returns true when a Gemini API key is configured alongside a Gemini preset or custom model ID.
     pub fn is_live_gemini_armed(&self) -> bool {
+        if self.agent_model == AgentModelChoice::WebLlmLocal {
+            return false;
+        }
         !self.gemini_api_key_draft.trim().is_empty()
             && (self.agent_model != AgentModelChoice::EigenAiProFem
                 || !self.custom_gemini_model_id.trim().is_empty())
@@ -454,6 +487,7 @@ impl SpatialWorkspaceState {
             || self.project_browser_drawer_open
             || self.properties_drawer_open
             || self.gemini_inflight_req_id.is_some()
+            || self.webllm_inflight_req_id.is_some()
             || self.mobile_deck_pinned
             || self.selected_target.is_some()
             || self.command_bar_expanded;

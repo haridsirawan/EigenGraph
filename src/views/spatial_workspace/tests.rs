@@ -749,7 +749,8 @@ use crate::theme::MacTheme;
             "gemini-2.5-pro"
         );
         assert_eq!(AgentModelChoice::Gemini25Flash.next(), AgentModelChoice::Gemini25Pro);
-        assert_eq!(AgentModelChoice::Gemini25Pro.next(), AgentModelChoice::EigenAiProFem);
+        assert_eq!(AgentModelChoice::Gemini25Pro.next(), AgentModelChoice::WebLlmLocal);
+        assert_eq!(AgentModelChoice::WebLlmLocal.next(), AgentModelChoice::EigenAiProFem);
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -6541,7 +6542,8 @@ use crate::theme::MacTheme;
         let projects = Vec::new();
         let mut db_components = Vec::new();
 
-        assert_eq!(AgentModelChoice::Gemini25Pro.next(), AgentModelChoice::EigenAiProFem);
+        assert_eq!(AgentModelChoice::Gemini25Pro.next(), AgentModelChoice::WebLlmLocal);
+        assert_eq!(AgentModelChoice::WebLlmLocal.next(), AgentModelChoice::EigenAiProFem);
         let _ = spatial.execute_spatial_input(
             "/model gemini-3.5-pro",
             &mut canvas,
@@ -9489,5 +9491,176 @@ use crate::theme::MacTheme;
                 "Sweep Sub-Tab overflowed @ {win_w}x{win_h}: {:?}",
                 spatial.hud_rects[0]
             );
+        }
+    }
+
+    #[test]
+    fn test_v0898_webllm_qwen35_bridge_and_settings_consolidation() {
+        use crate::core::web_bridge::{
+            WebLlmChatReply, WebLlmConfigPrefs, parse_webllm_geobim_tool_calls,
+            webllm_load_prefs_at, webllm_save_prefs_at,
+        };
+
+        // 1. AgentModelChoice cycle & exclusivity with Gemini Cloud
+        let mut spatial = SpatialWorkspaceState::default();
+        assert_eq!(spatial.agent_model, AgentModelChoice::EigenAiProFem);
+        assert_eq!(spatial.agent_model.next(), AgentModelChoice::Gemini25Flash);
+        assert_eq!(
+            AgentModelChoice::Gemini25Flash.next(),
+            AgentModelChoice::Gemini25Pro
+        );
+        assert_eq!(AgentModelChoice::Gemini25Pro.next(), AgentModelChoice::WebLlmLocal);
+        assert_eq!(
+            AgentModelChoice::WebLlmLocal.next(),
+            AgentModelChoice::EigenAiProFem
+        );
+
+        spatial.gemini_api_key_draft = "AIzaTestKeyForUnitCheck".to_string();
+        spatial.agent_model = AgentModelChoice::WebLlmLocal;
+        assert!(spatial.is_webllm_armed());
+        assert!(!spatial.is_live_gemini_armed());
+        assert_eq!(spatial.active_model_display_label(), "WebLLM (Qwen3.5-2B-q4f16_1-MLC)");
+        spatial.webllm_custom_model_url =
+            "https://huggingface.co/eigengraph/Qwen3.5-2B-GeoBIM-q4f16_1-MLC/resolve/main/".to_string();
+        assert_eq!(spatial.active_model_display_label(), "WebLLM (Custom Qwen 3.5)");
+
+        // 2. Qwen 3.5 <tool_call> and JSON envelope parsing
+        let qwen_raw = "Checking model state.\n<tool_call>{\"name\":\"inspect_model\",\"arguments\":{}}</tool_call>";
+        let (prose, calls) = parse_webllm_geobim_tool_calls(qwen_raw);
+        assert_eq!(prose, "Checking model state.");
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "inspect_model");
+
+        let fenced_raw = "```json\n{\"tool_calls\":[{\"name\":\"run_structural_audit\",\"args\":{\"max_elements\":12}}],\"reply\":\"Running audit\"}\n```";
+        let (reply_txt, fenced_calls) = parse_webllm_geobim_tool_calls(fenced_raw);
+        assert_eq!(reply_txt, "Running audit");
+        assert_eq!(fenced_calls.len(), 1);
+        assert_eq!(fenced_calls[0].name, "run_structural_audit");
+
+        let plain_raw = "Concrete columns should follow SNI 2847 confinement spacing.";
+        let (plain_txt, plain_calls) = parse_webllm_geobim_tool_calls(plain_raw);
+        assert_eq!(plain_txt, plain_raw);
+        assert!(plain_calls.is_empty());
+
+        // 3. Device-local WebLLM prefs persistence round-trip
+        let tmp_dir = std::env::temp_dir().join("eigengraph_test_v0898_webllm");
+        let _ = std::fs::create_dir_all(&tmp_dir);
+        let prefs_path = tmp_dir.join("webllm_prefs.json");
+        let saved_prefs = WebLlmConfigPrefs {
+            model_id: "Qwen3.5-4B-q4f16_1-MLC".to_string(),
+            custom_model_url: "https://huggingface.co/test/Qwen3.5-4B-GeoBIM/resolve/main/".to_string(),
+            custom_model_lib_url: "https://huggingface.co/test/qwen35.wasm".to_string(),
+            use_json_tool_router: true,
+        };
+        webllm_save_prefs_at(&prefs_path, &saved_prefs);
+        let loaded_prefs = webllm_load_prefs_at(&prefs_path);
+        assert_eq!(loaded_prefs, saved_prefs);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+
+        // 4. Deterministic tool routing from WebLLM reply (`handle_webllm_reply`)
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let _ = build.bim_bus.execute_natural_language("portal 2x1 @6m 1floors");
+        let mut ai = AiAssistantView::default();
+        let members = vec![StructuralMember::default()];
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        spatial.webllm_tool_loop_depth = 3; // avoid re-dispatch on native stub so deterministic summary renders directly
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 99,
+                model: "Qwen3.5-2B-q4f16_1-MLC".to_string(),
+                ok: true,
+                text: "<tool_call>{\"name\":\"inspect_model\",\"arguments\":{}}</tool_call>".to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        let last_msg = ai.chat_history.last().expect("chat reply").message.clone();
+        assert!(last_msg.contains("inspect_model"), "expected deterministic tool summary in: {last_msg}");
+
+        // Slash command switches
+        let _ = spatial.execute_spatial_input(
+            "/model webllm",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(spatial.agent_model, AgentModelChoice::WebLlmLocal);
+
+        let webllm_act = spatial.execute_spatial_input(
+            "/webllm",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(webllm_act.open_settings);
+
+        // 5. Consolidated SettingsView UI renders cleanly across Desktop (1280px) & Mobile (390px)
+        let mut settings = crate::views::SettingsView::default();
+        settings.agent_model = AgentModelChoice::WebLlmLocal;
+        settings.agent_mode = AgentExecutionMode::Planning;
+        settings.webllm_custom_model_url = saved_prefs.custom_model_url.clone();
+        let mut theme = theme_helper_for_test();
+        let mut ai_visible = true;
+        let mut registry = crate::features::FeatureRegistry::default();
+        let mut pillar = crate::models::NavigationPillar::GeometryAssembly;
+
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = settings.show(
+                        ui,
+                        &mut theme,
+                        &mut canvas,
+                        &mut ai_visible,
+                        &build.bim_bus.project,
+                        &members,
+                        &[],
+                        &mut registry,
+                        &mut pillar,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+
+            // Expanded Dynamic Island Ribbon renders with AI icons moved out to Settings
+            let mut sp = SpatialWorkspaceState::default();
+            sp.command_bar_expanded = true;
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = sp.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(sp.hud_rects.len(), 1);
+            assert!(sp.hud_rects[0].right() <= win_w + 1.0);
         }
     }

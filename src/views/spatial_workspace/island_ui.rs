@@ -244,38 +244,10 @@ impl SpatialWorkspaceState {
         should_expand: bool,
         reverse_order: bool,
     ) {
-        let order = if reverse_order { [4, 3, 2, 1, 0] } else { [0, 1, 2, 3, 4] };
+        let order = if reverse_order { [2, 1, 0] } else { [0, 1, 2] };
         for slot in order {
             match slot {
                 0 => {
-                    if Self::glass_icon_button(
-                        ui,
-                        theme,
-                        AppIcon::Bot,
-                        false,
-                        theme.accent_blue,
-                        &format!("AI Model: {} (click to cycle)", self.agent_model.label()),
-                    )
-                    .clicked()
-                    {
-                        self.agent_model = self.agent_model.next();
-                    }
-                }
-                1 => {
-                    if Self::glass_icon_button(
-                        ui,
-                        theme,
-                        AppIcon::SlidersPanel,
-                        true,
-                        theme.accent_blue,
-                        &format!("{}: {}", self.agent_mode.label(), self.agent_mode.description()),
-                    )
-                    .clicked()
-                    {
-                        self.agent_mode = self.agent_mode.next();
-                    }
-                }
-                2 => {
                     if Self::glass_icon_button(
                         ui,
                         theme,
@@ -289,7 +261,7 @@ impl SpatialWorkspaceState {
                         self.toggle_exclusive_drawer("history");
                     }
                 }
-                3 => {
+                1 => {
                     if is_mobile
                         && !should_expand
                         && Self::glass_icon_button(
@@ -3403,7 +3375,9 @@ impl SpatialWorkspaceState {
                                         ui.add_space(4.0);
                                     }
 
-                                    if self.gemini_inflight_req_id.is_some() {
+                                    if self.gemini_inflight_req_id.is_some()
+                                        || self.webllm_inflight_req_id.is_some()
+                                    {
                                         Frame::new()
                                             .fill(theme.accent_blue.gamma_multiply(0.12))
                                             .corner_radius(CornerRadius::same(9))
@@ -3417,7 +3391,7 @@ impl SpatialWorkspaceState {
                                                         AppIcon::Sparkles,
                                                         12.0,
                                                         theme.accent_blue,
-                                                        format!("{} is thinking...", self.agent_model.short_label()),
+                                                        format!("{} is thinking...", self.active_model_display_label()),
                                                         10.8,
                                                         theme.accent_blue,
                                                         true,
@@ -3425,7 +3399,8 @@ impl SpatialWorkspaceState {
                                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                                         if ui.small_button("Cancel").clicked() {
                                                             self.gemini_inflight_req_id = None;
-                                                            self.push_trace("Cancelled Gemini request", false);
+                                                            self.webllm_inflight_req_id = None;
+                                                            self.push_trace("Cancelled AI request", false);
                                                         }
                                                     });
                                                 });
