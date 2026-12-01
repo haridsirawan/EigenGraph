@@ -1422,16 +1422,24 @@ self.onmessage = function (ev) {
       window.EigenGraphWebLlmBridge = (function () {
         const PREFS_KEY = "eigengraph_webllm_prefs_v1";
         const supported = typeof navigator !== "undefined" && Boolean(navigator.gpu) && typeof Worker !== "undefined";
-        const DEFAULT_QWEN35_WASM_LIB = "https://raw.githubusercontent.com/mlc-ai/binary-mlc-llm-libs/main/web-llm-models/v0_2_87/Qwen3.5-2B-q4f16_1-ctx4k_cs1k-webgpu.wasm";
+        const EIGENTHINK_MODEL_ID = "EigenThink-Qwen3.5-9B-q4f16_1-MLC";
+        const EIGENTHINK_HF_MODEL_URL = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/";
+        const EIGENTHINK_HF_WASM_LIB_URL = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm";
         let state = {
           supported,
           webgpu_available: typeof navigator !== "undefined" && Boolean(navigator.gpu),
+          shader_f16_supported: false,
+          max_buffer_mb: 0,
+          cached_in_indexeddb: false,
           status: supported ? "idle" : "unsupported",
-          model_id: "Qwen3.5-2B-q4f16_1-MLC",
-          custom_model_url: "",
-          custom_model_lib_url: "",
+          model_id: EIGENTHINK_MODEL_ID,
+          custom_model_url: EIGENTHINK_HF_MODEL_URL,
+          custom_model_lib_url: EIGENTHINK_HF_WASM_LIB_URL,
           progress: 0.0,
-          progress_text: supported ? "Idle — ready to load local WebGPU Qwen 3.5 weights" : "WebGPU unavailable in this browser",
+          progress_text: supported
+            ? "Ready to download & run EigenThink (Qwen 3.5 9B) locally in WebGPU"
+            : "WebGPU unavailable in this browser",
+          streaming_text: "",
           busy: false,
           ready: false,
           loaded_model_id: "",
@@ -1443,10 +1451,44 @@ self.onmessage = function (ev) {
         let workerUrl = null;
         let pendingReplies = [];
 
+        function bumpVersion() {
+          state.version = (state.version || 0) + 1;
+        }
+
+        async function probeWebGpuAndCache() {
+          if (typeof navigator !== "undefined" && navigator.gpu) {
+            try {
+              const adapter = await navigator.gpu.requestAdapter();
+              if (adapter) {
+                state.shader_f16_supported = Boolean(adapter.features && adapter.features.has("shader-f16"));
+                const maxBuf = adapter.limits && typeof adapter.limits.maxBufferSize === "number"
+                  ? adapter.limits.maxBufferSize
+                  : 0;
+                state.max_buffer_mb = maxBuf > 0 ? Math.round(maxBuf / (1024 * 1024)) : 0;
+              }
+            } catch (_) {}
+          }
+          if (typeof indexedDB !== "undefined") {
+            try {
+              const dbs = typeof indexedDB.databases === "function" ? await indexedDB.databases() : [];
+              const hasWebLlmCache = Array.isArray(dbs) && dbs.some((d) => {
+                const n = String((d && d.name) || "").toLowerCase();
+                return n.includes("webllm") || n.includes("mlc");
+              });
+              if (hasWebLlmCache) {
+                state.cached_in_indexeddb = true;
+              }
+            } catch (_) {}
+          }
+          bumpVersion();
+        }
+        void probeWebGpuAndCache();
+
         const WEBLLM_WORKER_SRC = `
 let engine = null;
 let currentModelId = "";
 let webllmMod = null;
+let lastAppConfig = null;
 
 async function ensureWebLlm() {
   if (webllmMod) return webllmMod;
@@ -1466,35 +1508,33 @@ async function ensureWebLlm() {
   throw new Error("Failed to load @mlc-ai/web-llm runtime: " + (lastErr && lastErr.message ? lastErr.message : String(lastErr)));
 }
 
+function buildEigenThinkConfig(webllm, targetId, targetUrl, targetLib) {
+  const baseList = Array.isArray(webllm?.prebuiltAppConfig?.model_list) ? webllm.prebuiltAppConfig.model_list : [];
+  const appConfig = {
+    ...(webllm.prebuiltAppConfig || {}),
+    useIndexedDBCache: true,
+    model_list: baseList.slice()
+  };
+  appConfig.model_list.unshift({
+    model: targetUrl,
+    model_id: targetId,
+    model_lib: targetLib
+  });
+  return appConfig;
+}
+
 self.onmessage = async (ev) => {
   const msg = ev.data || {};
   if (msg.type === "load") {
     try {
-      self.postMessage({ type: "progress", progress: 0.02, text: "Importing @mlc-ai/web-llm WebGPU runtime..." });
+      self.postMessage({ type: "progress", progress: 0.02, text: "Initializing EigenThink (Qwen 3.5 9B) WebGPU runtime..." });
       const webllm = await ensureWebLlm();
-      const requestedId = String(msg.modelId || "Qwen3.5-2B-q4f16_1-MLC").trim();
-      const customUrl = String(msg.customModelUrl || "").trim();
-      const customLib = String(msg.customModelLibUrl || "").trim();
-      const baseList = Array.isArray(webllm?.prebuiltAppConfig?.model_list) ? webllm.prebuiltAppConfig.model_list : [];
-      const appConfig = {
-        ...(webllm.prebuiltAppConfig || {}),
-        useIndexedDBCache: true,
-        model_list: baseList.slice()
-      };
-      let targetId = requestedId;
-      if (customUrl.length > 0) {
-        const customEntryId = requestedId || "Custom-Qwen3.5-GeoBIM";
-        const matchedLib = baseList.find((m) => m && typeof m.model_id === "string" && (m.model_id === requestedId || m.model_id.includes("Qwen3.5")));
-        const modelLib = customLib.length > 0
-          ? customLib
-          : (matchedLib && matchedLib.model_lib ? matchedLib.model_lib : "${DEFAULT_QWEN35_WASM_LIB}");
-        appConfig.model_list.unshift({
-          model: customUrl,
-          model_id: customEntryId,
-          model_lib: modelLib
-        });
-        targetId = customEntryId;
-      }
+      const targetId = String(msg.modelId || "${EIGENTHINK_MODEL_ID}").trim() || "${EIGENTHINK_MODEL_ID}";
+      const targetUrl = String(msg.customModelUrl || "${EIGENTHINK_HF_MODEL_URL}").trim() || "${EIGENTHINK_HF_MODEL_URL}";
+      const targetLib = String(msg.customModelLibUrl || "${EIGENTHINK_HF_WASM_LIB_URL}").trim() || "${EIGENTHINK_HF_WASM_LIB_URL}";
+      const appConfig = buildEigenThinkConfig(webllm, targetId, targetUrl, targetLib);
+      lastAppConfig = appConfig;
+
       if (engine && typeof engine.unload === "function") {
         try { await engine.unload(); } catch (_) {}
       }
@@ -1502,7 +1542,7 @@ self.onmessage = async (ev) => {
         appConfig,
         initProgressCallback: (report) => {
           const p = report && typeof report.progress === "number" ? report.progress : 0.0;
-          const t = report && typeof report.text === "string" ? report.text : "Initializing WebGPU model...";
+          const t = report && typeof report.text === "string" ? report.text : "Downloading/compiling EigenThink WebGPU shaders...";
           self.postMessage({ type: "progress", progress: p, text: t });
         }
       });
@@ -1514,21 +1554,55 @@ self.onmessage = async (ev) => {
   } else if (msg.type === "chat") {
     const reqId = Number(msg.reqId || 0);
     if (!engine) {
-      self.postMessage({ type: "chat_error", reqId, modelId: currentModelId, error: "WebLLM engine is not loaded in WebGPU." });
+      self.postMessage({ type: "chat_error", reqId, modelId: currentModelId, error: "EigenThink engine is not loaded in WebGPU." });
       return;
     }
     try {
-      const resp = await engine.chat.completions.create({
+      const streamIter = await engine.chat.completions.create({
         messages: Array.isArray(msg.messages) ? msg.messages : [],
         temperature: typeof msg.temperature === "number" ? msg.temperature : 0.2,
-        max_tokens: typeof msg.maxTokens === "number" ? msg.maxTokens : 1024
+        max_tokens: typeof msg.maxTokens === "number" ? msg.maxTokens : 1024,
+        stream: true
       });
-      const text = resp && resp.choices && resp.choices[0] && resp.choices[0].message && typeof resp.choices[0].message.content === "string"
-        ? resp.choices[0].message.content
-        : "";
-      self.postMessage({ type: "chat_done", reqId, modelId: currentModelId, text });
+      let fullText = "";
+      let lastPostMs = 0;
+      for await (const chunk of streamIter) {
+        const delta = chunk && chunk.choices && chunk.choices[0] && chunk.choices[0].delta && typeof chunk.choices[0].delta.content === "string"
+          ? chunk.choices[0].delta.content
+          : "";
+        if (delta) {
+          fullText += delta;
+          const now = Date.now();
+          if (now - lastPostMs >= 60) {
+            lastPostMs = now;
+            self.postMessage({ type: "chat_delta", reqId, text: fullText });
+          }
+        }
+      }
+      self.postMessage({ type: "chat_done", reqId, modelId: currentModelId, text: fullText });
     } catch (err) {
       self.postMessage({ type: "chat_error", reqId, modelId: currentModelId, error: (err && err.message) ? err.message : String(err) });
+    }
+  } else if (msg.type === "interrupt") {
+    if (engine && typeof engine.interruptGenerate === "function") {
+      try { engine.interruptGenerate(); } catch (_) {}
+    }
+  } else if (msg.type === "clear_cache") {
+    try {
+      if (engine && typeof engine.unload === "function") {
+        try { await engine.unload(); } catch (_) {}
+      }
+      engine = null;
+      currentModelId = "";
+      const webllm = await ensureWebLlm();
+      const targetId = String(msg.modelId || "${EIGENTHINK_MODEL_ID}");
+      const appConfig = lastAppConfig || buildEigenThinkConfig(webllm, targetId, "${EIGENTHINK_HF_MODEL_URL}", "${EIGENTHINK_HF_WASM_LIB_URL}");
+      if (typeof webllm.deleteModelAllInfoInCache === "function") {
+        await webllm.deleteModelAllInfoInCache(targetId, appConfig);
+      }
+      self.postMessage({ type: "cache_cleared" });
+    } catch (err) {
+      self.postMessage({ type: "error", error: (err && err.message) ? err.message : String(err) });
     }
   } else if (msg.type === "unload") {
     if (engine && typeof engine.unload === "function") {
@@ -1540,10 +1614,6 @@ self.onmessage = async (ev) => {
   }
 };`;
 
-        function bumpVersion() {
-          state.version = (state.version || 0) + 1;
-        }
-
         function cleanupWorker() {
           if (worker) {
             try { worker.terminate(); } catch (_) {}
@@ -1553,6 +1623,104 @@ self.onmessage = async (ev) => {
             try { URL.revokeObjectURL(workerUrl); } catch (_) {}
             workerUrl = null;
           }
+        }
+
+        function attachWorkerListeners() {
+          if (!worker) return;
+          worker.onmessage = (ev) => {
+            const d = ev.data || {};
+            if (d.type === "progress") {
+              state.status = "loading";
+              state.busy = true;
+              state.progress = Math.max(0.0, Math.min(1.0, Number(d.progress || 0)));
+              state.progress_text = String(d.text || "Downloading/compiling EigenThink WebGPU shaders...");
+              bumpVersion();
+            } else if (d.type === "loaded") {
+              state.status = "ready";
+              state.busy = false;
+              state.ready = true;
+              state.cached_in_indexeddb = true;
+              state.progress = 1.0;
+              state.loaded_model_id = String(d.modelId || state.model_id);
+              state.progress_text = `EigenThink Ready in WebGPU VRAM (${state.loaded_model_id})`;
+              state.last_error = "";
+              bumpVersion();
+            } else if (d.type === "error") {
+              state.status = "error";
+              state.busy = false;
+              state.ready = false;
+              state.streaming_text = "";
+              state.last_error = String(d.error || "EigenThink initialization failed.");
+              state.progress_text = state.last_error;
+              bumpVersion();
+            } else if (d.type === "chat_delta") {
+              if (Number(d.reqId || 0) === state.active_req_id) {
+                state.streaming_text = String(d.text || "");
+                bumpVersion();
+              }
+            } else if (d.type === "chat_done") {
+              state.busy = false;
+              state.active_req_id = 0;
+              state.streaming_text = "";
+              pendingReplies.push({
+                request_id: Number(d.reqId || 0),
+                model: String(d.modelId || state.loaded_model_id || state.model_id),
+                ok: true,
+                text: String(d.text || ""),
+                error: null
+              });
+              bumpVersion();
+            } else if (d.type === "chat_error") {
+              state.busy = false;
+              state.active_req_id = 0;
+              state.streaming_text = "";
+              pendingReplies.push({
+                request_id: Number(d.reqId || 0),
+                model: String(d.modelId || state.loaded_model_id || state.model_id),
+                ok: false,
+                text: "",
+                error: String(d.error || "EigenThink inference failed.")
+              });
+              bumpVersion();
+            } else if (d.type === "cache_cleared") {
+              state.status = supported ? "idle" : "unsupported";
+              state.busy = false;
+              state.ready = false;
+              state.cached_in_indexeddb = false;
+              state.loaded_model_id = "";
+              state.streaming_text = "";
+              state.progress = 0.0;
+              state.progress_text = "Cleared EigenThink IndexedDB cache";
+              state.last_error = "";
+              bumpVersion();
+            } else if (d.type === "unloaded") {
+              state.status = supported ? "idle" : "unsupported";
+              state.busy = false;
+              state.ready = false;
+              state.loaded_model_id = "";
+              state.streaming_text = "";
+              state.progress = 0.0;
+              state.progress_text = "Unloaded EigenThink from WebGPU VRAM";
+              bumpVersion();
+            }
+          };
+          worker.onerror = (err) => {
+            state.status = "error";
+            state.busy = false;
+            state.ready = false;
+            state.streaming_text = "";
+            state.last_error = (err && err.message) ? err.message : "EigenThink WebGPU Web Worker error.";
+            state.progress_text = state.last_error;
+            bumpVersion();
+          };
+        }
+
+        function ensureWorkerSpawned() {
+          if (worker) return;
+          const blob = new Blob([WEBLLM_WORKER_SRC], { type: "application/javascript" });
+          workerUrl = URL.createObjectURL(blob);
+          worker = new Worker(workerUrl, { type: "module" });
+          attachWorkerListeners();
         }
 
         return {
@@ -1571,9 +1739,9 @@ self.onmessage = async (ev) => {
             }
           },
           loadModel: (modelId, customModelUrl, customModelLibUrl) => {
-            state.model_id = String(modelId || "Qwen3.5-2B-q4f16_1-MLC");
-            state.custom_model_url = String(customModelUrl || "");
-            state.custom_model_lib_url = String(customModelLibUrl || "");
+            state.model_id = String(modelId || EIGENTHINK_MODEL_ID);
+            state.custom_model_url = String(customModelUrl || EIGENTHINK_HF_MODEL_URL);
+            state.custom_model_lib_url = String(customModelLibUrl || EIGENTHINK_HF_WASM_LIB_URL);
             if (!supported) {
               state.status = "error";
               state.busy = false;
@@ -1586,78 +1754,13 @@ self.onmessage = async (ev) => {
             state.status = "loading";
             state.busy = true;
             state.ready = false;
+            state.streaming_text = "";
             state.progress = 0.01;
             state.progress_text = `Starting WebGPU worker for ${state.model_id}...`;
             state.last_error = "";
             bumpVersion();
             try {
-              const blob = new Blob([WEBLLM_WORKER_SRC], { type: "application/javascript" });
-              workerUrl = URL.createObjectURL(blob);
-              worker = new Worker(workerUrl, { type: "module" });
-              worker.onmessage = (ev) => {
-                const d = ev.data || {};
-                if (d.type === "progress") {
-                  state.status = "loading";
-                  state.busy = true;
-                  state.progress = Math.max(0.0, Math.min(1.0, Number(d.progress || 0)));
-                  state.progress_text = String(d.text || "Downloading/compiling WebGPU shaders...");
-                  bumpVersion();
-                } else if (d.type === "loaded") {
-                  state.status = "ready";
-                  state.busy = false;
-                  state.ready = true;
-                  state.progress = 1.0;
-                  state.loaded_model_id = String(d.modelId || state.model_id);
-                  state.progress_text = `Ready in WebGPU VRAM (${state.loaded_model_id})`;
-                  state.last_error = "";
-                  bumpVersion();
-                } else if (d.type === "error") {
-                  state.status = "error";
-                  state.busy = false;
-                  state.ready = false;
-                  state.last_error = String(d.error || "WebLLM initialization failed.");
-                  state.progress_text = state.last_error;
-                  bumpVersion();
-                } else if (d.type === "chat_done") {
-                  state.busy = false;
-                  state.active_req_id = 0;
-                  pendingReplies.push({
-                    request_id: Number(d.reqId || 0),
-                    model: String(d.modelId || state.loaded_model_id || state.model_id),
-                    ok: true,
-                    text: String(d.text || ""),
-                    error: null
-                  });
-                  bumpVersion();
-                } else if (d.type === "chat_error") {
-                  state.busy = false;
-                  state.active_req_id = 0;
-                  pendingReplies.push({
-                    request_id: Number(d.reqId || 0),
-                    model: String(d.modelId || state.loaded_model_id || state.model_id),
-                    ok: false,
-                    text: "",
-                    error: String(d.error || "WebLLM inference failed.")
-                  });
-                  bumpVersion();
-                } else if (d.type === "unloaded") {
-                  state.status = "idle";
-                  state.busy = false;
-                  state.ready = false;
-                  state.loaded_model_id = "";
-                  state.progress = 0.0;
-                  state.progress_text = "Unloaded from WebGPU VRAM";
-                  bumpVersion();
-                }
-              };
-              worker.onerror = (err) => {
-                state.status = "error";
-                state.busy = false;
-                state.ready = false;
-                state.last_error = (err && err.message) ? err.message : "WebLLM Web Worker error.";
-                state.progress_text = state.last_error;
-                bumpVersion();
-              };
+              ensureWorkerSpawned();
               worker.postMessage({
                 type: "load",
                 modelId: state.model_id,
@@ -1682,11 +1785,35 @@ self.onmessage = async (ev) => {
             state.busy = false;
             state.ready = false;
             state.loaded_model_id = "";
+            state.streaming_text = "";
             state.progress = 0.0;
-            state.progress_text = "Unloaded from WebGPU VRAM";
+            state.progress_text = "Unloaded EigenThink from WebGPU VRAM";
             state.last_error = "";
             state.active_req_id = 0;
             bumpVersion();
+          },
+          interruptChat: () => {
+            if (worker) {
+              try { worker.postMessage({ type: "interrupt" }); } catch (_) {}
+            }
+            state.busy = false;
+            state.active_req_id = 0;
+            state.streaming_text = "";
+            bumpVersion();
+          },
+          clearCache: () => {
+            if (!supported) return;
+            try {
+              ensureWorkerSpawned();
+              state.status = "idle";
+              state.ready = false;
+              state.progress_text = "Clearing EigenThink IndexedDB cache...";
+              bumpVersion();
+              worker.postMessage({ type: "clear_cache", modelId: state.model_id || EIGENTHINK_MODEL_ID });
+            } catch (err) {
+              state.last_error = (err && err.message) ? err.message : String(err);
+              bumpVersion();
+            }
           },
           startChat: (reqId, payloadJson) => {
             const numId = Number(reqId || 0);
@@ -1706,7 +1833,7 @@ self.onmessage = async (ev) => {
                 model: state.model_id,
                 ok: false,
                 text: "",
-                error: "WebLLM model is not loaded yet. Open Settings -> AI Copilot & Local WebLLM and click 'Load Model in WebGPU'."
+                error: "EigenThink (Qwen 3.5 9B) is not loaded in WebGPU yet."
               });
               return true;
             }
@@ -1714,6 +1841,7 @@ self.onmessage = async (ev) => {
               const p = JSON.parse(String(payloadJson || "{}"));
               state.busy = true;
               state.active_req_id = numId;
+              state.streaming_text = "";
               bumpVersion();
               worker.postMessage({
                 type: "chat",

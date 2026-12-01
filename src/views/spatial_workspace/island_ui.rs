@@ -3501,6 +3501,51 @@ impl SpatialWorkspaceState {
                                         ui.add_space(4.0);
                                     }
 
+                                    let webllm_snap = crate::core::web_bridge::webllm_state_snapshot();
+                                    let eigenthink_loading = self.webllm_pending_prompt.is_some()
+                                        || (self.is_webllm_armed()
+                                            && (webllm_snap.status == "loading"
+                                                || (webllm_snap.busy && !webllm_snap.ready)));
+                                    if eigenthink_loading {
+                                        Frame::new()
+                                            .fill(theme.accent_orange.gamma_multiply(0.10))
+                                            .corner_radius(CornerRadius::same(9))
+                                            .stroke(Stroke::new(1.0, theme.accent_orange.gamma_multiply(0.42)))
+                                            .inner_margin(Margin::symmetric(10, 6))
+                                            .show(ui, |ui| {
+                                                let card_w = (inner_w - 14.0).max(140.0);
+                                                ui.set_width(card_w);
+                                                ui.set_max_width(card_w);
+                                                ui.horizontal(|ui| {
+                                                    icons::icon_label(
+                                                        ui,
+                                                        AppIcon::Bolt,
+                                                        12.0,
+                                                        theme.accent_orange,
+                                                        "Loading EigenThink (Qwen 3.5 9B)...",
+                                                        10.8,
+                                                        theme.accent_orange,
+                                                        true,
+                                                    );
+                                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                                        if ui.small_button("Stop").clicked() {
+                                                            self.webllm_pending_prompt = None;
+                                                            crate::core::web_bridge::webllm_unload_model();
+                                                            self.push_trace("Cancelled EigenThink WebGPU load", false);
+                                                        }
+                                                    });
+                                                });
+                                                ui.add_space(3.0);
+                                                ui.add(
+                                                    egui::ProgressBar::new(webllm_snap.progress.clamp(0.0, 1.0))
+                                                        .desired_width((card_w - 20.0).max(110.0))
+                                                        .show_percentage()
+                                                        .text(webllm_snap.progress_text.clone()),
+                                                );
+                                            });
+                                        ui.add_space(4.0);
+                                    }
+
                                     if self.gemini_inflight_req_id.is_some()
                                         || self.webllm_inflight_req_id.is_some()
                                     {
@@ -3510,7 +3555,9 @@ impl SpatialWorkspaceState {
                                             .stroke(Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.4)))
                                             .inner_margin(Margin::symmetric(10, 6))
                                             .show(ui, |ui| {
-                                                ui.set_width((inner_w - 14.0).max(140.0));
+                                                let card_w = (inner_w - 14.0).max(140.0);
+                                                ui.set_width(card_w);
+                                                ui.set_max_width(card_w);
                                                 ui.horizontal(|ui| {
                                                     icons::icon_label(
                                                         ui,
@@ -3523,13 +3570,36 @@ impl SpatialWorkspaceState {
                                                         true,
                                                     );
                                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                        if ui.small_button("Cancel").clicked() {
+                                                        if ui.small_button("Stop").clicked() {
+                                                            if self.webllm_inflight_req_id.is_some() {
+                                                                crate::core::web_bridge::webllm_interrupt_chat();
+                                                            }
                                                             self.gemini_inflight_req_id = None;
                                                             self.webllm_inflight_req_id = None;
+                                                            self.webllm_pending_prompt = None;
                                                             self.push_trace("Cancelled AI request", false);
                                                         }
                                                     });
                                                 });
+                                                if self.webllm_inflight_req_id.is_some()
+                                                    && !webllm_snap.streaming_text.trim().is_empty()
+                                                {
+                                                    let (stream_vis, _) =
+                                                        crate::core::web_bridge::strip_qwen_think_blocks(
+                                                            &webllm_snap.streaming_text,
+                                                        );
+                                                    if !stream_vis.is_empty() {
+                                                        ui.add_space(3.0);
+                                                        ui.add(
+                                                            egui::Label::new(
+                                                                RichText::new(stream_vis)
+                                                                    .size(10.8)
+                                                                    .color(theme.text_primary),
+                                                            )
+                                                            .wrap(),
+                                                        );
+                                                    }
+                                                }
                                             });
                                         ui.add_space(4.0);
                                     }

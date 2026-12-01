@@ -12,6 +12,9 @@ use crate::theme::ThemeMode;
 use crate::views::spatial_workspace::{AgentExecutionMode, AgentModelChoice};
 use crate::views::universal_canvas::{UniversalCanvasState, WorkspaceCanvasSettings};
 
+/// Dormant feature flag: hide external Cloud API configuration while tuning local EigenThink 9B.
+pub const SHOW_EXTERNAL_API_SETTINGS: bool = false;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSubTab {
     WorkspaceSettings,
@@ -50,6 +53,11 @@ impl Default for SettingsView {
         let (remember_gemini_key, gemini_api_key) =
             crate::core::web_bridge::gemini_key_load_device_opt_in();
         let webllm_prefs = crate::core::web_bridge::webllm_load_prefs();
+        let default_agent_model = if crate::core::web_bridge::webllm_is_supported() {
+            AgentModelChoice::WebLlmLocal
+        } else {
+            AgentModelChoice::EigenAiProFem
+        };
         Self {
             active_subtab: SettingsSubTab::WorkspaceSettings,
             freeze_by_default: true,
@@ -58,15 +66,15 @@ impl Default for SettingsView {
             solver_threads: 8,
             enable_svd_guard: true,
             enable_anti_leakage: true,
-            agent_model: AgentModelChoice::default(),
+            agent_model: default_agent_model,
             agent_mode: AgentExecutionMode::default(),
             gemini_api_key,
             remember_gemini_key,
             custom_gemini_model_id: String::new(),
             gemini_native_tools_enabled: true,
-            webllm_model_id: webllm_prefs.model_id,
-            webllm_custom_model_url: webllm_prefs.custom_model_url,
-            webllm_custom_model_lib_url: webllm_prefs.custom_model_lib_url,
+            webllm_model_id: crate::core::web_bridge::EIGENTHINK_MODEL_ID.to_string(),
+            webllm_custom_model_url: String::new(),
+            webllm_custom_model_lib_url: String::new(),
             webllm_json_tools_enabled: webllm_prefs.use_json_tool_router,
             export_feedback: None,
             vault_path_input: crate::core::InternalVault::default_vault_dir()
@@ -737,14 +745,15 @@ impl SettingsView {
         ui.add_space(12.0);
         theme.card_frame().show(ui, |ui| {
             use crate::core::web_bridge::{
-                WebLlmConfigPrefs, WEBLLM_PRESETS, webllm_load_model, webllm_save_prefs,
+                EIGENTHINK_DISPLAY_NAME, EIGENTHINK_MODEL_ID, EIGENTHINK_VRAM_HINT,
+                WebLlmConfigPrefs, webllm_clear_cache, webllm_load_eigenthink, webllm_save_prefs,
                 webllm_state_snapshot, webllm_unload_model,
             };
             use crate::icons::{self, AppIcon};
 
             ui.set_width(ui.available_width());
             ui.label(
-                RichText::new("AI COPILOT, AGENT MODE & LOCAL WEBLLM (QWEN 3.5)")
+                RichText::new("EIGENTHINK LOCAL AI (QWEN 3.5 9B • WEBGPU)")
                     .strong()
                     .size(11.5)
                     .color(theme.accent_blue),
@@ -752,7 +761,7 @@ impl SettingsView {
             ui.separator();
             ui.add_space(8.0);
 
-            // 1. Reasoning Engine / AI Model Selector (EigenAI Pro, Gemini 2.5 Flash/Pro, WebLLM Local Qwen 3.5)
+            // 1. Active Local Engine Selector (zero external API configuration required)
             ui.label(
                 RichText::new("Active AI Reasoning Engine:")
                     .strong()
@@ -761,12 +770,20 @@ impl SettingsView {
             );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                for choice in [
-                    AgentModelChoice::EigenAiProFem,
-                    AgentModelChoice::Gemini25Flash,
-                    AgentModelChoice::Gemini25Pro,
-                    AgentModelChoice::WebLlmLocal,
-                ] {
+                let choices: &[AgentModelChoice] = if SHOW_EXTERNAL_API_SETTINGS {
+                    &[
+                        AgentModelChoice::WebLlmLocal,
+                        AgentModelChoice::EigenAiProFem,
+                        AgentModelChoice::Gemini25Flash,
+                        AgentModelChoice::Gemini25Pro,
+                    ]
+                } else {
+                    &[
+                        AgentModelChoice::WebLlmLocal,
+                        AgentModelChoice::EigenAiProFem,
+                    ]
+                };
+                for &choice in choices {
                     let selected = self.agent_model == choice;
                     if icons::icon_button(
                         ui,
@@ -828,84 +845,70 @@ impl SettingsView {
                 .color(theme.text_muted),
             );
 
-            ui.add_space(10.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            // 3. Google Gemini Cloud API Configuration
-            ui.label(
-                RichText::new("Google Gemini API Key (Cloud):")
-                    .strong()
-                    .size(12.0)
-                    .color(theme.text_primary),
-            );
-            let field_w = ui.available_width().min(380.0).max(160.0);
-            let mut key_changed = false;
-            ui.horizontal_wrapped(|ui| {
-                let key_resp = ui.add(
-                    egui::TextEdit::singleline(&mut self.gemini_api_key)
-                        .password(true)
-                        .hint_text("AIza... (optional for Gemini Cloud)")
-                        .desired_width((field_w - 70.0).max(140.0)),
+            // Dormant external API configuration (hidden while SHOW_EXTERNAL_API_SETTINGS is false)
+            if SHOW_EXTERNAL_API_SETTINGS {
+                ui.add_space(10.0);
+                ui.separator();
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Google Gemini API Key (Cloud):")
+                        .strong()
+                        .size(12.0)
+                        .color(theme.text_primary),
                 );
-                if key_resp.changed() {
-                    key_changed = true;
-                }
-                if !self.gemini_api_key.trim().is_empty() && ui.button("Clear").clicked() {
-                    self.gemini_api_key.clear();
-                    if matches!(
-                        self.agent_model,
-                        AgentModelChoice::Gemini25Flash | AgentModelChoice::Gemini25Pro
-                    ) {
-                        self.agent_model = AgentModelChoice::EigenAiProFem;
+                let field_w = ui.available_width().min(380.0).max(160.0);
+                let mut key_changed = false;
+                ui.horizontal_wrapped(|ui| {
+                    let key_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.gemini_api_key)
+                            .password(true)
+                            .hint_text("AIza... (optional for Gemini Cloud)")
+                            .desired_width((field_w - 70.0).max(140.0)),
+                    );
+                    if key_resp.changed() {
+                        key_changed = true;
                     }
-                    crate::core::web_bridge::gemini_key_save_device_opt_in(false, "");
+                    if !self.gemini_api_key.trim().is_empty() && ui.button("Clear").clicked() {
+                        self.gemini_api_key.clear();
+                        if matches!(
+                            self.agent_model,
+                            AgentModelChoice::Gemini25Flash | AgentModelChoice::Gemini25Pro
+                        ) {
+                            self.agent_model = AgentModelChoice::EigenAiProFem;
+                        }
+                        crate::core::web_bridge::gemini_key_save_device_opt_in(false, "");
+                    }
+                });
+                let rem_resp = ui.checkbox(
+                    &mut self.remember_gemini_key,
+                    "Remember API key on this device",
+                );
+                if rem_resp.changed() || (self.remember_gemini_key && key_changed) {
+                    crate::core::web_bridge::gemini_key_save_device_opt_in(
+                        self.remember_gemini_key,
+                        &self.gemini_api_key,
+                    );
                 }
-            });
-            let rem_resp = ui.checkbox(
-                &mut self.remember_gemini_key,
-                "Remember API key on this device (local storage only; never exported into .eigen archives)",
-            );
-            if rem_resp.changed() || (self.remember_gemini_key && key_changed) {
-                crate::core::web_bridge::gemini_key_save_device_opt_in(
-                    self.remember_gemini_key,
-                    &self.gemini_api_key,
+                ui.checkbox(
+                    &mut self.gemini_native_tools_enabled,
+                    "Enable Native Gemini Function Calling",
                 );
             }
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(
-                    RichText::new("Custom Gemini Model ID:")
-                        .size(11.5)
-                        .color(theme.text_secondary),
-                );
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.custom_gemini_model_id)
-                        .hint_text("Optional override (e.g. gemini-2.5-pro)")
-                        .desired_width((field_w - 150.0).max(130.0)),
-                );
-                if !self.custom_gemini_model_id.trim().is_empty() && ui.small_button("Reset").clicked()
-                {
-                    self.custom_gemini_model_id.clear();
-                }
-            });
-            ui.checkbox(
-                &mut self.gemini_native_tools_enabled,
-                "Enable Native Gemini Function Calling (Auto-Verify Physics Tools)",
-            );
 
             ui.add_space(10.0);
             ui.separator();
             ui.add_space(8.0);
 
-            // 4. Local WebGPU WebLLM (Qwen 3.5 GeoBIM) Configuration
+            // 3. Built-In Zero-Config EigenThink 9B WebGPU Status & Cache Controls
             let snap = webllm_state_snapshot();
             let (badge_txt, badge_col) = if snap.ready {
                 ("READY IN VRAM", theme.accent_green)
             } else if snap.busy || snap.status == "loading" {
                 ("LOADING", theme.accent_orange)
+            } else if snap.cached_in_indexeddb && snap.supported {
+                ("CACHED OFFLINE", theme.accent_green)
             } else if !snap.supported {
-                ("BROWSER WEBGPU ONLY", theme.text_muted)
+                ("WEBGPU UNAVAILABLE", theme.text_muted)
             } else if snap.status == "error" {
                 ("ERROR", theme.accent_red)
             } else {
@@ -914,7 +917,7 @@ impl SettingsView {
 
             ui.horizontal_wrapped(|ui| {
                 ui.label(
-                    RichText::new("Local WebGPU WebLLM (Qwen 3.5 GeoBIM + IFCX):")
+                    RichText::new(EIGENTHINK_DISPLAY_NAME)
                         .strong()
                         .size(12.0)
                         .color(theme.text_primary),
@@ -928,6 +931,11 @@ impl SettingsView {
                         ui.label(RichText::new(badge_txt).size(10.0).strong().color(badge_col));
                     });
             });
+            ui.label(
+                RichText::new(EIGENTHINK_VRAM_HINT)
+                    .size(10.8)
+                    .color(theme.text_secondary),
+            );
 
             if snap.busy || snap.status == "loading" {
                 ui.add_space(4.0);
@@ -948,87 +956,36 @@ impl SettingsView {
                 );
             }
 
-            ui.add_space(6.0);
-            let mut prefs_dirty = false;
-            ui.horizontal_wrapped(|ui| {
+            if snap.supported {
+                let f16_lbl = if snap.shader_f16_supported {
+                    "shader-f16: YES"
+                } else {
+                    "shader-f16: NO"
+                };
+                let buf_lbl = if snap.max_buffer_mb > 0 {
+                    format!("{} MB maxBuffer", snap.max_buffer_mb)
+                } else {
+                    "buffer probe pending".to_string()
+                };
                 ui.label(
-                    RichText::new("Qwen 3.5 / SLM Preset:")
-                        .size(11.5)
-                        .color(theme.text_secondary),
+                    RichText::new(format!("WebGPU Diagnostics: {f16_lbl} • {buf_lbl}"))
+                        .size(10.5)
+                        .color(theme.text_muted),
                 );
-                let current_label = WEBLLM_PRESETS
-                    .iter()
-                    .find(|p| p.model_id == self.webllm_model_id)
-                    .map(|p| format!("{} ({})", p.label, p.vram_hint))
-                    .unwrap_or_else(|| self.webllm_model_id.clone());
-                egui::ComboBox::from_id_salt("settings_webllm_preset")
-                    .selected_text(current_label)
-                    .width(ui.available_width().min(320.0))
-                    .show_ui(ui, |ui| {
-                        for preset in WEBLLM_PRESETS {
-                            if ui
-                                .selectable_value(
-                                    &mut self.webllm_model_id,
-                                    preset.model_id.to_string(),
-                                    format!("{} • {}", preset.label, preset.vram_hint),
-                                )
-                                .changed()
-                            {
-                                prefs_dirty = true;
-                            }
-                        }
-                    });
-            });
-
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("Custom Fine-Tuned MLC Model URL (HuggingFace):")
-                    .size(11.5)
-                    .color(theme.text_secondary),
-            );
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.webllm_custom_model_url)
-                        .hint_text("https://huggingface.co/<user>/Qwen3.5-2B-GeoBIM-q4f16_1-MLC/resolve/main/")
-                        .desired_width(field_w),
-                )
-                .changed()
-            {
-                prefs_dirty = true;
             }
 
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("Custom WebGPU .wasm Lib URL (optional if matching Qwen 3.5 preset):")
-                    .size(11.5)
-                    .color(theme.text_secondary),
-            );
-            if ui
-                .add(
-                    egui::TextEdit::singleline(&mut self.webllm_custom_model_lib_url)
-                        .hint_text("Optional URL to compiled Qwen3.5 WebGPU .wasm library")
-                        .desired_width(field_w),
-                )
-                .changed()
-            {
-                prefs_dirty = true;
-            }
-
+            ui.add_space(6.0);
             if ui
                 .checkbox(
                     &mut self.webllm_json_tools_enabled,
-                    "Enable JSON-Grounded GeoBIM/IFCX Tool Calling (Deterministic Rust Solvers)",
+                    "Enable 23 Deterministic GeoBIM/IFCX Solvers (Auto-Verify Physics)",
                 )
                 .changed()
             {
-                prefs_dirty = true;
-            }
-
-            if prefs_dirty {
                 webllm_save_prefs(&WebLlmConfigPrefs {
-                    model_id: self.webllm_model_id.clone(),
-                    custom_model_url: self.webllm_custom_model_url.clone(),
-                    custom_model_lib_url: self.webllm_custom_model_lib_url.clone(),
+                    model_id: EIGENTHINK_MODEL_ID.to_string(),
+                    custom_model_url: String::new(),
+                    custom_model_lib_url: String::new(),
                     use_json_tool_router: self.webllm_json_tools_enabled,
                 });
             }
@@ -1038,7 +995,7 @@ impl SettingsView {
                 if icons::icon_button(
                     ui,
                     AppIcon::Bolt,
-                    "Load Model in WebGPU",
+                    "Load EigenThink",
                     11.0,
                     Color32::WHITE,
                     theme.accent_blue,
@@ -1048,39 +1005,56 @@ impl SettingsView {
                 )
                 .clicked()
                 {
+                    self.webllm_model_id = EIGENTHINK_MODEL_ID.to_string();
+                    self.webllm_custom_model_url.clear();
+                    self.webllm_custom_model_lib_url.clear();
                     webllm_save_prefs(&WebLlmConfigPrefs {
-                        model_id: self.webllm_model_id.clone(),
-                        custom_model_url: self.webllm_custom_model_url.clone(),
-                        custom_model_lib_url: self.webllm_custom_model_lib_url.clone(),
+                        model_id: EIGENTHINK_MODEL_ID.to_string(),
+                        custom_model_url: String::new(),
+                        custom_model_lib_url: String::new(),
                         use_json_tool_router: self.webllm_json_tools_enabled,
                     });
                     self.agent_model = AgentModelChoice::WebLlmLocal;
-                    webllm_load_model(
-                        &self.webllm_model_id,
-                        &self.webllm_custom_model_url,
-                        &self.webllm_custom_model_lib_url,
-                    );
+                    webllm_load_eigenthink();
                 }
 
-                if icons::icon_button(
-                    ui,
-                    AppIcon::Close,
-                    "Unload VRAM",
-                    11.0,
-                    theme.text_primary,
-                    theme.bg_sidebar,
-                    Stroke::NONE,
-                    CornerRadius::same(7),
-                    Vec2::new(0.0, 26.0),
-                )
-                .clicked()
+                if (snap.ready || snap.busy || snap.status == "loading")
+                    && icons::icon_button(
+                        ui,
+                        AppIcon::Close,
+                        "Unload",
+                        11.0,
+                        theme.text_primary,
+                        theme.bg_sidebar,
+                        Stroke::NONE,
+                        CornerRadius::same(7),
+                        Vec2::new(0.0, 26.0),
+                    )
+                    .clicked()
                 {
                     webllm_unload_model();
+                }
+
+                if snap.cached_in_indexeddb
+                    && icons::icon_button(
+                        ui,
+                        AppIcon::Trash,
+                        "Clear Cache",
+                        11.0,
+                        theme.accent_red,
+                        theme.bg_sidebar,
+                        Stroke::NONE,
+                        CornerRadius::same(7),
+                        Vec2::new(0.0, 26.0),
+                    )
+                    .clicked()
+                {
+                    webllm_clear_cache();
                 }
             });
             ui.label(
                 RichText::new(
-                    "All weights remain outside Git/Google Drive and cache into browser IndexedDB on WebGPU.",
+                    "Zero-config on-device inference: EigenThink automatically downloads on first prompt and caches offline in browser IndexedDB.",
                 )
                 .size(10.5)
                 .color(theme.text_muted),

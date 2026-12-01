@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Offline and model-backed evaluation of EigenThink 9B tool-calling fidelity."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from generate_dataset import REGISTERED_TOOLS
+
+THINK_RE = re.compile(r"<think>.*?(?:</think>|$)", re.DOTALL)
+TOOL_CALL_RE = re.compile(r"<tool_call>(.*?)</tool_call>", re.DOTALL)
+ALLOWED_TOOLS = set(REGISTERED_TOOLS)
+
+
+def strip_think(text: str) -> str:
+    return THINK_RE.sub("", text).strip()
+
+
+def extract_tool_calls(raw_text: str) -> tuple[str, list[dict[str, Any]]]:
+    cleaned = strip_think(raw_text)
+    calls: list[dict[str, Any]] = []
+    for block in TOOL_CALL_RE.findall(cleaned):
+        candidate = block.strip()
+        candidate = re.sub(r"^```(?:json)?\s*", "", candidate)
+        candidate = re.sub(r"\s*```$", "", candidate)
+        # Tolerate trailing commas like web_bridge.rs
+        candidate = re.sub(r",\s*([}\]])", r"\1", candidate)
+        parsed = json.loads(candidate)
+        name = parsed.get("name") or parsed.get("tool")
+        args = parsed.get("arguments") if "arguments" in parsed else parsed.get("args", {})
+        if not isinstance(name, str) or name not in ALLOWED_TOOLS:
+            raise ValueError(f"Unregistered tool name: {name!r}")
+        if not isinstance(args, dict):
+            raise ValueError(f"Tool arguments must be JSON object: {args!r}")
+        calls.append({"name": name, "arguments": args})
+    prose = TOOL_CALL_RE.sub("", cleaned).strip()
+    return prose, calls
+
+
+def evaluate_self_test(eval_path: Path) -> None:
+    total = 0
+    tool_rows = 0
+    for line in eval_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        total += 1
+        expected_tool = row.get("tool_name")
+        assistant_first = next(
+            (m["content"] for m in row["messages"] if m["role"] == "assistant"), ""
+        )
+        _, calls = extract_tool_calls(assistant_first)
+        if expected_tool is None:
+            if calls:
+                raise AssertionError(f"Expected no tool call on conceptual row, got {calls}")
+        else:
+            tool_rows += 1
+            if not calls or calls[0]["name"] != expected_tool:
+                raise AssertionError(
+                    f"Expected tool {expected_tool!r}, got {calls!r}"
+                )
+
+    # Also verify <think> stripping + trailing-comma JSON recovery parity with Rust
+    sample = '<think>Checking column id 2</think><tool_call>{"name":"resize_column","arguments":{"column_id":2,"width_mm":500,"depth_mm":500,}}</tool_call>'
+    prose, parsed = extract_tool_calls(sample)
+    assert prose == "", f"Unexpected prose: {prose!r}"
+    assert parsed[0]["name"] == "resize_column"
+    print(
+        f"Self-test PASSED: {total} eval rows ({tool_rows} tool-call rows, "
+        f"{total - tool_rows} direct Q&A rows) + <think>/trailing-comma recovery verified."
+    )
+
+
+def evaluate_model(eval_path: Path, model_path: str, limit: int) -> None:
+    import torch
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
+    model = AutoModelForCausalLM.from_pretrained(
+        model_path,
+        torch_dtype=torch.float16,
+        device_map="auto",
+        trust_remote_code=True,
+    )
+    model.eval()
+
+    rows = [json.loads(l) for l in eval_path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    if limit > 0:
+        rows = rows[:limit]
+
+    exact_tool_hits = 0
+    valid_json_hits = 0
+    for row in rows:
+        prompt_msgs = row["messages"][:2]  # system + first user turn
+        prompt_text = tokenizer.apply_chat_template(
+            prompt_msgs, tokenize=False, add_generation_prompt=True
+        )
+        inputs = tokenizer(prompt_text, return_tensors="pt").to(model.device)
+        with torch.no_grad():
+            out_ids = model.generate(
+                **inputs,
+                max_new_tokens=256,
+                do_sample=False,
+                pad_token_id=tokenizer.pad_token_id,
+            )
+        gen = tokenizer.decode(out_ids[0][inputs["input_ids"].shape[1]:], skip_special_tokens=True)
+        expected_tool = row.get("tool_name")
+        try:
+            _, calls = extract_tool_calls(gen)
+            valid_json_hits += 1
+            if (expected_tool is None and not calls) or (
+                calls and calls[0]["name"] == expected_tool
+            ):
+                exact_tool_hits += 1
+        except Exception:
+            pass
+
+    n = max(1, len(rows))
+    print(
+        f"Model Evaluation ({len(rows)} rows): valid_schema={valid_json_hits}/{n} "
+        f"({100.0 * valid_json_hits / n:.1f}%), exact_tool_match={exact_tool_hits}/{n} "
+        f"({100.0 * exact_tool_hits / n:.1f}%)"
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Evaluate EigenThink 9B GeoBIM tool-calling.")
+    parser.add_argument("--dataset", type=Path, required=True, help="Path to eval.jsonl")
+    parser.add_argument("--model-path", default="", help="Optional merged HuggingFace model dir.")
+    parser.add_argument("--limit", type=int, default=64)
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+
+    if args.self_test or not args.model_path:
+        evaluate_self_test(args.dataset)
+    else:
+        evaluate_model(args.dataset, args.model_path, args.limit)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,389 @@
+#!/usr/bin/env python3
+"""Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 9B).
+
+Covers all 23 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow tools
+matching `src/core/agent_tools.rs` and `parse_webllm_geobim_tool_calls()` in `src/core/web_bridge.rs`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+from pathlib import Path
+from typing import Any
+
+REGISTERED_TOOLS: tuple[str, ...] = (
+    "inspect_model",
+    "run_structural_audit",
+    "run_solar_ottv",
+    "run_daylight_analysis",
+    "run_mep_systems",
+    "run_clash_detection",
+    "run_urban_utilities",
+    "evaluate_road_intersections",
+    "promote_city_building_to_bim",
+    "resize_column",
+    "resize_beam",
+    "add_story",
+    "auto_repair_model",
+    "set_section_box",
+    "fly_to_location",
+    "set_visibility_graphics",
+    "manage_cad_layers",
+    "run_eigengate_n2_sensitivity",
+    "run_eigenflow_cascade",
+    "query_ifcx_graph",
+    "manage_ifcx_stack",
+    "manage_ifcx_variants",
+    "run_parametric_sweep",
+)
+
+SYSTEM_PROMPT = (
+    "You are EigenThink (Qwen 3.5 9B), EigenGraph's on-device WebGPU civil & structural "
+    "engineering AI (100% IFCX-first OpenBIM + 6-DOF FEM + EigenGate/EigenFlow + Planetary Earth). "
+    "Reply clearly in the user's language (English or Indonesian). "
+    "Never guess structural forces, DCR/ARI numbers, or coordinates. To invoke deterministic "
+    "Rust GeoBIM/IFCX solvers, emit:\n"
+    '<tool_call>{"name":"TOOL_NAME","arguments":{}}</tool_call>\n'
+    "Keep tool names & JSON arguments strictly in English schema. Registered tools: "
+    + ", ".join(REGISTERED_TOOLS)
+    + "."
+)
+
+
+def make_tool_call_text(name: str, arguments: dict[str, Any]) -> str:
+    payload = json.dumps({"name": name, "arguments": arguments}, separators=(",", ":"))
+    return f"<tool_call>{payload}</tool_call>"
+
+
+def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
+    """Returns canonical bilingual scenarios across all 23 tools plus no-tool Q&A."""
+    col_id = rng.choice([1, 2, 3, 4])
+    col_dim = rng.choice([450, 500, 550, 600])
+    beam_id = rng.choice([1, 2, 5, 8])
+    beam_w = rng.choice([250, 300, 350])
+    beam_d = rng.choice([500, 600, 700])
+    story_h = rng.choice([3200, 3500, 3800, 4000])
+    city_lat, city_lon, city_name = rng.choice(
+        [
+            (-6.2088, 106.8456, "Jakarta"),
+            (-6.9175, 107.6191, "Bandung"),
+            (-7.2575, 112.7521, "Surabaya"),
+            (35.6762, 139.6503, "Tokyo"),
+            (37.7749, -122.4194, "San Francisco"),
+        ]
+    )
+    sweep_param = rng.choice(
+        ["column_scale", "beam_scale", "damage_lambda", "slab_thickness"]
+    )
+    ifcx_expr = rng.choice(
+        ["class:IfcColumn", "storey:L1 class:IfcBeam", "has:eigengraph"]
+    )
+
+    scenarios: list[dict[str, Any]] = [
+        {
+            "user": "Inspect the active BIM model and list column/beam geometry.",
+            "tool": "inspect_model",
+            "args": {"include_elements": True},
+            "obs": {"ok": True, "summary": "8 columns, 12 beams, 2 levels, Seismic Ss=0.85g"},
+            "final": "The active BIM model has 8 columns and 12 beams across 2 levels under seismic Ss=0.85g.",
+        },
+        {
+            "user": "Cek kondisi model gedung sekarang, ada berapa kolom dan balok?",
+            "tool": "inspect_model",
+            "args": {"include_elements": True},
+            "obs": {"ok": True, "summary": "8 columns, 12 beams, 2 levels"},
+            "final": "Model BIM aktif memiliki 8 kolom dan 12 balok pada 2 lantai.",
+        },
+        {
+            "user": "Run a full structural audit (FEM + EigenGate redundancy).",
+            "tool": "run_structural_audit",
+            "args": {},
+            "obs": {"ok": True, "max_dcr": 0.78, "min_eigengate_ari": 0.64, "critical_members": 0},
+            "final": "Structural audit complete: max DCR = 0.78, minimum EigenGate ARI = 0.64, 0 critical members.",
+        },
+        {
+            "user": "Tolong audit kekuatan struktur dan cek rasio DCR serta EigenGate.",
+            "tool": "run_structural_audit",
+            "args": {},
+            "obs": {"ok": True, "max_dcr": 0.94, "min_eigengate_ari": 0.41, "critical_members": 1},
+            "final": "Hasil audit struktur: DCR maksimum 0.94, EigenGate minimum 0.41, terdapat 1 elemen kritis.",
+        },
+        {
+            "user": "Check solar OTTV facade heat gain with low-E glazing and louver shading at 40% WWR.",
+            "tool": "run_solar_ottv",
+            "args": {"glazing": "low_e", "shading": "louvers", "wwr_pct": 40, "hour_local": 14},
+            "obs": {"ok": True, "ottv_w_m2": 31.4, "compliant_sni_6389": True},
+            "final": "Solar OTTV is 31.4 W/m^2 with low-E glazing and louvers at 40% WWR (passes SNI 6389 <= 35 W/m^2).",
+        },
+        {
+            "user": "Run indoor daylight autonomy analysis for an office floor with VLT 0.65.",
+            "tool": "run_daylight_analysis",
+            "args": {"palette": "minimalist", "typology": "office", "vlt": 0.65},
+            "obs": {"ok": True, "sda_pct": 68.2, "ase_pct": 6.4, "leed_credits": 2},
+            "final": "Daylight analysis yields sDA = 68.2%, ASE = 6.4%, earning 2 LEED v4.1 EQ credits.",
+        },
+        {
+            "user": "Hitung kebutuhan sistem MEP gedung untuk kantor VRF dan proteksi kebakaran light hazard.",
+            "tool": "run_mep_systems",
+            "args": {"hvac_preset": "vrf", "fire_hazard": "light", "occupant_density_m2": 10},
+            "obs": {"ok": True, "cooling_tr": 42.5, "feeder_a": 250, "sprinkler_lpm": 480},
+            "final": "Evaluasi MEP selesai: beban pendinginan VRF 42.5 TR, feeder utama 250 A, debit sprinkler 480 L/menit.",
+        },
+        {
+            "user": "Run 3D clash detection between structure and MEP with 50mm tolerance and auto-resolve plenum.",
+            "tool": "run_clash_detection",
+            "args": {"clearance_mm": 50, "auto_resolve": True},
+            "obs": {"ok": True, "hard_clashes": 0, "resolved_drops": 3},
+            "final": "Clash detection resolved 3 plenum interferences automatically; 0 hard clashes remain.",
+        },
+        {
+            "user": "Analyze subsurface urban utilities for 120 mm/hr storm rainfall.",
+            "tool": "run_urban_utilities",
+            "args": {"rainfall_mm_hr": 120, "water_capacity_lps": 250, "sewer_capacity_lps": 800, "substation_mva": 25},
+            "obs": {"ok": True, "water_ok": True, "sewer_utilization_pct": 74.0},
+            "final": "Urban utilities simulation complete at 120 mm/hr rainfall: water supply adequate, trunk sewer utilization 74.0%.",
+        },
+        {
+            "user": "Evaluate road intersections and convert eligible 3+ leg junctions to roundabouts.",
+            "tool": "evaluate_road_intersections",
+            "args": {"prefer_roundabouts": True, "snap_radius_m": 8.5},
+            "obs": {"ok": True, "intersections": 4, "avg_los": "B"},
+            "final": "Evaluated 4 intersections with roundabout upgrades enabled; average HCM Level of Service is B.",
+        },
+        {
+            "user": "Promote the main city parcel building into an editable 3D BIM model.",
+            "tool": "promote_city_building_to_bim",
+            "args": {},
+            "obs": {"ok": True, "promoted_elements": 64},
+            "final": "Promoted the target city parcel into an editable 6-DOF BIM project with 64 elements.",
+        },
+        {
+            "user": f"Resize column #{col_id} to {col_dim}x{col_dim} mm.",
+            "tool": "resize_column",
+            "args": {"column_id": col_id, "width_mm": col_dim, "depth_mm": col_dim},
+            "obs": {"ok": True, "column_id": col_id, "width_mm": col_dim, "depth_mm": col_dim},
+            "final": f"Column #{col_id} resized to {col_dim} x {col_dim} mm.",
+        },
+        {
+            "user": f"Ubah dimensi balok ID {beam_id} menjadi {beam_w}x{beam_d} mm.",
+            "tool": "resize_beam",
+            "args": {"run_id": beam_id, "width_mm": beam_w, "depth_mm": beam_d},
+            "obs": {"ok": True, "run_id": beam_id, "width_mm": beam_w, "depth_mm": beam_d},
+            "final": f"Balok #{beam_id} berhasil diubah menjadi {beam_w} x {beam_d} mm.",
+        },
+        {
+            "user": f"Tambahkan 1 lantai baru dengan tinggi {story_h} mm.",
+            "tool": "add_story",
+            "args": {"height_mm": story_h},
+            "obs": {"ok": True, "new_story_height_mm": story_h},
+            "final": f"Berhasil menambahkan 1 lantai baru dengan tinggi {story_h} mm.",
+        },
+        {
+            "user": "Auto-repair weak structural members using EigenGate closed-loop hardening.",
+            "tool": "auto_repair_model",
+            "args": {},
+            "obs": {"ok": True, "upgraded_members": 2, "new_min_ari": 0.72},
+            "final": "EigenGate auto-repair upgraded 2 weak members; minimum ARI improved to 0.72.",
+        },
+        {
+            "user": "Fit the 3D section box tightly around the building.",
+            "tool": "set_section_box",
+            "args": {"mode": "fit"},
+            "obs": {"ok": True, "section_box_mode": "fit"},
+            "final": "3D Section Box fitted tightly to the active building bounds.",
+        },
+        {
+            "user": f"Fly the 3D Earth globe camera to {city_name}.",
+            "tool": "fly_to_location",
+            "args": {"lat": city_lat, "lon": city_lon, "zoom": 15.5},
+            "obs": {"ok": True, "lat": city_lat, "lon": city_lon, "zoom": 15.5},
+            "final": f"Flew the 3D Earth viewport to {city_name} ({city_lat:.4f}, {city_lon:.4f}).",
+        },
+        {
+            "user": "Isolate structural columns in Visibility/Graphics.",
+            "tool": "set_visibility_graphics",
+            "args": {"mode": "isolate", "category": "columns"},
+            "obs": {"ok": True, "isolated": "columns"},
+            "final": "Isolated structural columns in Visibility/Graphics.",
+        },
+        {
+            "user": "Apply the ISO 13567 CAD layer preset and enable ByLayer colors.",
+            "tool": "manage_cad_layers",
+            "args": {"mode": "apply_preset", "preset": "iso13567"},
+            "obs": {"ok": True, "preset": "iso13567", "layers_added": 4},
+            "final": "Applied the ISO 13567 drafting layer preset.",
+        },
+        {
+            "user": "Jalankan analisis sensitivitas EigenGate N-2 dan cari rekomendasi perkuatan terbaik.",
+            "tool": "run_eigengate_n2_sensitivity",
+            "args": {"open_studio": True},
+            "obs": {"ok": True, "top_retrofit": "SectionUpgrade25Pct", "delta_ari_per_ton": 0.145},
+            "final": "Analisis EigenGate N-2 selesai. Rekomendasi terbaik: perkuatan penampang +25% (0.145 delta-ARI/ton).",
+        },
+        {
+            "user": "Simulate progressive collapse cascade with EigenFlow and visualize waves in 3D.",
+            "tool": "run_eigenflow_cascade",
+            "args": {"lambda": 0.0, "show_3d": True},
+            "obs": {"ok": True, "waves": 2, "verdict": "Arrested", "ufc_dif": 1.48},
+            "final": "EigenFlow progressive collapse simulation finished: 2 redistribution waves, UFC DIF = 1.48, verdict = Arrested.",
+        },
+        {
+            "user": f"Run an IFCXQL query for `{ifcx_expr}`.",
+            "tool": "query_ifcx_graph",
+            "args": {"expression": ifcx_expr, "limit": 50},
+            "obs": {"ok": True, "hits": 8, "provenance_sha256_prefix": "a4c91f02e81b73d0"},
+            "final": f"IFCXQL `{ifcx_expr}` returned 8 matched nodes (provenance `a4c91f02e81b73d0`).",
+        },
+        {
+            "user": "Inspect the current IFCX multi-layer stage stack.",
+            "tool": "manage_ifcx_stack",
+            "args": {"action": "inspect"},
+            "obs": {"ok": True, "layers": 3, "active_layers": 3},
+            "final": "The IFCX stage stack currently holds 3 active non-destructive layers.",
+        },
+        {
+            "user": "Generate a controlled 5-option IFCX design variant suite for comparison.",
+            "tool": "manage_ifcx_variants",
+            "args": {"action": "generate_suite"},
+            "obs": {"ok": True, "variants_count": 5},
+            "final": "Generated a 5-option IFCX Variant Set with EigenGate, Cascade, cost, and carbon metrics.",
+        },
+        {
+            "user": f"Run a 5-step parametric experiment sweep on `{sweep_param}`.",
+            "tool": "run_parametric_sweep",
+            "args": {
+                "parameter": sweep_param,
+                "start_value": 0.8 if "scale" in sweep_param else 0.0,
+                "end_value": 1.4 if "scale" in sweep_param else 0.8,
+                "steps": 5,
+                "apply_top_retrofit": False,
+            },
+            "obs": {"ok": True, "parameter": sweep_param, "steps": 5},
+            "final": f"Completed 5-step parametric sweep across `{sweep_param}`.",
+        },
+        # Direct conceptual Q&A (no tool invocation)
+        {
+            "user": "Apa perbedaan EigenGate dan EigenFlow di EigenGraph?",
+            "tool": None,
+            "args": None,
+            "obs": None,
+            "final": (
+                "EigenGate adalah gatekeeper redundansi linear berbasis leverage kekakuan (N-1 dan Woodbury N-2) "
+                "dengan guard SVD untuk mendeteksi mekanisme instabilitas sebelum analisis non-linear. "
+                "EigenFlow melanjutkan ke tahap non-linear dengan simulasi kaskade redistribusi beban bertahap "
+                "(N-1 -> N-k) dan Dynamic Increase Factor (UFC 4-023-03)."
+            ),
+        },
+        {
+            "user": "Why does EigenGraph use IFCX instead of legacy STEP IFC2x3?",
+            "tool": None,
+            "args": None,
+            "obs": None,
+            "final": (
+                "IFCX (buildingSMART IFC 5 JSON ECS) natively supports non-destructive USD-style multi-layer "
+                "composition, sparse deltas, variant sets, and deterministic graph queries (IFCXQL) directly "
+                "inside WebAssembly without heavy STEP parsing overhead."
+            ),
+        },
+    ]
+    return scenarios
+
+
+def build_example(scenario: dict[str, Any]) -> dict[str, Any]:
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": scenario["user"]},
+    ]
+    if scenario["tool"] is None:
+        messages.append({"role": "assistant", "content": scenario["final"]})
+    else:
+        messages.append(
+            {
+                "role": "assistant",
+                "content": make_tool_call_text(scenario["tool"], scenario["args"]),
+            }
+        )
+        obs_payload = json.dumps(
+            {
+                "deterministic_tool_results": [
+                    {
+                        "name": scenario["tool"],
+                        "ok": True,
+                        "summary": scenario["final"],
+                        "result": scenario["obs"],
+                    }
+                ],
+                "instruction": "Synthesize a concise engineering answer strictly from these verified Rust solver results.",
+            },
+            separators=(",", ":"),
+        )
+        messages.append({"role": "user", "content": obs_payload})
+        messages.append({"role": "assistant", "content": scenario["final"]})
+
+    return {
+        "messages": messages,
+        "tool_name": scenario["tool"],
+    }
+
+
+def main() -> None:
+    default_out = Path(
+        os.environ.get("EIGENGRAPH_ML_HOME", "/tmp/eigenthink_ml")
+    ) / "datasets"
+    parser = argparse.ArgumentParser(description="Generate EigenThink Qwen 3.5 9B GeoBIM dataset.")
+    parser.add_argument("--output-dir", type=Path, default=default_out)
+    parser.add_argument("--count", type=int, default=900, help="Total training+eval examples.")
+    parser.add_argument("--eval-ratio", type=float, default=0.15)
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+
+    rng = random.Random(args.seed)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Guarantee coverage of every single registered tool before randomized sampling
+    records: list[dict[str, Any]] = []
+    seen_tools: set[str] = set()
+    base_batch = tool_scenario_templates(rng)
+    for sc in base_batch:
+        records.append(build_example(sc))
+        if sc["tool"]:
+            seen_tools.add(sc["tool"])
+
+    missing = set(REGISTERED_TOOLS) - seen_tools
+    if missing:
+        raise RuntimeError(f"Dataset template missing registered tools: {sorted(missing)}")
+
+    while len(records) < args.count:
+        batch = tool_scenario_templates(rng)
+        rng.shuffle(batch)
+        for sc in batch:
+            if len(records) >= args.count:
+                break
+            records.append(build_example(sc))
+
+    rng.shuffle(records)
+    eval_n = max(len(REGISTERED_TOOLS), int(round(len(records) * args.eval_ratio)))
+    eval_n = min(eval_n, max(1, len(records) // 2))
+    eval_records = records[:eval_n]
+    train_records = records[eval_n:]
+
+    train_path = args.output_dir / "train.jsonl"
+    eval_path = args.output_dir / "eval.jsonl"
+    with train_path.open("w", encoding="utf-8") as f:
+        for row in train_records:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    with eval_path.open("w", encoding="utf-8") as f:
+        for row in eval_records:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    print(
+        f"Generated EigenThink dataset: {len(train_records)} train, {len(eval_records)} eval "
+        f"covering all {len(REGISTERED_TOOLS)} tools -> {args.output_dir}"
+    )
+
+
+if __name__ == "__main__":
+    main()

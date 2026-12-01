@@ -9519,10 +9519,10 @@ use crate::theme::MacTheme;
         spatial.agent_model = AgentModelChoice::WebLlmLocal;
         assert!(spatial.is_webllm_armed());
         assert!(!spatial.is_live_gemini_armed());
-        assert_eq!(spatial.active_model_display_label(), "WebLLM (Qwen3.5-2B-q4f16_1-MLC)");
+        assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 9B)");
         spatial.webllm_custom_model_url =
-            "https://huggingface.co/eigengraph/Qwen3.5-2B-GeoBIM-q4f16_1-MLC/resolve/main/".to_string();
-        assert_eq!(spatial.active_model_display_label(), "WebLLM (Custom Qwen 3.5)");
+            "https://huggingface.co/haridsirawan/EigenThink/resolve/main/".to_string();
+        assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 9B)");
 
         // 2. Qwen 3.5 <tool_call> and JSON envelope parsing
         let qwen_raw = "Checking model state.\n<tool_call>{\"name\":\"inspect_model\",\"arguments\":{}}</tool_call>";
@@ -9863,5 +9863,161 @@ use crate::theme::MacTheme;
                     "Overlay (slash={mode_is_slash}) @ {win_w}x{win_h} violated low-profile/overflow: {r:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn test_v0901_eigenthink_9b_single_model_streaming_think_strip_and_settings() {
+        use crate::core::web_bridge::{
+            EIGENTHINK_DISPLAY_NAME, EIGENTHINK_HF_MODEL_URL, EIGENTHINK_MODEL_ID,
+            WEBLLM_PRESETS, parse_webllm_geobim_tool_calls, strip_qwen_think_blocks,
+        };
+        use crate::views::settings::SHOW_EXTERNAL_API_SETTINGS;
+
+        // 1. Single built-in EigenThink Qwen 3.5 9B constants & hidden external API flag
+        assert!(!SHOW_EXTERNAL_API_SETTINGS);
+        assert_eq!(EIGENTHINK_MODEL_ID, "EigenThink-Qwen3.5-9B-q4f16_1-MLC");
+        assert!(EIGENTHINK_HF_MODEL_URL.contains("huggingface.co/haridsirawan/EigenThink"));
+        assert_eq!(WEBLLM_PRESETS.len(), 1);
+        assert_eq!(WEBLLM_PRESETS[0].model_id, EIGENTHINK_MODEL_ID);
+        assert_eq!(WEBLLM_PRESETS[0].label, EIGENTHINK_DISPLAY_NAME);
+        assert_eq!(AgentModelChoice::WebLlmLocal.short_label(), "EigenThink 9B");
+
+        // 2. <think>...</think> stripping (closed, unclosed streaming, and combined with <tool_call> + trailing comma)
+        let (vis1, th1) = strip_qwen_think_blocks(
+            "<think>Evaluating SNI 2847 flexure ratio...</think>\nBeam B1 passes with DCR = 0.71.",
+        );
+        assert_eq!(vis1, "Beam B1 passes with DCR = 0.71.");
+        assert_eq!(th1.as_deref(), Some("Evaluating SNI 2847 flexure ratio..."));
+
+        let (vis2, th2) = strip_qwen_think_blocks(
+            "Checking beam capacity...\n<think>unfinished streaming thought",
+        );
+        assert_eq!(vis2, "Checking beam capacity...");
+        assert_eq!(th2.as_deref(), Some("unfinished streaming thought"));
+
+        let raw_tool = "<think>Need to resize column 1 first.</think><tool_call>{\"name\":\"resize_column\",\"arguments\":{\"column_id\":1,\"width_mm\":500,\"depth_mm\":500,}}</tool_call>";
+        let (prose, calls) = parse_webllm_geobim_tool_calls(raw_tool);
+        assert!(prose.is_empty());
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, "resize_column");
+        assert_eq!(calls[0].args["width_mm"], 500);
+
+        // 3. /eigenthink & /model eigenthink slash commands + graceful native non-WebGPU fallback
+        let mut spatial = SpatialWorkspaceState::default();
+        assert_eq!(spatial.webllm_model_id, EIGENTHINK_MODEL_ID);
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members = vec![StructuralMember::default()];
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let _ = spatial.execute_spatial_input(
+            "/model eigenthink",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(spatial.agent_model, AgentModelChoice::WebLlmLocal);
+        assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 9B)");
+
+        let et_act = spatial.execute_spatial_input(
+            "/eigenthink",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(et_act.open_settings);
+
+        // Sending a prompt on native/non-WebGPU falls through to EigenAI Pro deterministic solver cleanly
+        let before_msgs = ai.chat_history.len();
+        let _ = spatial.execute_spatial_input(
+            "audit model",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(ai.chat_history.len() > before_msgs);
+        assert!(
+            spatial
+                .recent_trace_chips
+                .iter()
+                .any(|c| c.label.contains("EigenAI Pro")),
+            "expected graceful fallback trace"
+        );
+
+        // 4. Simplified SettingsView + Dynamic Island pending/streaming render across Desktop, Tablet & Mobile
+        let mut settings = crate::views::SettingsView::default();
+        let mut theme = theme_helper_for_test();
+        let mut ai_visible = true;
+        let mut registry = crate::features::FeatureRegistry::default();
+        let mut pillar = crate::models::NavigationPillar::GeometryAssembly;
+
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = settings.show(
+                        ui,
+                        &mut theme,
+                        &mut canvas,
+                        &mut ai_visible,
+                        &build.bim_bus.project,
+                        &members,
+                        &[],
+                        &mut registry,
+                        &mut pillar,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+
+            let mut sp = SpatialWorkspaceState::default();
+            sp.agent_model = AgentModelChoice::WebLlmLocal;
+            sp.command_bar_expanded = true;
+            sp.webllm_pending_prompt = Some((
+                "sys".to_string(),
+                vec![serde_json::json!({"role": "user", "content": "audit"})],
+            ));
+            sp.webllm_inflight_req_id = Some(42);
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = sp.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(sp.hud_rects.len(), 1);
+            assert!(
+                sp.hud_rects[0].right() <= win_w + 1.0,
+                "EigenThink Dynamic Island overflowed @ {win_w}x{win_h}: {:?}",
+                sp.hud_rects[0]
+            );
         }
     }

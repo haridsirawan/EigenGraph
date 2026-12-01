@@ -2292,13 +2292,59 @@ impl SpatialWorkspaceState {
         out
     }
 
-    /// Polls asynchronous local WebGPU WebLLM (Qwen 3.5) replies and routes JSON-grounded GeoBIM/IFCX tools.
+    /// Polls asynchronous local WebGPU EigenThink (Qwen 3.5 9B) replies and routes JSON-grounded GeoBIM/IFCX tools.
     pub fn poll_webllm_replies(
         &mut self,
         universal_canvas: &mut UniversalCanvasState,
         build_view: &mut BuildView,
         ai_assistant: &mut AiAssistantView,
     ) -> SpatialHudActions {
+        if self.webllm_pending_prompt.is_some() {
+            let snap = crate::core::web_bridge::webllm_state_snapshot();
+            if snap.ready {
+                if let Some((sys_prompt, msgs)) = self.webllm_pending_prompt.take() {
+                    match crate::core::web_bridge::webllm_send_messages(
+                        crate::core::web_bridge::EIGENTHINK_MODEL_ID,
+                        &sys_prompt,
+                        &msgs,
+                    ) {
+                        Ok(req_id) => {
+                            self.webllm_inflight_req_id = Some(req_id);
+                            self.push_trace(
+                                "EigenThink (Qwen 3.5 9B) ready — running prompt...",
+                                true,
+                            );
+                        }
+                        Err(err) => {
+                            ai_assistant.chat_history.push(crate::models::ChatMessage {
+                                is_user: false,
+                                message: format!("[EigenThink Notice]: {err}"),
+                                time: crate::core::web_bridge::unix_timestamp_label(),
+                            });
+                            self.push_trace("EigenThink dispatch failed", false);
+                        }
+                    }
+                    self.sessions_dirty = true;
+                }
+            } else if snap.status == "error" {
+                self.webllm_pending_prompt = None;
+                let err = if snap.last_error.is_empty() {
+                    "WebGPU model initialization failed.".to_string()
+                } else {
+                    snap.last_error
+                };
+                ai_assistant.chat_history.push(crate::models::ChatMessage {
+                    is_user: false,
+                    message: format!(
+                        "[EigenThink Notice]: {err}\nSwitch AI engine to EigenAI Pro in Settings for instant offline deterministic solving."
+                    ),
+                    time: crate::core::web_bridge::unix_timestamp_label(),
+                });
+                self.push_trace("EigenThink WebGPU load failed", false);
+                self.sessions_dirty = true;
+            }
+        }
+
         let replies = crate::core::web_bridge::webllm_poll_responses();
         let mut out = SpatialHudActions::default();
         for reply in replies {
@@ -2308,7 +2354,7 @@ impl SpatialWorkspaceState {
         out
     }
 
-    /// Processes a single WebLLM WebGPU response, executing deterministic Rust GeoBIM/IFCX tools when emitted.
+    /// Processes a single EigenThink WebGPU response, executing deterministic Rust GeoBIM/IFCX tools when emitted.
     pub fn handle_webllm_reply(
         &mut self,
         reply: crate::core::web_bridge::WebLlmChatReply,
@@ -2323,15 +2369,15 @@ impl SpatialWorkspaceState {
         if !reply.ok {
             let err = reply
                 .error
-                .unwrap_or_else(|| "Unknown WebLLM WebGPU error".to_string());
+                .unwrap_or_else(|| "Unknown EigenThink WebGPU error".to_string());
             ai_assistant.chat_history.push(crate::models::ChatMessage {
                 is_user: false,
                 message: format!(
-                    "[WebLLM Notice]: {err}\nOpen Settings -> Workspace Settings -> AI Copilot & Local WebLLM to load Qwen 3.5 in WebGPU or switch to EigenAI Pro / Gemini."
+                    "[EigenThink Notice]: {err}\nCheck Settings -> Workspace Settings -> EigenThink Local AI or switch to EigenAI Pro."
                 ),
                 time: crate::core::web_bridge::unix_timestamp_label(),
             });
-            self.push_trace("WebLLM request failed (check Settings)", false);
+            self.push_trace("EigenThink request failed (check Settings)", false);
             self.sessions_dirty = true;
             return out;
         }
@@ -2440,7 +2486,7 @@ impl SpatialWorkspaceState {
         }
 
         let clean_display = if prose.is_empty() {
-            reply.text.trim().to_string()
+            crate::core::web_bridge::strip_qwen_think_blocks(&reply.text).0
         } else {
             prose
         };
@@ -3108,7 +3154,10 @@ impl SpatialWorkspaceState {
                             format!("Active AI Model: {model_lbl} (Gemini ID: {api_id})"),
                             true,
                         );
-                    } else if matches!(sub_low.as_str(), "webllm" | "qwen" | "qwen3.5" | "local") {
+                    } else if matches!(
+                        sub_low.as_str(),
+                        "eigenthink" | "webllm" | "qwen" | "qwen3.5" | "local"
+                    ) {
                         self.agent_model = AgentModelChoice::WebLlmLocal;
                         self.push_trace(
                             format!("AI Model switched -> {}", self.active_model_display_label()),
@@ -3139,33 +3188,32 @@ impl SpatialWorkspaceState {
                         self.push_trace(format!("Custom Gemini Model ID -> {sub}"), true);
                     }
                 }
-                "/webllm" => {
+                "/eigenthink" | "/webllm" => {
                     let snap = crate::core::web_bridge::webllm_state_snapshot();
                     self.agent_model = AgentModelChoice::WebLlmLocal;
                     actions.open_settings = true;
                     self.push_trace(
                         format!(
-                            "WebLLM ({}) status: {} — {}",
-                            self.webllm_model_id, snap.status, snap.progress_text
+                            "EigenThink ({}) status: {} — {}",
+                            crate::core::web_bridge::EIGENTHINK_MODEL_ID,
+                            snap.status,
+                            snap.progress_text
                         ),
                         true,
                     );
                 }
                 "/webllm-load" => {
                     self.agent_model = AgentModelChoice::WebLlmLocal;
-                    crate::core::web_bridge::webllm_load_model(
-                        &self.webllm_model_id,
-                        &self.webllm_custom_model_url,
-                        &self.webllm_custom_model_lib_url,
-                    );
+                    crate::core::web_bridge::webllm_load_eigenthink();
                     self.push_trace(
-                        format!("Loading WebGPU WebLLM model '{}'...", self.webllm_model_id),
+                        "Loading EigenThink (Qwen 3.5 9B) into WebGPU VRAM...",
                         true,
                     );
                 }
                 "/webllm-unload" => {
+                    self.webllm_pending_prompt = None;
                     crate::core::web_bridge::webllm_unload_model();
-                    self.push_trace("Unloaded WebLLM model from WebGPU VRAM", true);
+                    self.push_trace("Unloaded EigenThink from WebGPU VRAM", true);
                 }
                 "/tools" => {
                     let sub = arg.trim().to_ascii_lowercase();
@@ -5840,79 +5888,97 @@ impl SpatialWorkspaceState {
             }
         }
 
-        // 4b. Local WebGPU WebLLM (Qwen 3.5 GeoBIM) asynchronous worker dispatch
+        // 4b. Local WebGPU EigenThink (Qwen 3.5 9B) zero-config dispatch with auto-load & deterministic fallback
         if self.is_webllm_armed() {
-            let sys_prompt = self.build_webllm_geobim_system_prompt(
-                universal_canvas,
-                &build_view.bim_bus.project,
-                members,
-            );
-            let mut msgs: Vec<serde_json::Value> = ai_assistant
-                .chat_history
-                .iter()
-                .rev()
-                .take(6)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .filter(|m| !m.message.trim().is_empty())
-                .map(|m| {
-                    serde_json::json!({
-                        "role": if m.is_user { "user" } else { "assistant" },
-                        "content": m.message.trim()
+            let snap = crate::core::web_bridge::webllm_state_snapshot();
+            if snap.supported {
+                let sys_prompt = self.build_webllm_geobim_system_prompt(
+                    universal_canvas,
+                    &build_view.bim_bus.project,
+                    members,
+                );
+                let mut msgs: Vec<serde_json::Value> = ai_assistant
+                    .chat_history
+                    .iter()
+                    .rev()
+                    .take(6)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .filter(|m| !m.message.trim().is_empty())
+                    .map(|m| {
+                        serde_json::json!({
+                            "role": if m.is_user { "user" } else { "assistant" },
+                            "content": m.message.trim()
+                        })
                     })
-                })
-                .collect();
-            msgs.push(serde_json::json!({
-                "role": "user",
-                "content": enriched_prompt.clone()
-            }));
+                    .collect();
+                msgs.push(serde_json::json!({
+                    "role": "user",
+                    "content": enriched_prompt.clone()
+                }));
 
-            self.webllm_tool_loop_messages = msgs.clone();
-            self.webllm_tool_loop_system_prompt = sys_prompt.clone();
-            self.webllm_tool_loop_depth = 0;
+                self.webllm_tool_loop_messages = msgs.clone();
+                self.webllm_tool_loop_system_prompt = sys_prompt.clone();
+                self.webllm_tool_loop_depth = 0;
 
-            let model_lbl = self.active_model_display_label();
-            let user_idx = ai_assistant.chat_history.len();
-            ai_assistant.chat_history.push(crate::models::ChatMessage {
-                is_user: true,
-                message: trimmed.to_string(),
-                time: crate::core::web_bridge::unix_timestamp_label(),
-            });
-            if !chip_labels.is_empty() || !step_traces.is_empty() {
-                self.turn_metadata.push(AntigravityTurnMeta {
-                    msg_index: user_idx,
-                    mode_label: self.agent_mode.label().to_string(),
-                    model_label: model_lbl.clone(),
-                    context_chips: chip_labels.clone(),
-                    trace_steps: step_traces.clone(),
+                let model_lbl = self.active_model_display_label();
+                let user_idx = ai_assistant.chat_history.len();
+                ai_assistant.chat_history.push(crate::models::ChatMessage {
+                    is_user: true,
+                    message: trimmed.to_string(),
+                    time: crate::core::web_bridge::unix_timestamp_label(),
                 });
-            }
-            self.command_bar_expanded = true;
-            self.context_picker_open = false;
-            self.sessions_dirty = true;
-
-            match crate::core::web_bridge::webllm_send_messages(
-                &self.webllm_model_id,
-                &sys_prompt,
-                &msgs,
-            ) {
-                Ok(req_id) => {
-                    self.webllm_inflight_req_id = Some(req_id);
-                    self.push_trace(format!("Querying {model_lbl}..."), true);
-                    return actions;
-                }
-                Err(err) => {
-                    ai_assistant.chat_history.push(crate::models::ChatMessage {
-                        is_user: false,
-                        message: format!(
-                            "[WebLLM Notice]: {err}\nConfigure or load Qwen 3.5 in Settings -> AI Copilot & Local WebLLM, or switch AI Model to EigenAI Pro / Gemini."
-                        ),
-                        time: crate::core::web_bridge::unix_timestamp_label(),
+                if !chip_labels.is_empty() || !step_traces.is_empty() {
+                    self.turn_metadata.push(AntigravityTurnMeta {
+                        msg_index: user_idx,
+                        mode_label: self.agent_mode.label().to_string(),
+                        model_label: model_lbl.clone(),
+                        context_chips: chip_labels.clone(),
+                        trace_steps: step_traces.clone(),
                     });
-                    self.push_trace("WebLLM unavailable in current runtime (see Settings)", false);
+                }
+                self.command_bar_expanded = true;
+                self.context_picker_open = false;
+                self.sessions_dirty = true;
+
+                if snap.ready {
+                    match crate::core::web_bridge::webllm_send_messages(
+                        crate::core::web_bridge::EIGENTHINK_MODEL_ID,
+                        &sys_prompt,
+                        &msgs,
+                    ) {
+                        Ok(req_id) => {
+                            self.webllm_inflight_req_id = Some(req_id);
+                            self.push_trace(format!("Querying {model_lbl}..."), true);
+                            return actions;
+                        }
+                        Err(err) => {
+                            ai_assistant.chat_history.push(crate::models::ChatMessage {
+                                is_user: false,
+                                message: format!("[EigenThink Notice]: {err}"),
+                                time: crate::core::web_bridge::unix_timestamp_label(),
+                            });
+                            self.push_trace("EigenThink dispatch failed", false);
+                            return actions;
+                        }
+                    }
+                } else {
+                    if snap.status != "loading" && !snap.busy {
+                        crate::core::web_bridge::webllm_load_eigenthink();
+                    }
+                    self.webllm_pending_prompt = Some((sys_prompt, msgs));
+                    self.push_trace(
+                        "Auto-loading EigenThink (Qwen 3.5 9B) into WebGPU VRAM...",
+                        true,
+                    );
                     return actions;
                 }
+            } else {
+                self.push_trace(
+                    "WebGPU unavailable — answered via EigenAI Pro deterministic solver",
+                    true,
+                );
             }
         }
 
@@ -6249,7 +6315,7 @@ impl SpatialWorkspaceState {
         )
     }
 
-    /// Builds a compact, deterministic JSON-tool-grounded system prompt tailored for local WebGPU Qwen 3.5 inference.
+    /// Builds a compact, deterministic JSON-tool-grounded system prompt tailored for local WebGPU EigenThink (Qwen 3.5 9B).
     pub fn build_webllm_geobim_system_prompt(
         &self,
         universal_canvas: &UniversalCanvasState,
@@ -6262,15 +6328,15 @@ impl SpatialWorkspaceState {
         let tool_list = crate::core::agent_tools::registered_tool_names().join(", ");
         let tool_guidance = if self.webllm_json_tools_enabled {
             format!(
-                "Never guess structural forces, DRC/ARI numbers, or coordinates. To invoke deterministic Rust GeoBIM/IFCX solvers, emit:\n<tool_call>{{\"name\":\"TOOL_NAME\",\"arguments\":{{}}}}</tool_call>\nRegistered tools: {tool_list}."
+                "Never guess structural forces, DCR/ARI numbers, or coordinates. To invoke deterministic Rust GeoBIM/IFCX solvers, emit:\n<tool_call>{{\"name\":\"TOOL_NAME\",\"arguments\":{{}}}}</tool_call>\nKeep tool names & JSON arguments strictly in English schema. Registered tools: {tool_list}."
             )
         } else {
             "Answer concisely using the provided IFCX/GeoBIM context telemetry.".to_string()
         };
 
         format!(
-            "You are EigenAI GeoBIM running locally via WebGPU Qwen 3.5 inside EigenGraph (100% IFCX-first OpenBIM + 6-DOF FEM + EigenGate/EigenFlow + Planetary Earth). \
-             Respond concisely in professional civil & structural engineering English. \
+            "You are EigenThink (Qwen 3.5 9B), EigenGraph's on-device WebGPU civil & structural engineering AI (100% IFCX-first OpenBIM + 6-DOF FEM + EigenGate/EigenFlow + Planetary Earth). \
+             Reply clearly in the user's language (English or Indonesian). \
              Earth Site: ({lat:.3} deg, {lon:.3} deg), Elev={:.1}m, Seismic Ss={:.2}g, Wind={:.1}m/s. \
              BIM '{}': elements={}, Slabs={}, FEM members={}, City Scene: {} roads, {} zones. \
              Key Telemetry: {crit_ctx}. Mode={}. {tool_guidance}",

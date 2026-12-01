@@ -1268,6 +1268,7 @@ impl EigenGraphApp {
         self.apply_spatial_hud_actions(webllm_actions, workspace_snapshot);
         if self.spatial_workspace.gemini_inflight_req_id.is_some()
             || self.spatial_workspace.webllm_inflight_req_id.is_some()
+            || self.spatial_workspace.webllm_pending_prompt.is_some()
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }

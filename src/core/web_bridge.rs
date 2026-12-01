@@ -207,6 +207,12 @@ mod js_vault {
 
         #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = loadConfigJson)]
         pub fn webllm_load_config_json() -> String;
+
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = interruptChat)]
+        pub fn webllm_interrupt_chat();
+
+        #[wasm_bindgen(js_namespace = EigenGraphWebLlmBridge, js_name = clearCache)]
+        pub fn webllm_clear_cache();
     }
 }
 
@@ -1651,7 +1657,19 @@ pub fn gemini_poll_responses() -> Vec<GeminiApiReply> {
     }
 }
 
-/// Curated local WebGPU WebLLM preset metadata for Qwen 3.5 GeoBIM and fallback SLMs.
+/// Canonical built-in EigenThink (Qwen 3.5 9B) WebGPU MLC identifier.
+pub const EIGENTHINK_MODEL_ID: &str = "EigenThink-Qwen3.5-9B-q4f16_1-MLC";
+/// Human-readable display name for EigenThink local WebGPU reasoning engine.
+pub const EIGENTHINK_DISPLAY_NAME: &str = "EigenThink (Qwen 3.5 9B • Local WebGPU)";
+/// Canonical HuggingFace Hub repository URL hosting EigenThink MLC weights (`q4f16_1`).
+pub const EIGENTHINK_HF_MODEL_URL: &str = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/";
+/// Canonical HuggingFace Hub WebGPU `.wasm` runtime library for EigenThink Qwen 3.5 9B.
+pub const EIGENTHINK_HF_WASM_LIB_URL: &str =
+    "https://huggingface.co/haridsirawan/EigenThink/resolve/main/EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm";
+/// Hardware/storage summary shown in Settings for the single built-in EigenThink model.
+pub const EIGENTHINK_VRAM_HINT: &str = "~6.0 GB VRAM • 100% Local WebGPU • IndexedDB Cached";
+
+/// Curated local WebGPU WebLLM model metadata (locked to single built-in EigenThink Qwen 3.5 9B).
 #[derive(Debug, Clone, Copy)]
 pub struct WebLlmPresetSpec {
     pub model_id: &'static str,
@@ -1659,34 +1677,12 @@ pub struct WebLlmPresetSpec {
     pub vram_hint: &'static str,
 }
 
-/// Ordered preset catalog favoring Qwen 3.5 hybrid Gated DeltaNet models for compact WebGPU KV/state footprint.
-pub const WEBLLM_PRESETS: &[WebLlmPresetSpec] = &[
-    WebLlmPresetSpec {
-        model_id: "Qwen3.5-2B-q4f16_1-MLC",
-        label: "Qwen 3.5 2B (GeoBIM Recommended)",
-        vram_hint: "~1.6 GB VRAM",
-    },
-    WebLlmPresetSpec {
-        model_id: "Qwen3.5-4B-q4f16_1-MLC",
-        label: "Qwen 3.5 4B (Research High-Accuracy)",
-        vram_hint: "~3.0 GB VRAM",
-    },
-    WebLlmPresetSpec {
-        model_id: "Qwen3.5-0.8B-q4f16_1-MLC",
-        label: "Qwen 3.5 0.8B (Ultra-Light WebGPU)",
-        vram_hint: "~0.8 GB VRAM",
-    },
-    WebLlmPresetSpec {
-        model_id: "Qwen2.5-3B-Instruct-q4f16_1-MLC",
-        label: "Qwen 2.5 3B Instruct (Prebuilt Fallback)",
-        vram_hint: "~2.2 GB VRAM",
-    },
-    WebLlmPresetSpec {
-        model_id: "Llama-3.2-3B-Instruct-q4f16_1-MLC",
-        label: "Llama 3.2 3B Instruct (Prebuilt Fallback)",
-        vram_hint: "~2.2 GB VRAM",
-    },
-];
+/// Single canonical built-in model entry for zero-config local WebGPU inference.
+pub const WEBLLM_PRESETS: &[WebLlmPresetSpec] = &[WebLlmPresetSpec {
+    model_id: EIGENTHINK_MODEL_ID,
+    label: EIGENTHINK_DISPLAY_NAME,
+    vram_hint: EIGENTHINK_VRAM_HINT,
+}];
 
 /// Live status snapshot of the browser WebGPU WebLLM worker.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1695,6 +1691,12 @@ pub struct WebLlmEngineSnapshot {
     pub supported: bool,
     #[serde(default)]
     pub webgpu_available: bool,
+    #[serde(default)]
+    pub shader_f16_supported: bool,
+    #[serde(default)]
+    pub max_buffer_mb: u32,
+    #[serde(default)]
+    pub cached_in_indexeddb: bool,
     #[serde(default)]
     pub status: String,
     #[serde(default)]
@@ -1707,6 +1709,10 @@ pub struct WebLlmEngineSnapshot {
     pub progress: f32,
     #[serde(default)]
     pub progress_text: String,
+    #[serde(default)]
+    pub streaming_text: String,
+    #[serde(default)]
+    pub active_req_id: u64,
     #[serde(default)]
     pub busy: bool,
     #[serde(default)]
@@ -1733,7 +1739,7 @@ pub struct WebLlmConfigPrefs {
 }
 
 fn default_webllm_model_id() -> String {
-    "Qwen3.5-2B-q4f16_1-MLC".to_string()
+    EIGENTHINK_MODEL_ID.to_string()
 }
 
 fn default_true_flag() -> bool {
@@ -1797,7 +1803,8 @@ pub fn webllm_state_snapshot() -> WebLlmEngineSnapshot {
             webgpu_available: false,
             status: "native_stub".to_string(),
             model_id: default_webllm_model_id(),
-            progress_text: "Browser WebGPU WebLLM runs on wasm32 (eigengraph.net)".to_string(),
+            progress_text: "EigenThink (Qwen 3.5 9B) runs locally via Browser WebGPU on eigengraph.net"
+                .to_string(),
             ..Default::default()
         }
     }
@@ -1812,6 +1819,31 @@ pub fn webllm_load_model(model_id: &str, custom_model_url: &str, custom_model_li
     #[cfg(not(target_arch = "wasm32"))]
     {
         let _ = (model_id, custom_model_url, custom_model_lib_url);
+    }
+}
+
+/// Zero-config loader for the built-in EigenThink Qwen 3.5 9B model hosted on HuggingFace Hub.
+pub fn webllm_load_eigenthink() {
+    webllm_load_model(
+        EIGENTHINK_MODEL_ID,
+        EIGENTHINK_HF_MODEL_URL,
+        EIGENTHINK_HF_WASM_LIB_URL,
+    );
+}
+
+/// Interrupts an active streaming WebGPU generation inside the WebLLM worker.
+pub fn webllm_interrupt_chat() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_vault::webllm_interrupt_chat();
+    }
+}
+
+/// Deletes the cached EigenThink model weights from browser IndexedDB.
+pub fn webllm_clear_cache() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_vault::webllm_clear_cache();
     }
 }
 
@@ -1851,7 +1883,7 @@ pub fn webllm_load_prefs_at(path: &std::path::Path) -> WebLlmConfigPrefs {
     WebLlmConfigPrefs::default()
 }
 
-/// Persists device-local WebLLM model preset & custom fine-tuned HuggingFace URLs.
+/// Persists device-local WebLLM preferences.
 pub fn webllm_save_prefs(prefs: &WebLlmConfigPrefs) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -1866,21 +1898,26 @@ pub fn webllm_save_prefs(prefs: &WebLlmConfigPrefs) {
     }
 }
 
-/// Restores device-local WebLLM model preferences.
+/// Restores device-local WebLLM preferences, normalizing to built-in zero-config EigenThink 9B.
 pub fn webllm_load_prefs() -> WebLlmConfigPrefs {
     #[cfg(target_arch = "wasm32")]
-    {
+    let mut prefs = {
         let raw = js_vault::webllm_load_config_json();
         if let Ok(parsed) = serde_json::from_str::<WebLlmConfigPrefs>(&raw) {
-            return parsed;
+            parsed
+        } else {
+            WebLlmConfigPrefs::default()
         }
-        WebLlmConfigPrefs::default()
-    }
+    };
     #[cfg(not(target_arch = "wasm32"))]
-    {
+    let mut prefs = {
         let path = native_webllm_prefs_path();
         webllm_load_prefs_at(&path)
-    }
+    };
+    prefs.model_id = EIGENTHINK_MODEL_ID.to_string();
+    prefs.custom_model_url.clear();
+    prefs.custom_model_lib_url.clear();
+    prefs
 }
 
 /// Dispatches a non-blocking multi-turn chat request to the WebGPU WebLLM worker.
@@ -1981,14 +2018,103 @@ fn strip_markdown_json_fence(input: &str) -> &str {
     }
 }
 
+fn strip_trailing_json_commas(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.char_indices().peekable();
+    let mut in_string = false;
+    let mut escape = false;
+    while let Some((idx, ch)) = chars.next() {
+        if in_string {
+            out.push(ch);
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_string = true;
+            out.push(ch);
+            continue;
+        }
+        if ch == ',' {
+            let rest = input[idx + 1..].trim_start();
+            if rest.starts_with('}') || rest.starts_with(']') {
+                continue;
+            }
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn parse_lenient_json(input: &str) -> Option<serde_json::Value> {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(input) {
+        return Some(val);
+    }
+    let cleaned = strip_trailing_json_commas(input);
+    serde_json::from_str::<serde_json::Value>(&cleaned).ok()
+}
+
+/// Strips Qwen 3.5 `<think>...</think>` reasoning blocks (including unclosed trailing `<think>...`
+/// during live streaming) and returns `(visible_text, collected_thoughts)`.
+pub fn strip_qwen_think_blocks(raw: &str) -> (String, Option<String>) {
+    let mut visible = String::new();
+    let mut thoughts = Vec::new();
+    let mut rest = raw;
+
+    while let Some(start) = rest.find("<think>") {
+        let before = &rest[..start];
+        if !before.trim().is_empty() {
+            if !visible.is_empty() && !visible.ends_with('\n') {
+                visible.push('\n');
+            }
+            visible.push_str(before.trim());
+        }
+        let after_open = &rest[start + "<think>".len()..];
+        if let Some(end) = after_open.find("</think>") {
+            let t = after_open[..end].trim();
+            if !t.is_empty() {
+                thoughts.push(t.to_string());
+            }
+            rest = &after_open[end + "</think>".len()..];
+        } else {
+            let t = after_open.trim();
+            if !t.is_empty() {
+                thoughts.push(t.to_string());
+            }
+            rest = "";
+            break;
+        }
+    }
+
+    if !rest.trim().is_empty() {
+        if !visible.is_empty() && !visible.ends_with('\n') {
+            visible.push('\n');
+        }
+        visible.push_str(rest.trim());
+    }
+
+    let combined_thoughts = if thoughts.is_empty() {
+        None
+    } else {
+        Some(thoughts.join("\n"))
+    };
+    (visible.trim().to_string(), combined_thoughts)
+}
+
 /// Parses Qwen 3.5 `<tool_call>...</tool_call>` blocks or structured JSON tool-call envelopes into
 /// deterministic [`crate::core::agent_tools::GeminiToolCall`] invocations alongside cleaned prose.
 pub fn parse_webllm_geobim_tool_calls(
     raw_text: &str,
 ) -> (String, Vec<crate::core::agent_tools::GeminiToolCall>) {
+    let (cleaned, _) = strip_qwen_think_blocks(raw_text);
     let mut calls = Vec::new();
     let mut prose = String::new();
-    let mut rest = raw_text;
+    let mut rest = cleaned.as_str();
 
     while let Some(start) = rest.find("<tool_call>") {
         let before = &rest[..start];
@@ -2001,7 +2127,7 @@ pub fn parse_webllm_geobim_tool_calls(
         let after_open = &rest[start + "<tool_call>".len()..];
         if let Some(end) = after_open.find("</tool_call>") {
             let block = strip_markdown_json_fence(&after_open[..end]);
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(block) {
+            if let Some(val) = parse_lenient_json(block) {
                 if let Some(arr) = val.get("tool_calls").and_then(|v| v.as_array()) {
                     for item in arr {
                         if let Some(c) = json_value_to_tool_call(item) {
@@ -2027,9 +2153,9 @@ pub fn parse_webllm_geobim_tool_calls(
         return (prose.trim().to_string(), calls);
     }
 
-    let candidate = strip_markdown_json_fence(raw_text);
+    let candidate = strip_markdown_json_fence(&cleaned);
     if candidate.starts_with('{') {
-        if let Ok(val) = serde_json::from_str::<serde_json::Value>(candidate) {
+        if let Some(val) = parse_lenient_json(candidate) {
             if let Some(arr) = val.get("tool_calls").and_then(|v| v.as_array()) {
                 for item in arr {
                     if let Some(c) = json_value_to_tool_call(item) {
@@ -2052,7 +2178,7 @@ pub fn parse_webllm_geobim_tool_calls(
         }
     }
 
-    (raw_text.trim().to_string(), Vec::new())
+    (cleaned.trim().to_string(), Vec::new())
 }
 
 #[cfg(test)]

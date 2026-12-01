@@ -223,6 +223,7 @@ pub struct SpatialWorkspaceState {
     pub webllm_custom_model_lib_url: String,
     pub webllm_json_tools_enabled: bool,
     pub webllm_inflight_req_id: Option<u64>,
+    pub webllm_pending_prompt: Option<(String, Vec<serde_json::Value>)>,
     pub webllm_tool_loop_messages: Vec<serde_json::Value>,
     pub webllm_tool_loop_system_prompt: String,
     pub webllm_tool_loop_depth: u8,
@@ -389,11 +390,12 @@ impl Default for SpatialWorkspaceState {
             new_ifcx_layer_name: String::new(),
             ifcx_stack_subtab: 0,
             new_ifcx_variant_name: String::new(),
-            webllm_model_id: "Qwen3.5-2B-q4f16_1-MLC".to_string(),
+            webllm_model_id: crate::core::web_bridge::EIGENTHINK_MODEL_ID.to_string(),
             webllm_custom_model_url: String::new(),
             webllm_custom_model_lib_url: String::new(),
             webllm_json_tools_enabled: true,
             webllm_inflight_req_id: None,
+            webllm_pending_prompt: None,
             webllm_tool_loop_messages: Vec::new(),
             webllm_tool_loop_system_prompt: String::new(),
             webllm_tool_loop_depth: 0,
@@ -418,11 +420,7 @@ impl SpatialWorkspaceState {
     /// Returns a human-readable label for the currently selected AI reasoning model.
     pub fn active_model_display_label(&self) -> String {
         if self.agent_model == AgentModelChoice::WebLlmLocal {
-            if !self.webllm_custom_model_url.trim().is_empty() {
-                "WebLLM (Custom Qwen 3.5)".to_string()
-            } else {
-                format!("WebLLM ({})", self.webllm_model_id)
-            }
+            "EigenThink (Qwen 3.5 9B)".to_string()
         } else {
             let custom = self.custom_gemini_model_id.trim();
             if !custom.is_empty() {
@@ -495,6 +493,7 @@ impl SpatialWorkspaceState {
             || self.properties_drawer_open
             || self.gemini_inflight_req_id.is_some()
             || self.webllm_inflight_req_id.is_some()
+            || self.webllm_pending_prompt.is_some()
             || self.mobile_deck_pinned
             || self.selected_target.is_some()
             || self.command_bar_expanded;

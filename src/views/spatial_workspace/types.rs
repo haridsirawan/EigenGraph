@@ -278,7 +278,7 @@ impl AgentModelChoice {
             Self::EigenAiProFem => "EigenAI Pro (FEM+EigenGate)",
             Self::Gemini25Flash => "Gemini 2.5 Flash",
             Self::Gemini25Pro => "Gemini 2.5 Pro",
-            Self::WebLlmLocal => "WebLLM Local (WebGPU Qwen 3.5)",
+            Self::WebLlmLocal => "EigenThink (Qwen 3.5 9B • Local WebGPU)",
         }
     }
 
@@ -287,7 +287,7 @@ impl AgentModelChoice {
             Self::EigenAiProFem => "EigenAI Pro",
             Self::Gemini25Flash => "Gemini 2.5 Flash",
             Self::Gemini25Pro => "Gemini 2.5 Pro",
-            Self::WebLlmLocal => "WebLLM Qwen 3.5",
+            Self::WebLlmLocal => "EigenThink 9B",
         }
     }
 
@@ -1908,25 +1908,31 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/model",
         category: "AI",
-        description: "Show or switch active AI model (`eigenai`, `flash`, `pro`, `webllm`, custom Gemini ID, or `reset`)",
+        description: "Show or switch active AI model (`eigenthink`, `eigenai`, or `reset`)",
+        icon: AppIcon::Bot,
+    },
+    SlashCommandSpec {
+        cmd: "/eigenthink",
+        category: "AI",
+        description: "Open Settings EigenThink panel & inspect local WebGPU Qwen 3.5 9B status",
         icon: AppIcon::Bot,
     },
     SlashCommandSpec {
         cmd: "/webllm",
         category: "AI",
-        description: "Open Settings WebLLM panel & inspect local WebGPU Qwen 3.5 status",
+        description: "Open Settings EigenThink panel & inspect local WebGPU Qwen 3.5 9B status",
         icon: AppIcon::Bot,
     },
     SlashCommandSpec {
         cmd: "/webllm-load",
         category: "AI",
-        description: "Load the configured WebGPU Qwen 3.5 GeoBIM model into browser VRAM",
+        description: "Load built-in EigenThink (Qwen 3.5 9B) into browser WebGPU VRAM",
         icon: AppIcon::Bolt,
     },
     SlashCommandSpec {
         cmd: "/webllm-unload",
         category: "AI",
-        description: "Unload WebLLM worker to free browser WebGPU VRAM",
+        description: "Unload EigenThink worker to free browser WebGPU VRAM",
         icon: AppIcon::Close,
     },
     SlashCommandSpec {

@@ -7,6 +7,22 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.1 (1/10)]
+
+### Update 1/10 (`v0.9.0.1` -> `v0.9.1`) — Zero-Config `EigenThink` (`Qwen 3.5 9B` Local WebGPU on HuggingFace Hub), Simplified Settings, Streaming Worker & QLoRA/MLC Pipeline
+- **Single Built-In `EigenThink` Local WebGPU Bridge (`src/core/web_bridge.rs`, `index.html`)**:
+  - Consolidated `WEBLLM_PRESETS` into a single zero-config canonical model [`EIGENTHINK_MODEL_ID`](src/core/web_bridge.rs) (`EigenThink-Qwen3.5-9B-q4f16_1-MLC`) hosted on HuggingFace Hub (`haridsirawan/EigenThink`), with normalized preference migration (`webllm_load_prefs`) and 1-click [`webllm_load_eigenthink`](src/core/web_bridge.rs), [`webllm_interrupt_chat`](src/core/web_bridge.rs), and [`webllm_clear_cache`](src/core/web_bridge.rs).
+  - Upgraded `EigenGraphWebLlmBridge` in `index.html` with WebGPU `shader-f16` & `maxBufferSize` diagnostics, IndexedDB cache detection, throttled `stream: true` token streaming (`chat_delta`), `interrupt`, and `clear_cache` worker handlers.
+  - Added [`strip_qwen_think_blocks`](src/core/web_bridge.rs) (handling closed and unclosed streaming `<think>` blocks) and trailing-comma JSON recovery inside [`parse_webllm_geobim_tool_calls`](src/core/web_bridge.rs).
+- **Simplified Settings & Zero-Friction Dynamic Island UX (`src/views/settings.rs`, `src/views/spatial_workspace/{types.rs, mod.rs, commands.rs, island_ui.rs}`, `src/app.rs`)**:
+  - Hid external Cloud API controls (`SHOW_EXTERNAL_API_SETTINGS = false`), removed preset dropdowns and custom HuggingFace/WASM URL fields, and defaulted WebGPU-capable browsers to `EigenThink 9B` with a clean `Load EigenThink` / `Unload` / `Clear Cache` panel.
+  - Added first-prompt auto-load (`webllm_pending_prompt`) that downloads/initializes `EigenThink` and automatically executes the queued prompt once ready, inline Dynamic Island WebGPU progress bar + live streamed `<think>`-filtered preview + `Stop` interrupt button, `/eigenthink` slash command, and automatic `EigenAI Pro` fallback on non-WebGPU runtimes.
+- **End-to-End `EigenThink` QLoRA & MLC WebGPU Pipeline (`ml/qwen35_geobim/`)**:
+  - Added bilingual (English + Indonesian) 23-tool dataset generator ([`generate_dataset.py`](ml/qwen35_geobim/generate_dataset.py)), 4-bit QLoRA training & merge script ([`train_eigenthink_9b_qlora.py`](ml/qwen35_geobim/train_eigenthink_9b_qlora.py)), schema/tool-call evaluator ([`eval_eigenthink.py`](ml/qwen35_geobim/eval_eigenthink.py)), [`requirements.txt`](ml/qwen35_geobim/requirements.txt), and [`build_mlc_webgpu_9b.sh`](ml/qwen35_geobim/build_mlc_webgpu_9b.sh) targeting `haridsirawan/EigenThink`.
+- **Verification**: Updated `test_v0898_webllm_qwen35_bridge_and_settings_consolidation` and added [`test_v0901_eigenthink_9b_single_model_streaming_think_strip_and_settings`](src/views/spatial_workspace/tests.rs) verifying `EigenThink` constants, `<think>` stripping, `/eigenthink` fallback, and zero-overflow responsive Settings & Dynamic Island layouts.
+
+---
+
 ## [0.9.0] — 2026-12-01
 
 ### Update 10/10 (`v0.9.0` Milestone Release) — Version Release, PWA Cache Refresh, `About` Catalog & Full Native/WASM Verification

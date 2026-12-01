@@ -1,54 +1,74 @@
-# EigenGraph Monorepo ML Lab — Fine-Tuning Qwen 3.5 for IFCX GeoBIM (`WebLLM` + `WebGPU`)
+# EigenThink (`Qwen 3.5 9B`) — GeoBIM & IFCX Fine-Tuning + MLC WebGPU Pipeline
 
-This directory houses Python dataset recipes, LoRA/QLoRA fine-tuning scripts, and MLC-LLM WebGPU conversion configurations for **Qwen 3.5** models (`Qwen/Qwen3.5-0.8B`, `Qwen/Qwen3.5-2B`, `Qwen/Qwen3.5-4B`) targeting deterministic GeoBIM / IFC 5 (IFCX) tool calling in EigenGraph.
+This directory contains the end-to-end dataset generator, QLoRA fine-tuning script, deterministic tool-call evaluator, and MLC-LLM WebGPU build script for **EigenThink** (`Qwen/Qwen3.5-9B` quantized to `q4f16_1` and hosted on HuggingFace Hub at `https://huggingface.co/haridsirawan/EigenThink`).
 
-## 1. Out-of-Drive Storage Convention (Mandatory)
+EigenGraph loads `EigenThink-Qwen3.5-9B-q4f16_1-MLC` automatically with zero user configuration and caches weights in browser IndexedDB for 100% local on-device WebGPU inference.
 
-To prevent Google Drive sync stalls and keep Git history lightweight, store all virtual environments, HuggingFace caches, raw datasets, LoRA checkpoints, and compiled MLC artifacts on a local SSD directory **outside Google Drive** (and outside Git via `.gitignore`):
+---
+
+## 1. Out-of-Drive Environment Setup (Mandatory)
+
+Store all virtual environments, HuggingFace caches, datasets, LoRA checkpoints, and compiled MLC shards on local SSD **outside Google Drive** (and outside Git):
 
 ```bash
-export EIGENGRAPH_ML_HOME="$HOME/ml_runs/eigengraph-qwen35"
+export EIGENGRAPH_ML_HOME="$HOME/ml_runs/eigenthink-9b"
 mkdir -p "$EIGENGRAPH_ML_HOME"/{hf_cache,datasets,checkpoints,dist_mlc}
+export HF_HOME="$EIGENGRAPH_ML_HOME/hf_cache"
 python3 -m venv "$EIGENGRAPH_ML_HOME/.venv"
 source "$EIGENGRAPH_ML_HOME/.venv/bin/activate"
+pip install -r ml/qwen35_geobim/requirements.txt
 ```
 
-## 2. Fine-Tuning Targets & LoRA Merge
+---
 
-- Recommended WebGPU targets (75% Gated DeltaNet linear attention + 25% Gated Full Attention):
-  - `Qwen/Qwen3.5-2B` (`q4f16_1`, ~1.6 GB VRAM — balanced speed & VRAM coexistence with `wgpu`)
-  - `Qwen/Qwen3.5-4B` (`q4f16_1`, ~3.0 GB VRAM — higher reasoning accuracy for desktop research)
-  - `Qwen/Qwen3.5-0.8B` (`q4f16_1`, ~0.8 GB VRAM — rapid smoke-testing)
-- After LoRA / QLoRA training against EigenGraph's exported IFCX & deterministic tool trajectories, merge the LoRA adapter back into full HuggingFace weights under `$EIGENGRAPH_ML_HOME/checkpoints/merged_hf/`.
+## 2. Generate Bilingual GeoBIM / 23-Tool Dataset
 
-## 3. MLC-LLM WebGPU Conversion & HuggingFace Hub Upload
-
-Compile quantized WebGPU shards (`q4f16_1`) outside the repository:
+Generates multi-turn supervised fine-tuning pairs (`train.jsonl` and `eval.jsonl`) covering all 23 deterministic Rust tools (`inspect_model`, `run_structural_audit`, `EigenGate`, `EigenFlow`, `IFCXQL`, `IFCX Stack`, `Variant Sets`, `Parametric Sweep`, MEP, Clash, Solar, Daylight, GIS, and CAD/VG layers) in English and Indonesian:
 
 ```bash
-mlc_llm convert_weight \
-  "$EIGENGRAPH_ML_HOME/checkpoints/merged_hf" \
-  --quantization q4f16_1 \
-  -o "$EIGENGRAPH_ML_HOME/dist_mlc/Qwen3.5-2B-GeoBIM-q4f16_1-MLC"
-
-mlc_llm gen_config \
-  "$EIGENGRAPH_ML_HOME/checkpoints/merged_hf" \
-  --quantization q4f16_1 \
-  --conv-template qwen3_5 \
-  --context-window-size 8192 \
-  -o "$EIGENGRAPH_ML_HOME/dist_mlc/Qwen3.5-2B-GeoBIM-q4f16_1-MLC"
-
-mlc_llm compile \
-  "$EIGENGRAPH_ML_HOME/dist_mlc/Qwen3.5-2B-GeoBIM-q4f16_1-MLC/mlc-chat-config.json" \
-  --device webgpu \
-  -o "$EIGENGRAPH_ML_HOME/dist_mlc/Qwen3.5-2B-GeoBIM-q4f16_1-webgpu.wasm"
+python3 ml/qwen35_geobim/generate_dataset.py \
+  --output-dir "$EIGENGRAPH_ML_HOME/datasets" \
+  --count 1200 \
+  --seed 42
 ```
 
-Upload the compiled folder and `.wasm` library to a HuggingFace Hub repository (never commit `.safetensors`, `.bin`, or `.wasm` to Git).
+---
 
-## 4. Connecting Your Fine-Tuned Model in EigenGraph
+## 3. Fine-Tune `Qwen/Qwen3.5-9B` with 4-bit QLoRA
 
-1. Open **Settings -> Workspace Settings -> AI COPILOT, AGENT MODE & LOCAL WEBLLM (QWEN 3.5)**.
-2. Select **WebLLM Local (Qwen 3.5)** as the active AI reasoning engine.
-3. Paste your HuggingFace repository URL into **Custom Fine-Tuned MLC Model URL (HuggingFace)** and (optionally) your compiled `.wasm` library URL into **Custom WebGPU .wasm Lib URL**.
-4. Click **Load Model in WebGPU** to initialize the browser WebGPU worker and cache weights in IndexedDB for offline GeoBIM inference.
+```bash
+python3 ml/qwen35_geobim/train_eigenthink_9b_qlora.py \
+  --base-model Qwen/Qwen3.5-9B \
+  --dataset-dir "$EIGENGRAPH_ML_HOME/datasets" \
+  --output-dir "$EIGENGRAPH_ML_HOME/checkpoints/eigenthink-9b-lora" \
+  --merged-dir "$EIGENGRAPH_ML_HOME/checkpoints/eigenthink-9b-merged" \
+  --epochs 3 \
+  --merge
+```
+
+---
+
+## 4. Evaluate Deterministic Tool-Calling Accuracy
+
+Validate `<tool_call>` formatting, 23-tool allowlist compliance, JSON argument validity, and `<think>` block stripping:
+
+```bash
+python3 ml/qwen35_geobim/eval_eigenthink.py \
+  --dataset "$EIGENGRAPH_ML_HOME/datasets/eval.jsonl" \
+  --model-path "$EIGENGRAPH_ML_HOME/checkpoints/eigenthink-9b-merged"
+```
+
+---
+
+## 5. Compile to MLC WebGPU (`q4f16_1`) & Upload to `haridsirawan/EigenThink`
+
+Requires `mlc_llm` and `huggingface_hub` (`hf auth login`):
+
+```bash
+./ml/qwen35_geobim/build_mlc_webgpu_9b.sh \
+  "$EIGENGRAPH_ML_HOME/checkpoints/eigenthink-9b-merged" \
+  "$EIGENGRAPH_ML_HOME/dist_mlc/EigenThink-Qwen3.5-9B-q4f16_1-MLC" \
+  haridsirawan/EigenThink
+```
+
+Pass `--upload` as a 4th flag when ready to push the compiled MLC weights and `EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm` directly to HuggingFace Hub.
