@@ -187,7 +187,7 @@ impl MacTheme {
             )
         } else {
             (
-                Color32::from_rgba_unmultiplied(248, 248, 250, 236),
+                Color32::from_rgba_unmultiplied(248, 248, 250, 232),
                 Color32::from_rgba_unmultiplied(64, 64, 65, 110),
                 egui::epaint::Shadow {
                     offset: [0, 6],

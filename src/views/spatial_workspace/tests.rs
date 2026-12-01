@@ -2202,7 +2202,7 @@ use crate::theme::MacTheme;
         assert_eq!(light.bg_canvas, Color32::from_rgb(246, 246, 247));
         assert_eq!(light.accent_blue, Color32::from_rgb(244, 129, 32));
         assert_eq!(light.text_primary, Color32::from_rgb(24, 24, 27));
-        assert_eq!(light.glass_capsule_frame(20, Margin::same(12)).fill.a(), 236);
+        assert_eq!(light.glass_capsule_frame(20, Margin::same(12)).fill.a(), 232);
 
         // 2. Active Lens + Manual Tool Strip unified inside Dynamic Island (1 HUD rect, zero overflow on 1200px & 390px)
         let mut spatial = SpatialWorkspaceState::default();
