@@ -1110,6 +1110,37 @@ impl SpatialWorkspaceState {
                                         .color(theme.text_muted),
                                 );
                             });
+
+                        Frame::new()
+                            .fill(theme.accent_green.gamma_multiply(0.12))
+                            .corner_radius(CornerRadius::same(8))
+                            .stroke(Stroke::new(1.0, theme.accent_green.gamma_multiply(0.45)))
+                            .inner_margin(Margin::same(5))
+                            .show(ui, |ui| {
+                                ui.set_width(164.0);
+                                ui.set_max_width(164.0);
+                                if icons::icon_button(
+                                    ui,
+                                    AppIcon::UploadImport,
+                                    "Reference Photo...",
+                                    10.0,
+                                    theme.accent_green,
+                                    Color32::TRANSPARENT,
+                                    Stroke::NONE,
+                                    CornerRadius::same(6),
+                                    Vec2::new(150.0, 22.0),
+                                )
+                                .clicked()
+                                {
+                                    actions.pick_reference_image = true;
+                                    self.context_picker_open = false;
+                                }
+                                ui.label(
+                                    RichText::new(".jpg, .jpeg, .png, .webp")
+                                        .size(8.6)
+                                        .color(theme.text_muted),
+                                );
+                            });
                     },
                 );
             });

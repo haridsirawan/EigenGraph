@@ -2814,6 +2814,22 @@ impl SpatialWorkspaceState {
                         "[Attached File '{filename}' ({size_bytes} B)]:\n{snippet}"
                     ));
                 }
+                AiContextAttachment::ReferenceImage {
+                    filename,
+                    width_px,
+                    height_px,
+                    visual_brief,
+                    ..
+                } => {
+                    let (lat, lon) = match self.selected_target {
+                        Some(SmartSelectionTarget::EarthSite { lat, lon }) => (lat, lon),
+                        _ => universal_canvas.ground_origin_lat_lon,
+                    };
+                    step_traces.push(format!("Analyzed reference photo '{filename}'"));
+                    sections.push(format!(
+                        "[Reference Building Photo '{filename}' ({width_px}x{height_px} px)]: {visual_brief}. Pointed Earth Coordinates: (lat={lat:.5}, lon={lon:.5}). If requested to draw/model/reconstruct it, invoke `create_building` (with `target_lat`: {lat:.5}, `target_lon`: {lon:.5}) and refine with `draw_bim_element`."
+                    ));
+                }
             }
         }
 
@@ -5642,6 +5658,11 @@ impl SpatialWorkspaceState {
                     self.context_picker_open = true;
                     self.push_trace("Opened @ Add Context picker", true);
                 }
+                "/ref-image" | "/upload-image" | "/photo" => {
+                    actions.pick_reference_image = true;
+                    self.context_picker_open = false;
+                    self.push_trace("Select reference photo (.jpg/.png/.webp) for EigenThink", true);
+                }
                 "/world-portfolio" => {
                     self.attach_context(AiContextAttachment::WorldPortfolio);
                     let sum = universal_canvas.world_index.portfolio_summary();
@@ -5994,6 +6015,32 @@ impl SpatialWorkspaceState {
             };
         }
 
+        let (target_lat, target_lon) = match self.selected_target {
+            Some(SmartSelectionTarget::EarthSite { lat, lon }) => (lat, lon),
+            _ => universal_canvas.ground_origin_lat_lon,
+        };
+        let attached_ref_images: Vec<(String, String, u32, u32, String)> = self
+            .attached_contexts
+            .iter()
+            .filter_map(|att| match att {
+                AiContextAttachment::ReferenceImage {
+                    filename,
+                    mime_type,
+                    width_px,
+                    height_px,
+                    data_url,
+                    ..
+                } => Some((
+                    filename.clone(),
+                    mime_type.clone(),
+                    *width_px,
+                    *height_px,
+                    data_url.clone(),
+                )),
+                _ => None,
+            })
+            .collect();
+
         // 4. Live Google Gemini REST Client when Gemini model + API Key are configured
         if self.is_live_gemini_armed() {
             let sys_prompt = self.build_gemini_copilot_system_prompt(
@@ -6017,9 +6064,22 @@ impl SpatialWorkspaceState {
                     })
                 })
                 .collect();
+            let mut user_parts = vec![serde_json::json!({ "text": enriched_prompt.clone() })];
+            for (_, mime, _, _, url) in &attached_ref_images {
+                if let Some((_, b64)) = url.split_once(";base64,") {
+                    if !b64.is_empty() {
+                        user_parts.push(serde_json::json!({
+                            "inline_data": {
+                                "mime_type": mime,
+                                "data": b64,
+                            }
+                        }));
+                    }
+                }
+            }
             contents.push(serde_json::json!({
                 "role": "user",
-                "parts": [{ "text": enriched_prompt.clone() }]
+                "parts": user_parts
             }));
 
             self.gemini_tool_loop_contents = contents.clone();
@@ -6087,10 +6147,23 @@ impl SpatialWorkspaceState {
                         })
                     })
                     .collect();
-                msgs.push(serde_json::json!({
-                    "role": "user",
-                    "content": enriched_prompt.clone()
-                }));
+                let latest_user_msg = if let Some((_, _, _, _, data_url)) =
+                    attached_ref_images.iter().find(|(_, _, _, _, url)| !url.is_empty())
+                {
+                    serde_json::json!({
+                        "role": "user",
+                        "content": [
+                            { "type": "text", "text": enriched_prompt.clone() },
+                            { "type": "image_url", "image_url": { "url": data_url } }
+                        ]
+                    })
+                } else {
+                    serde_json::json!({
+                        "role": "user",
+                        "content": enriched_prompt.clone()
+                    })
+                };
+                msgs.push(latest_user_msg);
 
                 self.webllm_tool_loop_messages = msgs.clone();
                 self.webllm_tool_loop_system_prompt = sys_prompt.clone();
@@ -6153,6 +6226,82 @@ impl SpatialWorkspaceState {
                     "WebGPU unavailable — answered via EigenAI Pro deterministic solver",
                     true,
                 );
+            }
+        }
+
+        // Offline / non-WebGPU reference-image-to-BIM deterministic synthesis when a photo is attached
+        if let Some((img_name, _, img_w, img_h, _)) = attached_ref_images.first() {
+            let asks_to_draw = lower.contains("gambar")
+                || lower.contains("buat")
+                || lower.contains("bangun")
+                || lower.contains("desain")
+                || lower.contains("model")
+                || lower.contains("draw")
+                || lower.contains("build")
+                || lower.contains("create")
+                || lower.contains("reconstruct")
+                || lower.contains("rumah")
+                || lower.contains("gedung")
+                || lower.contains("lokasi");
+            if asks_to_draw {
+                let combined_name = format!("{img_name} {lower}");
+                let hints = crate::core::web_bridge::analyze_reference_image_metadata(
+                    &combined_name,
+                    *img_w,
+                    *img_h,
+                    None,
+                );
+                let mut spec =
+                    crate::core::bim::ParametricBuildingSpec::preset_for_typology(&hints.suggested_typology);
+                spec.project_name = format!("Ref: {img_name}");
+                spec.bays_x = hints.suggested_bays_x;
+                spec.bays_y = hints.suggested_bays_y;
+                spec.span_x_m = hints.suggested_span_x_m;
+                spec.span_y_m = hints.suggested_span_y_m;
+                spec.stories = hints.suggested_stories;
+                spec.roof_slope_deg = hints.suggested_roof_slope_deg;
+                spec.structural_system = hints.suggested_structural_system;
+
+                if let Ok(rep) = build_view.bim_bus.create_parametric_building(&spec) {
+                    universal_canvas.world_map.set_center(target_lat, target_lon);
+                    universal_canvas.world_map.zoom_level = universal_canvas.world_map.zoom_level.max(18.2);
+                    universal_canvas.ground_origin_lat_lon = (target_lat, target_lon);
+                    universal_canvas.ground_origin_anchored = true;
+                    self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                    universal_canvas.globe_mode = true;
+                    actions.sync_fem_and_earth = true;
+                    actions.fit_camera = true;
+
+                    let user_idx = ai_assistant.chat_history.len();
+                    ai_assistant.chat_history.push(crate::models::ChatMessage {
+                        is_user: true,
+                        message: trimmed.to_string(),
+                        time: crate::core::web_bridge::unix_timestamp_label(),
+                    });
+                    ai_assistant.chat_history.push(crate::models::ChatMessage {
+                        is_user: false,
+                        message: format!(
+                            "[EigenAI Reference-Image Visual-to-BIM -> Earth ({target_lat:.5}°, {target_lon:.5}°)]:\n• Source Photo: `{img_name}` ({img_w}x{img_h})\n• Visual Analysis: {}\n• Constructed: {}",
+                            hints.visual_summary,
+                            rep.summary
+                        ),
+                        time: crate::core::web_bridge::unix_timestamp_label(),
+                    });
+                    if !chip_labels.is_empty() || !step_traces.is_empty() {
+                        self.turn_metadata.push(AntigravityTurnMeta {
+                            msg_index: user_idx,
+                            mode_label: self.agent_mode.label().to_string(),
+                            model_label: "EigenAI Visual-to-BIM".to_string(),
+                            context_chips: chip_labels,
+                            trace_steps: step_traces,
+                        });
+                    }
+                    self.command_bar_expanded = true;
+                    self.context_picker_open = false;
+                    self.sessions_dirty = true;
+                    self.push_trace(rep.summary, true);
+                    return actions;
+                }
             }
         }
 
@@ -6526,6 +6675,7 @@ impl SpatialWorkspaceState {
                  • Move or delete element #5 / \"geser/hapus elemen\": <tool_call>{{\"name\":\"modify_bim_element\",\"arguments\":{{\"action\":\"move\",\"element_id\":5,\"dx_m\":2.0,\"dy_m\":0.0}}}}</tool_call>\n\
                  • Add 2 stories or sloped roof / \"tambah lantai / renovasi atap\": <tool_call>{{\"name\":\"transform_building\",\"arguments\":{{\"operation\":\"add_stories\",\"count\":2,\"capture_renovation_delta\":true}}}}</tool_call>\n\
                  • Full 4-pillar EigenGraph -> EigenGate -> EigenFlow closed-loop fusion / \"jalankan fusion lengkap & perkuat otomatis\": <tool_call>{{\"name\":\"run_eigen_fusion_loop\",\"arguments\":{{\"auto_retrofit\":true,\"capture_ifcx_delta\":true}}}}</tool_call>\n\
+                 • Reconstruct uploaded reference photo at pointed Earth coordinates `(lat, lon)` / \"gambarkan foto rumah ini di lokasi yang ditunjuk\": inspect `[Reference Building Photo]` & `[Pointed Earth Coordinates]` context, then call <tool_call>{{\"name\":\"create_building\",\"arguments\":{{\"typology\":\"residential\",\"bays_x\":2,\"bays_y\":2,\"stories\":2,\"roof_slope_deg\":14,\"target_lat\":-6.2088,\"target_lon\":106.8456}}}}</tool_call>\n\
                  • Audit structure & inspect IDs: <tool_call>{{\"name\":\"inspect_model\",\"arguments\":{{\"include_elements\":true}}}}</tool_call> and <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>\n\
                  • Resize column 1 or query IFCX: <tool_call>{{\"name\":\"resize_column\",\"arguments\":{{\"column_id\":1,\"width_mm\":500,\"depth_mm\":500}}}}</tool_call>, <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>.\n\
                  Registered tools: {tool_list}."

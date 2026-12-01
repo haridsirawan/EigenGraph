@@ -733,7 +733,18 @@ impl App for EigenGraphApp {
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
                     .unwrap_or_else(|| "dropped_file".to_string());
-                if let Ok(content) = std::fs::read_to_string(p) {
+                let low = fname.to_ascii_lowercase();
+                if low.ends_with(".jpg")
+                    || low.ends_with(".jpeg")
+                    || low.ends_with(".png")
+                    || low.ends_with(".webp")
+                {
+                    if let Ok(bytes) = std::fs::read(p) {
+                        let img =
+                            crate::core::web_bridge::build_reference_image_from_bytes(&fname, &bytes);
+                        self.spatial_workspace.attach_reference_image(img);
+                    }
+                } else if let Ok(content) = std::fs::read_to_string(p) {
                     incoming_files.push(crate::core::web_bridge::ImportedFilePayload {
                         filename: fname,
                         content,
@@ -1268,6 +1279,9 @@ impl EigenGraphApp {
         self.apply_spatial_hud_actions(webllm_actions, workspace_snapshot);
         self.spatial_workspace
             .poll_geo_stream_events(&mut self.universal_canvas);
+        for img in crate::core::web_bridge::poll_reference_images() {
+            self.spatial_workspace.attach_reference_image(img);
+        }
         if self.spatial_workspace.gemini_inflight_req_id.is_some()
             || self.spatial_workspace.webllm_inflight_req_id.is_some()
             || self.spatial_workspace.webllm_pending_prompt.is_some()
@@ -1886,6 +1900,9 @@ impl EigenGraphApp {
             crate::core::web_bridge::trigger_file_picker(
                 ".eigen,.json,.geojson,.ifcx,.csv,.xyz,.pts,.md,.txt,.yaml,.yml",
             );
+        }
+        if hud_actions.pick_reference_image {
+            crate::core::web_bridge::trigger_image_reference_picker();
         }
         if let Some((lat, lon)) = hud_actions.anchor_and_build_site {
             self.universal_canvas.ground_origin_lat_lon = (lat, lon);

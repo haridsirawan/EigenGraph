@@ -1693,9 +1693,21 @@ self.onmessage = async (ev) => {
       self.postMessage({ type: "chat_error", reqId, modelId: currentModelId, error: "EigenThink engine is not loaded in WebGPU." });
       return;
     }
-    try {
+    const flattenMessagesToText = (msgs) => {
+      return (Array.isArray(msgs) ? msgs : []).map((m) => {
+        if (!m || !Array.isArray(m.content)) return m;
+        const parts = [];
+        for (const p of m.content) {
+          if (p && p.type === "text" && typeof p.text === "string") {
+            parts.push(p.text);
+          }
+        }
+        return { role: m.role || "user", content: parts.join("\\n") };
+      });
+    };
+    const runChatCompletion = async (msgsPayload) => {
       const streamIter = await engine.chat.completions.create({
-        messages: Array.isArray(msg.messages) ? msg.messages : [],
+        messages: Array.isArray(msgsPayload) ? msgsPayload : [],
         temperature: typeof msg.temperature === "number" ? msg.temperature : 0.2,
         max_tokens: typeof msg.maxTokens === "number" ? msg.maxTokens : 1024,
         stream: true
@@ -1716,7 +1728,20 @@ self.onmessage = async (ev) => {
         }
       }
       self.postMessage({ type: "chat_done", reqId, modelId: currentModelId, text: fullText });
+    };
+    try {
+      await runChatCompletion(msg.messages);
     } catch (err) {
+      const hasMultimodal = Array.isArray(msg.messages) && msg.messages.some((m) => m && Array.isArray(m.content));
+      if (hasMultimodal) {
+        try {
+          await runChatCompletion(flattenMessagesToText(msg.messages));
+          return;
+        } catch (fallbackErr) {
+          self.postMessage({ type: "chat_error", reqId, modelId: currentModelId, error: (fallbackErr && fallbackErr.message) ? fallbackErr.message : String(fallbackErr) });
+          return;
+        }
+      }
       self.postMessage({ type: "chat_error", reqId, modelId: currentModelId, error: (err && err.message) ? err.message : String(err) });
     }
   } else if (msg.type === "interrupt") {
@@ -2155,6 +2180,158 @@ self.onmessage = async (ev) => {
         };
       })();
 
+      window.EigenGraphImageRefBridge = (function () {
+        const pendingImages = [];
+
+        function analyzeCanvasPixels(ctx, w, h) {
+          const fallback = {
+            aspect_ratio: w / Math.max(1, h),
+            upper_sky_ratio: 0.25,
+            roof_slope_hint: "pitched_or_gable",
+            horizontal_band_score: 0.45,
+            dark_opening_ratio: 0.14,
+            dominant_hex: "#94A3B8"
+          };
+          try {
+            const data = ctx.getImageData(0, 0, w, h).data;
+            let upperSky = 0;
+            let upperTotal = 0;
+            let darkPixels = 0;
+            let totalPixels = 0;
+            let sumR = 0;
+            let sumG = 0;
+            let sumB = 0;
+            let rowTransitions = 0;
+            let colTransitions = 0;
+            for (let y = 0; y < h; y += 2) {
+              for (let x = 0; x < w; x += 2) {
+                const idx = (y * w + x) * 4;
+                const r = data[idx];
+                const g = data[idx + 1];
+                const b = data[idx + 2];
+                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                totalPixels += 1;
+                sumR += r;
+                sumG += g;
+                sumB += b;
+                if (lum < 72) darkPixels += 1;
+                if (y < h * 0.28) {
+                  upperTotal += 1;
+                  if (lum > 165 || (b > r + 15 && lum > 110)) upperSky += 1;
+                }
+                if (x + 2 < w && y + 2 < h) {
+                  const idxRight = (y * w + (x + 2)) * 4;
+                  const idxDown = ((y + 2) * w + x) * 4;
+                  const lumR = 0.299 * data[idxRight] + 0.587 * data[idxRight + 1] + 0.114 * data[idxRight + 2];
+                  const lumD = 0.299 * data[idxDown] + 0.587 * data[idxDown + 1] + 0.114 * data[idxDown + 2];
+                  if (Math.abs(lum - lumD) > 22) rowTransitions += 1;
+                  if (Math.abs(lum - lumR) > 22) colTransitions += 1;
+                }
+              }
+            }
+            const avgR = Math.min(255, Math.round(sumR / Math.max(1, totalPixels)));
+            const avgG = Math.min(255, Math.round(sumG / Math.max(1, totalPixels)));
+            const avgB = Math.min(255, Math.round(sumB / Math.max(1, totalPixels)));
+            const toHex = (n) => n.toString(16).padStart(2, "0").toUpperCase();
+            const upperRatio = upperSky / Math.max(1, upperTotal);
+            const horizScore = rowTransitions / Math.max(1, rowTransitions + colTransitions);
+            return {
+              aspect_ratio: Number((w / Math.max(1, h)).toFixed(3)),
+              upper_sky_ratio: Number(upperRatio.toFixed(3)),
+              roof_slope_hint: upperRatio > 0.42 ? "pitched_or_gable" : "flat_or_low_slope",
+              horizontal_band_score: Number(horizScore.toFixed(3)),
+              dark_opening_ratio: Number((darkPixels / Math.max(1, totalPixels)).toFixed(3)),
+              dominant_hex: `#${toHex(avgR)}${toHex(avgG)}${toHex(avgB)}`
+            };
+          } catch (_) {
+            return fallback;
+          }
+        }
+
+        async function processImageFile(file) {
+          if (!file) return false;
+          const mime = String(file.type || "image/jpeg").toLowerCase();
+          const dataUrlRaw = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("Failed to read image file"));
+            reader.readAsDataURL(file);
+          });
+          const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error("Invalid image format"));
+            el.src = dataUrlRaw;
+          });
+          const maxEdge = 512;
+          const origW = Math.max(1, img.naturalWidth || img.width || 512);
+          const origH = Math.max(1, img.naturalHeight || img.height || 384);
+          const scale = Math.min(1.0, maxEdge / Math.max(origW, origH));
+          const w = Math.max(1, Math.round(origW * scale));
+          const h = Math.max(1, Math.round(origH * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          let metrics = null;
+          let compressedUrl = dataUrlRaw;
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, w, h);
+            metrics = analyzeCanvasPixels(ctx, w, h);
+            try {
+              compressedUrl = canvas.toDataURL("image/jpeg", 0.82);
+            } catch (_) {}
+          }
+          pendingImages.push({
+            filename: file.name || "reference.jpg",
+            mime_type: "image/jpeg",
+            size_bytes: Number(file.size || compressedUrl.length),
+            width_px: origW,
+            height_px: origH,
+            data_url: compressedUrl,
+            metrics,
+            visual_brief: ""
+          });
+          state.status_msg = `Attached reference photo '${file.name}' (${origW}x${origH}).`;
+          persistSnapshot();
+          return true;
+        }
+
+        return {
+          ingestFile: processImageFile,
+          openImagePicker: () => {
+            try {
+              const inp = document.createElement("input");
+              inp.type = "file";
+              inp.accept = "image/jpeg,image/jpg,image/png,image/webp,.jpg,.jpeg,.png,.webp";
+              inp.style.display = "none";
+              inp.onchange = async () => {
+                try {
+                  if (inp.files && inp.files[0]) {
+                    await processImageFile(inp.files[0]);
+                  }
+                } catch (err) {
+                  state.status_msg = "Image upload failed: " + ((err && err.message) ? err.message : String(err));
+                  persistSnapshot();
+                } finally {
+                  try { inp.remove(); } catch (_) {}
+                }
+              };
+              document.body.appendChild(inp);
+              inp.click();
+            } catch (err) {
+              state.status_msg = "Could not open image picker: " + ((err && err.message) ? err.message : String(err));
+              persistSnapshot();
+            }
+          },
+          pollImagesJson: () => {
+            if (pendingImages.length === 0) return "";
+            const drained = pendingImages.splice(0, pendingImages.length);
+            return JSON.stringify(drained);
+          }
+        };
+      })();
+
       window.addEventListener("dragover", (e) => {
         if (e && e.dataTransfer && e.dataTransfer.types && Array.from(e.dataTransfer.types).includes("Files")) {
           e.preventDefault();
@@ -2165,7 +2342,18 @@ self.onmessage = async (ev) => {
         e.preventDefault();
         try {
           const file = e.dataTransfer.files[0];
-          if (file && file.size <= INLINE_CACHE_LIMIT) {
+          const lowName = file && file.name ? file.name.toLowerCase() : "";
+          const isImg = Boolean(
+            file &&
+            ((file.type && file.type.startsWith("image/")) ||
+              lowName.endsWith(".jpg") ||
+              lowName.endsWith(".jpeg") ||
+              lowName.endsWith(".png") ||
+              lowName.endsWith(".webp"))
+          );
+          if (isImg && window.EigenGraphImageRefBridge) {
+            await window.EigenGraphImageRefBridge.ingestFile(file);
+          } else if (file && file.size <= INLINE_CACHE_LIMIT) {
             const text = await file.text();
             if (!(await tryImportVaultBundle(file.name, text))) {
               pendingPickedFileJson = JSON.stringify({ filename: file.name, content: text });

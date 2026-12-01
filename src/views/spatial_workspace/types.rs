@@ -330,6 +330,15 @@ pub enum AiContextAttachment {
         size_bytes: usize,
         snippet: String,
     },
+    ReferenceImage {
+        filename: String,
+        mime_type: String,
+        size_bytes: usize,
+        width_px: u32,
+        height_px: u32,
+        data_url: String,
+        visual_brief: String,
+    },
 }
 
 impl AiContextAttachment {
@@ -344,6 +353,7 @@ impl AiContextAttachment {
             Self::VaultWorkspace => "vault:workspace".to_string(),
             Self::VaultFile { rel_path, .. } => format!("vault_file:{rel_path}"),
             Self::LocalFile { filename, .. } => format!("local_file:{filename}"),
+            Self::ReferenceImage { filename, .. } => format!("ref_image:{filename}"),
         }
     }
 
@@ -357,6 +367,7 @@ impl AiContextAttachment {
             Self::ScheduleAndCost => AppIcon::Coins,
             Self::VaultWorkspace => AppIcon::Folder,
             Self::VaultFile { .. } | Self::LocalFile { .. } => AppIcon::Document,
+            Self::ReferenceImage { .. } => AppIcon::UploadImport,
         }
     }
 
@@ -411,6 +422,19 @@ impl AiContextAttachment {
             Self::VaultWorkspace => "@Vault Folder".to_string(),
             Self::VaultFile { name, .. } => format!("@{name}"),
             Self::LocalFile { filename, .. } => format!("@{filename}"),
+            Self::ReferenceImage {
+                filename,
+                width_px,
+                height_px,
+                ..
+            } => {
+                let short: String = if filename.chars().count() > 16 {
+                    format!("{}...", filename.chars().take(13).collect::<String>())
+                } else {
+                    filename.clone()
+                };
+                format!("IMG:{short} ({width_px}x{height_px})")
+            }
         }
     }
 }
@@ -2368,6 +2392,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {
+        cmd: "/ref-image",
+        category: "Agent",
+        description: "Upload a building reference photo (.jpg/.png/.webp) for EigenThink visual-to-BIM synthesis",
+        icon: AppIcon::UploadImport,
+    },
+    SlashCommandSpec {
         cmd: "/world-portfolio",
         category: "World",
         description: "Jump Earth 3D to next unlocated Staging or critical Risk building across Vault",
@@ -3701,6 +3731,7 @@ pub struct SpatialHudActions {
     pub refresh_vault: bool,
     pub open_vault_project: Option<crate::core::vault::PersonalVaultProjectEntry>,
     pub pick_local_context_file: bool,
+    pub pick_reference_image: bool,
     pub anchor_and_build_site: Option<(f64, f64)>,
     pub apply_site_seismic: bool,
     pub fly_to_next_world_building: Option<crate::core::gis::WorldPortfolioFilter>,
@@ -4208,6 +4239,7 @@ impl SpatialHudActions {
             self.open_vault_project = other.open_vault_project;
         }
         self.pick_local_context_file |= other.pick_local_context_file;
+        self.pick_reference_image |= other.pick_reference_image;
         if other.anchor_and_build_site.is_some() {
             self.anchor_and_build_site = other.anchor_and_build_site;
         }

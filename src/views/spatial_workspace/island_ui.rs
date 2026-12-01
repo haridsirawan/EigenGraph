@@ -3890,7 +3890,7 @@ impl SpatialWorkspaceState {
                                                 )
                                             });
 
-                                        let trailing_reserve = 76.0;
+                                        let trailing_reserve = 114.0;
                                         let input_w =
                                             (ui.available_width() - trailing_reserve).max(40.0);
                                         let edit_resp = ui.add(
@@ -3913,6 +3913,23 @@ impl SpatialWorkspaceState {
 
                                         let enter_singleline = edit_resp.lost_focus()
                                             && ui.input(|i| i.key_pressed(egui::Key::Enter));
+
+                                        let has_ref_image = self.attached_contexts.iter().any(|c| {
+                                            matches!(c, AiContextAttachment::ReferenceImage { .. })
+                                        });
+                                        if Self::glass_icon_button(
+                                            ui,
+                                            theme,
+                                            AppIcon::UploadImport,
+                                            has_ref_image,
+                                            theme.accent_green,
+                                            "Upload Reference Photo (.jpg/.png/.webp) for EigenThink",
+                                        )
+                                        .clicked()
+                                        {
+                                            actions.pick_reference_image = true;
+                                            self.context_picker_open = false;
+                                        }
 
                                         if Self::glass_icon_button(
                                             ui,

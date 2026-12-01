@@ -10614,3 +10614,154 @@ use crate::theme::MacTheme;
             .is_some_and(|m| m.message.contains("Eigen-Fusion 4-Pillar Pipeline")));
         let _ = slash_actions;
     }
+
+    #[test]
+    fn test_v0908_eigenthink_reference_image_upload_and_geo_anchored_building() {
+        use crate::core::web_bridge::{
+            analyze_reference_image_metadata, build_reference_image_from_bytes,
+            parse_image_dimensions_from_bytes, WebLlmChatReply,
+        };
+
+        let _guard =
+            crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+
+        // 1. Verify PNG (IHDR) & JPEG (SOF0) pure-Rust dimension parsers & base64 encoding
+        let mut png_bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        png_bytes.extend_from_slice(&13u32.to_be_bytes());
+        png_bytes.extend_from_slice(b"IHDR");
+        png_bytes.extend_from_slice(&800u32.to_be_bytes());
+        png_bytes.extend_from_slice(&600u32.to_be_bytes());
+        png_bytes.extend_from_slice(&[8, 2, 0, 0, 0]);
+        assert_eq!(
+            parse_image_dimensions_from_bytes(&png_bytes),
+            Some((800, 600, "image/png"))
+        );
+
+        let jpg_bytes: Vec<u8> = vec![
+            0xFF, 0xD8, // SOI
+            0xFF, 0xC0, 0x00, 0x11, 0x08, // SOF0, len=17, 8-bit
+            0x03, 0x00, // height = 768
+            0x04, 0x00, // width = 1024
+            0x03, 0x01, 0x11, 0x00,
+        ];
+        assert_eq!(
+            parse_image_dimensions_from_bytes(&jpg_bytes),
+            Some((1024, 768, "image/jpeg"))
+        );
+
+        let img_payload =
+            build_reference_image_from_bytes("rumah-minimalis-2lantai.jpg", &jpg_bytes);
+        assert_eq!(img_payload.width_px, 1024);
+        assert_eq!(img_payload.height_px, 768);
+        assert!(img_payload.data_url.starts_with("data:image/jpeg;base64,"));
+        let hints = analyze_reference_image_metadata(
+            &img_payload.filename,
+            img_payload.width_px,
+            img_payload.height_px,
+            img_payload.metrics.as_ref(),
+        );
+        assert_eq!(hints.suggested_typology, "residential");
+        assert_eq!(hints.suggested_stories, 2);
+        assert!(hints.suggested_roof_slope_deg > 5.0);
+
+        // 2. Attach reference image + point Earth coordinate -> enriched prompt & offline Visual-to-BIM synthesis
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+
+        spatial.selected_target = Some(SmartSelectionTarget::EarthSite {
+            lat: -6.9175,
+            lon: 107.6191,
+        });
+        spatial.attach_reference_image(img_payload);
+        assert_eq!(spatial.attached_contexts.len(), 1);
+        let (chips, _, md) = spatial.build_enriched_context_payload(
+            &build.bim_bus.project,
+            &[],
+            &canvas,
+        );
+        assert!(chips[0].starts_with("IMG:") && chips[0].contains("1024x768"));
+        assert!(md.contains("-6.91750") && md.contains("107.61910"));
+
+        // Offline /ref-image slash action triggers picker flag
+        let pick_actions = spatial.execute_spatial_input(
+            "/ref-image",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &[],
+            &Vec::new(),
+            &mut Vec::new(),
+        );
+        assert!(pick_actions.pick_reference_image);
+
+        // Disable Gemini/WebGPU so offline Visual-to-BIM path runs deterministically in unit test
+        spatial.agent_model = AgentModelChoice::EigenAiProFem;
+        spatial.gemini_api_key_draft.clear();
+        let offline_actions = spatial.execute_spatial_input(
+            "gambarkan rumah ini di lokasi yang saya tunjuk",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &[],
+            &Vec::new(),
+            &mut Vec::new(),
+        );
+        assert!(offline_actions.sync_fem_and_earth && offline_actions.fit_camera);
+        assert!(canvas.ground_origin_anchored);
+        assert!((canvas.ground_origin_lat_lon.0 - (-6.9175)).abs() < 1e-4);
+        assert!((canvas.ground_origin_lat_lon.1 - 107.6191).abs() < 1e-4);
+        assert_eq!(build.bim_bus.project.levels.len(), 3); // Ground + 2 stories
+        assert!(build.bim_bus.project.walls.len() >= 8);
+
+        // 3. WebGPU create_building with explicit target_lat / target_lon moves anchor & builds
+        spatial.webllm_tool_loop_depth = 4;
+        let reply = WebLlmChatReply {
+            request_id: 108,
+            ok: true,
+            model: "Qwen3.5-9B-q4f16_1-MLC".to_string(),
+            text: "<tool_call>{\"name\":\"create_building\",\"arguments\":{\"typology\":\"residential\",\"bays_x\":2,\"bays_y\":2,\"stories\":2,\"roof_slope_deg\":14,\"target_lat\":-7.2575,\"target_lon\":112.7521}}</tool_call>".to_string(),
+            error: None,
+        };
+        let web_hud = spatial.handle_webllm_reply(reply, &mut canvas, &mut build, &mut ai);
+        assert!(web_hud.sync_fem_and_earth && web_hud.fit_camera);
+        assert!((canvas.ground_origin_lat_lon.0 - (-7.2575)).abs() < 1e-4);
+        assert!((canvas.ground_origin_lat_lon.1 - 112.7521).abs() < 1e-4);
+
+        // 4. Responsive zero-overflow rendering with Upload Reference Photo button + attached IMG chip
+        let theme = theme_helper_for_test();
+        let members = vec![StructuralMember::default()];
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            spatial.command_bar_expanded = true;
+            let ctx = egui::Context::default();
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert!(!spatial.hud_rects.is_empty());
+            for rect in &spatial.hud_rects {
+                assert!(
+                    rect.right() <= win_w + 1.0,
+                    "Composer with Upload Photo button overflowed @ {win_w}x{win_h}: {rect:?}"
+                );
+            }
+        }
+    }

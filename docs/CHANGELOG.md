@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.1 (7/10)]
+## [Unreleased — Next: v0.9.1 (8/10)]
+
+### Update 8/10 (`v0.9.0.8` -> `v0.9.1`) — Reference Image Upload & Geo-Anchored Visual-to-BIM Authoring for `EigenThink`
+- **Browser & Native Reference Photo Bridge (`index.html`, [`src/core/web_bridge.rs`](src/core/web_bridge.rs))**:
+  - Added `EigenGraphImageRefBridge` in `index.html` (`.jpg`/`.jpeg`/`.png`/`.webp` file picker + canvas downscale to max `512px` JPEG + client-side architectural pixel feature extraction + drag-and-drop image ingestion) and upgraded the inline WebLLM chat worker with automatic multimodal-to-text fallback when running text-only MLC weights.
+  - Added pure-Rust JPEG (`SOF0..SOF2`) & PNG (`IHDR`) dimension parsers (`parse_image_dimensions_from_bytes`), Base64 encoder (`encode_base64_standard`), [`build_reference_image_from_bytes`](src/core/web_bridge.rs), [`analyze_reference_image_metadata`](src/core/web_bridge.rs), [`trigger_image_reference_picker`](src/core/web_bridge.rs), and [`poll_reference_images`](src/core/web_bridge.rs).
+- **Dynamic Island Upload Button, Geo-Anchored `create_building` & Multimodal Dispatch ([`island_ui.rs`](src/views/spatial_workspace/island_ui.rs), [`drawers.rs`](src/views/spatial_workspace/drawers.rs), [`types.rs`](src/views/spatial_workspace/types.rs), [`commands.rs`](src/views/spatial_workspace/commands.rs), [`agent_tools.rs`](src/core/agent_tools.rs), [`app.rs`](src/app.rs))**:
+  - Added a dedicated **Upload Reference Photo** button directly in the Dynamic Island composer bar (plus `Reference Photo...` in the `@` context popover and `/ref-image` slash command) and `AiContextAttachment::ReferenceImage`.
+  - Extended `create_building` in [`agent_tools.rs`](src/core/agent_tools.rs) with `target_lat` / `target_lon` Earth anchoring, wired multimodal `image_url` / `inline_data` payloads to `EigenThink` WebGPU & Gemini Vision, and added deterministic offline Visual-to-BIM synthesis anchoring uploaded photos onto the pointed Earth coordinates.
+- **Verification**: Added [`test_v0908_eigenthink_reference_image_upload_and_geo_anchored_building`](src/views/spatial_workspace/tests.rs) verifying JPEG/PNG parsing, Visual-to-BIM geo-anchoring, `create_building(target_lat, target_lon)`, and zero-overflow UI across Desktop, Tablet, and Mobile.
 
 ### Update 7/10 (`v0.9.0.7` -> `v0.9.1`) — Closed-Loop 4-Pillar `Eigen-Fusion` Orchestrator (`EigenGraph` + `EigenGate` + `EigenFlow` + `EigenThink`)
 - **Unified `Eigen-Fusion` Core Pipeline ([`src/core/eigen_fusion.rs`](src/core/eigen_fusion.rs), [`src/core/mod.rs`](src/core/mod.rs))**:

@@ -1781,6 +1781,35 @@ impl SpatialWorkspaceState {
         self.push_trace(format!("Attached context @{filename}"), true);
     }
 
+    /// Attaches an uploaded reference building photograph (.jpg/.png/.webp) to EigenThink and opens the composer.
+    pub fn attach_reference_image(&mut self, img: crate::core::web_bridge::ReferenceImagePayload) {
+        let visual_brief = if img.visual_brief.trim().is_empty() {
+            crate::core::web_bridge::analyze_reference_image_metadata(
+                &img.filename,
+                img.width_px,
+                img.height_px,
+                img.metrics.as_ref(),
+            )
+            .visual_summary
+        } else {
+            img.visual_brief
+        };
+        let label = format!("{} ({}x{})", img.filename, img.width_px, img.height_px);
+        self.attach_context(AiContextAttachment::ReferenceImage {
+            filename: img.filename,
+            mime_type: img.mime_type,
+            size_bytes: img.size_bytes,
+            width_px: img.width_px,
+            height_px: img.height_px,
+            data_url: img.data_url,
+            visual_brief,
+        });
+        self.request_focus_command = true;
+        self.command_bar_expanded = true;
+        self.context_picker_open = false;
+        self.push_trace(format!("Attached reference photo {label}"), true);
+    }
+
     /// Archives the current conversation (if non-empty) and starts a clean Antigravity thread.
     pub fn start_new_conversation(&mut self, ai_assistant: &mut AiAssistantView) {
         if ai_assistant.chat_history.len() > 1 {

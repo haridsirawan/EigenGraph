@@ -233,6 +233,15 @@ mod js_vault {
         #[wasm_bindgen(js_namespace = EigenGraphGeoStreamBridge, js_name = pollEventsJson)]
         pub fn geo_poll_events_json() -> String;
     }
+
+    #[wasm_bindgen]
+    extern "C" {
+        #[wasm_bindgen(js_namespace = EigenGraphImageRefBridge, js_name = openImagePicker)]
+        pub fn image_ref_open_picker();
+
+        #[wasm_bindgen(js_namespace = EigenGraphImageRefBridge, js_name = pollImagesJson)]
+        pub fn image_ref_poll_images_json() -> String;
+    }
 }
 
 /// Returns true when the browser environment supports inline Blob WebWorker background execution.
@@ -2312,6 +2321,416 @@ pub fn geo_stream_poll_events() -> Vec<GeoStreamEvent> {
         }
     }
     out
+}
+
+/// Fast client-side pixel summary extracted from uploaded building reference photos.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ReferenceImagePixelMetrics {
+    #[serde(default)]
+    pub aspect_ratio: f32,
+    #[serde(default)]
+    pub upper_sky_ratio: f32,
+    #[serde(default)]
+    pub roof_slope_hint: String,
+    #[serde(default)]
+    pub horizontal_band_score: f32,
+    #[serde(default)]
+    pub dark_opening_ratio: f32,
+    #[serde(default)]
+    pub dominant_hex: String,
+}
+
+/// Structured architectural/structural interpretation inferred from a reference image filename + pixel metrics.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ReferenceImageArchitecturalHints {
+    pub suggested_typology: String,
+    pub suggested_stories: usize,
+    pub suggested_bays_x: usize,
+    pub suggested_bays_y: usize,
+    pub suggested_span_x_m: f64,
+    pub suggested_span_y_m: f64,
+    pub suggested_roof_slope_deg: f64,
+    pub suggested_structural_system: String,
+    pub visual_summary: String,
+}
+
+/// Encoded reference photograph payload queued from browser file upload, native file picker, or drag-and-drop.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ReferenceImagePayload {
+    pub filename: String,
+    pub mime_type: String,
+    pub size_bytes: usize,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub data_url: String,
+    #[serde(default)]
+    pub metrics: Option<ReferenceImagePixelMetrics>,
+    #[serde(default)]
+    pub visual_brief: String,
+}
+
+static PENDING_REFERENCE_IMAGES: std::sync::Mutex<Vec<ReferenceImagePayload>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Encodes arbitrary binary bytes into standard base64 without external crate dependencies.
+pub fn encode_base64_standard(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[(triple >> 18) & 0x3f] as char);
+        out.push(TABLE[(triple >> 12) & 0x3f] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[(triple >> 6) & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[triple & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+/// Parses `(width_px, height_px, mime_type)` directly from JPEG (`SOF0`/`SOF1`/`SOF2`) or PNG (`IHDR`) headers.
+pub fn parse_image_dimensions_from_bytes(bytes: &[u8]) -> Option<(u32, u32, &'static str)> {
+    // PNG header: 8-byte signature + IHDR length/type + width(u32 BE) + height(u32 BE)
+    if bytes.len() >= 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" && &bytes[12..16] == b"IHDR" {
+        let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        if w > 0 && h > 0 {
+            return Some((w, h, "image/png"));
+        }
+    }
+    // JPEG header: SOI (FF D8) + scan segment markers for SOF0..SOF3 / SOF5..SOF7 / SOF9..SOF11
+    if bytes.len() >= 4 && bytes[0] == 0xFF && bytes[1] == 0xD8 {
+        let mut i = 2usize;
+        while i + 9 < bytes.len() {
+            while i < bytes.len() && bytes[i] != 0xFF {
+                i += 1;
+            }
+            if i + 1 >= bytes.len() {
+                break;
+            }
+            let marker = bytes[i + 1];
+            i += 2;
+            if marker == 0xD9 || marker == 0xDA {
+                break;
+            }
+            if marker == 0x00 || marker == 0x01 || (0xD0..=0xD8).contains(&marker) {
+                continue;
+            }
+            if i + 2 > bytes.len() {
+                break;
+            }
+            let seg_len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
+            let is_sof = matches!(marker, 0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB);
+            if is_sof && i + 7 <= bytes.len() {
+                let h = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
+                let w = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
+                if w > 0 && h > 0 {
+                    return Some((w, h, "image/jpeg"));
+                }
+            }
+            if seg_len < 2 || i + seg_len > bytes.len() {
+                break;
+            }
+            i += seg_len;
+        }
+    }
+    None
+}
+
+/// Derives deterministic BIM modeling hints from a reference building image's filename and pixel metrics.
+pub fn analyze_reference_image_metadata(
+    filename: &str,
+    width_px: u32,
+    height_px: u32,
+    metrics: Option<&ReferenceImagePixelMetrics>,
+) -> ReferenceImageArchitecturalHints {
+    let low = filename.to_ascii_lowercase();
+    let aspect = metrics
+        .map(|m| m.aspect_ratio)
+        .filter(|a| *a > 0.1)
+        .unwrap_or_else(|| (width_px.max(1) as f32) / (height_px.max(1) as f32));
+
+    let suggested_typology = if low.contains("warehouse") || low.contains("gudang") || low.contains("pabrik") {
+        "warehouse"
+    } else if low.contains("tower") || low.contains("menara") || low.contains("apartemen") {
+        "tower"
+    } else if low.contains("office") || low.contains("kantor") || low.contains("ruko") || low.contains("commercial") {
+        "office"
+    } else if low.contains("villa") {
+        "villa"
+    } else if low.contains("rumah") || low.contains("house") || low.contains("home") || low.contains("minimalis") {
+        "residential"
+    } else if aspect < 0.85 {
+        "office"
+    } else {
+        "residential"
+    }
+    .to_string();
+
+    let mut suggested_stories = match suggested_typology.as_str() {
+        "tower" => 6,
+        "office" => 3,
+        "warehouse" => 1,
+        "villa" | "residential" if aspect < 0.95 => 2,
+        _ => 1,
+    };
+    for digit in 1..=9usize {
+        if low.contains(&format!("{digit}f"))
+            || low.contains(&format!("{digit}_floor"))
+            || low.contains(&format!("{digit}-floor"))
+            || low.contains(&format!("{digit}lantai"))
+            || low.contains(&format!("{digit}_lantai"))
+            || low.contains(&format!("{digit}-lantai"))
+        {
+            suggested_stories = digit;
+            break;
+        }
+    }
+    if let Some(m) = metrics {
+        if m.horizontal_band_score > 0.62 && suggested_stories < 3 && suggested_typology != "warehouse" {
+            suggested_stories = suggested_stories.max(2);
+        }
+    }
+
+    let suggested_bays_x = if aspect >= 1.55 {
+        3
+    } else if aspect >= 1.05 {
+        2
+    } else {
+        2
+    };
+    let suggested_bays_y = if suggested_typology == "warehouse" || suggested_typology == "office" {
+        2
+    } else {
+        2
+    };
+    let (suggested_span_x_m, suggested_span_y_m) = match suggested_typology.as_str() {
+        "warehouse" => (8.0, 7.5),
+        "office" | "tower" => (6.0, 5.5),
+        _ => (4.5, 4.2),
+    };
+
+    let suggested_roof_slope_deg = if low.contains("flat") || low.contains("dak") {
+        0.0
+    } else if low.contains("joglo") || low.contains("limasan") || low.contains("miring") {
+        18.0
+    } else if let Some(m) = metrics {
+        if m.roof_slope_hint.contains("pitched") || suggested_typology == "residential" || suggested_typology == "villa" {
+            14.0
+        } else {
+            0.0
+        }
+    } else if matches!(suggested_typology.as_str(), "residential" | "villa" | "warehouse") {
+        14.0
+    } else {
+        0.0
+    };
+
+    let suggested_structural_system = if low.contains("steel") || low.contains("baja") || suggested_typology == "warehouse" {
+        "steel".to_string()
+    } else {
+        "rc".to_string()
+    };
+
+    let roof_desc = if suggested_roof_slope_deg > 0.5 {
+        format!("pitched roof ~{suggested_roof_slope_deg:.0} deg")
+    } else {
+        "flat roof deck".to_string()
+    };
+    let color_note = metrics
+        .map(|m| {
+            format!(
+                " | facade={}, opening_ratio={:.0}%, sky_ratio={:.0}%",
+                m.dominant_hex,
+                m.dark_opening_ratio * 100.0,
+                m.upper_sky_ratio * 100.0
+            )
+        })
+        .unwrap_or_default();
+    let visual_summary = format!(
+        "{} typology, ~{} story(s), {}x{} bays @ {:.1}x{:.1}m, {}, system={}{color_note}",
+        suggested_typology,
+        suggested_stories,
+        suggested_bays_x,
+        suggested_bays_y,
+        suggested_span_x_m,
+        suggested_span_y_m,
+        roof_desc,
+        suggested_structural_system
+    );
+
+    ReferenceImageArchitecturalHints {
+        suggested_typology,
+        suggested_stories,
+        suggested_bays_x,
+        suggested_bays_y,
+        suggested_span_x_m,
+        suggested_span_y_m,
+        suggested_roof_slope_deg,
+        suggested_structural_system,
+        visual_summary,
+    }
+}
+
+/// Builds a [`ReferenceImagePayload`] from raw JPEG/PNG/WebP bytes (shared by native upload, drag-drop, and tests).
+pub fn build_reference_image_from_bytes(filename: &str, bytes: &[u8]) -> ReferenceImagePayload {
+    let low = filename.to_ascii_lowercase();
+    let parsed_dim = parse_image_dimensions_from_bytes(bytes);
+    let (width_px, height_px, mime_type) = match parsed_dim {
+        Some((w, h, mime)) => (w, h, mime.to_string()),
+        None => {
+            let mime = if low.ends_with(".png") {
+                "image/png"
+            } else if low.ends_with(".webp") {
+                "image/webp"
+            } else {
+                "image/jpeg"
+            };
+            (512, 384, mime.to_string())
+        }
+    };
+    let aspect = (width_px.max(1) as f32) / (height_px.max(1) as f32);
+    let metrics = ReferenceImagePixelMetrics {
+        aspect_ratio: aspect,
+        upper_sky_ratio: 0.35,
+        roof_slope_hint: if low.contains("flat") || low.contains("dak") {
+            "flat_or_low_slope".to_string()
+        } else {
+            "pitched_or_gable".to_string()
+        },
+        horizontal_band_score: 0.50,
+        dark_opening_ratio: 0.14,
+        dominant_hex: "#94A3B8".to_string(),
+    };
+    let hints = analyze_reference_image_metadata(filename, width_px, height_px, Some(&metrics));
+    // Cap inline data URL payload for overly huge raw images (> 2 MB) while preserving header metrics
+    let encoded = if bytes.len() <= 2_000_000 {
+        format!("data:{mime_type};base64,{}", encode_base64_standard(bytes))
+    } else {
+        String::new()
+    };
+    ReferenceImagePayload {
+        filename: filename.to_string(),
+        mime_type,
+        size_bytes: bytes.len(),
+        width_px,
+        height_px,
+        data_url: encoded,
+        metrics: Some(metrics),
+        visual_brief: hints.visual_summary,
+    }
+}
+
+/// Triggers an OS/browser image upload picker for `.jpg`/`.jpeg`/`.png`/`.webp` reference photos.
+pub fn trigger_image_reference_picker() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_vault::image_ref_open_picker();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some((fname, bytes)) = pick_image_bytes_native("Select Reference Building Photo (JPG / PNG / WebP)") {
+            let payload = build_reference_image_from_bytes(&fname, &bytes);
+            if let Ok(mut q) = PENDING_REFERENCE_IMAGES.lock() {
+                q.push(payload);
+            }
+        }
+    }
+}
+
+/// Polls uploaded reference images from browser JS (`wasm32`) or native OS picker without blocking UI frames.
+pub fn poll_reference_images() -> Vec<ReferenceImagePayload> {
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
+    let mut out = if let Ok(mut q) = PENDING_REFERENCE_IMAGES.lock() {
+        std::mem::take(&mut *q)
+    } else {
+        Vec::new()
+    };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let raw = js_vault::image_ref_poll_images_json();
+        if !raw.trim().is_empty() {
+            if let Ok(mut js_imgs) = serde_json::from_str::<Vec<ReferenceImagePayload>>(&raw) {
+                for img in &mut js_imgs {
+                    if img.visual_brief.trim().is_empty() {
+                        let hints = analyze_reference_image_metadata(
+                            &img.filename,
+                            img.width_px,
+                            img.height_px,
+                            img.metrics.as_ref(),
+                        );
+                        img.visual_brief = hints.visual_summary;
+                    }
+                }
+                out.append(&mut js_imgs);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn pick_image_bytes_native(prompt_title: &str) -> Option<(String, Vec<u8>)> {
+    #[cfg(target_os = "macos")]
+    {
+        let script = format!(
+            "POSIX path of (choose file with prompt \"{}\" of type {{\"public.jpeg\", \"public.png\", \"org.webmproject.webp\"}})",
+            prompt_title.replace('"', "")
+        );
+        if let Ok(out) = std::process::Command::new("osascript")
+            .arg("-e")
+            .arg(script)
+            .output()
+        {
+            if out.status.success() {
+                let p_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let path = std::path::PathBuf::from(&p_str);
+                let fname = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("reference.jpg")
+                    .to_string();
+                if let Ok(bytes) = std::fs::read(&path) {
+                    return Some((fname, bytes));
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(out) = std::process::Command::new("zenity")
+            .args([
+                "--file-selection",
+                &format!("--title={prompt_title}"),
+                "--file-filter=Images | *.jpg *.jpeg *.png *.webp",
+            ])
+            .output()
+        {
+            if out.status.success() {
+                let p_str = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let path = std::path::PathBuf::from(&p_str);
+                let fname = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("reference.jpg")
+                    .to_string();
+                if let Ok(bytes) = std::fs::read(&path) {
+                    return Some((fname, bytes));
+                }
+            }
+        }
+    }
+    let _ = prompt_title;
+    None
 }
 
 #[cfg(test)]

@@ -647,7 +647,9 @@ pub fn gemini_function_declarations() -> Value {
                             "include_roof": { "type": "BOOLEAN", "description": "Mark top slab as roof (default true)." },
                             "roof_slope_deg": { "type": "NUMBER", "description": "Optional hipped roof slope in degrees (0..35)." },
                             "structural_system": { "type": "STRING", "description": "Material system: 'rc' (reinforced concrete) or 'steel' (wide flange)." },
-                            "clear_existing": { "type": "BOOLEAN", "description": "Replace existing workspace geometry cleanly (default true)." }
+                            "clear_existing": { "type": "BOOLEAN", "description": "Replace existing workspace geometry cleanly (default true)." },
+                            "target_lat": { "type": "NUMBER", "description": "Optional latitude (-85..85) to anchor the created building onto the pointed Earth coordinate." },
+                            "target_lon": { "type": "NUMBER", "description": "Optional longitude (-180..180) to anchor the created building onto the pointed Earth coordinate." }
                         }
                     }
                 }),
@@ -2680,6 +2682,15 @@ pub fn execute_headless_tool_with_city(
             if let Some(clr) = arg_bool(&call.args, "clear_existing") {
                 spec.clear_existing = clr;
             }
+            let target_coords = match (
+                arg_f64(&call.args, "target_lat"),
+                arg_f64(&call.args, "target_lon"),
+            ) {
+                (Some(la), Some(lo)) => {
+                    Some((la.clamp(-85.0, 85.0), lo.clamp(-180.0, 180.0), 18.2_f32))
+                }
+                _ => None,
+            };
 
             match bim_bus.create_parametric_building(&spec) {
                 Ok(rep) => ToolExecutionOutcome {
@@ -2693,6 +2704,7 @@ pub fn execute_headless_tool_with_city(
                         "footprint_depth_m": rep.footprint_depth_m,
                         "total_height_m": rep.total_height_m,
                         "gfa_m2": rep.gfa_m2,
+                        "target_lat_lon": target_coords.map(|(la, lo, _)| json!([la, lo])),
                         "counts": {
                             "levels": rep.levels,
                             "columns": rep.columns,
@@ -2710,7 +2722,7 @@ pub fn execute_headless_tool_with_city(
                     sync_fem_and_earth: true,
                     fit_camera: true,
                     section_box_update: None,
-                    fly_target: None,
+                    fly_target: target_coords,
                     vg_command: None,
                     cad_layer_command: None,
                     eigenflow_command: None,
