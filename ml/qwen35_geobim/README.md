@@ -6,6 +6,15 @@ EigenGraph loads `EigenThink-Qwen3.5-9B-q4f16_1-MLC` automatically with zero use
 
 ---
 
+## Quickstart: Google Colab / Kaggle One-Click Notebook
+
+If you do not have a local CUDA GPU, upload [`EigenThink_9B_Colab_QLoRA_MLC.ipynb`](EigenThink_9B_Colab_QLoRA_MLC.ipynb) directly to **Google Colab** (A100 40 GB recommended; L4 24 GB supported) or **Kaggle**:
+
+1. Set your `HF_TOKEN` secret in Colab (or sign in interactively when prompted).
+2. Run all cells to generate the 23-tool bilingual dataset, train & merge QLoRA on `Qwen/Qwen3.5-9B` (or set `SKIP_FINE_TUNING = True` to immediately compile the base model for smoke testing), compile `q4f16_1` WebGPU shards + `.wasm`, and upload directly to `https://huggingface.co/haridsirawan/EigenThink`.
+
+---
+
 ## 1. Out-of-Drive Environment Setup (Mandatory)
 
 Store all virtual environments, HuggingFace caches, datasets, LoRA checkpoints, and compiled MLC shards on local SSD **outside Google Drive** (and outside Git):

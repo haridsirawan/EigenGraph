@@ -7,7 +7,13 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.1 (1/10)]
+## [Unreleased — Next: v0.9.1 (2/10)]
+
+### Update 2/10 (`v0.9.0.2` -> `v0.9.1`) — One-Click Google Colab / Kaggle Notebook for `EigenThink` 9B QLoRA, MLC WebGPU Compilation & HuggingFace Upload
+- **Standalone Cloud GPU Notebook ([`EigenThink_9B_Colab_QLoRA_MLC.ipynb`](ml/qwen35_geobim/EigenThink_9B_Colab_QLoRA_MLC.ipynb))**:
+  - Added an 8-cell ready-to-run Colab/Kaggle notebook covering GPU/disk diagnostics, HuggingFace auth (`HF_TOKEN` / `notebook_login()`), standalone embedded bilingual 23-tool dataset generation, 4-bit QLoRA training + FP16 merge (with `SKIP_FINE_TUNING = True` rapid base-model MLC WebGPU option), greedy schema/tool-call evaluation, Emscripten + `mlc_llm` `q4f16_1` WebGPU compilation (`EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm`), model card generation, and automatic upload to `haridsirawan/EigenThink`.
+- **ML Pipeline Documentation ([`ml/qwen35_geobim/README.md`](ml/qwen35_geobim/README.md))**:
+  - Added the Colab/Kaggle Quickstart section documenting `HF_TOKEN` setup and smoke-test/QLoRA execution.
 
 ### Update 1/10 (`v0.9.0.1` -> `v0.9.1`) — Zero-Config `EigenThink` (`Qwen 3.5 9B` Local WebGPU on HuggingFace Hub), Simplified Settings, Streaming Worker & QLoRA/MLC Pipeline
 - **Single Built-In `EigenThink` Local WebGPU Bridge (`src/core/web_bridge.rs`, `index.html`)**:
