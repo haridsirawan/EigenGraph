@@ -2162,7 +2162,11 @@ impl SpatialWorkspaceState {
                     painter.rect_filled(
                         sec_rect,
                         CornerRadius::same(2),
-                        Color32::from_rgba_unmultiplied(100, 116, 139, 92),
+                        if theme.is_dark() {
+                            Color32::from_rgba_unmultiplied(113, 113, 122, 92)
+                        } else {
+                            Color32::from_rgba_unmultiplied(113, 113, 122, 72)
+                        },
                     );
                     painter.rect_stroke(
                         sec_rect,

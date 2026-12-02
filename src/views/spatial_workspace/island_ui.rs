@@ -3413,11 +3413,7 @@ impl SpatialWorkspaceState {
                                             self.turn_metadata.iter().find(|m| m.msg_index == idx);
                                         if msg.is_user {
                                             Frame::new()
-                                                .fill(if theme.is_dark() {
-                                                    Color32::from_rgb(33, 42, 60)
-                                                } else {
-                                                    theme.accent_blue.gamma_multiply(0.12)
-                                                })
+                                                .fill(theme.user_chat_bubble_fill())
                                                 .corner_radius(CornerRadius::same(10))
                                                 .stroke(Stroke::new(
                                                     1.0,
@@ -3831,26 +3827,9 @@ impl SpatialWorkspaceState {
 
                             ui.add_space(5.0);
 
-                            // Row 4: Frosted Coastal Teal Glass Prompt & `/` Slash Command Composer
-                            let (composer_fill, composer_stroke) = if theme.is_dark() {
-                                (
-                                    Color32::from_rgba_unmultiplied(43, 73, 99, 148),
-                                    if self.composer_had_focus {
-                                        Color32::from_rgba_unmultiplied(208, 235, 225, 195)
-                                    } else {
-                                        Color32::from_rgba_unmultiplied(91, 146, 165, 118)
-                                    },
-                                )
-                            } else {
-                                (
-                                    Color32::from_rgba_unmultiplied(232, 246, 240, 218),
-                                    if self.composer_had_focus {
-                                        theme.accent_blue.gamma_multiply(0.85)
-                                    } else {
-                                        Color32::from_rgba_unmultiplied(43, 73, 99, 88)
-                                    },
-                                )
-                            };
+                            // Row 4: Frosted Cloudflare Liquid Glass Prompt & `/` Slash Command Composer
+                            let (composer_fill, composer_stroke) =
+                                theme.composer_surface(self.composer_had_focus);
                             Frame::new()
                                 .fill(composer_fill)
                                 .corner_radius(CornerRadius::same(12))
@@ -4759,7 +4738,7 @@ impl SpatialWorkspaceState {
             for win in pts.windows(2) {
                 p.line_segment(
                     [win[0], win[1]],
-                    Stroke::new(1.1, Color32::from_rgb(91, 146, 165)),
+                    Stroke::new(1.1, theme.accent_blue),
                 );
             }
             let cur = rep.sample_interpolated(cursor_time_s);

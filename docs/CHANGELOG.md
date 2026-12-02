@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.2 (1/10)]
+## [Unreleased — Next: v0.9.2 (2/10)]
+
+### Update 2/10 (`v0.9.1.2` -> `v0.9.2`) — Cloudflare Dark/Light UI Parity, Hidden `EigenThink` Settings Card, Auto-Download/Auto-Enable `EigenThink` & `UI_ARCHITECTURE.md` Sync
+- **Cloudflare Dark/Light Surface Parity ([`src/theme.rs`](src/theme.rs), [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs), [`ribbon_ui.rs`](src/views/spatial_workspace/ribbon_ui.rs), [`drawers.rs`](src/views/spatial_workspace/drawers.rs), [`smart_popup.rs`](src/views/spatial_workspace/smart_popup.rs), [`UI_ARCHITECTURE.md`](docs/UI_ARCHITECTURE.md))**:
+  - Added canonical semantic surface helpers on [`MacTheme`](src/theme.rs) (`chart_surface_fill`, `ribbon_tray_fill`, `ribbon_group_footer_fill`, `composer_surface`, and `user_chat_bubble_fill`), eliminating leftover Coastal Marine Teal (`#2B4963` / `#5B92A5` / `#D0EBE1`) and blue-slate fills across the Dynamic Island prompt composer, user chat bubbles, hysteresis curve strokes, ribbon trays/footers, studio chart backgrounds, and 2D RC section concrete fills.
+  - Updated [`UI_ARCHITECTURE.md`](docs/UI_ARCHITECTURE.md) to codify the Cloudflare Dark (`#121214`, `#404041`, `#F48120`, `#FAAD3F`) & Engineering Daylight Liquid Glass contract and background `EigenThink` lifecycle.
+- **Hidden `EIGENTHINK AI ASSISTANT` Card & Background Auto-Download + Auto-Enable (`index.html`, [`settings.rs`](src/views/settings.rs), [`spatial_workspace/{mod.rs, commands.rs}`](src/views/spatial_workspace/commands.rs), [`app.rs`](src/app.rs))**:
+  - Added `SHOW_EIGENTHINK_SETTINGS_CARD = false` in [`settings.rs`](src/views/settings.rs) to hide the `EIGENTHINK AI ASSISTANT` card from `Workspace Settings`, keeping Settings focused on Theme, Canvas/Grid, Vault, Units, and Solver Guardrails.
+  - Reduced the WebGPU auto-download startup delay in `EigenGraphWebLlmBridge::probeWebGpuAndCache()` (`2000ms -> 120ms`), exposed `ensureAutoLoad()`, added [`SpatialWorkspaceState::apply_eigenthink_auto_lifecycle_snapshot`](src/views/spatial_workspace/commands.rs) (automatically enabling `AgentModelChoice::WebLlmLocal` and triggering one-shot background download when WebGPU is supported while silently falling back to `EigenAiProFem` otherwise and respecting explicit user overrides), eliminated raw `[EigenThink Notice]` chat errors, and guarded [`app.rs`](src/app.rs) settings synchronization against overwriting auto-enabled model state.
+- **Verification**: Added [`test_v0912_cloudflare_theme_parity_hidden_eigenthink_settings_and_auto_enable`](src/views/spatial_workspace/tests.rs) verifying theme surface helpers, hidden Settings flags, auto-enable/auto-download/fallback lifecycle transitions, and zero-overflow responsive Settings rendering across `ProDark` and `EngineeringLight`.
 
 ### Update 1/10 (`v0.9.1.1` -> `v0.9.2`) — Cloudflare Dark Mode Palette, Wireframe Horse Splash/Logo, Horizontal-Slide Settings & Zero-Chrome Auto-Load `EigenThink`
 - **Cloudflare Dark Mode Color System & Branding ([`src/theme.rs`](src/theme.rs), [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs), [`manifest.webmanifest`](manifest.webmanifest), [`sw.js`](sw.js), `assets/`)**:

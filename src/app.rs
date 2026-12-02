@@ -489,7 +489,7 @@ impl App for EigenGraphApp {
                     .restore_sessions_json(&sess_json, &mut self.ai_assistant_view);
             }
         }
-        if self.show_settings {
+        if self.show_settings && crate::views::settings::SHOW_EIGENTHINK_SETTINGS_CARD {
             if self.spatial_workspace.gemini_api_key_draft != self.settings_view.gemini_api_key
                 || self.spatial_workspace.remember_gemini_key
                     != self.settings_view.remember_gemini_key
@@ -1441,7 +1441,7 @@ impl EigenGraphApp {
 
         self.apply_pillar_post_render_actions();
 
-        if !self.show_settings
+        if (!self.show_settings || !crate::views::settings::SHOW_EIGENTHINK_SETTINGS_CARD)
             && (self.settings_view.gemini_api_key != self.spatial_workspace.gemini_api_key_draft
                 || self.settings_view.remember_gemini_key
                     != self.spatial_workspace.remember_gemini_key

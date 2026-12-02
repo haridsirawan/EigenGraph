@@ -228,6 +228,8 @@ pub struct SpatialWorkspaceState {
     pub webllm_tool_loop_messages: Vec<serde_json::Value>,
     pub webllm_tool_loop_system_prompt: String,
     pub webllm_tool_loop_depth: u8,
+    pub webllm_autoload_triggered: bool,
+    pub webllm_user_overrode_model: bool,
     // Update v0.8.9.9 (9/10 -> v0.9.0): Low-Profile Horizontal-Slide Dynamic Island & IFCXQL Query
     pub island_height_expanded: bool,
     pub ifcxql_query_input: String,
@@ -407,6 +409,8 @@ impl Default for SpatialWorkspaceState {
             webllm_tool_loop_messages: Vec::new(),
             webllm_tool_loop_system_prompt: String::new(),
             webllm_tool_loop_depth: 0,
+            webllm_autoload_triggered: false,
+            webllm_user_overrode_model: false,
             island_height_expanded: false,
             ifcxql_query_input: "class:IfcColumn".to_string(),
             last_ifcxql_result: None,

@@ -2863,7 +2863,7 @@ impl SpatialWorkspaceState {
                                     theme.text_secondary,
                                 );
                                 let track = egui::Rect::from_min_size(egui::pos2(bar_x0, y), Vec2::new(bar_w, 14.0));
-                                p.rect_filled(track, 3.0, Color32::from_rgba_unmultiplied(128, 128, 128, 36));
+                                p.rect_filled(track, 3.0, theme.border_subtle.gamma_multiply(0.45));
                                 let frac = (m.delta_n_kn as f32 / max_dn.max(1.0)).clamp(0.04, 1.0);
                                 let fill_col = if m.is_critical_overload {
                                     theme.accent_red
@@ -2894,7 +2894,7 @@ impl SpatialWorkspaceState {
                         );
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 118.0), egui::Sense::hover());
                         let p = ui.painter_at(rect);
-                        p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                        p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                         let max_d = raw.steps.iter().map(|s| s.roof_drift_mm).fold(perf.target_displacement_dt_mm, f64::max).max(5.0) * 1.1;
                         let max_v = raw.steps.iter().map(|s| s.base_shear_kn).fold(perf.target_base_shear_vt_kn, f64::max).max(10.0) * 1.15;
                         let to_pt = |d: f64, v: f64| -> egui::Pos2 {
@@ -2923,7 +2923,7 @@ impl SpatialWorkspaceState {
                         );
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 118.0), egui::Sense::hover());
                         let p = ui.painter_at(rect);
-                        p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                        p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                         let cap_pts = &rep.pushover_csm.capacity_spectrum.points;
                         let red_pts = &rep.pushover_csm.demand_spectrum.reduced_inelastic_points;
                         let max_sd = cap_pts.iter().chain(red_pts.iter()).map(|pt| pt.sd_mm()).fold(perf.sd_star_m * 1000.0, f64::max).max(20.0) * 1.1;
@@ -3431,7 +3431,7 @@ impl SpatialWorkspaceState {
                             ui.label(RichText::new("Blast Pressure P(t) & Midspan SDOF Response y(t)").size(9.6).strong().color(theme.text_primary));
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 118.0), egui::Sense::hover());
                             let p = ui.painter_at(rect);
-                            p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                            p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                             let th = &rep.blast_report.time_history_samples;
                             let max_t = th.iter().map(|s| s.time_ms).fold(1.0_f64, f64::max).max(1.0);
                             let max_p = th.iter().map(|s| s.blast_pressure_kpa.max(0.0)).fold(bw.peak_reflected_overpressure_kpa, f64::max).max(10.0);
@@ -3502,7 +3502,7 @@ impl SpatialWorkspaceState {
                             ui.label(RichText::new("Gas/Core Temp Tg(t)/Tm(t) & Stiffness kE(T)").size(9.6).strong().color(theme.text_primary));
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 118.0), egui::Sense::hover());
                             let p = ui.painter_at(rect);
-                            p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                            p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                             let fs = &rep.fire_report.time_history_samples;
                             let max_t = fs.iter().map(|s| s.time_minutes).fold(180.0_f64, f64::max).max(30.0);
                             let max_temp = fs.iter().map(|s| s.gas_temp_c).fold(1100.0_f64, f64::max).max(600.0);
@@ -3724,7 +3724,7 @@ impl SpatialWorkspaceState {
                         );
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 118.0), egui::Sense::hover());
                         let p = ui.painter_at(rect);
-                        p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                        p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                         let max_d = r.hysteresis_loop.iter().map(|pt| pt.displacement_mm.abs()).fold(r.total_max_displacement_dtm_mm, f64::max).max(40.0) * 1.1;
                         let max_f = r.hysteresis_loop.iter().map(|pt| pt.lateral_force_kn.abs()).fold(100.0_f64, f64::max) * 1.15;
                         let pts: Vec<_> = r
@@ -3958,7 +3958,7 @@ impl SpatialWorkspaceState {
                             );
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 108.0), egui::Sense::hover());
                             let p = ui.painter_at(rect);
-                            p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                            p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                             let max_p = r.story_levels.iter().map(|l| l.net_mwfrs_pressure_pa.max(l.qz_velocity_pressure_pa)).fold(200.0_f64, f64::max) * 1.1;
                             let n = r.story_levels.len().max(1);
                             let row_h = ((rect.height() - 12.0) / n as f32).clamp(4.0, 20.0);
@@ -4216,7 +4216,7 @@ impl SpatialWorkspaceState {
                             );
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 72.0), egui::Sense::hover());
                             let p = ui.painter_at(rect);
-                            p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                            p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                             let w_rect = Rect::from_min_size(
                                 egui::pos2(rect.left() + 14.0, rect.top() + 16.0),
                                 Vec2::new((rect.width() - 28.0).max(40.0), 40.0),
@@ -4277,7 +4277,7 @@ impl SpatialWorkspaceState {
                         );
                         let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 72.0), egui::Sense::hover());
                         let p = ui.painter_at(rect);
-                        p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                        p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                         let bx = rect.left() + 18.0;
                         let by = rect.top() + 12.0;
                         let bw = (rect.width() - 36.0).max(40.0);
@@ -4489,7 +4489,7 @@ impl SpatialWorkspaceState {
                             );
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 72.0), egui::Sense::hover());
                             let p = ui.painter_at(rect);
-                            p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                            p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                             let pl = Rect::from_min_size(
                                 egui::pos2(rect.center().x - 28.0, rect.top() + 8.0),
                                 Vec2::new(56.0, 56.0),
@@ -4771,7 +4771,7 @@ impl SpatialWorkspaceState {
                             );
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 76.0), egui::Sense::hover());
                             let p = ui.painter_at(rect);
-                            p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                            p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                             let span_l = r.span_length_m.max(1.0);
                             let max_e = (r.y_bot_mm.max(r.y_top_mm)).max(200.0);
                             let pts: Vec<_> = r
@@ -5064,7 +5064,7 @@ impl SpatialWorkspaceState {
                             );
                             let (rect, _) = ui.allocate_exact_size(Vec2::new(inner_w, 70.0), egui::Sense::hover());
                             let p = ui.painter_at(rect);
-                            p.rect_filled(rect, 5.0, Color32::from_rgba_unmultiplied(15, 23, 42, 42));
+                            p.rect_filled(rect, 5.0, theme.chart_surface_fill());
                             p.rect_filled(
                                 Rect::from_min_size(egui::pos2(rect.left() + 18.0, rect.top() + 10.0), Vec2::new((rect.width() - 36.0).max(40.0), 18.0)),
                                 2.0,

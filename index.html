@@ -1623,7 +1623,7 @@ self.onmessage = function (ev) {
               if (state.supported && state.status === "idle" && !state.busy && !state.ready) {
                 startModelLoad(EIGENTHINK_MODEL_ID, "", "");
               }
-            }, 2000);
+            }, 120);
           }
         }
         void probeWebGpuAndCache();
@@ -1980,6 +1980,12 @@ self.onmessage = async (ev) => {
             }
           },
           loadModel: startModelLoad,
+          ensureAutoLoad: () => {
+            if (state.supported && state.status === "idle" && !state.busy && !state.ready) {
+              autoLoadScheduled = true;
+              startModelLoad(EIGENTHINK_MODEL_ID, "", "");
+            }
+          },
           unloadModel: () => {
             if (worker) {
               try { worker.postMessage({ type: "unload" }); } catch (_) {}

@@ -2321,6 +2321,40 @@ impl SpatialWorkspaceState {
         out
     }
 
+    /// Automatically enables local WebGPU `EigenThink` (`AgentModelChoice::WebLlmLocal`)
+    /// and signals one-shot background download whenever WebGPU is supported and the user
+    /// has not explicitly overridden the model. Falls back silently to `EigenAiProFem`
+    /// when WebGPU is unsupported or unavailable.
+    pub fn apply_eigenthink_auto_lifecycle_snapshot(
+        &mut self,
+        snap: &crate::core::web_bridge::WebLlmEngineSnapshot,
+    ) -> bool {
+        if snap.supported && snap.status != "error" {
+            if !self.webllm_user_overrode_model
+                && self.agent_model == AgentModelChoice::EigenAiProFem
+            {
+                self.agent_model = AgentModelChoice::WebLlmLocal;
+            }
+            if !self.webllm_autoload_triggered
+                && !self.webllm_user_overrode_model
+                && snap.status == "idle"
+                && !snap.busy
+                && !snap.ready
+            {
+                self.webllm_autoload_triggered = true;
+                return true;
+            }
+            false
+        } else {
+            if !self.webllm_user_overrode_model
+                && self.agent_model == AgentModelChoice::WebLlmLocal
+            {
+                self.agent_model = AgentModelChoice::EigenAiProFem;
+            }
+            false
+        }
+    }
+
     /// Polls asynchronous local WebGPU EigenThink (Qwen 3.5 9B) replies and routes JSON-grounded GeoBIM/IFCX tools.
     pub fn poll_webllm_replies(
         &mut self,
@@ -2328,6 +2362,11 @@ impl SpatialWorkspaceState {
         build_view: &mut BuildView,
         ai_assistant: &mut AiAssistantView,
     ) -> SpatialHudActions {
+        let auto_snap = crate::core::web_bridge::webllm_state_snapshot();
+        if self.apply_eigenthink_auto_lifecycle_snapshot(&auto_snap) {
+            crate::core::web_bridge::webllm_load_eigenthink();
+        }
+
         if self.webllm_pending_prompt.is_some() {
             let snap = crate::core::web_bridge::webllm_state_snapshot();
             if snap.ready {
@@ -3299,18 +3338,22 @@ impl SpatialWorkspaceState {
                         sub_low.as_str(),
                         "eigenthink" | "webllm" | "qwen" | "qwen3.5" | "local"
                     ) {
+                        self.webllm_user_overrode_model = false;
                         self.agent_model = AgentModelChoice::WebLlmLocal;
                         self.push_trace(
                             format!("AI Model switched -> {}", self.active_model_display_label()),
                             true,
                         );
                     } else if matches!(sub_low.as_str(), "eigenai" | "pro-fem" | "fem") {
+                        self.webllm_user_overrode_model = true;
                         self.agent_model = AgentModelChoice::EigenAiProFem;
                         self.push_trace("AI Model switched -> EigenAI Pro (FEM+EigenGate)", true);
                     } else if sub_low == "flash" {
+                        self.webllm_user_overrode_model = true;
                         self.agent_model = AgentModelChoice::Gemini25Flash;
                         self.push_trace("AI Model switched -> Gemini 2.5 Flash", true);
                     } else if sub_low == "pro" {
+                        self.webllm_user_overrode_model = true;
                         self.agent_model = AgentModelChoice::Gemini25Pro;
                         self.push_trace("AI Model switched -> Gemini 2.5 Pro", true);
                     } else if matches!(sub_low.as_str(), "reset" | "default" | "clear") {
@@ -3320,6 +3363,7 @@ impl SpatialWorkspaceState {
                             true,
                         );
                     } else {
+                        self.webllm_user_overrode_model = true;
                         self.custom_gemini_model_id = sub.to_string();
                         if self.agent_model == AgentModelChoice::EigenAiProFem
                             || self.agent_model == AgentModelChoice::WebLlmLocal
@@ -3331,7 +3375,12 @@ impl SpatialWorkspaceState {
                 }
                 "/eigenthink" | "/webllm" => {
                     let snap = crate::core::web_bridge::webllm_state_snapshot();
+                    self.webllm_user_overrode_model = false;
                     self.agent_model = AgentModelChoice::WebLlmLocal;
+                    if snap.supported && snap.status == "idle" && !snap.busy && !snap.ready {
+                        self.webllm_autoload_triggered = true;
+                        crate::core::web_bridge::webllm_load_eigenthink();
+                    }
                     actions.open_settings = true;
                     self.push_trace(
                         format!(
@@ -3344,6 +3393,8 @@ impl SpatialWorkspaceState {
                     );
                 }
                 "/webllm-load" => {
+                    self.webllm_user_overrode_model = false;
+                    self.webllm_autoload_triggered = true;
                     self.agent_model = AgentModelChoice::WebLlmLocal;
                     crate::core::web_bridge::webllm_load_eigenthink();
                     self.push_trace(
@@ -3352,6 +3403,7 @@ impl SpatialWorkspaceState {
                     );
                 }
                 "/webllm-unload" => {
+                    self.webllm_user_overrode_model = true;
                     self.webllm_pending_prompt = None;
                     crate::core::web_bridge::webllm_unload_model();
                     self.push_trace("Unloaded EigenThink from WebGPU VRAM", true);
@@ -6209,13 +6261,20 @@ impl SpatialWorkspaceState {
                             self.push_trace(format!("Querying {model_lbl}..."), true);
                             return actions;
                         }
-                        Err(err) => {
-                            ai_assistant.chat_history.push(crate::models::ChatMessage {
-                                is_user: false,
-                                message: format!("[EigenThink Notice]: {err}"),
-                                time: crate::core::web_bridge::unix_timestamp_label(),
-                            });
-                            self.push_trace("EigenThink dispatch failed", false);
+                        Err(_) => {
+                            let before_len = ai_assistant.chat_history.len();
+                            ai_assistant.execute_prompt(
+                                trimmed,
+                                self.active_overlay_pillar
+                                    .unwrap_or(NavigationPillar::GeometryAssembly),
+                                &[],
+                                &[],
+                                &mut Vec::new(),
+                            );
+                            if ai_assistant.chat_history.len() >= before_len + 2 {
+                                ai_assistant.chat_history.remove(before_len);
+                            }
+                            self.push_trace("Answered with built-in EigenThink solver", true);
                             return actions;
                         }
                     }

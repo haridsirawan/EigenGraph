@@ -281,6 +281,65 @@ impl MacTheme {
         );
     }
 
+    /// Plot / chart canvas fill aligned with Cloudflare Dark obsidian and Engineering Daylight.
+    pub fn chart_surface_fill(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgba_unmultiplied(18, 18, 20, 145)
+        } else {
+            Color32::from_rgba_unmultiplied(236, 236, 240, 210)
+        }
+    }
+
+    /// Ribbon tray backdrop fill aligned with Cloudflare Dark obsidian and Engineering Daylight.
+    pub fn ribbon_tray_fill(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgba_unmultiplied(24, 24, 27, 178)
+        } else {
+            Color32::from_rgba_unmultiplied(244, 244, 246, 228)
+        }
+    }
+
+    /// Ribbon group footer pill fill aligned with Cloudflare Charcoal Gray (`#404041`).
+    pub fn ribbon_group_footer_fill(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgba_unmultiplied(64, 64, 65, 92)
+        } else {
+            Color32::from_rgba_unmultiplied(64, 64, 65, 22)
+        }
+    }
+
+    /// Prompt composer `(fill, border_stroke)` aligned with Cloudflare Dark (`#1E1E22` / `#F48120` / `#404041`) and Engineering Daylight.
+    pub fn composer_surface(&self, focused: bool) -> (Color32, Color32) {
+        if self.is_dark() {
+            (
+                Color32::from_rgba_unmultiplied(30, 30, 34, 212),
+                if focused {
+                    Color32::from_rgba_unmultiplied(244, 129, 32, 220)
+                } else {
+                    Color32::from_rgba_unmultiplied(64, 64, 65, 195)
+                },
+            )
+        } else {
+            (
+                Color32::from_rgba_unmultiplied(255, 255, 255, 232),
+                if focused {
+                    self.accent_blue.gamma_multiply(0.90)
+                } else {
+                    Color32::from_rgba_unmultiplied(161, 161, 170, 145)
+                },
+            )
+        }
+    }
+
+    /// User chat bubble surface fill aligned with Cloudflare Dark warm charcoal and Engineering Daylight.
+    pub fn user_chat_bubble_fill(&self) -> Color32 {
+        if self.is_dark() {
+            Color32::from_rgb(44, 34, 26)
+        } else {
+            self.accent_blue.gamma_multiply(0.12)
+        }
+    }
+
     /// Apply modern Cloudflare Dark or Engineering Daylight visuals to the global egui Context
     pub fn apply_to_ctx(&self, ctx: &egui::Context) {
         let is_dark = self.is_dark();

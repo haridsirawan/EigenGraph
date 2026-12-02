@@ -16,6 +16,8 @@ use crate::views::universal_canvas::{UniversalCanvasState, WorkspaceCanvasSettin
 pub const SHOW_EXTERNAL_API_SETTINGS: bool = false;
 /// Dormant diagnostic flag: hide technical WebGPU/VRAM diagnostics and manual load buttons in Settings.
 pub const SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS: bool = false;
+/// Dormant feature flag: hide the EigenThink AI Assistant card in Settings while EigenThink auto-downloads and auto-enables in the background.
+pub const SHOW_EIGENTHINK_SETTINGS_CARD: bool = false;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsSubTab {
@@ -417,7 +419,7 @@ impl SettingsView {
             true,
         );
         ui.label(
-            RichText::new("Slide sideways to configure theme, EigenThink AI, canvas, vault, units, and solver rules.")
+            RichText::new("Slide sideways to configure theme, canvas, vault, units, and solver rules.")
                 .size(11.0)
                 .color(theme.text_secondary),
         );
@@ -493,7 +495,8 @@ impl SettingsView {
                         },
                     );
 
-                    // Card 2: Clean Zero-Config EigenThink AI Assistant
+                    // Card 2: Clean Zero-Config EigenThink AI Assistant (hidden while auto-managed in background)
+                    if SHOW_EIGENTHINK_SETTINGS_CARD {
                     ui.allocate_ui_with_layout(
                         Vec2::new(card_w, 0.0),
                         Layout::top_down(Align::Min),
@@ -666,6 +669,7 @@ impl SettingsView {
                             });
                         },
                     );
+                    }
 
                     // Card 3: Canvas & Grid Defaults
                     ui.allocate_ui_with_layout(

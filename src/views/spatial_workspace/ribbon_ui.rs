@@ -98,11 +98,7 @@ impl SpatialWorkspaceState {
         group_label: &str,
         add_tiles: impl FnOnce(&mut Ui),
     ) {
-        let footer_bg = if theme.is_dark() {
-            Color32::from_rgba_unmultiplied(148, 163, 184, 34)
-        } else {
-            Color32::from_rgba_unmultiplied(15, 23, 42, 16)
-        };
+        let footer_bg = theme.ribbon_group_footer_fill();
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             let tiles_resp = ui.horizontal(|ui| {
@@ -551,11 +547,7 @@ impl SpatialWorkspaceState {
             members,
             &universal_canvas.earth_fem_cache,
         );
-        let tray_bg = if theme.is_dark() {
-            Color32::from_rgba_unmultiplied(15, 23, 42, 118)
-        } else {
-            Color32::from_rgba_unmultiplied(248, 250, 252, 225)
-        };
+        let tray_bg = theme.ribbon_tray_fill();
         Frame::new()
             .fill(tray_bg)
             .corner_radius(CornerRadius::same(10))

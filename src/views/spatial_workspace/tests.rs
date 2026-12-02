@@ -11116,3 +11116,120 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v0912_cloudflare_theme_parity_hidden_eigenthink_settings_and_auto_enable() {
+        use crate::core::web_bridge::WebLlmEngineSnapshot;
+        use crate::theme::{MacTheme, ThemeMode};
+        use crate::views::settings::{
+            SettingsSubTab, SettingsView, SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS,
+            SHOW_EIGENTHINK_SETTINGS_CARD, SHOW_EXTERNAL_API_SETTINGS,
+        };
+
+        // 1. EigenThink Settings card, diagnostics, and external API panels remain hidden
+        assert!(!SHOW_EIGENTHINK_SETTINGS_CARD);
+        assert!(!SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS);
+        assert!(!SHOW_EXTERNAL_API_SETTINGS);
+
+        // 2. Cloudflare Dark & Engineering Daylight surface parity helpers (no Coastal Teal #2B4963)
+        let dark = MacTheme::for_mode(ThemeMode::ProDark);
+        let light = MacTheme::for_mode(ThemeMode::EngineeringLight);
+        let coastal_teal_fill = Color32::from_rgba_unmultiplied(43, 73, 99, 148);
+        assert_eq!(dark.chart_surface_fill(), Color32::from_rgba_unmultiplied(18, 18, 20, 145));
+        assert_eq!(light.chart_surface_fill(), Color32::from_rgba_unmultiplied(236, 236, 240, 210));
+        assert_eq!(dark.ribbon_tray_fill(), Color32::from_rgba_unmultiplied(24, 24, 27, 178));
+        assert_eq!(light.ribbon_tray_fill(), Color32::from_rgba_unmultiplied(244, 244, 246, 228));
+        assert_eq!(dark.ribbon_group_footer_fill(), Color32::from_rgba_unmultiplied(64, 64, 65, 92));
+        assert_eq!(light.ribbon_group_footer_fill(), Color32::from_rgba_unmultiplied(64, 64, 65, 22));
+        assert_eq!(dark.user_chat_bubble_fill(), Color32::from_rgb(44, 34, 26));
+        assert_eq!(light.user_chat_bubble_fill(), light.accent_blue.gamma_multiply(0.12));
+
+        let (comp_fill_idle, comp_stroke_idle) = dark.composer_surface(false);
+        let (_, comp_stroke_focus) = dark.composer_surface(true);
+        assert_ne!(comp_fill_idle, coastal_teal_fill);
+        assert_eq!(comp_fill_idle, Color32::from_rgba_unmultiplied(30, 30, 34, 212));
+        assert_eq!(comp_stroke_idle, Color32::from_rgba_unmultiplied(64, 64, 65, 195));
+        assert_eq!(comp_stroke_focus, Color32::from_rgba_unmultiplied(244, 129, 32, 220));
+
+        // 3. Auto-download and auto-enable EigenThink lifecycle transitions
+        let mut spatial = SpatialWorkspaceState::default();
+        assert_eq!(spatial.agent_model, AgentModelChoice::EigenAiProFem);
+        assert!(!spatial.webllm_autoload_triggered);
+        assert!(!spatial.webllm_user_overrode_model);
+
+        let supported_idle = WebLlmEngineSnapshot {
+            supported: true,
+            status: "idle".to_string(),
+            ..Default::default()
+        };
+        assert!(spatial.apply_eigenthink_auto_lifecycle_snapshot(&supported_idle));
+        assert_eq!(spatial.agent_model, AgentModelChoice::WebLlmLocal);
+        assert!(spatial.webllm_autoload_triggered);
+
+        // Second poll while idle does not re-trigger duplicate download
+        assert!(!spatial.apply_eigenthink_auto_lifecycle_snapshot(&supported_idle));
+
+        // Unsupported adapter silently falls back to EigenAiProFem when not overridden
+        let unsupported = WebLlmEngineSnapshot {
+            supported: false,
+            status: "unsupported".to_string(),
+            ..Default::default()
+        };
+        assert!(!spatial.apply_eigenthink_auto_lifecycle_snapshot(&unsupported));
+        assert_eq!(spatial.agent_model, AgentModelChoice::EigenAiProFem);
+
+        // Explicit user override is respected even when WebGPU is supported
+        spatial.webllm_user_overrode_model = true;
+        spatial.webllm_autoload_triggered = false;
+        spatial.agent_model = AgentModelChoice::EigenAiProFem;
+        assert!(!spatial.apply_eigenthink_auto_lifecycle_snapshot(&supported_idle));
+        assert_eq!(spatial.agent_model, AgentModelChoice::EigenAiProFem);
+        assert!(!spatial.webllm_autoload_triggered);
+
+        // 4. SettingsView without EigenThink card renders cleanly at 1280/820/390px in Dark & Light
+        let mut settings = SettingsView::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut ai_vis = true;
+        let bim = BimProject::default();
+        let members: Vec<crate::models::StructuralMember> = Vec::new();
+        let vars: Vec<crate::models::ParametricVariable> = Vec::new();
+        let mut reg = crate::features::FeatureRegistry::default();
+        let mut pillar = crate::models::NavigationPillar::GeometryAssembly;
+        let ctx = egui::Context::default();
+
+        for mode in [ThemeMode::ProDark, ThemeMode::EngineeringLight] {
+            let mut theme = MacTheme::for_mode(mode);
+            for subtab in [SettingsSubTab::WorkspaceSettings, SettingsSubTab::About] {
+                settings.active_subtab = subtab;
+                for (w, h) in [(1280.0_f32, 800.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::Vec2::new(w, h),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut max_x = 0.0_f32;
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let _ = settings.show(
+                            ui,
+                            &mut theme,
+                            &mut canvas,
+                            &mut ai_vis,
+                            &bim,
+                            &members,
+                            &vars,
+                            &mut reg,
+                            &mut pillar,
+                        );
+                        max_x = max_x.max(ui.min_rect().right());
+                    });
+                    out.textures_delta.clear();
+                    assert!(
+                        max_x <= w + 0.5,
+                        "Settings {mode:?}/{subtab:?} overflowed {w}px viewport (max_x={max_x})"
+                    );
+                }
+            }
+        }
+    }
