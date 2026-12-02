@@ -2026,6 +2026,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {
+        cmd: "/rebar-bbs",
+        category: "Export",
+        description: "Audit SNI 2847 rebar ratios & export Archival A3 Sheet S-120 Bar Bending Schedule (.svg)",
+        icon: AppIcon::Printer,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",
@@ -3972,6 +3978,8 @@ pub struct SpatialHudActions {
     // Update v0.9.1.5 (5/10 -> v0.9.2): 3D WebGPU Eigen-Fusion Lens & Sheet S-119 SVG
     pub toggle_eigen_fusion_3d: bool,
     pub export_eigen_fusion_s119: bool,
+    // Update v0.9.1.9 (9/10 -> v0.9.2): SNI 2847 Rebar BBS Audit & Archival Sheet S-120
+    pub export_rebar_bbs_s120: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4489,5 +4497,6 @@ impl SpatialHudActions {
         self.export_eigen_fusion_ifcx |= other.export_eigen_fusion_ifcx;
         self.toggle_eigen_fusion_3d |= other.toggle_eigen_fusion_3d;
         self.export_eigen_fusion_s119 |= other.export_eigen_fusion_s119;
+        self.export_rebar_bbs_s120 |= other.export_rebar_bbs_s120;
     }
 }

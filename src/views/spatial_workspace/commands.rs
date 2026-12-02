@@ -3745,6 +3745,28 @@ impl SpatialWorkspaceState {
                         true,
                     );
                 }
+                "/rebar-bbs" | "/s120" => {
+                    if build_view.bim_bus.project.rebars.is_empty() {
+                        let _ = build_view.bim_bus.execute(
+                            crate::core::BimCommand::ReinforceAllConcrete {
+                                preset: crate::core::RebarPreset::default(),
+                            },
+                        );
+                        actions.sync_fem_and_earth = true;
+                    }
+                    let bbs = build_view.bim_bus.project.compute_rebar_bbs_report();
+                    actions.export_rebar_bbs_s120 = true;
+                    self.push_trace(
+                        format!(
+                            "Sheet S-120 BBS ready: {:.1} kg ({:.1} kg/m3, {} bars, {} congested)",
+                            bbs.total_weight_kg,
+                            bbs.steel_intensity_kg_per_m3,
+                            bbs.total_bars,
+                            bbs.congested_members
+                        ),
+                        true,
+                    );
+                }
                 "/fusion" => {
                     let arg_low = arg.trim().to_ascii_lowercase();
                     let auto_ret = matches!(arg_low.as_str(), "auto" | "retrofit" | "fix" | "converge");

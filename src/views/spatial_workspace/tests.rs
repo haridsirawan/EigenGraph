@@ -12233,3 +12233,170 @@ use crate::theme::MacTheme;
             out.textures_delta.clear();
         }
     }
+
+    #[test]
+    fn test_v0919_rebar_bbs_sheet_s120_and_dynamic_island_right_edge_alignment() {
+        use crate::core::{
+            build_master_dossier_index_svg, build_rebar_bbs_dossier_svg,
+            evaluate_master_dossier_entries, BimCommand, BimElementKind, BimProject, RebarPreset,
+        };
+        use crate::views::universal_canvas::UniversalCanvasState;
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        build.bim_bus.project.rebars.clear();
+
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // Verify /rebar-bbs slash command populates rebars & triggers Sheet S-120 export
+        let actions = spatial.execute_spatial_input(
+            "/rebar-bbs",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(actions.export_rebar_bbs_s120);
+        assert!(!build.bim_bus.project.rebars.is_empty());
+
+        let bbs = build.bim_bus.project.compute_rebar_bbs_report();
+        assert!(!bbs.diameter_rows.is_empty());
+        assert!(!bbs.member_audits.is_empty());
+        assert!(bbs.total_weight_kg > 0.0);
+        assert!(bbs.steel_intensity_kg_per_m3 > 0.0);
+
+        let s120 = build_rebar_bbs_dossier_svg(&build.bim_bus.project, Some("v0919bbsseal"));
+        assert!(s120.svg_content.starts_with("<svg"));
+        assert!(s120.svg_content.contains(r#"viewBox="0 0 1600 1131""#));
+        assert!(s120.svg_content.contains("SHEET S-120"));
+        assert!(s120.svg_content.contains("SNI 2847"));
+        assert!(!s120.svg_content.contains("<image"));
+        assert!(!s120.svg_content.contains("data:image"));
+        assert_eq!(s120.sha256_seal.len(), 64);
+
+        let master = evaluate_master_dossier_entries(
+            &build.bim_bus.project,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(master.len(), 21);
+        let s000 = build_master_dossier_index_svg(
+            &build.bim_bus.project.project_name,
+            &master,
+            Some("v0919index"),
+        );
+        assert!(s000.svg_content.contains("S-120"));
+        assert!(s000.svg_content.contains("S-100 TO S-120"));
+
+        // Ensure ReinforceAllConcrete can also be invoked repeatedly without panic
+        let _ = build.bim_bus.execute(BimCommand::ReinforceAllConcrete {
+            preset: RebarPreset::default(),
+        });
+
+        // Verify right-edge flush alignment & zero-overflow across Desktop, Tablet, and Mobile
+        if let Some(col) = build.bim_bus.project.columns.first() {
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col.id));
+            spatial.popup_pinned = true;
+            spatial.popup_tab = SmartPopupTab::Properties;
+            canvas.highlighted_bim_element = Some((BimElementKind::Column, col.id));
+        }
+        spatial.composer_had_focus = true;
+        spatial.active_ribbon_tab = RibbonCategoryTab::Modeling;
+        let ctx = egui::Context::default();
+        let theme = MacTheme::default();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let cap_w = if win_w < 640.0 {
+                (win_w - 34.0).clamp(160.0, 402.0)
+            } else {
+                ((win_w * 0.78).clamp(540.0, 1260.0).min(win_w - 24.0) - 18.0).max(160.0)
+            };
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut ribbon_right = 0.0_f32;
+                let mut composer_right = 0.0_f32;
+                ui.vertical(|ui| {
+                    ui.set_width(cap_w);
+                    ui.set_max_width(cap_w);
+                    let deck_resp = ui.vertical(|ui| {
+                        let mut ribbon_actions = SpatialHudActions::default();
+                        spatial.render_categorized_ribbon_deck(
+                            ui,
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &members,
+                            false,
+                            "",
+                            &mut ribbon_actions,
+                            cap_w,
+                            win_w < 640.0,
+                        );
+                    });
+                    ribbon_right = deck_resp.response.rect.right();
+
+                    let row_w = (cap_w - 14.0).max(160.0);
+                    let comp_resp = egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                        .inner_margin(egui::Margin::same(6))
+                        .show(ui, |ui| {
+                            ui.set_width(row_w);
+                            ui.horizontal(|ui| {
+                                ui.set_width(row_w);
+                                ui.label("Prompt");
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    let _ = ui.add_sized(egui::Vec2::splat(24.0), egui::Button::new(">"));
+                                });
+                            });
+                        });
+                    composer_right = comp_resp.response.rect.right();
+                });
+                assert!(
+                    (ribbon_right - composer_right).abs() <= 0.75,
+                    "Ribbon deck right ({ribbon_right:.2}) and Composer right ({composer_right:.2}) misaligned at {win_w}px"
+                );
+
+                let _ = spatial.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+                assert!(
+                    ui.min_rect().right() <= win_w + 0.5,
+                    "Update 9/10 UI overflowed {win_w}px viewport (right={})",
+                    ui.min_rect().right()
+                );
+            });
+            out.textures_delta.clear();
+        }
+    }

@@ -3761,6 +3761,7 @@ impl SpatialWorkspaceState {
                                 });
                             } else {
                                 ui.horizontal(|ui| {
+                                    ui.set_width(cap_w);
                                     ui.spacing_mut().item_spacing.x = 6.0;
                                     self.render_dynamic_island_row1_left(
                                         ui,
@@ -3773,6 +3774,7 @@ impl SpatialWorkspaceState {
                                         &mut actions,
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        ui.add_space(7.0);
                                         ui.spacing_mut().item_spacing.x = 6.0;
                                         self.render_dynamic_island_row1_right(
                                             ui,
@@ -3852,6 +3854,8 @@ impl SpatialWorkspaceState {
                                     let row_w = (cap_w - 14.0).max(160.0);
                                     ui.set_width(row_w);
                                     ui.horizontal(|ui| {
+                                        ui.set_width(row_w);
+                                        ui.spacing_mut().item_spacing.x = 6.0;
                                         let _ = icons::draw_icon(ui, AppIcon::Sparkles, 13.0, theme.accent_blue);
                                         if let Some(mention) =
                                             self.active_context_mention(&build_view.bim_bus.project)
@@ -3882,7 +3886,7 @@ impl SpatialWorkspaceState {
                                                 )
                                             });
 
-                                        let trailing_reserve = 114.0;
+                                        let trailing_reserve = 90.0;
                                         let input_w =
                                             (ui.available_width() - trailing_reserve).max(40.0);
                                         let edit_resp = ui.add(
@@ -3909,55 +3913,59 @@ impl SpatialWorkspaceState {
                                         let has_ref_image = self.attached_contexts.iter().any(|c| {
                                             matches!(c, AiContextAttachment::ReferenceImage { .. })
                                         });
-                                        if Self::glass_icon_button(
-                                            ui,
-                                            theme,
-                                            AppIcon::UploadImport,
-                                            has_ref_image,
-                                            theme.accent_green,
-                                            "Upload Reference Photo (.jpg/.png/.webp) for EigenThink",
-                                        )
-                                        .clicked()
-                                        {
-                                            actions.pick_reference_image = true;
-                                            self.context_picker_open = false;
-                                        }
-
-                                        if Self::glass_icon_button(
-                                            ui,
-                                            theme,
-                                            AppIcon::Search,
-                                            slash_mode,
-                                            theme.accent_blue,
-                                            "Slash commands (/zoning, /earth, /3d, /vault...)",
-                                        )
-                                        .clicked()
-                                        {
-                                            if self.command_input.trim_start().starts_with('/') {
-                                                self.command_input.clear();
-                                            } else {
-                                                self.command_input = "/".to_string();
-                                                self.context_picker_open = false;
-                                                self.request_focus_command = true;
-                                            }
-                                        }
-
                                         let has_text = !self.command_input.trim().is_empty();
-                                        let send_clicked = icons::icon_only_button(
-                                            ui,
-                                            AppIcon::ArrowRight,
-                                            Color32::WHITE,
-                                            if has_text {
-                                                theme.accent_blue
-                                            } else {
-                                                theme.accent_blue.gamma_multiply(0.45)
-                                            },
-                                            Stroke::NONE,
-                                            CornerRadius::same(9),
-                                            Vec2::splat(24.0),
-                                            "Execute Command or AI Prompt",
-                                        )
-                                        .clicked();
+                                        let mut send_clicked = false;
+                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                            ui.spacing_mut().item_spacing.x = 6.0;
+                                            send_clicked = icons::icon_only_button(
+                                                ui,
+                                                AppIcon::ArrowRight,
+                                                Color32::WHITE,
+                                                if has_text {
+                                                    theme.accent_blue
+                                                } else {
+                                                    theme.accent_blue.gamma_multiply(0.45)
+                                                },
+                                                Stroke::NONE,
+                                                CornerRadius::same(9),
+                                                Vec2::splat(24.0),
+                                                "Execute Command or AI Prompt",
+                                            )
+                                            .clicked();
+
+                                            if Self::glass_icon_button(
+                                                ui,
+                                                theme,
+                                                AppIcon::Search,
+                                                slash_mode,
+                                                theme.accent_blue,
+                                                "Slash commands (/zoning, /earth, /3d, /vault...)",
+                                            )
+                                            .clicked()
+                                            {
+                                                if self.command_input.trim_start().starts_with('/') {
+                                                    self.command_input.clear();
+                                                } else {
+                                                    self.command_input = "/".to_string();
+                                                    self.context_picker_open = false;
+                                                    self.request_focus_command = true;
+                                                }
+                                            }
+
+                                            if Self::glass_icon_button(
+                                                ui,
+                                                theme,
+                                                AppIcon::UploadImport,
+                                                has_ref_image,
+                                                theme.accent_green,
+                                                "Upload Reference Photo (.jpg/.png/.webp) for EigenThink",
+                                            )
+                                            .clicked()
+                                            {
+                                                actions.pick_reference_image = true;
+                                                self.context_picker_open = false;
+                                            }
+                                        });
 
                                         if (bare_enter || enter_singleline || send_clicked)
                                             && has_text

@@ -146,9 +146,10 @@ impl SpatialWorkspaceState {
         mut close_embedded: Option<&mut bool>,
     ) -> bool {
         let mut returned_to_ribbon = false;
-        let row_w = (cap_w - 8.0).max(160.0);
+        let row_w = cap_w.max(160.0);
         ui.set_max_width(row_w);
         ui.horizontal(|ui| {
+            ui.set_width(row_w);
             ui.set_max_width(row_w);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             if Self::glass_pill_button(
@@ -180,6 +181,7 @@ impl SpatialWorkspaceState {
                 true,
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(7.0);
                 if Self::glass_icon_button(
                     ui,
                     theme,
@@ -470,7 +472,7 @@ impl SpatialWorkspaceState {
         cap_w: f32,
         _is_mobile: bool,
     ) {
-        let deck_w = (cap_w - 6.0).max(165.0);
+        let deck_w = cap_w.max(165.0);
         ui.set_width(deck_w);
         ui.set_max_width(deck_w);
 
@@ -489,6 +491,7 @@ impl SpatialWorkspaceState {
         // Row A: Quick-Access Icons + 11 Icon-Only AEC & Export Category Tabs beside Properties + Right Utilities
         if deck_w >= 795.0 {
             ui.horizontal(|ui| {
+                ui.set_width(deck_w);
                 ui.set_max_width(deck_w);
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 ui.spacing_mut().item_spacing.x = 6.0;
@@ -506,37 +509,47 @@ impl SpatialWorkspaceState {
                     actions,
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(7.0);
                     ui.spacing_mut().item_spacing.x = 6.0;
                     self.render_ribbon_row_a_utilities(ui, theme, actions, true);
                 });
             });
         } else {
-            ScrollArea::horizontal()
-                .id_salt("smart_ribbon_row_a")
-                .max_width(deck_w)
-                .max_height(28.0)
-                .auto_shrink([false, true])
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
-                        self.render_ribbon_row_a_left_and_tabs(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            build_view,
-                            vault_connected,
-                            vault_name,
-                            &proj_name,
-                            &story_lbl,
-                            can_undo,
-                            can_redo,
-                            actions,
-                        );
-                        ui.separator();
-                        self.render_ribbon_row_a_utilities(ui, theme, actions, false);
+            ui.horizontal(|ui| {
+                ui.set_width(deck_w);
+                ui.set_max_width(deck_w);
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let left_scroll_w = (deck_w - 102.0).max(80.0);
+                ScrollArea::horizontal()
+                    .id_salt("smart_ribbon_row_a")
+                    .max_width(left_scroll_w)
+                    .max_height(28.0)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            self.render_ribbon_row_a_left_and_tabs(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                build_view,
+                                vault_connected,
+                                vault_name,
+                                &proj_name,
+                                &story_lbl,
+                                can_undo,
+                                can_redo,
+                                actions,
+                            );
+                        });
                     });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(7.0);
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    self.render_ribbon_row_a_utilities(ui, theme, actions, true);
                 });
+            });
         }
 
         ui.add_space(3.0);
@@ -559,7 +572,7 @@ impl SpatialWorkspaceState {
                 bottom: 4,
             })
             .show(ui, |ui| {
-                let inner_w = (deck_w - 18.0).max(145.0);
+                let inner_w = (deck_w - 17.6).max(145.0);
                 ui.set_width(inner_w);
                 ui.set_max_width(inner_w);
                 let mut scroll_style = egui::style::ScrollStyle::solid();
@@ -3172,6 +3185,19 @@ impl SpatialWorkspaceState {
                     .clicked()
                     {
                         actions.export_eigen_fusion_s119 = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Printer,
+                        "Rebar S-120",
+                        false,
+                        theme.accent_blue,
+                        "Export Archival A3 Sheet S-120 SNI 2847 Bar Bending Schedule & Rebar Audit (.svg)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_rebar_bbs_s120 = true;
                     }
                     if Self::ribbon_tool_tile(
                         ui,

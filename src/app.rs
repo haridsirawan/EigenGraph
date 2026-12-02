@@ -4739,6 +4739,38 @@ impl EigenGraphApp {
                 }
             }
         }
+        if hud_actions.export_rebar_bbs_s120 {
+            if self.build_view.bim_bus.project.rebars.is_empty() {
+                let _ = self.build_view.bim_bus.execute(
+                    crate::core::BimCommand::ReinforceAllConcrete {
+                        preset: crate::core::RebarPreset::default(),
+                    },
+                );
+            }
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let cp_hash = self
+                .universal_canvas
+                .collab_state
+                .active_checkpoint()
+                .map(|c| c.short_sha256());
+            let s120 = crate::core::build_rebar_bbs_dossier_svg(
+                &self.build_view.bim_bus.project,
+                cp_hash.as_deref(),
+            );
+            let fname = format!("{raw_name}_sheet_S120_rebar_bbs.svg");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &s120.svg_content,
+                "image/svg+xml;charset=utf-8",
+            ) {
+                Ok(_) => {
+                    self.universal_canvas.last_vector_dossier_seal = Some(s120.sha256_seal);
+                    self.spatial_workspace.push_trace(s120.summary, true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
         if hud_actions.run_zoning_agent {
             let rep = self
                 .universal_canvas

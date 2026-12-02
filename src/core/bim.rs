@@ -535,6 +535,45 @@ impl RebarBar {
     }
 }
 
+/// SNI 2847:2019 Bar Bending Schedule (BBS) aggregate row grouped by bar diameter & steel grade.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RebarDiameterSummary {
+    pub diameter_mm: f64,
+    pub grade: String,
+    pub bar_count: usize,
+    pub total_length_m: f64,
+    pub total_weight_kg: f64,
+}
+
+/// Per-member SNI 2847 longitudinal reinforcement ratio ($\rho\%$) & rebar congestion check.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemberRebarAudit {
+    pub host_id: usize,
+    pub host_kind: String,
+    pub label: String,
+    pub section_mm: (f64, f64),
+    pub longitudinal_count: usize,
+    pub stirrup_count: usize,
+    pub total_weight_kg: f64,
+    pub rho_pct: f64,
+    pub congested: bool,
+    pub sni_compliant: bool,
+}
+
+/// Project-wide SNI 2847:2019 Bar Bending Schedule (BBS) & structural rebar audit report.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RebarBbsReport {
+    pub diameter_rows: Vec<RebarDiameterSummary>,
+    pub member_audits: Vec<MemberRebarAudit>,
+    pub total_bars: usize,
+    pub total_length_m: f64,
+    pub total_weight_kg: f64,
+    pub total_concrete_m3: f64,
+    pub steel_intensity_kg_per_m3: f64,
+    pub congested_members: usize,
+    pub all_sni_compliant: bool,
+}
+
 /// Parametric Concrete Reinforcement Rule Specification (SNI 2847:2019 / ACI 318-19 / BIMCraft `reinforce`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RebarPreset {
@@ -1538,6 +1577,145 @@ impl BimProject {
     /// Total reinforcement steel mass in kg across the entire project.
     pub fn total_rebar_weight_kg(&self) -> f64 {
         self.rebars.iter().map(|r| r.total_weight_kg()).sum()
+    }
+
+    /// Computes a full SNI 2847:2019 Bar Bending Schedule (BBS), concrete steel intensity (`kg/m³`),
+    /// and per-member reinforcement ratio ($\rho\%$) & congestion audit.
+    pub fn compute_rebar_bbs_report(&self) -> RebarBbsReport {
+        use std::collections::BTreeMap;
+
+        let mut by_diam: BTreeMap<(i32, String), (usize, f64, f64)> = BTreeMap::new();
+        for bar in &self.rebars {
+            let key = (bar.diameter_mm.round() as i32, bar.grade.clone());
+            let len_m = (bar.single_length_mm() * 1e-3) * (bar.count as f64);
+            let wt_kg = bar.total_weight_kg();
+            let entry = by_diam.entry(key).or_insert((0, 0.0, 0.0));
+            entry.0 += bar.count;
+            entry.1 += len_m;
+            entry.2 += wt_kg;
+        }
+
+        let mut total_bars = 0usize;
+        let mut total_length_m = 0.0;
+        let mut total_weight_kg = 0.0;
+        let diameter_rows: Vec<RebarDiameterSummary> = by_diam
+            .into_iter()
+            .map(|((d_mm, grade), (cnt, len_m, wt_kg))| {
+                total_bars += cnt;
+                total_length_m += len_m;
+                total_weight_kg += wt_kg;
+                RebarDiameterSummary {
+                    diameter_mm: f64::from(d_mm),
+                    grade,
+                    bar_count: cnt,
+                    total_length_m: len_m,
+                    total_weight_kg: wt_kg,
+                }
+            })
+            .collect();
+
+        let mut member_audits = Vec::new();
+        let audit_host = |host_id: usize,
+                          host_kind: &str,
+                          label: String,
+                          b_mm: f64,
+                          h_mm: f64,
+                          min_rho: f64,
+                          max_rho: f64,
+                          cong_rho: f64|
+         -> Option<MemberRebarAudit> {
+            let host_bars: Vec<&RebarBar> = self
+                .rebars
+                .iter()
+                .filter(|r| r.host_id == host_id)
+                .collect();
+            if host_bars.is_empty() {
+                return None;
+            }
+            let mut long_cnt = 0usize;
+            let mut st_cnt = 0usize;
+            let mut long_area_mm2 = 0.0;
+            let mut wt_kg = 0.0;
+            for b in host_bars {
+                wt_kg += b.total_weight_kg();
+                if b.closed_stirrup {
+                    st_cnt += b.count;
+                } else {
+                    long_cnt += b.count;
+                    long_area_mm2 +=
+                        (b.count as f64) * std::f64::consts::PI * (b.diameter_mm * 0.5).powi(2);
+                }
+            }
+            let ag_mm2 = (b_mm * h_mm).max(1.0);
+            let rho_pct = (long_area_mm2 / ag_mm2) * 100.0;
+            let congested = rho_pct > cong_rho;
+            let sni_compliant = rho_pct >= min_rho && rho_pct <= max_rho;
+            Some(MemberRebarAudit {
+                host_id,
+                host_kind: host_kind.to_string(),
+                label,
+                section_mm: (b_mm, h_mm),
+                longitudinal_count: long_cnt,
+                stirrup_count: st_cnt,
+                total_weight_kg: wt_kg,
+                rho_pct,
+                congested,
+                sni_compliant,
+            })
+        };
+
+        for c in &self.columns {
+            if let Some(a) = audit_host(
+                c.id,
+                "Column",
+                format!("C#{} ({})", c.id, c.profile_name),
+                c.width_mm,
+                c.depth_mm,
+                1.0,
+                8.0,
+                4.0,
+            ) {
+                member_audits.push(a);
+            }
+        }
+        for r in &self.runs {
+            if matches!(r.category, RunCategory::StructuralBeam) {
+                if let Some(a) = audit_host(
+                    r.id,
+                    "Beam",
+                    format!("B#{} ({})", r.id, r.profile_name),
+                    r.width_mm,
+                    r.depth_mm,
+                    0.25,
+                    2.5,
+                    2.0,
+                ) {
+                    member_audits.push(a);
+                }
+            }
+        }
+
+        let congested_members = member_audits.iter().filter(|m| m.congested).count();
+        let all_sni_compliant =
+            !member_audits.is_empty() && member_audits.iter().all(|m| m.sni_compliant);
+        let total_concrete_m3 = self.total_concrete_volume_m3();
+        let steel_intensity_kg_per_m3 = if total_concrete_m3 > 1e-6 {
+            total_weight_kg / total_concrete_m3
+        } else {
+            0.0
+        };
+
+        RebarBbsReport {
+            diameter_rows,
+            member_audits,
+            total_bars,
+            total_length_m,
+            total_weight_kg,
+            total_concrete_m3,
+            steel_intensity_kg_per_m3,
+            congested_members,
+            all_sni_compliant,
+        }
     }
 
     /// Total structural concrete volume in cubic metres across walls, columns, structural runs, footings, and slabs.

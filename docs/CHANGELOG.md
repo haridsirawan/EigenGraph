@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.2 (8/10)]
+## [Unreleased — Next: v0.9.2 (9/10)]
+
+### Update 9/10 (`v0.9.1.9` -> `v0.9.2`) — Pixel-Aligned Dynamic Island Toolbox, Minimize Icon & Execute Command + SNI 2847 Rebar BBS Audit & Archival Sheet `S-120`
+- **Dynamic Island Right-Edge Alignment (`src/views/spatial_workspace/island_ui.rs`, `src/views/spatial_workspace/ribbon_ui.rs`)**:
+  - Unified inner horizontal spans across the Categorized Ribbon Deck (`deck_w = cap_w`), Row B Toolbox Tray (`inner_w = deck_w - 17.6` matching its `8px` left/right margin + `0.8px` border stroke), Row 4 Composer Frame (`row_w = cap_w - 14.0` matching its `6px` margin + `1.0px` border stroke), Layer 0 Compact bar, and Layer 2 Header so the Toolbox tray border sits flush with the Composer border.
+  - Right-anchored `Minimize Dynamic Island` (`AppIcon::ChevronDown`) and Layer 4 `Execute Command or AI Prompt` (`AppIcon::ArrowRight`) with identical `7.0px` right inset on Desktop, Tablet, and Mobile (`deck_w < 795px` utility pins right edge cleanly instead of hiding inside horizontal scroll).
+- **SNI 2847 Bar Bending Schedule (BBS) & Congestion Audit (`src/core/bim.rs`, `src/core/mod.rs`)**:
+  - Added [`RebarDiameterSummary`](src/core/bim.rs), [`MemberRebarAudit`](src/core/bim.rs), [`RebarBbsReport`](src/core/bim.rs), and [`BimProject::compute_rebar_bbs_report`](src/core/bim.rs) aggregating rebar lengths/tonnages by bar diameter & grade, computing concrete steel intensity (`kg/m³`), and checking SNI 2847 reinforcement ratios ($\rho\%$) and congestion thresholds per structural column and beam.
+- **Pure-Vector Archival Sheet `S-120` & Master Register `S-100`–`S-120` (`src/core/vector_dossier.rs`, `src/views/spatial_workspace/{types.rs, commands.rs, ribbon_ui.rs, smart_popup.rs}`, `src/app.rs`)**:
+  - Added [`build_rebar_bbs_dossier_svg`](src/core/vector_dossier.rs) (`1600×1131` pure-vector A3 SVG with KPI summary cards, 135° seismic hook column/beam cross-sections, diameter tonnage table, member $\rho\%$ audit ledger, and SHA-256 seal).
+  - Expanded [`evaluate_master_dossier_entries`](src/core/vector_dossier.rs) and [`build_master_dossier_index_svg`](src/core/vector_dossier.rs) from 20 sheets (`S-100`–`S-119`) to 21 sheets (`S-100`–`S-120`).
+  - Wired `/rebar-bbs` (`/s120`), Export Ribbon `"Rebar S-120"` tile, SmartPopup member `Rebar` $\rho\%$ badge + `"BBS S-120"` quick export button, and `SpatialHudActions::export_rebar_bbs_s120` SVG handler in `src/app.rs`.
 
 ### Update 8/10 (`v0.9.1.8` -> `v0.9.2`) — 3D WebGPU SNI 2847 Rebar Cages (`material_kind = 38.0`), Concrete X-Ray Mode & Galloping Graph-Horse Splash Screen with Parallax Feature Billboards
 - **3D WebGPU SNI 2847 Rebar Cage Detailing (`src/views/webgpu_earth/mesh_builders.rs`, `src/views/webgpu_earth/mod.rs`)**:

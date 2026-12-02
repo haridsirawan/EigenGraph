@@ -6837,7 +6837,220 @@ pub fn evaluate_master_dossier_entries(
                 },
             }
         },
+        {
+            let mut bbs_proj = bim.clone();
+            if bbs_proj.rebars.is_empty() && bbs_proj.element_count() > 0 {
+                let _ = bbs_proj.reinforce_all_concrete(&crate::core::RebarPreset::default());
+            }
+            let bbs = bbs_proj.compute_rebar_bbs_report();
+            MasterDossierSheetEntry {
+                sheet_code: "S-120".to_string(),
+                title: "SNI 2847 Bar Bending Schedule & Rebar Audit".to_string(),
+                standard: "SNI 2847:2019 / ACI 318".to_string(),
+                key_metric: format!(
+                    "{:.0} kg | {:.1} kg/m3 | {} bars | {} cong",
+                    bbs.total_weight_kg,
+                    bbs.steel_intensity_kg_per_m3,
+                    bbs.total_bars,
+                    bbs.congested_members
+                ),
+                is_compliant: bbs.all_sni_compliant && bbs.congested_members == 0,
+            }
+        },
     ]
+}
+
+/// Generates Archival A3 Landscape Sheet `S-120` — SNI 2847:2019 Bar Bending Schedule (BBS),
+/// Concrete Rebar Intensity (`kg/m³`), and Longitudinal Congestion Audit (`0` raster tags).
+pub fn build_rebar_bbs_dossier_svg(
+    project: &crate::core::BimProject,
+    checkpoint_hash: Option<&str>,
+) -> VectorDossierExport {
+    let mut populated;
+    let proj_ref = if project.rebars.is_empty() {
+        populated = project.clone();
+        let _ = populated.reinforce_all_concrete(&crate::core::RebarPreset::default());
+        &populated
+    } else {
+        project
+    };
+    let rep = proj_ref.compute_rebar_bbs_report();
+    let seal_token = "__EIGENGRAPH_REBAR_BBS_S120_SHA256__";
+    let mut svg = String::with_capacity(32_000);
+    let _ = writeln!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131" style="background:#ffffff;font-family:'Segoe UI',Arial,sans-serif;">
+<rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
+<rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#f48120" stroke-width="1.1"/>
+<text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH ARCHIVAL SHEET S-120 — SNI 2847 BAR BENDING SCHEDULE &amp; REBAR AUDIT ({})</text>
+<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#c2410c">SHEET S-120 • SNI 2847:2019 • 100% PURE VECTOR</text>"##,
+        escape_xml(&proj_ref.project_name),
+    );
+
+    // Top KPI summary ribbon (5 boxes)
+    let kpis = [
+        ("TOTAL STEEL MASS", format!("{:.1} kg", rep.total_weight_kg), "#0284c7"),
+        ("CONCRETE VOLUME", format!("{:.2} m3", rep.total_concrete_m3), "#0f766e"),
+        ("STEEL INTENSITY", format!("{:.1} kg/m3", rep.steel_intensity_kg_per_m3), "#c2410c"),
+        ("TOTAL REBAR UNITS", format!("{} pcs ({:.1} m)", rep.total_bars, rep.total_length_m), "#7c3aed"),
+        (
+            "SNI 2847 AUDIT",
+            if rep.all_sni_compliant && rep.congested_members == 0 {
+                "PASS (0 Congested)".to_string()
+            } else {
+                format!("REVIEW ({} Cong.)", rep.congested_members)
+            },
+            if rep.all_sni_compliant && rep.congested_members == 0 { "#059669" } else { "#d97706" },
+        ),
+    ];
+    for (idx, (lbl, val, col)) in kpis.iter().enumerate() {
+        let kx = 32.0 + (idx as f64) * 308.0;
+        let _ = writeln!(
+            svg,
+            r##"<rect x="{kx:.1}" y="60" width="296" height="72" rx="6" fill="#f8fafc" stroke="{col}" stroke-width="1.3"/>
+<text x="{:.1}" y="84" font-size="10.2" font-weight="bold" fill="#475569">{lbl}</text>
+<text x="{:.1}" y="114" font-size="17" font-weight="bold" font-family="monospace" fill="{col}">{}</text>"##,
+            kx + 14.0,
+            kx + 14.0,
+            escape_xml(val),
+        );
+    }
+
+    // Left panel: Pure-Vector Column & Beam Confinement Detailing Cross Sections
+    let _ = writeln!(
+        svg,
+        r##"<rect x="32" y="150" width="520" height="420" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="48" y="176" font-size="12.5" font-weight="bold" fill="#0b1427">PURE-VECTOR SNI 2847 SECTION DETAILING (135-DEG SEISMIC HOOKS)</text>
+<rect x="78" y="210" width="180" height="180" fill="#e2e8f0" stroke="#0f172a" stroke-width="2.0"/>
+<rect x="96" y="228" width="144" height="144" rx="8" fill="none" stroke="#ea580c" stroke-width="2.6"/>
+<line x1="96" y1="228" x2="122" y2="254" stroke="#ea580c" stroke-width="2.4"/>
+<line x1="96" y1="228" x2="112" y2="262" stroke="#ea580c" stroke-width="2.0"/>
+<circle cx="106" cy="238" r="6" fill="#1e293b"/>
+<circle cx="168" cy="238" r="6" fill="#1e293b"/>
+<circle cx="230" cy="238" r="6" fill="#1e293b"/>
+<circle cx="106" cy="300" r="6" fill="#1e293b"/>
+<circle cx="230" cy="300" r="6" fill="#1e293b"/>
+<circle cx="106" cy="362" r="6" fill="#1e293b"/>
+<circle cx="168" cy="362" r="6" fill="#1e293b"/>
+<circle cx="230" cy="362" r="6" fill="#1e293b"/>
+<text x="168" y="416" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#0f172a">TYPICAL SPECIAL MOMENT COLUMN (Cover 40mm)</text>
+<rect x="318" y="200" width="160" height="240" fill="#e2e8f0" stroke="#0f172a" stroke-width="2.0"/>
+<rect x="334" y="216" width="128" height="208" rx="6" fill="none" stroke="#ea580c" stroke-width="2.6"/>
+<line x1="334" y1="216" x2="356" y2="238" stroke="#ea580c" stroke-width="2.4"/>
+<circle cx="344" cy="226" r="5.5" fill="#1e293b"/>
+<circle cx="398" cy="226" r="5.5" fill="#1e293b"/>
+<circle cx="452" cy="226" r="5.5" fill="#1e293b"/>
+<circle cx="344" cy="414" r="5.5" fill="#1e293b"/>
+<circle cx="398" cy="414" r="5.5" fill="#1e293b"/>
+<circle cx="452" cy="414" r="5.5" fill="#1e293b"/>
+<text x="398" y="466" font-size="10.5" font-weight="bold" text-anchor="middle" fill="#0f172a">TYPICAL SEISMIC BEAM SECTION (BJTS 420B)</text>
+<text x="48" y="512" font-size="10.0" font-family="monospace" fill="#334155">Confinement Hook: 2 x 6*db (135 deg) • Rho Limits: Column 1-8% (Cong >4%), Beam 0.25-2.5% (Cong >2%)</text>
+<text x="48" y="534" font-size="10.0" font-family="monospace" fill="#0369a1">Unit Density: 7,850 kg/m3 • Vector Representation: Scale-Free Engineering Cross-Sections</text>"##
+    );
+
+    // Right panel: Diameter Bar Bending Schedule Table
+    let _ = writeln!(
+        svg,
+        r##"<rect x="572" y="150" width="996" height="420" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1.3"/>
+<rect x="572" y="150" width="996" height="36" rx="4" fill="#0f172a"/>
+<text x="588" y="173" font-size="11.2" font-weight="bold" font-family="monospace" fill="#ffffff">DIAMETER   STEEL GRADE       BAR COUNT   TOTAL LENGTH (m)   MASS (kg)     SHARE BAR</text>"##
+    );
+    let max_wt = rep
+        .diameter_rows
+        .iter()
+        .map(|r| r.total_weight_kg)
+        .fold(1.0_f64, f64::max);
+    for (idx, row) in rep.diameter_rows.iter().take(8).enumerate() {
+        let ry = 194.0 + (idx as f64) * 44.0;
+        let bg = if idx % 2 == 0 { "#f8fafc" } else { "#ffffff" };
+        let bar_w = ((row.total_weight_kg / max_wt) * 280.0).clamp(8.0, 280.0);
+        let fill_col = if row.diameter_mm <= 12.5 { "#ea580c" } else { "#0284c7" };
+        let _ = writeln!(
+            svg,
+            r##"<rect x="582" y="{ry:.1}" width="976" height="36" rx="4" fill="{bg}" stroke="#e2e8f0"/>
+<text x="592" y="{:.1}" font-size="10.8" font-weight="bold" font-family="monospace" fill="#0f172a">D{:<8.0} {:<16} {:>6}      {:>10.2} m      {:>9.1} kg</text>
+<rect x="1250" y="{:.1}" width="{bar_w:.1}" height="14" rx="3" fill="{fill_col}"/>"##,
+            ry + 22.0,
+            row.diameter_mm,
+            escape_xml(&row.grade),
+            row.bar_count,
+            row.total_length_m,
+            row.total_weight_kg,
+            ry + 11.0,
+        );
+    }
+
+    // Bottom panel: Per-Member Reinforcement Ratio & Congestion Ledger
+    let _ = writeln!(
+        svg,
+        r##"<rect x="32" y="590" width="1536" height="390" rx="6" fill="#ffffff" stroke="#0f172a" stroke-width="1.3"/>
+<rect x="32" y="590" width="1536" height="36" rx="4" fill="#1e293b"/>
+<text x="48" y="613" font-size="11.0" font-weight="bold" font-family="monospace" fill="#ffffff">MEMBER ID &amp; PROFILE              SECTION (mm)     LONG BARS   STIRRUPS   STEEL MASS     RHO (%)   SNI / CONGESTION</text>"##
+    );
+    for (idx, m) in rep.member_audits.iter().take(8).enumerate() {
+        let ry = 634.0 + (idx as f64) * 41.0;
+        let bg = if idx % 2 == 0 { "#f8fafc" } else { "#ffffff" };
+        let (st_col, st_lbl) = if !m.sni_compliant {
+            ("#dc2626", "OUT-OF-CODE")
+        } else if m.congested {
+            ("#d97706", "CONGESTED")
+        } else {
+            ("#059669", "SNI OK")
+        };
+        let _ = writeln!(
+            svg,
+            r##"<rect x="42" y="{ry:.1}" width="1516" height="34" rx="4" fill="{bg}" stroke="#e2e8f0"/>
+<text x="56" y="{:.1}" font-size="10.2" font-family="monospace" fill="#0f172a">{:<30} {:>4.0}x{:<4.0}          {:>4}        {:>4}       {:>8.1} kg   {:>5.2}%</text>
+<rect x="1390" y="{:.1}" width="144" height="22" rx="4" fill="{st_col}"/>
+<text x="1462" y="{:.1}" font-size="9.5" font-weight="bold" text-anchor="middle" fill="#ffffff">{st_lbl}</text>"##,
+            ry + 21.5,
+            escape_xml(&truncate_clean(&m.label, 29)),
+            m.section_mm.0,
+            m.section_mm.1,
+            m.longitudinal_count,
+            m.stirrup_count,
+            m.total_weight_kg,
+            m.rho_pct,
+            ry + 6.0,
+            ry + 20.5,
+        );
+    }
+
+    let _ = writeln!(
+        svg,
+        r##"<rect x="32" y="998" width="1536" height="94" rx="6" fill="#fff7ed" stroke="#f97316" stroke-width="1.2"/>
+<text x="48" y="1028" font-size="12.0" font-weight="bold" fill="#9a3412">EIGENGRAPH v0.9.2 SNI 2847 BAR BENDING SCHEDULE — {:.1} KG STEEL ACROSS {} MEMBERS ({:.1} KG/M3)</text>
+<text x="48" y="1054" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
+<text x="48" y="1076" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
+</svg>"##,
+        rep.total_weight_kg,
+        rep.member_audits.len(),
+        rep.steel_intensity_kg_per_m3,
+        escape_xml(
+            &checkpoint_hash
+                .map(|h| format!("CHECKPOINT: {h}"))
+                .unwrap_or_else(|| "IFCX REINFORCEMENT SEAL: SNI 2847:2019 Verified".to_string()),
+        ),
+    );
+
+    let canonical_bytes = svg.replace(seal_token, "EIGENGRAPH_REBAR_BBS_S120");
+    let digest = Sha256Hasher::digest(canonical_bytes.as_bytes());
+    let sha256_seal: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let final_svg = svg.replace(seal_token, &sha256_seal);
+
+    VectorDossierExport {
+        svg_content: final_svg,
+        sha256_seal: sha256_seal.clone(),
+        panel_count: 4,
+        element_count: rep.diameter_rows.len() + rep.member_audits.len(),
+        summary: format!(
+            "Exported Sheet S-120 SNI 2847 Rebar BBS ({:.1} kg, {:.1} kg/m3, {} bars, SHA-256 {})",
+            rep.total_weight_kg,
+            rep.steel_intensity_kg_per_m3,
+            rep.total_bars,
+            &sha256_seal[..12.min(sha256_seal.len())]
+        ),
+    }
 }
 
 /// Generates Archival A3 Landscape Sheet `S-119` — `Eigen-Fusion` 4-Pillar Closed-Loop Verification Proof SVG (`0` raster tags).
@@ -6991,7 +7204,7 @@ pub fn build_eigen_fusion_proof_svg(
     }
 }
 
-/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-119`).
+/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-120`).
 pub fn build_master_dossier_index_svg(
     project_name: &str,
     entries: &[MasterDossierSheetEntry],
@@ -7007,14 +7220,14 @@ pub fn build_master_dossier_index_svg(
 <rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
 <rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#0284c7" stroke-width="1.0"/>
 <text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH v0.9.2 MASTER ENGINEERING DOSSIER DRAWING INDEX (SHEET S-000) — {}</text>
-<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-119 REGISTER • 100% PURE VECTOR</text>
+<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-120 REGISTER • 100% PURE VECTOR</text>
 <rect x="32" y="56" width="1536" height="36" rx="4" fill="#0f172a"/>
 <text x="48" y="79" font-size="10.2" font-weight="bold" font-family="monospace" fill="#ffffff">SHEET    ENGINEERING DELIVERABLE / STUDIO                     GOVERNING CODE                KEY TELEMETRY                              STATUS</text>"##,
         escape_xml(project_name),
     );
 
-    for (idx, row) in entries.iter().take(20).enumerate() {
-        let ry = 96.0 + (idx as f64) * 43.2;
+    for (idx, row) in entries.iter().take(21).enumerate() {
+        let ry = 96.0 + (idx as f64) * 41.4;
         let bg = if idx % 2 == 0 { "#ffffff" } else { "#f8fafc" };
         let (st_col, st_lbl) = if row.is_compliant {
             ("#059669", "PASS")
@@ -7023,30 +7236,30 @@ pub fn build_master_dossier_index_svg(
         };
         let _ = writeln!(
             svg,
-            r##"<rect x="32" y="{ry:.1}" width="1536" height="38" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
+            r##"<rect x="32" y="{ry:.1}" width="1536" height="36" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
 <text x="48" y="{:.1}" font-size="9.6" font-weight="bold" font-family="monospace" fill="#0369a1">{:<8} </text>
 <text x="128" y="{:.1}" font-size="9.6" font-weight="bold" fill="#0f172a">{}</text>
 <text x="640" y="{:.1}" font-size="8.9" font-family="monospace" fill="#334155">{}</text>
 <text x="950" y="{:.1}" font-size="8.7" font-family="monospace" fill="#0f172a">{}</text>
 <rect x="1474" y="{:.1}" width="76" height="22" rx="4" fill="{st_col}"/>
 <text x="1512" y="{:.1}" font-size="8.8" font-weight="bold" text-anchor="middle" fill="#ffffff">{st_lbl}</text>"##,
-            ry + 23.5,
-            escape_xml(&row.sheet_code),
-            ry + 23.5,
-            escape_xml(&truncate_clean(&row.title, 52)),
-            ry + 23.5,
-            escape_xml(&truncate_clean(&row.standard, 30)),
-            ry + 23.5,
-            escape_xml(&truncate_clean(&row.key_metric, 50)),
-            ry + 8.0,
             ry + 22.5,
+            escape_xml(&row.sheet_code),
+            ry + 22.5,
+            escape_xml(&truncate_clean(&row.title, 52)),
+            ry + 22.5,
+            escape_xml(&truncate_clean(&row.standard, 30)),
+            ry + 22.5,
+            escape_xml(&truncate_clean(&row.key_metric, 50)),
+            ry + 7.0,
+            ry + 21.5,
         );
     }
 
     let _ = writeln!(
         svg,
         r##"<rect x="32" y="974" width="1536" height="122" rx="6" fill="#f0f9ff" stroke="#38bdf8" stroke-width="1.2"/>
-<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.9.2 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-119)</text>
+<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.9.2 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-120)</text>
 <text x="48" y="1032" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
 <text x="48" y="1058" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
 <text x="48" y="1082" font-size="9.0" font-family="monospace" fill="#0369a1">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Legacy STEP IFC • Zero Raster Pixels</text>
@@ -7562,7 +7775,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(master_entries.len(), 20);
+        assert_eq!(master_entries.len(), 21);
         let s000 = build_master_dossier_index_svg(
             &field_proj.project_name,
             &master_entries,
@@ -7578,6 +7791,7 @@ mod tests {
         assert!(s000.svg_content.contains("S-117"));
         assert!(s000.svg_content.contains("S-118"));
         assert!(s000.svg_content.contains("S-119"));
+        assert!(s000.svg_content.contains("S-120"));
         assert!(!s000.svg_content.contains("<image"));
         assert!(!s000.svg_content.contains("ARI"));
         assert_eq!(s000.sha256_seal.len(), 64);

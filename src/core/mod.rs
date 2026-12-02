@@ -153,9 +153,9 @@ pub use bim::{
     BimColumn, BimCommand, BimCommandBus, BimDimension, BimElementKind, BimFooting, BimGrid,
     BimLevel, BimOpening, BimProject, BimRoom, BimRun, BimSlab, BimWall, BuildingPlanShape,
     BuildingTransformOp, CompoundLayer, DetailedBuildingReport, DetailedBuildingSpec,
-    LayerFunction, OpeningKind, ParametricBuildingReport, ParametricBuildingSpec, RebarBar,
-    RebarPreset, RunCategory, RunJustify, SectionCutProjection, SiteLoadSummary, SnapHit, SnapKind,
-    ViewRange,
+    LayerFunction, MemberRebarAudit, OpeningKind, ParametricBuildingReport,
+    ParametricBuildingSpec, RebarBar, RebarBbsReport, RebarDiameterSummary, RebarPreset,
+    RunCategory, RunJustify, SectionCutProjection, SiteLoadSummary, SnapHit, SnapKind, ViewRange,
 };
 pub use cso::{
     BbsScheduleItem, CsoReport, CuttingItem, CuttingStockOptimizer, MasterStockBar, PlacedCut,
@@ -254,7 +254,7 @@ pub use vector_dossier::{
     build_feasibility_brief_annex_svg, build_master_dossier_index_svg,
     build_mep_systems_annex_svg, build_permit_compliance_annex_svg,
     build_prestress_tendon_annex_svg, build_pure_vector_engineering_dossier_svg,
-    build_reliability_form_annex_svg, build_seismic_isolation_annex_svg,
+    build_rebar_bbs_dossier_svg, build_reliability_form_annex_svg, build_seismic_isolation_annex_svg,
     build_shear_wall_annex_svg, build_steel_connection_annex_svg,
     build_eigen_fusion_proof_svg, build_urban_utilities_intersections_annex_svg,
     build_wind_aero_annex_svg, evaluate_master_dossier_entries, MasterDossierSheetEntry,

@@ -2319,6 +2319,50 @@ impl SpatialWorkspaceState {
                         }
                     }
                 });
+                if let Some(audit) = build_view
+                    .bim_bus
+                    .project
+                    .compute_rebar_bbs_report()
+                    .member_audits
+                    .into_iter()
+                    .find(|m| m.host_id == element_id)
+                {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        let rho_col = if !audit.sni_compliant {
+                            theme.accent_red
+                        } else if audit.congested {
+                            theme.accent_orange
+                        } else {
+                            theme.accent_green
+                        };
+                        ui.label(
+                            RichText::new(format!(
+                                "Rebar: {}L+{}S • {:.1}kg • ρ {:.2}%",
+                                audit.longitudinal_count,
+                                audit.stirrup_count,
+                                audit.total_weight_kg,
+                                audit.rho_pct
+                            ))
+                            .size(9.4)
+                            .color(rho_col),
+                        );
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("BBS S-120").size(9.2).color(theme.accent_blue),
+                                )
+                                .fill(theme.bg_card)
+                                .stroke(Stroke::new(0.8, theme.accent_blue.gamma_multiply(0.5)))
+                                .corner_radius(CornerRadius::same(5))
+                                .min_size(Vec2::new(0.0, 19.0)),
+                            )
+                            .clicked()
+                        {
+                            actions.export_rebar_bbs_s120 = true;
+                        }
+                    });
+                }
             });
     }
 
