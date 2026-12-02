@@ -2018,6 +2018,53 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::Column,
+                        "3D Rebar",
+                        universal_canvas.rebar_3d_visible,
+                        theme.accent_blue,
+                        "Toggle 3D WebGPU SNI 2847 Rebar & Stirrup Cages (/rebar-3d)",
+                    )
+                    .clicked()
+                    {
+                        let next = !universal_canvas.rebar_3d_visible;
+                        universal_canvas.rebar_3d_visible = next;
+                        if next && build_view.bim_bus.project.rebars.is_empty() {
+                            let _ = build_view.bim_bus.execute(
+                                crate::core::BimCommand::ReinforceAllConcrete {
+                                    preset: crate::core::RebarPreset::default(),
+                                },
+                            );
+                            actions.sync_fem_and_earth = true;
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Layers,
+                        "X-Ray RC",
+                        universal_canvas.concrete_xray_mode,
+                        theme.accent_orange,
+                        "Toggle Concrete X-Ray Mode (translucent concrete + 3D rebar cages)",
+                    )
+                    .clicked()
+                    {
+                        let next = !universal_canvas.concrete_xray_mode;
+                        universal_canvas.concrete_xray_mode = next;
+                        if next {
+                            universal_canvas.rebar_3d_visible = true;
+                            if build_view.bim_bus.project.rebars.is_empty() {
+                                let _ = build_view.bim_bus.execute(
+                                    crate::core::BimCommand::ReinforceAllConcrete {
+                                        preset: crate::core::RebarPreset::default(),
+                                    },
+                                );
+                            }
+                            actions.sync_fem_and_earth = true;
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::Pulse,
                         "Seismic",
                         self.ground_motion_drawer_open,

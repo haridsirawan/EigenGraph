@@ -2239,6 +2239,36 @@ impl SpatialWorkspaceState {
                     {
                         universal_canvas.gizmo_enabled = !g_on;
                     }
+                    let xr_on = universal_canvas.concrete_xray_mode;
+                    if icons::icon_button(
+                        ui,
+                        AppIcon::Layers,
+                        if xr_on { "X-Ray RC: ON" } else { "X-Ray RC" },
+                        9.6,
+                        if xr_on { Color32::WHITE } else { theme.text_primary },
+                        if xr_on { theme.accent_orange } else { theme.bg_card },
+                        Stroke::new(
+                            0.9,
+                            if xr_on { theme.accent_orange } else { theme.border_subtle },
+                        ),
+                        CornerRadius::same(6),
+                        Vec2::new(0.0, 21.0),
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.concrete_xray_mode = !xr_on;
+                        if universal_canvas.concrete_xray_mode {
+                            universal_canvas.rebar_3d_visible = true;
+                            if build_view.bim_bus.project.rebars.is_empty() {
+                                let _ = build_view.bim_bus.execute(
+                                    crate::core::BimCommand::ReinforceAllConcrete {
+                                        preset: crate::core::RebarPreset::default(),
+                                    },
+                                );
+                            }
+                            actions.sync_fem_and_earth = true;
+                        }
+                    }
                     for step in [100.0_f64, 250.0, 500.0, 1000.0] {
                         let active = (universal_canvas.gizmo_snap_step_mm - step).abs() < 1.0;
                         if ui

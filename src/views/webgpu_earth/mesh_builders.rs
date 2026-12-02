@@ -6878,4 +6878,168 @@ pub fn build_rtc_direct_manip_mesh(input: &DirectManipGpuInput<'_>) -> GpuMeshPa
     }
 }
 
+/// GPU input payload for Update v0.9.1.8 (8/10 -> v0.9.2) 3D SNI 2847 Rebar Cages (`material_kind = 38.0`).
+pub struct RebarCageGpuInput<'a> {
+    pub project: &'a BimProject,
+    pub heading_deg: f64,
+    pub highlight_host_id: Option<usize>,
+}
+
+fn push_rebar_segment_enu(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    p0_m: [f32; 3],
+    p1_m: [f32; 3],
+    half_thick_m: f32,
+    col: [f32; 4],
+    phase: f32,
+) {
+    let dx = p1_m[0] - p0_m[0];
+    let dy = p1_m[1] - p0_m[1];
+    let dz = p1_m[2] - p0_m[2];
+    let len = (dx * dx + dy * dy + dz * dz).sqrt();
+    if len < 0.005 {
+        return;
+    }
+    let dir = [dx / len, dy / len, dz / len];
+    let ref_up = if dir[2].abs() < 0.90 {
+        [0.0_f32, 0.0, 1.0]
+    } else {
+        [1.0_f32, 0.0, 0.0]
+    };
+    let u_raw = [
+        dir[1] * ref_up[2] - dir[2] * ref_up[1],
+        dir[2] * ref_up[0] - dir[0] * ref_up[2],
+        dir[0] * ref_up[1] - dir[1] * ref_up[0],
+    ];
+    let u_len = (u_raw[0] * u_raw[0] + u_raw[1] * u_raw[1] + u_raw[2] * u_raw[2])
+        .sqrt()
+        .max(1e-5);
+    let u = [
+        u_raw[0] / u_len * half_thick_m,
+        u_raw[1] / u_len * half_thick_m,
+        u_raw[2] / u_len * half_thick_m,
+    ];
+    let v_raw = [
+        dir[1] * u[2] - dir[2] * u[1],
+        dir[2] * u[0] - dir[0] * u[2],
+        dir[0] * u[1] - dir[1] * u[0],
+    ];
+    let v_len = (v_raw[0] * v_raw[0] + v_raw[1] * v_raw[1] + v_raw[2] * v_raw[2])
+        .sqrt()
+        .max(1e-5);
+    let v = [
+        v_raw[0] / v_len * half_thick_m,
+        v_raw[1] / v_len * half_thick_m,
+        v_raw[2] / v_len * half_thick_m,
+    ];
+
+    let ring0 = [
+        [p0_m[0] - u[0] - v[0], p0_m[1] - u[1] - v[1], p0_m[2] - u[2] - v[2]],
+        [p0_m[0] + u[0] - v[0], p0_m[1] + u[1] - v[1], p0_m[2] + u[2] - v[2]],
+        [p0_m[0] + u[0] + v[0], p0_m[1] + u[1] + v[1], p0_m[2] + u[2] + v[2]],
+        [p0_m[0] - u[0] + v[0], p0_m[1] - u[1] + v[1], p0_m[2] - u[2] + v[2]],
+    ];
+    let ring1 = [
+        [p1_m[0] - u[0] - v[0], p1_m[1] - u[1] - v[1], p1_m[2] - u[2] - v[2]],
+        [p1_m[0] + u[0] - v[0], p1_m[1] + u[1] - v[1], p1_m[2] + u[2] - v[2]],
+        [p1_m[0] + u[0] + v[0], p1_m[1] + u[1] + v[1], p1_m[2] + u[2] + v[2]],
+        [p1_m[0] - u[0] + v[0], p1_m[1] - u[1] + v[1], p1_m[2] - u[2] + v[2]],
+    ];
+    let norms = [
+        [-v_raw[0] / v_len, -v_raw[1] / v_len, -v_raw[2] / v_len],
+        [u_raw[0] / u_len, u_raw[1] / u_len, u_raw[2] / u_len],
+        [v_raw[0] / v_len, v_raw[1] / v_len, v_raw[2] / v_len],
+        [-u_raw[0] / u_len, -u_raw[1] / u_len, -u_raw[2] / u_len],
+    ];
+    let z_mid = (p0_m[2] + p1_m[2]) * 0.5;
+    for side in 0..4 {
+        let next = (side + 1) % 4;
+        let base = verts.len() as u32;
+        let n = norms[side];
+        for p in [ring0[side], ring0[next], ring1[next], ring1[side]] {
+            verts.push(GpuEarthVertex {
+                pos: p,
+                normal: n,
+                color: col,
+                meta: [38.0, z_mid, 1.0, phase],
+            });
+        }
+        idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
+/// Builds 3D SNI 2847 longitudinal rebar & closed confinement stirrup cages (`material_kind = 38.0`).
+/// Longitudinal reinforcement renders with metallic cool-steel (`phase = 0.2`) and stirrups/ties
+/// render in copper-amber (`phase = 0.8`) for immediate Concrete X-Ray readability.
+pub fn build_rtc_rebar_cage_mesh(input: &RebarCageGpuInput<'_>) -> GpuMeshPayload {
+    let proj = input.project;
+    if proj.rebars.is_empty() {
+        return GpuMeshPayload::default();
+    }
+    let seg_est: usize = proj.rebars.iter().map(|b| b.points_3d.len()).sum();
+    let mut verts = Vec::with_capacity(seg_est * 16);
+    let mut idxs = Vec::with_capacity(seg_est * 24);
+
+    let rad = input.heading_deg.to_radians();
+    let (sr, cr) = (rad.sin(), rad.cos());
+    let rot_pt = |p: [f64; 3]| -> [f32; 3] {
+        let xm = p[0] * 0.001;
+        let ym = p[1] * 0.001;
+        let zm = p[2] * 0.001;
+        [(xm * cr - ym * sr) as f32, (xm * sr + ym * cr) as f32, zm as f32]
+    };
+
+    for bar in &proj.rebars {
+        if bar.points_3d.len() < 2 {
+            continue;
+        }
+        let highlighted = input.highlight_host_id == Some(bar.host_id);
+        let half_thick_m = ((bar.diameter_mm * 0.00055).clamp(0.012, 0.042)
+            * if highlighted { 1.22 } else { 1.0 }) as f32;
+        let (col, phase) = if bar.closed_stirrup {
+            if highlighted {
+                ([1.0, 0.72, 0.24, 1.0], 0.8)
+            } else {
+                ([0.96, 0.56, 0.16, 1.0], 0.8)
+            }
+        } else if highlighted {
+            ([0.98, 0.88, 0.42, 1.0], 0.2)
+        } else {
+            ([0.76, 0.82, 0.90, 1.0], 0.2)
+        };
+
+        for win in bar.points_3d.windows(2) {
+            push_rebar_segment_enu(
+                &mut verts,
+                &mut idxs,
+                rot_pt(win[0]),
+                rot_pt(win[1]),
+                half_thick_m,
+                col,
+                phase,
+            );
+        }
+        if bar.closed_stirrup && bar.points_3d.len() >= 3 {
+            let last = bar.points_3d[bar.points_3d.len() - 1];
+            let first = bar.points_3d[0];
+            push_rebar_segment_enu(
+                &mut verts,
+                &mut idxs,
+                rot_pt(last),
+                rot_pt(first),
+                half_thick_m,
+                col,
+                phase,
+            );
+        }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
+
 

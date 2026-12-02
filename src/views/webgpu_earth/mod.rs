@@ -562,6 +562,14 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
         col += win_glow * (glass_mask * lit_on * night_strength * 0.82);
+    } else if (kind >= 37.5) {
+        // Update v0.9.1.8 (8/10 -> v0.9.2): 3D SNI 2847 Rebar Cages & Ribbed Metallic Specular Steel
+        let hv = l + v;
+        let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
+        let spec = pow(max(dot(n, h), 0.0), 40.0) * max(ndotl, 0.0) * 0.52;
+        let rib = 0.88 + 0.12 * sin((f_in.world_pos.x + f_in.world_pos.y + f_in.world_pos.z) * 48.0);
+        col = f_in.color.rgb * (0.48 + 0.62 * max(ndotl, 0.0)) * rib + sun_tint * spec;
+        out_alpha = 1.0;
     } else if (kind >= 36.5) {
         // Update v0.9.1.7 (7/10 -> v0.9.2): 3D Selection/Hover Halo & Interactive XYZ Translation Gizmo
         if (phase > 0.90) {
@@ -1017,6 +1025,8 @@ pub struct WebGpuEarthResources {
     planet: GpuMeshSlot,
     site: GpuMeshSlot,
     bim: GpuMeshSlot,
+    rebar_cages: GpuMeshSlot,
+    concrete_xray_mode: bool,
     hinges: GpuMeshSlot,
     subsurface: GpuMeshSlot,
     portfolio: GpuMeshSlot,
@@ -1280,6 +1290,8 @@ impl WebGpuEarthResources {
             water_surface: GpuMeshSlot::default(),
             city_ambience: GpuMeshSlot::default(),
             bim: GpuMeshSlot::default(),
+            rebar_cages: GpuMeshSlot::default(),
+            concrete_xray_mode: false,
             hinges: GpuMeshSlot::default(),
             subsurface: GpuMeshSlot::default(),
             portfolio: GpuMeshSlot::default(),
@@ -1425,6 +1437,7 @@ impl WebGpuEarthResources {
             || self.water_surface.index_count > 0
             || self.city_ambience.index_count > 0
             || self.bim.index_count > 0
+            || self.rebar_cages.index_count > 0
             || self.hinges.index_count > 0
             || self.subsurface.index_count > 0
             || self.portfolio.index_count > 0
@@ -1492,13 +1505,19 @@ impl WebGpuEarthResources {
             pass.set_bind_group(0, terrain_bg, &[]);
             self.site.draw(&mut pass);
             pass.set_bind_group(0, &self.site_bind_group, &[]);
-            self.bim.draw(&mut pass);
+            self.rebar_cages.draw(&mut pass);
+            if !self.concrete_xray_mode {
+                self.bim.draw(&mut pass);
+            }
 
             pass.set_pipeline(&self.translucent_pipeline);
             pass.set_bind_group(0, terrain_bg, &[]);
             self.water_surface.draw(&mut pass);
             self.city_ambience.draw(&mut pass);
             pass.set_bind_group(0, &self.site_bind_group, &[]);
+            if self.concrete_xray_mode {
+                self.bim.draw(&mut pass);
+            }
             self.hinges.draw(&mut pass);
             self.subsurface.draw(&mut pass);
             self.risk_heatmap.draw(&mut pass);
@@ -1547,6 +1566,8 @@ struct WebGpuEarthPaintCallback {
     pending_planet: Option<(VectorEarthTheme, GpuMeshPayload)>,
     pending_site: Option<(u64, GpuMeshPayload)>,
     pending_bim: Option<(u64, GpuMeshPayload)>,
+    pending_rebar_cages: Option<(u64, GpuMeshPayload)>,
+    concrete_xray_mode: bool,
     pending_hazard: Option<(u64, GpuMeshPayload)>,
     pending_subsurface: Option<(u64, GpuMeshPayload)>,
     pending_portfolio: Option<(u64, GpuMeshPayload)>,
@@ -1606,9 +1627,15 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
                 res.site.upload(device, queue, "site_mesh", rev, mesh);
             }
         }
+        res.concrete_xray_mode = self.concrete_xray_mode;
         if let Some((rev, ref mesh)) = self.pending_bim {
             if res.bim.revision_uploaded != rev {
                 res.bim.upload(device, queue, "bim_mesh", rev, mesh);
+            }
+        }
+        if let Some((rev, ref mesh)) = self.pending_rebar_cages {
+            if res.rebar_cages.revision_uploaded != rev {
+                res.rebar_cages.upload(device, queue, "rebar_cages_mesh", rev, mesh);
             }
         }
         if let Some((rev, ref mesh)) = self.pending_hazard {
@@ -1891,6 +1918,7 @@ pub struct WebGpuEarthState {
     cached_planet_theme: Option<VectorEarthTheme>,
     cached_site_hash: u64,
     cached_bim_hash: u64,
+    cached_rebar_cages_hash: u64,
     cached_hazard_hash: u64,
     cached_subsurface_hash: u64,
     cached_portfolio_hash: u64,
@@ -1926,6 +1954,7 @@ pub struct WebGpuEarthState {
     pub last_planet_tris: usize,
     pub last_site_tris: usize,
     pub last_bim_tris: usize,
+    pub last_rebar_cages_tris: usize,
     pub last_hazard_tris: usize,
     pub last_subsurface_tris: usize,
     pub last_portfolio_tris: usize,
@@ -1961,6 +1990,8 @@ pub struct WebGpuEarthState {
     pub last_compute_particles: u32,
     pub active_eigen_fusion_overlay: Option<crate::core::eigen_fusion::EigenFusionReport>,
     pub active_direct_manip: Option<DirectManipOverlayState>,
+    pub rebar_3d_visible: bool,
+    pub concrete_xray_mode: bool,
     pub bim_visibility: crate::views::universal_canvas::BimCategoryVisibility,
     #[cfg(not(target_arch = "wasm32"))]
     wgpu_device: Option<wgpu::Device>,
@@ -1978,6 +2009,7 @@ impl Default for WebGpuEarthState {
             cached_planet_theme: None,
             cached_site_hash: 0,
             cached_bim_hash: 0,
+            cached_rebar_cages_hash: 0,
             cached_hazard_hash: 0,
             cached_subsurface_hash: 0,
             cached_portfolio_hash: 0,
@@ -2013,6 +2045,7 @@ impl Default for WebGpuEarthState {
             last_planet_tris: 0,
             last_site_tris: 0,
             last_bim_tris: 0,
+            last_rebar_cages_tris: 0,
             last_hazard_tris: 0,
             last_subsurface_tris: 0,
             last_portfolio_tris: 0,
@@ -2048,6 +2081,8 @@ impl Default for WebGpuEarthState {
             last_compute_particles: 0,
             active_eigen_fusion_overlay: None,
             active_direct_manip: None,
+            rebar_3d_visible: false,
+            concrete_xray_mode: false,
             bim_visibility: crate::views::universal_canvas::BimCategoryVisibility::default(),
             #[cfg(not(target_arch = "wasm32"))]
             wgpu_device: None,
@@ -2470,12 +2505,20 @@ impl WebGpuEarthState {
         let pending_bim = if render_site_pass {
             if let Some(ref bim_in) = active_bim {
                 let rev = Self::compute_active_bim_hash(bim_in)
-                    ^ self.bim_visibility.bitmask().wrapping_mul(0x9e37_79b9_7f4a_7c15);
+                    ^ self.bim_visibility.bitmask().wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                    ^ u64::from(self.concrete_xray_mode).wrapping_mul(0x517c_c1b7_2722_0a95);
                 if rev != self.cached_bim_hash {
-                    let mesh = build_rtc_active_bim_fem_mesh_with_visibility(
+                    let mut mesh = build_rtc_active_bim_fem_mesh_with_visibility(
                         bim_in,
                         &self.bim_visibility,
                     );
+                    if self.concrete_xray_mode {
+                        for v in &mut mesh.vertices {
+                            if v.meta[0] < 33.5 {
+                                v.color[3] = v.color[3].min(0.24);
+                            }
+                        }
+                    }
                     self.last_bim_tris = mesh.indices.len() / 3;
                     self.cached_bim_hash = rev;
                     Some((rev, mesh))
@@ -2485,6 +2528,60 @@ impl WebGpuEarthState {
             } else {
                 None
             }
+        } else {
+            None
+        };
+
+        let pending_rebar_cages = if render_site_pass && (self.rebar_3d_visible || self.concrete_xray_mode) {
+            if let Some(ref bim_in) = active_bim {
+                if !bim_in.project.rebars.is_empty() {
+                    let highlight_host_id = self
+                        .active_direct_manip
+                        .as_ref()
+                        .and_then(|dm| dm.selected)
+                        .map(|(_, id)| id);
+                    let mut rev: u64 = (bim_in.project.rebars.len() as u64).wrapping_mul(131)
+                        ^ ((bim_in.heading_deg.round() as i64 as u64) << 18)
+                        ^ highlight_host_id.map_or(0, |id| (id as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+                    for bar in bim_in.project.rebars.iter().take(64) {
+                        rev = rev
+                            .wrapping_mul(131)
+                            .wrapping_add((bar.id as u64) ^ ((bar.host_id as u64) << 16))
+                            ^ (bar.diameter_mm.to_bits().rotate_left(7))
+                            ^ ((bar.points_3d.len() as u64) << 24);
+                        if let Some(p0) = bar.points_3d.first() {
+                            rev ^= p0[0].to_bits() ^ p0[2].to_bits().rotate_left(19);
+                        }
+                    }
+                    if rev == 0 {
+                        rev = 1;
+                    }
+                    if rev != self.cached_rebar_cages_hash {
+                        let mesh = build_rtc_rebar_cage_mesh(&RebarCageGpuInput {
+                            project: bim_in.project,
+                            heading_deg: bim_in.heading_deg,
+                            highlight_host_id,
+                        });
+                        self.last_rebar_cages_tris = mesh.indices.len() / 3;
+                        self.cached_rebar_cages_hash = rev;
+                        Some((rev, mesh))
+                    } else {
+                        None
+                    }
+                } else if self.cached_rebar_cages_hash != 0 {
+                    self.cached_rebar_cages_hash = 0;
+                    self.last_rebar_cages_tris = 0;
+                    Some((0, GpuMeshPayload::default()))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else if self.cached_rebar_cages_hash != 0 {
+            self.cached_rebar_cages_hash = 0;
+            self.last_rebar_cages_tris = 0;
+            Some((0, GpuMeshPayload::default()))
         } else {
             None
         };
@@ -3585,6 +3682,8 @@ impl WebGpuEarthState {
                 pending_planet,
                 pending_site,
                 pending_bim,
+                pending_rebar_cages,
+                concrete_xray_mode: self.concrete_xray_mode,
                 pending_hazard,
                 pending_subsurface,
                 pending_portfolio,

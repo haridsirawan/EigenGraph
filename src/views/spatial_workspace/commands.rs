@@ -3693,6 +3693,58 @@ impl SpatialWorkspaceState {
                         );
                     }
                 }
+                "/rebar-3d" => {
+                    let arg_low = arg.trim().to_ascii_lowercase();
+                    let next = match arg_low.as_str() {
+                        "on" => true,
+                        "off" => false,
+                        _ => !universal_canvas.rebar_3d_visible,
+                    };
+                    universal_canvas.rebar_3d_visible = next;
+                    if next && build_view.bim_bus.project.rebars.is_empty() {
+                        let _ = build_view.bim_bus.execute(
+                            crate::core::BimCommand::ReinforceAllConcrete {
+                                preset: crate::core::RebarPreset::default(),
+                            },
+                        );
+                        actions.sync_fem_and_earth = true;
+                    }
+                    self.push_trace(
+                        format!(
+                            "3D SNI 2847 Rebar Cages {} ({} bars)",
+                            if next { "ON" } else { "OFF" },
+                            build_view.bim_bus.project.rebars.len()
+                        ),
+                        true,
+                    );
+                }
+                "/xray-concrete" | "/xray-rc" => {
+                    let arg_low = arg.trim().to_ascii_lowercase();
+                    let next = match arg_low.as_str() {
+                        "on" => true,
+                        "off" => false,
+                        _ => !universal_canvas.concrete_xray_mode,
+                    };
+                    universal_canvas.concrete_xray_mode = next;
+                    if next {
+                        universal_canvas.rebar_3d_visible = true;
+                        if build_view.bim_bus.project.rebars.is_empty() {
+                            let _ = build_view.bim_bus.execute(
+                                crate::core::BimCommand::ReinforceAllConcrete {
+                                    preset: crate::core::RebarPreset::default(),
+                                },
+                            );
+                        }
+                        actions.sync_fem_and_earth = true;
+                    }
+                    self.push_trace(
+                        format!(
+                            "Concrete X-Ray Mode {} (Translucent Shell + 3D Steel Cages)",
+                            if next { "ON" } else { "OFF" }
+                        ),
+                        true,
+                    );
+                }
                 "/fusion" => {
                     let arg_low = arg.trim().to_ascii_lowercase();
                     let auto_ret = matches!(arg_low.as_str(), "auto" | "retrofit" | "fix" | "converge");

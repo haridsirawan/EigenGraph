@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.2 (7/10)]
+## [Unreleased — Next: v0.9.2 (8/10)]
+
+### Update 8/10 (`v0.9.1.8` -> `v0.9.2`) — 3D WebGPU SNI 2847 Rebar Cages (`material_kind = 38.0`), Concrete X-Ray Mode & Galloping Graph-Horse Splash Screen with Parallax Feature Billboards
+- **3D WebGPU SNI 2847 Rebar Cage Detailing (`src/views/webgpu_earth/mesh_builders.rs`, `src/views/webgpu_earth/mod.rs`)**:
+  - Added [`RebarCageGpuInput`](src/views/webgpu_earth/mesh_builders.rs), [`push_rebar_segment_enu`](src/views/webgpu_earth/mesh_builders.rs), and [`build_rtc_rebar_cage_mesh`](src/views/webgpu_earth/mesh_builders.rs) emitting 3D metallic longitudinal reinforcement bars (`material_kind = 38.0`, `phase = 0.2`) and closed confinement stirrups (`phase = 0.8`) directly inside structural columns and beams with active selected-host gold highlighting.
+  - Added analytical ribbed metallic specular steel shading (`kind >= 37.5`) in `EARTH_WGSL::fs_main`, `WebGpuEarthResources::rebar_cages`, `pending_rebar_cages`, and hash-cached rebuilds inside `WebGpuEarthState::schedule_paint_pass`.
+- **Concrete X-Ray Rendering & Spatial Controls (`src/views/webgpu_earth/mod.rs`, `src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{types.rs, commands.rs, ribbon_ui.rs, smart_popup.rs}`)**:
+  - Added Concrete X-Ray rendering order in `WebGpuEarthResources::render`: solid opaque depth-tested `rebar_cages` drawn before translucent concrete BIM geometry (`v.meta[0] < 33.5` softened to `alpha <= 0.24` in `translucent_pipeline`).
+  - Added `UniversalCanvasState::rebar_3d_visible` & `concrete_xray_mode`, Modeling Ribbon tiles (`"3D Rebar"`, `"X-Ray RC"`), SmartPopup quick `"X-Ray RC"` toggle inside `render_3d_gizmo_nudge_controls`, and `/rebar-3d` & `/xray-concrete` (`/xray-rc`) slash commands with automatic `ReinforceAllConcrete` population when `project.rebars` is empty.
+- **Galloping Wireframe Graph-Horse Splash Screen with Parallax Feature Billboards (`index.html`)**:
+  - Replaced the static centered splash emblem with a fullscreen Cloudflare Dark canvas (`<canvas id="eg_horse_stage">`) rendering an articulated 4-beat galloping triangulated graph horse matching the red-orange-to-violet EigenGraph emblem over a structural grid highway with hoof sparks and distant skyline parallax.
+  - Added 9 illuminated steel-truss roadside feature billboards (`IFCX 5`, `WebGPU Earth`, `EigenThink`, `Eigen-Fusion`, `LOD 400`, `6-DoF Seismic`, `Autopilot`, `3D Gizmo`, `Sheet S-119`) scrolling right-to-left locked to the horse's stride, while retaining the bottom loading progress dock (`.eg-boot-dock` preserving `#eg_load_stage`, `#eg_load_pct`, `#eg_load_bar_fill`, `#eg_load_bytes`, and `#eg_gpu_pill`) and honoring `prefers-reduced-motion`.
 
 ### Update 7/10 (`v0.9.1.7` -> `v0.9.2`) — Interactive 3D Direct Manipulation, WebGPU Selection/Hover Halo (`material_kind = 37.0`), 3D XYZ Gizmo & Snapping + Click-on-Bottleneck `Eigen-Fusion` Retrofit
 - **3D WebGPU Selection/Hover Halo & XYZ Translation Gizmo (`src/views/webgpu_earth/mesh_builders.rs`, `src/views/webgpu_earth/mod.rs`)**:

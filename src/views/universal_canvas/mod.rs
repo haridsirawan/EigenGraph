@@ -96,6 +96,9 @@ pub struct UniversalCanvasState {
     pub gizmo_drag_start_screen: Option<Pos2>,
     pub gizmo_drag_delta_mm: [f64; 3],
     pub gizmo_snap_step_mm: f64,
+    // Update v0.9.1.8 (8/10 -> v0.9.2): 3D SNI 2847 Rebar Cages & Concrete X-Ray Mode
+    pub rebar_3d_visible: bool,
+    pub concrete_xray_mode: bool,
     // Phase 55: Direct BIM authoring & command emission straight onto Earth 3D
     pub earth_bim_author: EarthBimAuthorConfig,
     pub pending_earth_bim_commands: Vec<crate::core::BimCommand>,
@@ -377,6 +380,8 @@ impl Default for UniversalCanvasState {
             gizmo_drag_start_screen: None,
             gizmo_drag_delta_mm: [0.0; 3],
             gizmo_snap_step_mm: 250.0,
+            rebar_3d_visible: false,
+            concrete_xray_mode: false,
             earth_bim_author: EarthBimAuthorConfig::default(),
             pending_earth_bim_commands: Vec::new(),
             world_index: crate::core::gis::WorldSpatialIndex::default(),
@@ -565,6 +570,8 @@ impl UniversalCanvasState {
         self.mep_overlay_visible = false;
         self.clash_overlay_visible = false;
         self.urban_utilities_overlay_visible = false;
+        self.rebar_3d_visible = false;
+        self.concrete_xray_mode = false;
         self.section_box.enabled = false;
     }
     /// Initializes native Pure WebGPU (`wgpu` + WGSL) 3D Vector Earth pipelines from `egui_wgpu::RenderState`.
@@ -5205,6 +5212,8 @@ impl UniversalCanvasState {
             } else {
                 None
             };
+            self.webgpu_earth.rebar_3d_visible = self.rebar_3d_visible;
+            self.webgpu_earth.concrete_xray_mode = self.concrete_xray_mode;
             let gpu_globe_active = self.webgpu_earth.schedule_paint_pass(
                 ui,
                 &painter,

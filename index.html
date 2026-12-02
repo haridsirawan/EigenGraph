@@ -2710,47 +2710,602 @@ self.onmessage = async (ev) => {
         font-size: 21px;
       }
     }
+    /* Update v0.9.1.8 (8/10 -> v0.9.2): Galloping Wireframe Graph Horse Splash + Parallax Feature Billboards + Bottom Boot Dock */
+    #loading_overlay {
+      display: block !important;
+      padding: 0 !important;
+      background:
+        radial-gradient(ellipse 90% 60% at 50% 34%, rgba(217, 27, 92, 0.14), transparent 64%),
+        radial-gradient(circle at 22% 72%, rgba(244, 129, 32, 0.11), transparent 55%),
+        radial-gradient(circle at 80% 24%, rgba(109, 28, 110, 0.16), transparent 58%),
+        linear-gradient(180deg, #090b10 0%, #0f1219 52%, #0a0c11 100%) !important;
+    }
+
+    #eg_horse_stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      pointer-events: none;
+    }
+
+    .eg-splash-shell {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: clamp(16px, 3vh, 30px) 16px clamp(18px, 3.4vh, 34px);
+      pointer-events: none;
+    }
+
+    .eg-hero-top {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 6px;
+      margin-top: clamp(2px, 0.8vh, 10px);
+    }
+
+    .eg-hero-brand-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .eg-hero-logo-dot {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #ffffff;
+      padding: 2px;
+      box-shadow: 0 4px 16px rgba(244, 129, 32, 0.34);
+      object-fit: cover;
+    }
+
+    .eg-hero-top .eg-title {
+      margin: 0;
+      font-size: clamp(1.35rem, 2.7vw, 1.9rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      background: linear-gradient(92deg, #ff7034 0%, #f43f5e 48%, #a855f7 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .eg-hero-top .eg-subtitle {
+      margin: 0;
+      font-size: clamp(0.70rem, 1.3vw, 0.82rem);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: rgba(226, 232, 240, 0.78);
+    }
+
+    .eg-boot-dock {
+      width: min(560px, calc(100vw - 28px));
+      background: rgba(13, 16, 23, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 16px;
+      padding: 12px 16px 13px;
+      box-shadow:
+        0 18px 44px rgba(0, 0, 0, 0.52),
+        0 0 0 1px rgba(244, 129, 32, 0.09) inset;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      pointer-events: auto;
+    }
+
+    .eg-boot-dock .eg-progress-box {
+      margin-top: 0;
+      width: 100%;
+    }
   </style>
 </head>
 <body>
   <canvas id="eigengraph_canvas"></canvas>
 
   <div id="loading_overlay" role="status" aria-live="polite">
-    <div class="eg-splash-card">
-      <div class="eg-emblem-wrap">
-        <svg class="eg-emblem-ring" width="86" height="86" viewBox="0 0 86 86" fill="none" aria-hidden="true">
-          <g class="eg-orbit-ring">
-            <circle cx="43" cy="43" r="37" stroke="rgba(244,129,32,0.34)" stroke-width="1.3" stroke-dasharray="7 6" />
-            <circle cx="43" cy="6" r="2.8" fill="#faad3f" />
-          </g>
-        </svg>
-        <img src="/assets/eigengraph-mark.png?v=4" alt="EigenGraph" class="eg-logo-mark" />
-      </div>
-
-      <h1 class="eg-title">EigenGraph</h1>
-      <p class="eg-subtitle">OpenBIM IFCX &bull; Vector Earth &bull; Eigen-Fusion</p>
-
-      <div class="eg-badges">
-        <span class="eg-badge">WebGPU</span>
-        <span class="eg-badge">WASM</span>
-        <span class="eg-badge">IFCX 5</span>
-      </div>
-
-      <div class="eg-progress-box">
-        <div class="eg-progress-head">
-          <span id="eg_load_stage">Downloading WebAssembly engine...</span>
-          <span id="eg_load_pct">4%</span>
+    <canvas id="eg_horse_stage" aria-hidden="true"></canvas>
+    <div class="eg-splash-shell">
+      <header class="eg-hero-top">
+        <div class="eg-hero-brand-row">
+          <img src="/assets/favicon-circle.png?v=5" alt="EigenGraph" class="eg-hero-logo-dot" />
+          <h1 class="eg-title">EigenGraph</h1>
         </div>
-        <div class="eg-bar-track">
-          <div id="eg_load_bar_fill" class="eg-bar-fill"></div>
-        </div>
-        <div class="eg-progress-foot">
-          <span id="eg_load_bytes">Connecting...</span>
-          <span id="eg_gpu_pill" class="eg-gpu-pill is-ok">WebGPU Ready</span>
+        <p class="eg-subtitle">OpenBIM IFCX 5 &bull; Vector Earth WebGPU &bull; Eigen-Fusion</p>
+      </header>
+
+      <div class="eg-boot-dock">
+        <div class="eg-progress-box">
+          <div class="eg-progress-head">
+            <span id="eg_load_stage">Downloading WebAssembly engine...</span>
+            <span id="eg_load_pct">4%</span>
+          </div>
+          <div class="eg-bar-track">
+            <div id="eg_load_bar_fill" class="eg-bar-fill"></div>
+          </div>
+          <div class="eg-progress-foot">
+            <span id="eg_load_bytes">Connecting...</span>
+            <span id="eg_gpu_pill" class="eg-gpu-pill is-ok">WebGPU Ready</span>
+          </div>
         </div>
       </div>
     </div>
   </div>
+  <script>
+    (function () {
+      const stage = document.getElementById("eg_horse_stage");
+      const overlay = document.getElementById("loading_overlay");
+      if (!stage || !overlay) return;
+      const ctx = stage.getContext("2d");
+      if (!ctx) return;
+
+      const FEATURES = [
+        { tag: "IFCX 5", title: "Native OpenBIM ECS", desc: "Pure JSON entity graph & lossless cloud diff", accent: "#f48120" },
+        { tag: "WEBGPU EARTH", title: "3D Vector Earth Engine", desc: "Hardware 24-bit RTC terrain & OSM building semantics", accent: "#38bdf8" },
+        { tag: "EIGENTHINK", title: "Autonomous AI Copilot", desc: "30 deterministic solvers & 3x3 Photo-to-BIM extraction", accent: "#f43f5e" },
+        { tag: "EIGEN-FUSION", title: "Woodbury Redundancy", desc: "Iterative N-1 retrofit optimization & EigenGate check", accent: "#a855f7" },
+        { tag: "LOD 400", title: "3D SNI 2847 Rebar Cages", desc: "Concrete X-Ray shell & volumetric stirrup detailing", accent: "#fb923c" },
+        { tag: "6-DOF SEISMIC", title: "Live Earthquake Replay", desc: "Plastic hinge beacons & real-time drift fragility", accent: "#ec4899" },
+        { tag: "AUTOPILOT", title: "4-Stage Auto Pipeline", desc: "Earth to LOD 400 to Eigen-Fusion to A3 Dossier", accent: "#22c55e" },
+        { tag: "3D GIZMO", title: "Direct Manipulation", desc: "Snapped XYZ handles & click-on-bottleneck retrofit", accent: "#eab308" },
+        { tag: "SHEET S-119", title: "Pure-Vector A3 Dossiers", desc: "Zero-raster engineering proof register S-100 to S-119", accent: "#818cf8" }
+      ];
+
+      const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let width = 1280;
+      let height = 720;
+      let dpr = 1;
+      let lastTs = performance.now();
+      let phase = 0;
+      let worldDist = 0;
+      const sparks = [];
+
+      function resize() {
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        width = window.innerWidth || 1280;
+        height = window.innerHeight || 720;
+        stage.width = Math.round(width * dpr);
+        stage.height = Math.round(height * dpr);
+      }
+      resize();
+      window.addEventListener("resize", resize);
+
+      function roundRectPath(c, x, y, w, h, r) {
+        const rr = Math.min(r, w * 0.5, h * 0.5);
+        c.beginPath();
+        c.moveTo(x + rr, y);
+        c.arcTo(x + w, y, x + w, y + h, rr);
+        c.arcTo(x + w, y + h, x, y + h, rr);
+        c.arcTo(x, y + h, x, y, rr);
+        c.arcTo(x, y, x + w, y, rr);
+        c.closePath();
+      }
+
+      function solveLimb(hx, hy, l1, l2, tx, ty, flipBend) {
+        const dx = tx - hx;
+        const dy = ty - hy;
+        const dist = Math.max(0.001, Math.min(l1 + l2 - 0.5, Math.hypot(dx, dy)));
+        const baseA = Math.atan2(dy, dx);
+        const cosA = Math.max(-1, Math.min(1, (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)));
+        const kneeA = baseA + (flipBend ? -1 : 1) * Math.acos(cosA);
+        const kx = hx + Math.cos(kneeA) * l1;
+        const ky = hy + Math.sin(kneeA) * l1;
+        const fx = hx + (dx / Math.max(0.001, Math.hypot(dx, dy))) * dist;
+        const fy = hy + (dy / Math.max(0.001, Math.hypot(dx, dy))) * dist;
+        return [kx, ky, fx, fy];
+      }
+
+      function drawSkylineParallax(horizonY) {
+        const span = 180;
+        const scrollX = (worldDist * 0.14) % span;
+        ctx.save();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.13)";
+        ctx.fillStyle = "rgba(18, 22, 34, 0.55)";
+        ctx.lineWidth = 1;
+        const count = Math.ceil(width / span) + 3;
+        for (let i = -1; i < count; i++) {
+          const x = i * span - scrollX;
+          const seed = ((i + Math.floor((worldDist * 0.14) / span)) * 37) % 10;
+          const h1 = 44 + ((seed * 17) % 62);
+          const h2 = 34 + ((seed * 29) % 74);
+          ctx.beginPath();
+          ctx.rect(x + 12, horizonY - h1, 52, h1);
+          ctx.rect(x + 74, horizonY - h2, 64, h2);
+          ctx.fill();
+          ctx.stroke();
+          // Structural truss diagonal inside skyline silhouette
+          ctx.beginPath();
+          ctx.moveTo(x + 12, horizonY - h1);
+          ctx.lineTo(x + 64, horizonY);
+          ctx.moveTo(x + 74, horizonY - h2 * 0.5);
+          ctx.lineTo(x + 138, horizonY - h2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function drawBillboards(horizonY, roadY) {
+        const compact = width < 640;
+        const cardW = compact ? Math.min(256, width * 0.72) : Math.min(312, width * 0.28);
+        const cardH = compact ? 92 : 108;
+        const spacing = cardW + (compact ? 115 : 155);
+        const trackLen = FEATURES.length * spacing;
+        const travelPx = worldDist * 0.85;
+        const baseY = horizonY - (compact ? 16 : 24);
+
+        for (let i = 0; i < FEATURES.length; i++) {
+          let sx = ((i * spacing - travelPx) % trackLen + trackLen) % trackLen - cardW - 60;
+          if (sx < -cardW - 80 || sx > width + 80) continue;
+
+          const f = FEATURES[i];
+          const cx = sx + cardW * 0.5;
+          const bx = sx;
+          const by = baseY - cardH;
+
+          ctx.save();
+          // Steel truss mast support anchoring billboard to highway berm
+          const mastX1 = cx - cardW * 0.24;
+          const mastX2 = cx + cardW * 0.24;
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.34)";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(mastX1, baseY);
+          ctx.lineTo(mastX1, horizonY + 10);
+          ctx.moveTo(mastX2, baseY);
+          ctx.lineTo(mastX2, horizonY + 10);
+          ctx.moveTo(mastX1, horizonY + 10);
+          ctx.lineTo(mastX2, baseY);
+          ctx.moveTo(mastX2, horizonY + 10);
+          ctx.lineTo(mastX1, baseY);
+          ctx.stroke();
+
+          // Soft overhead floodlight cone
+          const glow = ctx.createRadialGradient(cx, by + cardH * 0.5, 10, cx, by + cardH * 0.5, cardW * 0.7);
+          glow.addColorStop(0, "rgba(255, 255, 255, 0.06)");
+          glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+          ctx.fillStyle = glow;
+          ctx.fillRect(bx - 16, by - 16, cardW + 32, cardH + 40);
+
+          // Billboard glass frame
+          roundRectPath(ctx, bx, by, cardW, cardH, 12);
+          ctx.fillStyle = "rgba(16, 20, 30, 0.88)";
+          ctx.fill();
+          ctx.lineWidth = 1.3;
+          ctx.strokeStyle = f.accent + "88";
+          ctx.stroke();
+
+          // Accent top trim + floodlamp brackets
+          ctx.fillStyle = f.accent;
+          ctx.fillRect(bx + 14, by, cardW - 28, 2.5);
+          ctx.fillStyle = "#e2e8f0";
+          ctx.fillRect(cx - cardW * 0.22, by - 5, 14, 3);
+          ctx.fillRect(cx + cardW * 0.22 - 14, by - 5, 14, 3);
+
+          // Feature tag pill
+          ctx.font = "700 " + (compact ? 9 : 10) + "px Inter, system-ui, sans-serif";
+          const tagW = ctx.measureText(f.tag).width + 14;
+          roundRectPath(ctx, bx + 14, by + 13, tagW, 18, 9);
+          ctx.fillStyle = f.accent + "26";
+          ctx.fill();
+          ctx.strokeStyle = f.accent + "aa";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = f.accent;
+          ctx.fillText(f.tag, bx + 21, by + 25);
+
+          // Title & description (English)
+          ctx.fillStyle = "#f8fafc";
+          ctx.font = "700 " + (compact ? 13 : 15) + "px Inter, system-ui, sans-serif";
+          ctx.fillText(f.title, bx + 14, by + 51);
+
+          ctx.fillStyle = "rgba(203, 213, 225, 0.84)";
+          ctx.font = "400 " + (compact ? 10.5 : 11.5) + "px Inter, system-ui, sans-serif";
+          ctx.fillText(f.desc, bx + 14, by + 72, cardW - 28);
+
+          // Mini structural graph motif on bottom-right corner
+          ctx.strokeStyle = f.accent + "66";
+          ctx.lineWidth = 1;
+          const gx = bx + cardW - 46;
+          const gy = by + 16;
+          ctx.beginPath();
+          ctx.moveTo(gx, gy + 18);
+          ctx.lineTo(gx + 11, gy + 6);
+          ctx.lineTo(gx + 22, gy + 14);
+          ctx.lineTo(gx + 32, gy + 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      function drawHighway(horizonY, roadY) {
+        ctx.save();
+        const roadGrad = ctx.createLinearGradient(0, horizonY, 0, height);
+        roadGrad.addColorStop(0, "rgba(19, 23, 35, 0.92)");
+        roadGrad.addColorStop(1, "rgba(7, 9, 14, 0.98)");
+        ctx.fillStyle = roadGrad;
+        ctx.fillRect(0, horizonY, width, height - horizonY);
+
+        // Glowing horizon datum line
+        const lineGrad = ctx.createLinearGradient(0, 0, width, 0);
+        lineGrad.addColorStop(0, "rgba(244, 129, 32, 0.08)");
+        lineGrad.addColorStop(0.5, "rgba(244, 63, 94, 0.55)");
+        lineGrad.addColorStop(1, "rgba(168, 85, 247, 0.14)");
+        ctx.strokeStyle = lineGrad;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY);
+        ctx.lineTo(width, horizonY);
+        ctx.stroke();
+
+        // Perspective grid dividers synced strictly to horse worldDist
+        const dashGap = 72;
+        const offset = (worldDist * 1.15) % dashGap;
+        ctx.strokeStyle = "rgba(248, 250, 252, 0.10)";
+        ctx.lineWidth = 1.2;
+        for (let x = -offset; x < width + dashGap; x += dashGap) {
+          ctx.beginPath();
+          ctx.moveTo(x, horizonY + 8);
+          ctx.lineTo(x - 42, roadY + 34);
+          ctx.stroke();
+        }
+
+        // Gallop track line directly under hooves
+        ctx.strokeStyle = "rgba(244, 63, 94, 0.42)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, roadY);
+        ctx.lineTo(width, roadY);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawGraphHorse(cx, groundY, scale, ph, dt) {
+        const strideLift = Math.sin(ph) * 14 * scale;
+        const pitch = Math.sin(ph + 0.55) * 0.085;
+        const surge = Math.cos(ph - 0.8) * 6 * scale;
+
+        const hipX = cx - 44 * scale + surge;
+        const hipY = groundY - 82 * scale - strideLift;
+        const shX = cx + 38 * scale + surge;
+        const shY = groundY - 94 * scale - strideLift * 0.82;
+
+        function rotCore(dx, dy) {
+          const c = Math.cos(pitch);
+          const s = Math.sin(pitch);
+          return [cx + surge + dx * c - dy * s, (hipY + shY) * 0.5 + dx * s + dy * c];
+        }
+
+        // Core articulated body nodes (withers, back, croup, chest, belly, ribs)
+        const croup = rotCore(-52 * scale, -18 * scale);
+        const loin = rotCore(-22 * scale, -14 * scale);
+        const withers = rotCore(28 * scale, -22 * scale);
+        const pelvis = [hipX, hipY];
+        const chest = [shX, shY];
+        const sternum = rotCore(14 * scale, 14 * scale);
+        const flank = rotCore(-16 * scale, 12 * scale);
+        const ribCenter = rotCore(4 * scale, -3 * scale);
+
+        // Neck & head leaping forward & slightly arching with gallop stride
+        const neckBob = Math.sin(ph + 0.35) * 7 * scale;
+        const neckMid = [withers[0] + 24 * scale, withers[1] - 24 * scale + neckBob * 0.5];
+        const crest = [chest[0] + 34 * scale, chest[1] - 42 * scale + neckBob];
+        const poll = [crest[0] + 10 * scale, crest[1] - 12 * scale];
+        const earTip1 = [poll[0] + 5 * scale, poll[1] - 17 * scale];
+        const earTip2 = [poll[0] + 11 * scale, poll[1] - 14 * scale];
+        const jaw = [poll[0] + 6 * scale, poll[1] + 18 * scale];
+        const noseBridge = [poll[0] + 24 * scale, poll[1] + 11 * scale];
+        const muzzle = [poll[0] + 28 * scale, poll[1] + 20 * scale];
+
+        // Flowing triangulated mane waves
+        const maneNodes = [];
+        for (let m = 0; m < 5; m++) {
+          const t = m / 4;
+          const baseM = [
+            withers[0] + (poll[0] - withers[0]) * t,
+            withers[1] + (poll[1] - withers[1]) * t
+          ];
+          const wave = Math.sin(ph * 2.0 - m * 1.1) * 5 * scale;
+          maneNodes.push(baseM);
+          maneNodes.push([baseM[0] - (18 + (1 - t) * 14) * scale, baseM[1] - (8 - t * 3) * scale + wave]);
+        }
+
+        // Flowing triangulated tail waves
+        const tailNodes = [croup];
+        for (let t = 1; t <= 4; t++) {
+          const wt = t / 4;
+          const wave = Math.sin(ph * 2.0 - t * 1.25) * (7 + t * 2) * scale;
+          tailNodes.push([croup[0] - t * 18 * scale, croup[1] + t * 8 * scale + wave]);
+          if (t < 4) {
+            tailNodes.push([croup[0] - t * 15 * scale, croup[1] + (t * 8 + 10) * scale + wave * 0.8]);
+          }
+        }
+
+        // 4-Beat Gallop Kinematics for 4 legs
+        function legFootTarget(isFront, legPhaseOffset) {
+          const p = ph + legPhaseOffset;
+          const rx = (isFront ? 54 : 52) * scale;
+          const ry = (isFront ? 28 : 26) * scale;
+          const swingX = Math.cos(p) * rx;
+          const liftY = Math.max(0, -Math.sin(p)) * ry;
+          const anchorX = isFront ? shX + 12 * scale : hipX - 10 * scale;
+          return [anchorX + swingX, groundY - 4 * scale - liftY, -Math.sin(p)];
+        }
+
+        const lfT = legFootTarget(true, Math.PI * 1.0);
+        const rfT = legFootTarget(true, Math.PI * 1.44);
+        const lhT = legFootTarget(false, 0.0);
+        const rhT = legFootTarget(false, 0.44);
+
+        const lfIK = solveLimb(shX, shY, 42 * scale, 46 * scale, lfT[0], lfT[1], true);
+        const rfIK = solveLimb(shX - 6 * scale, shY + 2 * scale, 42 * scale, 46 * scale, rfT[0], rfT[1], true);
+        const lhIK = solveLimb(hipX, hipY, 44 * scale, 46 * scale, lhT[0], lhT[1], false);
+        const rhIK = solveLimb(hipX - 6 * scale, hipY + 2 * scale, 44 * scale, 46 * scale, rhT[0], rhT[1], false);
+
+        // Emit subtle hoof sparks when any foot grazes ground
+        [lfT, rfT, lhT, rhT].forEach(function (ft) {
+          if (ft[2] < -0.92 && sparks.length < 28 && !reduceMotion && Math.random() < 0.45) {
+            sparks.push({
+              x: ft[0],
+              y: groundY - 2,
+              vx: -220 - Math.random() * 140,
+              vy: -35 - Math.random() * 55,
+              life: 0.35 + Math.random() * 0.25
+            });
+          }
+        });
+
+        // Triangle mesh definition [A, B, C] + edge graph matching logo aesthetic
+        const tris = [
+          // Barrel & pelvis truss
+          [croup, loin, pelvis],
+          [pelvis, loin, flank],
+          [loin, ribCenter, flank],
+          [loin, withers, ribCenter],
+          [withers, chest, ribCenter],
+          [ribCenter, chest, sternum],
+          [ribCenter, sternum, flank],
+          // Neck & Head
+          [withers, neckMid, chest],
+          [neckMid, crest, chest],
+          [neckMid, poll, crest],
+          [crest, poll, jaw],
+          [poll, earTip1, earTip2],
+          [poll, noseBridge, jaw],
+          [noseBridge, muzzle, jaw],
+          // Legs (upper + lower anatomical triangles for wireframe volume)
+          [chest, [lfIK[0], lfIK[1]], sternum],
+          [[lfIK[0], lfIK[1]], [lfIK[2], lfIK[3]], [lfIK[0] - 7 * scale, lfIK[1] + 5 * scale]],
+          [chest, [rfIK[0], rfIK[1]], sternum],
+          [[rfIK[0], rfIK[1]], [rfIK[2], rfIK[3]], [rfIK[0] - 6 * scale, rfIK[1] + 5 * scale]],
+          [croup, [lhIK[0], lhIK[1]], pelvis],
+          [[lhIK[0], lhIK[1]], [lhIK[2], lhIK[3]], [lhIK[0] + 7 * scale, lhIK[1] + 4 * scale]],
+          [croup, [rhIK[0], rhIK[1]], pelvis],
+          [[rhIK[0], rhIK[1]], [rhIK[2], rhIK[3]], [rhIK[0] + 6 * scale, rhIK[1] + 4 * scale]]
+        ];
+
+        // Mane triangle ribbons
+        for (let m = 0; m + 3 < maneNodes.length; m += 2) {
+          tris.push([maneNodes[m], maneNodes[m + 1], maneNodes[m + 2]]);
+          tris.push([maneNodes[m + 1], maneNodes[m + 3], maneNodes[m + 2]]);
+        }
+        // Tail ribbons
+        for (let t = 0; t + 2 < tailNodes.length; t++) {
+          tris.push([tailNodes[t], tailNodes[t + 1], tailNodes[t + 2]]);
+        }
+
+        // Gradient from top vermilion-orange (#ff5a1f) -> crimson (#d91b5c) -> violet hooves (#4a1563)
+        const wireGrad = ctx.createLinearGradient(cx, hipY - 90 * scale, cx, groundY);
+        wireGrad.addColorStop(0.0, "#ff5a1f");
+        wireGrad.addColorStop(0.45, "#e11d48");
+        wireGrad.addColorStop(0.78, "#9d174d");
+        wireGrad.addColorStop(1.0, "#5b21b6");
+
+        ctx.save();
+        // Subtle under-horse motion shadow on road
+        ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+        ctx.beginPath();
+        ctx.ellipse(cx + surge, groundY + 4, 88 * scale, 10 * scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Translucent facet fill + crisp wireframe strokes
+        ctx.lineWidth = Math.max(1.3, 1.75 * scale);
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = wireGrad;
+        ctx.fillStyle = "rgba(225, 29, 72, 0.08)";
+        for (let i = 0; i < tris.length; i++) {
+          const tri = tris[i];
+          ctx.beginPath();
+          ctx.moveTo(tri[0][0], tri[0][1]);
+          ctx.lineTo(tri[1][0], tri[1][1]);
+          ctx.lineTo(tri[2][0], tri[2][1]);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // Crisp hoof diamonds & structural nodes
+        const nodes = [
+          croup, loin, withers, pelvis, chest, sternum, flank, ribCenter,
+          neckMid, crest, poll, earTip1, noseBridge, muzzle, jaw,
+          [lfIK[0], lfIK[1]], [lfIK[2], lfIK[3]],
+          [rfIK[0], rfIK[1]], [rfIK[2], rfIK[3]],
+          [lhIK[0], lhIK[1]], [lhIK[2], lhIK[3]],
+          [rhIK[0], rhIK[1]], [rhIK[2], rhIK[3]]
+        ];
+        for (let m = 1; m < maneNodes.length; m += 2) nodes.push(maneNodes[m]);
+        for (let t = 1; t < tailNodes.length; t += 2) nodes.push(tailNodes[t]);
+
+        ctx.fillStyle = wireGrad;
+        for (let i = 0; i < nodes.length; i++) {
+          const pt = nodes[i];
+          ctx.beginPath();
+          ctx.arc(pt[0], pt[1], 2.5 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Draw hoof sparks
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const sp = sparks[i];
+          sp.x += sp.vx * dt;
+          sp.y += sp.vy * dt;
+          sp.vy += 190 * dt;
+          sp.life -= dt;
+          if (sp.life <= 0) {
+            sparks.splice(i, 1);
+            continue;
+          }
+          ctx.fillStyle = "rgba(251, 146, 60, " + Math.min(1, sp.life * 2.2) + ")";
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 1.8 * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      function frame(now) {
+        if (!document.getElementById("loading_overlay") || overlay.classList.contains("is-hidden")) {
+          window.removeEventListener("resize", resize);
+          return;
+        }
+        const dt = reduceMotion ? 0 : Math.min(0.05, (now - lastTs) * 0.001);
+        lastTs = now;
+
+        const strideRate = 8.4; // rad/s gallop cadence
+        phase += dt * strideRate;
+        const speedMult = 1.0 + 0.34 * Math.cos(phase - 0.8);
+        worldDist += dt * 195 * speedMult;
+
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, width, height);
+
+        const roadY = Math.min(height - 138, Math.max(height * 0.52, height * 0.67));
+        const horizonY = Math.max(122, roadY - (width < 640 ? 64 : 88));
+        const horseScale = Math.max(0.76, Math.min(1.22, Math.min(width / 820, height / 680)));
+        const horseX = width < 640 ? width * 0.48 : width * 0.36;
+
+        drawSkylineParallax(horizonY);
+        drawBillboards(horizonY, roadY);
+        drawHighway(horizonY, roadY);
+        drawGraphHorse(horseX, roadY, horseScale, phase, dt);
+        ctx.restore();
+
+        if (!reduceMotion) {
+          requestAnimationFrame(frame);
+        }
+      }
+
+      requestAnimationFrame(frame);
+    })();
+  </script>
 
   <script>
     if ('serviceWorker' in navigator) {

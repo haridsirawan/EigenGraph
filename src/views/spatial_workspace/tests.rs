@@ -12083,3 +12083,153 @@ use crate::theme::MacTheme;
             out.textures_delta.clear();
         }
     }
+
+    #[test]
+    fn test_v0918_webgpu_3d_rebar_cages_concrete_xray_and_galloping_horse_splash() {
+        use crate::core::{BimCommandBus, P2};
+        use crate::views::universal_canvas::UniversalCanvasState;
+        use crate::views::webgpu_earth::{
+            build_rtc_rebar_cage_mesh, RebarCageGpuInput, WebGpuEarthState,
+        };
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        if build.bim_bus.project.columns.is_empty() {
+            let mut bus = BimCommandBus::default();
+            let lvl0 = bus.project.levels[0].id;
+            let lvl1 = bus.project.levels.get(1).unwrap_or(&bus.project.levels[0]).id;
+            let _ = bus.execute(BimCommand::AddColumn {
+                pos: P2(0.0, 0.0),
+                width_mm: 500.0,
+                depth_mm: 500.0,
+                base_level_id: lvl0,
+                top_level_id: lvl1,
+                is_round: false,
+                profile_name: "K-500x500".into(),
+            });
+            build.bim_bus = bus;
+        }
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        build.bim_bus.project.rebars.clear();
+        assert!(!canvas.rebar_3d_visible);
+        assert!(!canvas.concrete_xray_mode);
+
+        let _ = spatial.execute_spatial_input(
+            "/xray-concrete on",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.concrete_xray_mode);
+        assert!(canvas.rebar_3d_visible);
+        assert!(
+            !build.bim_bus.project.rebars.is_empty(),
+            "/xray-concrete on should auto-populate SNI 2847 rebar cages when empty"
+        );
+
+        let highlight_col_id = build.bim_bus.project.columns.first().map(|c| c.id);
+        let mesh = build_rtc_rebar_cage_mesh(&RebarCageGpuInput {
+            project: &build.bim_bus.project,
+            heading_deg: 0.0,
+            highlight_host_id: highlight_col_id,
+        });
+        assert!(!mesh.vertices.is_empty());
+        assert!(!mesh.indices.is_empty());
+        assert!(mesh
+            .vertices
+            .iter()
+            .all(|v| (v.meta[0] - 38.0).abs() < 0.01));
+        assert!(mesh.vertices.iter().any(|v| (v.meta[3] - 0.2).abs() < 0.05));
+        assert!(mesh.vertices.iter().any(|v| (v.meta[3] - 0.8).abs() < 0.05));
+
+        let gpu_state = WebGpuEarthState::default();
+        assert!(!gpu_state.rebar_3d_visible);
+        assert!(!gpu_state.concrete_xray_mode);
+
+        let _ = spatial.execute_spatial_input(
+            "/rebar-3d off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.rebar_3d_visible);
+
+        // Verify redesigned galloping wireframe graph-horse splash page in index.html
+        let index_html = include_str!("../../../index.html");
+        assert!(index_html.contains("id=\"eg_horse_stage\""));
+        assert!(index_html.contains("class=\"eg-boot-dock\""));
+        assert!(index_html.contains("id=\"eg_load_stage\""));
+        assert!(index_html.contains("id=\"eg_load_pct\""));
+        assert!(index_html.contains("id=\"eg_load_bar_fill\""));
+        assert!(index_html.contains("id=\"eg_load_bytes\""));
+        assert!(index_html.contains("id=\"eg_gpu_pill\""));
+        assert!(index_html.contains("3D SNI 2847 Rebar Cages"));
+        assert!(index_html.contains("WEBGPU EARTH"));
+        assert!(index_html.contains("3D Vector Earth Engine"));
+        assert!(index_html.contains("EIGEN-FUSION"));
+        assert!(index_html.contains("/assets/favicon-circle.png?v=5"));
+        assert!(index_html.contains("/assets/favicon-48.png?v=5"));
+        assert!(index_html.contains("/favicon.ico?v=5"));
+        assert!(!index_html.contains("64 * 1024 * 1024"));
+
+        // Verify Ribbon Modeling + SmartPopup zero-overflow across Desktop/Tablet/Mobile
+        canvas.rebar_3d_visible = true;
+        canvas.concrete_xray_mode = true;
+        if let Some(cid) = highlight_col_id {
+            spatial.selected_target = Some(SmartSelectionTarget::Column(cid));
+            spatial.popup_pinned = true;
+            spatial.popup_tab = SmartPopupTab::Properties;
+            canvas.highlighted_bim_element = Some((BimElementKind::Column, cid));
+        }
+        spatial.active_ribbon_tab = RibbonCategoryTab::Modeling;
+        let ctx = egui::Context::default();
+        let theme = MacTheme::default();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut ribbon_actions = SpatialHudActions::default();
+                spatial.render_categorized_ribbon_deck(
+                    ui,
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &members,
+                    false,
+                    "",
+                    &mut ribbon_actions,
+                    win_w - 16.0,
+                    win_w < 640.0,
+                );
+                let _ = spatial.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+                assert!(
+                    ui.min_rect().right() <= win_w + 0.5,
+                    "Update 8/10 UI overflowed {win_w}px viewport (right={})",
+                    ui.min_rect().right()
+                );
+            });
+            out.textures_delta.clear();
+        }
+    }

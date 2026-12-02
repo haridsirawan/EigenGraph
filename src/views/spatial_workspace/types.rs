@@ -2014,6 +2014,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Target,
     },
     SlashCommandSpec {
+        cmd: "/rebar-3d",
+        category: "Modeling",
+        description: "Toggle 3D WebGPU SNI 2847 rebar & confinement stirrup cages inside concrete members",
+        icon: AppIcon::Column,
+    },
+    SlashCommandSpec {
+        cmd: "/xray-concrete",
+        category: "Modeling",
+        description: "Toggle Concrete X-Ray Mode (translucent concrete shell over 3D steel rebar cages)",
+        icon: AppIcon::Layers,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",
