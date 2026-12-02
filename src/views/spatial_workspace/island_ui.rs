@@ -3788,6 +3788,19 @@ impl SpatialWorkspaceState {
                         }
                     }
 
+                    if !has_embedded_panel
+                        && self.autonomous_pipeline_card_visible
+                        && self.active_autonomous_pipeline.is_some()
+                    {
+                        self.render_autonomous_pipeline_progress_card(
+                            ui,
+                            theme,
+                            universal_canvas,
+                            &mut actions,
+                            cap_w,
+                        );
+                    }
+
                             // Row 3: Attached `@Context` Chips (if any)
                             if !self.attached_contexts.is_empty() {
                                 ui.add_space(5.0);
@@ -6366,6 +6379,219 @@ impl SpatialWorkspaceState {
                     .color(theme.text_muted),
                 );
             });
+        }
+    }
+
+    fn render_autonomous_pipeline_progress_card(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        actions: &mut SpatialHudActions,
+        cap_w: f32,
+    ) {
+        let Some(rep) = self.active_autonomous_pipeline.clone() else {
+            return;
+        };
+        let card_w = (cap_w - 14.0).max(160.0);
+        let inner_w = (card_w - 16.0).max(140.0);
+        let mut close_card = false;
+        let mut open_fusion_tab = false;
+
+        ui.add_space(4.0);
+        Frame::new()
+            .fill(theme.ribbon_tray_fill())
+            .stroke(Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.45)))
+            .corner_radius(CornerRadius::same(11))
+            .inner_margin(Margin::symmetric(8, 7))
+            .show(ui, |ui| {
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
+
+                // Header Row
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_max_width(inner_w);
+                    icons::icon_label(
+                        ui,
+                        AppIcon::Sparkles,
+                        12.0,
+                        theme.accent_blue,
+                        "EIGENTHINK AUTOPILOT",
+                        10.2,
+                        theme.text_primary,
+                        true,
+                    );
+                    ui.label(
+                        RichText::new(&rep.resolved_site_label)
+                            .size(9.6)
+                            .color(theme.text_secondary),
+                    );
+                    let completed_count = rep
+                        .steps
+                        .iter()
+                        .filter(|s| {
+                            s.status == crate::core::eigen_pipeline::AutonomousStepStatus::Completed
+                        })
+                        .count();
+                    let all_ok = completed_count == rep.steps.len();
+                    let status_col = if all_ok {
+                        theme.accent_green
+                    } else {
+                        theme.accent_orange
+                    };
+                    let badge_txt = if all_ok {
+                        format!("{}/{} COMPLETE", completed_count, rep.steps.len())
+                    } else {
+                        "COMPLETED W/ WARN".to_string()
+                    };
+                    icons::pill_badge(
+                        ui,
+                        if all_ok {
+                            AppIcon::CheckCircle
+                        } else {
+                            AppIcon::AlertTriangle
+                        },
+                        &badge_txt,
+                        status_col,
+                    );
+                    if icons::icon_only_button(
+                        ui,
+                        AppIcon::Close,
+                        theme.text_muted,
+                        Color32::TRANSPARENT,
+                        Stroke::NONE,
+                        CornerRadius::same(6),
+                        Vec2::splat(18.0),
+                        "Hide Autopilot stepper card",
+                    )
+                    .clicked()
+                    {
+                        close_card = true;
+                    }
+                });
+
+                ui.add_space(4.0);
+
+                // 4-Stage Stepper Pills (responsive wrapping across Desktop / Tablet / Mobile)
+                let cols = if inner_w >= 620.0 {
+                    4
+                } else if inner_w >= 340.0 {
+                    2
+                } else {
+                    1
+                };
+                let step_w = (((inner_w - ((cols - 1) as f32) * 6.0) / (cols as f32)).floor())
+                    .max(120.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_max_width(inner_w);
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    for step in &rep.steps {
+                        let (st_icon, st_col) = match step.status {
+                            crate::core::eigen_pipeline::AutonomousStepStatus::Completed => {
+                                (AppIcon::CheckCircle, theme.accent_green)
+                            }
+                            crate::core::eigen_pipeline::AutonomousStepStatus::Warning => {
+                                (AppIcon::AlertTriangle, theme.accent_orange)
+                            }
+                            _ => (AppIcon::Clock, theme.text_muted),
+                        };
+                        Frame::new()
+                            .fill(theme.bg_card.gamma_multiply(0.85))
+                            .stroke(Stroke::new(0.85, st_col.gamma_multiply(0.45)))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::symmetric(7, 4))
+                            .show(ui, |ui| {
+                                let sw = (step_w - 16.0).max(96.0);
+                                ui.set_width(sw);
+                                ui.set_max_width(sw);
+                                ui.horizontal_wrapped(|ui| {
+                                    let _ = icons::draw_icon(ui, st_icon, 10.5, st_col);
+                                    ui.label(
+                                        RichText::new(format!("{}. {}", step.index, step.title))
+                                            .size(9.6)
+                                            .strong()
+                                            .color(theme.text_primary),
+                                    );
+                                });
+                                ui.label(
+                                    RichText::new(&step.detail)
+                                        .size(8.6)
+                                        .color(theme.text_secondary),
+                                );
+                            });
+                    }
+                });
+
+                ui.add_space(5.0);
+
+                // Quick 1-click footer actions
+                ui.horizontal_wrapped(|ui| {
+                    ui.set_max_width(inner_w);
+                    ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Bolt),
+                        if universal_canvas.eigen_fusion_overlay_visible {
+                            "Fusion 3D: ON"
+                        } else {
+                            "Fusion 3D"
+                        },
+                        universal_canvas.eigen_fusion_overlay_visible,
+                        theme.accent_blue,
+                        "Toggle 3D WebGPU Eigen-Fusion structural lens",
+                    )
+                    .clicked()
+                    {
+                        actions.toggle_eigen_fusion_3d = true;
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Printer),
+                        "Sheet S-119 .svg",
+                        false,
+                        theme.accent_green,
+                        "Export Pure-Vector Sheet S-119 Eigen-Fusion Proof",
+                    )
+                    .clicked()
+                    {
+                        actions.export_eigen_fusion_s119 = true;
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Layers),
+                        "Master S-000 .svg",
+                        false,
+                        theme.accent_blue,
+                        "Export 20-Sheet Master Dossier Index S-000",
+                    )
+                    .clicked()
+                    {
+                        actions.export_master_dossier_svg = true;
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::SlidersPanel),
+                        "Fusion Cockpit",
+                        self.eigenflow_drawer_open && self.eigenflow_drawer_tab == 3,
+                        theme.accent_orange,
+                        "Open 4-Pillar Eigen-Fusion Cockpit Tab",
+                    )
+                    .clicked()
+                    {
+                        open_fusion_tab = true;
+                    }
+                });
+            });
+
+        if close_card {
+            self.autonomous_pipeline_card_visible = false;
+        }
+        if open_fusion_tab {
+            self.open_eigenflow_drawer(3);
         }
     }
 }

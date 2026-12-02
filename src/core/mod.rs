@@ -73,6 +73,7 @@ pub mod agent_tools;
 pub mod mep_engine;
 pub mod clash_engine;
 pub mod eigen_fusion;
+pub mod eigen_pipeline;
 
 pub use linalg::{CsrMatrix, Matrix};
 pub use model::{
@@ -409,6 +410,11 @@ pub use clash_engine::{
 pub use eigen_fusion::{
     run_eigen_fusion_pipeline, EigenFusionConfig, EigenFusionIfcxOverlay,
     EigenFusionIterationRecord, EigenFusionReport, FusionGateDecision, NS_EG_FUSION,
+};
+pub use eigen_pipeline::{
+    is_autonomous_pipeline_intent, parse_autonomous_brief, run_autonomous_engineering_pipeline,
+    AutonomousPipelineReport, AutonomousPipelineRequest, AutonomousPipelineStep,
+    AutonomousStepStatus,
 };
 pub use gis::urban_utilities::{
     evaluate_urban_utilities, UrbanUtilitiesConfig, UrbanUtilitiesIfcxOverlay,

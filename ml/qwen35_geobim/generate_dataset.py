@@ -26,6 +26,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "promote_city_building_to_bim",
     "create_building",
     "design_detailed_building",
+    "run_autonomous_engineering_pipeline",
     "draw_bim_element",
     "modify_bim_element",
     "transform_building",
@@ -347,6 +348,25 @@ def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
             },
             "obs": {"ok": True, "plan_shape": "l_shape", "rooms": 6, "rebar_weight_kg": 4120.5},
             "final": "Rumah 2 lantai bentuk L (6 ruangan berlabel, partisi & pintu interior, kanopi carport + balkon atas, serta tulangan 3D SNI 2847 4.12 ton) selesai dibuat.",
+        },
+        {
+            "user": "Desain ruko 4 lantai tahan gempa di Surabaya lengkap dengan verifikasi Eigen-Fusion dan dossier S-119.",
+            "tool": "run_autonomous_engineering_pipeline",
+            "args": {
+                "prompt": "Desain ruko 4 lantai tahan gempa di Surabaya",
+                "location_query": "Surabaya",
+                "typology": "commercial",
+                "stories": 4,
+                "auto_converge_fusion": True,
+                "generate_dossier": True,
+            },
+            "obs": {
+                "ok": True,
+                "resolved_site": "Surabaya, Indonesia",
+                "fusion_converged": True,
+                "compute_savings_pct": 85.0,
+            },
+            "final": "Pipeline otonom 4 tahap selesai untuk ruko 4 lantai LOD 400 di Surabaya: koordinat & bahaya seismik terpasang, struktur terverifikasi Eigen-Fusion (penghematan 85%), dan Sheet S-119 bersegel SHA-256 siap diekspor.",
         },
         # Direct conceptual Q&A (no tool invocation)
         {

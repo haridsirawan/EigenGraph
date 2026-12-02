@@ -1313,6 +1313,9 @@ impl SpatialWorkspaceState {
                 }
             }
         }
+        if outcome.name == "run_autonomous_engineering_pipeline" && outcome.ok {
+            universal_canvas.eigen_fusion_overlay_visible = true;
+        }
         if let Some(ef_cmd) = outcome.eigenflow_command.clone() {
             match ef_cmd {
                 crate::core::agent_tools::ToolEigenFlowCommand::OpenSensitivityAdvisor => {
@@ -2963,6 +2966,97 @@ impl SpatialWorkspaceState {
         }
     }
 
+    /// Executes the 4-stage EigenThink Autonomous Pipeline from a prompt/photo brief and syncs UI telemetry.
+    pub fn run_autonomous_pipeline_from_brief(
+        &mut self,
+        raw_brief: &str,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        ai_assistant: &mut AiAssistantView,
+        actions: &mut SpatialHudActions,
+    ) -> Result<(), String> {
+        let fallback_lat_lon = match self.selected_target {
+            Some(SmartSelectionTarget::EarthSite { lat, lon }) => (lat, lon),
+            _ => universal_canvas.ground_origin_lat_lon,
+        };
+        let attached_ref = self.attached_contexts.iter().find_map(|att| match att {
+            AiContextAttachment::ReferenceImage {
+                filename,
+                width_px,
+                height_px,
+                ..
+            } => Some((filename.as_str(), *width_px, *height_px)),
+            _ => None,
+        });
+        let mut req = crate::core::eigen_pipeline::parse_autonomous_brief(
+            raw_brief,
+            fallback_lat_lon,
+            attached_ref,
+        );
+        req.include_master_index_s000 = false;
+        let rep = crate::core::eigen_pipeline::run_autonomous_engineering_pipeline(
+            &mut build_view.bim_bus,
+            &universal_canvas.earth_world,
+            &req,
+        )?;
+
+        universal_canvas.apply_real_world_site_bundle(rep.real_world_bundle.clone());
+        universal_canvas.ground_origin_lat_lon = rep.site_lat_lon;
+        universal_canvas.ground_origin_anchored = true;
+        universal_canvas
+            .world_map
+            .set_center(rep.site_lat_lon.0, rep.site_lat_lon.1);
+        universal_canvas.world_map.zoom_level = universal_canvas.world_map.zoom_level.max(18.2);
+        universal_canvas.globe_mode = true;
+        self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+
+        if universal_canvas.ifcx_stage_stack.is_empty() {
+            universal_canvas.sync_ifcx_base_layer(&build_view.bim_bus.project);
+        }
+        if rep.fusion_report.total_retrofit_steps > 0 {
+            let _ = universal_canvas.capture_ifcx_delta_layer(
+                &build_view.bim_bus.project,
+                Some("Autonomous Eigen-Fusion Delta"),
+            );
+        }
+
+        universal_canvas.last_eigen_fusion_report = Some(rep.fusion_report.clone());
+        universal_canvas.eigen_fusion_overlay_visible = true;
+        if let Some(ref s119) = rep.s119_dossier {
+            universal_canvas.last_vector_dossier_seal = Some(s119.sha256_seal.clone());
+        }
+
+        let step_lines: Vec<String> = rep
+            .steps
+            .iter()
+            .map(|s| format!("• [{}] {}: {}", s.status.badge_label(), s.title, s.detail))
+            .collect();
+        ai_assistant.chat_history.push(crate::models::ChatMessage {
+            is_user: true,
+            message: raw_brief.trim().to_string(),
+            time: crate::core::web_bridge::unix_timestamp_label(),
+        });
+        ai_assistant.chat_history.push(crate::models::ChatMessage {
+            is_user: false,
+            message: format!(
+                "[EigenThink 4-Stage Autonomous Pipeline]\n{}\n• Summary: {}",
+                step_lines.join("\n"),
+                rep.summary
+            ),
+            time: crate::core::web_bridge::unix_timestamp_label(),
+        });
+
+        self.push_trace(rep.summary.clone(), rep.fusion_report.converged);
+        self.active_autonomous_pipeline = Some(rep);
+        self.autonomous_pipeline_card_visible = true;
+        self.command_bar_expanded = true;
+        self.context_picker_open = false;
+        self.sessions_dirty = true;
+        actions.sync_fem_and_earth = true;
+        actions.fit_camera = true;
+        Ok(())
+    }
+
     /// Executes any `/` slash command, `@Element` directive, or natural-language AI query.
     #[allow(clippy::too_many_arguments)]
     pub fn execute_spatial_input(
@@ -3547,6 +3641,22 @@ impl SpatialWorkspaceState {
                 "/fusion-svg" | "/s119" => {
                     self.open_eigenflow_drawer(3);
                     actions.export_eigen_fusion_s119 = true;
+                }
+                "/autopilot" => {
+                    let brief = if arg.trim().is_empty() {
+                        "Design a 4-story seismic commercial building in Surabaya with full dossier"
+                    } else {
+                        arg.trim()
+                    };
+                    if let Err(err) = self.run_autonomous_pipeline_from_brief(
+                        brief,
+                        universal_canvas,
+                        build_view,
+                        ai_assistant,
+                        &mut actions,
+                    ) {
+                        self.push_trace(format!("Autopilot error: {err}"), false);
+                    }
                 }
                 "/fusion" => {
                     let arg_low = arg.trim().to_ascii_lowercase();
@@ -6307,6 +6417,24 @@ impl SpatialWorkspaceState {
             }
         }
 
+        if crate::core::eigen_pipeline::is_autonomous_pipeline_intent(
+            trimmed,
+            !attached_ref_images.is_empty(),
+        ) {
+            if self
+                .run_autonomous_pipeline_from_brief(
+                    trimmed,
+                    universal_canvas,
+                    build_view,
+                    ai_assistant,
+                    &mut actions,
+                )
+                .is_ok()
+            {
+                return actions;
+            }
+        }
+
         // Offline / non-WebGPU reference-image-to-BIM deterministic synthesis when a photo is attached
         if let Some((img_name, _, img_w, img_h, _)) = attached_ref_images.first() {
             let asks_to_draw = lower.contains("gambar")
@@ -6720,7 +6848,7 @@ impl SpatialWorkspaceState {
              Prefer calling the registered engineering function tools ({tool_list}) to inspect deterministic physics and verify modifications rather than guessing numbers. \
              Current Earth Site: ({lat:.3} deg, {lon:.3} deg), Elevation={:.1}m, Seismic Ss={:.2}g, Wind={:.1}m/s, SectionBox={sec_box}. \
              Active BIM '{}': elements={}, Slabs={}, FEM members={}. Top members: {crit_ctx}{mep_ctx}{clash_ctx}{util_ctx}{int_ctx}{promo_ctx}{vg_ctx}{cad_ctx}{cascade_ctx}{sens_ctx}{fusion_ctx}. \
-             City Scene: {} roads, {} zones. Pure-Vector Sheets available: S-000, S-100..S-118; IFCX-native 2D drafting & VG-filtered IFCX exports supported via tools. \
+             City Scene: {} roads, {} zones. Pure-Vector Sheets available: S-000, S-100..S-119; IFCX-native 2D drafting & VG-filtered IFCX exports supported via tools. \
              For legacy studio sheets not covered by function declarations, you may append bracket directives such as \
              [[OPEN_SHEET:Analysis|Scheduling|Budgeting|Sustainability|Safety|Report]].",
             site.elevation_m,
@@ -6759,6 +6887,7 @@ impl SpatialWorkspaceState {
                  • Move or delete element #5 / \"geser/hapus elemen\": <tool_call>{{\"name\":\"modify_bim_element\",\"arguments\":{{\"action\":\"move\",\"element_id\":5,\"dx_m\":2.0,\"dy_m\":0.0}}}}</tool_call>\n\
                  • Add 2 stories or sloped roof / \"tambah lantai / renovasi atap\": <tool_call>{{\"name\":\"transform_building\",\"arguments\":{{\"operation\":\"add_stories\",\"count\":2,\"capture_renovation_delta\":true}}}}</tool_call>\n\
                  • Full 4-pillar EigenGraph -> EigenGate -> EigenFlow closed-loop fusion / \"jalankan fusion lengkap & perkuat otomatis\": <tool_call>{{\"name\":\"run_eigen_fusion_loop\",\"arguments\":{{\"auto_retrofit\":true,\"capture_ifcx_delta\":true}}}}</tool_call>\n\
+                 • Full 4-stage autonomous end-to-end pipeline (Earth site + LOD 400 BIM + Eigen-Fusion + Sheet S-119) / \"desain ruko 4 lantai tahan gempa di Surabaya lengkap dengan laporan\": <tool_call>{{\"name\":\"run_autonomous_engineering_pipeline\",\"arguments\":{{\"prompt\":\"Desain ruko 4 lantai tahan gempa di Surabaya\",\"location_query\":\"Surabaya\",\"typology\":\"commercial\",\"stories\":4,\"auto_converge_fusion\":true,\"generate_dossier\":true}}}}</tool_call>\n\
                  • Reconstruct uploaded reference photo at pointed Earth coordinates `(lat, lon)` / \"gambarkan foto rumah ini di lokasi yang ditunjuk\": inspect `[Reference Building Photo]` & `[Pointed Earth Coordinates]` context, then call <tool_call>{{\"name\":\"create_building\",\"arguments\":{{\"typology\":\"residential\",\"bays_x\":2,\"bays_y\":2,\"stories\":2,\"roof_slope_deg\":14,\"target_lat\":-6.2088,\"target_lon\":106.8456}}}}</tool_call>\n\
                  • Audit structure & inspect IDs: <tool_call>{{\"name\":\"inspect_model\",\"arguments\":{{\"include_elements\":true}}}}</tool_call> and <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>\n\
                  • Resize column 1 or query IFCX: <tool_call>{{\"name\":\"resize_column\",\"arguments\":{{\"column_id\":1,\"width_mm\":500,\"depth_mm\":500}}}}</tool_call>, <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>.\n\

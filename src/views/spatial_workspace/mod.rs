@@ -240,6 +240,9 @@ pub struct SpatialWorkspaceState {
     pub geo_stream_radius_m: f64,
     pub geo_stream_busy: bool,
     pub geo_stream_status: String,
+    // Update v0.9.1.6 (6/10 -> v0.9.2): EigenThink Autonomous 4-Stage Pipeline & Stepper Card
+    pub active_autonomous_pipeline: Option<crate::core::eigen_pipeline::AutonomousPipelineReport>,
+    pub autonomous_pipeline_card_visible: bool,
 }
 
 impl Default for SpatialWorkspaceState {
@@ -419,6 +422,8 @@ impl Default for SpatialWorkspaceState {
             geo_stream_radius_m: 220.0,
             geo_stream_busy: false,
             geo_stream_status: "Search any address/coordinates or load real DEM + OSM here.".to_string(),
+            active_autonomous_pipeline: None,
+            autonomous_pipeline_card_visible: false,
         }
     }
 }

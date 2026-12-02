@@ -174,7 +174,7 @@ impl ToolExecutionOutcome {
     }
 }
 
-const TOOL_NAMES: [&str; 29] = [
+const TOOL_NAMES: [&str; 30] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -186,6 +186,7 @@ const TOOL_NAMES: [&str; 29] = [
     "promote_city_building_to_bim",
     "create_building",
     "design_detailed_building",
+    "run_autonomous_engineering_pipeline",
     "draw_bim_element",
     "modify_bim_element",
     "transform_building",
@@ -803,6 +804,30 @@ pub fn gemini_function_declarations() -> Value {
                             "include_dimensions": { "type": "BOOLEAN", "description": "Add associative exterior plan dimensions (default true)." },
                             "target_lat": { "type": "NUMBER", "description": "Optional Earth latitude (-85..85) to anchor the designed building." },
                             "target_lon": { "type": "NUMBER", "description": "Optional Earth longitude (-180..180) to anchor the designed building." }
+                        }
+                    }
+                }),
+                json!({
+                    "name": "run_autonomous_engineering_pipeline",
+                    "description": "Execute EigenThink's 4-stage autonomous end-to-end engineering pipeline from one brief: (1) Real-World Earth site & hazard profile -> (2) LOD 400 detailed BIM building synthesis -> (3) Eigen-Fusion closed-loop EigenGate + EigenFlow audit & auto-retrofit -> (4) Pure-vector archival Sheet S-119 (and optional Master Index S-000).",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "prompt": { "type": "STRING", "description": "Engineering brief (English or Indonesian), e.g., city, building typology, stories, seismic goals." },
+                            "location_query": { "type": "STRING", "description": "Optional city or place name (e.g., 'Surabaya', 'Bandung', 'Tokyo')." },
+                            "target_lat": { "type": "NUMBER", "description": "Optional Earth latitude (-85..85)." },
+                            "target_lon": { "type": "NUMBER", "description": "Optional Earth longitude (-180..180)." },
+                            "project_name": { "type": "STRING", "description": "Optional project title." },
+                            "typology": { "type": "STRING", "description": "Archetype: 'residential', 'villa', 'office', 'commercial', 'warehouse', or 'tower'." },
+                            "plan_shape": { "type": "STRING", "description": "Footprint morphology: 'rectangular', 'l_shape', 'u_shape', or 'podium_setback'." },
+                            "stories": { "type": "INTEGER", "description": "Number of stories (1..12)." },
+                            "bays_x": { "type": "INTEGER", "description": "Bays along X (1..8)." },
+                            "bays_y": { "type": "INTEGER", "description": "Bays along Y (1..8)." },
+                            "roof_slope_deg": { "type": "NUMBER", "description": "Roof slope in degrees (0..35)." },
+                            "structural_system": { "type": "STRING", "description": "'rc' or 'steel'." },
+                            "auto_converge_fusion": { "type": "BOOLEAN", "description": "Automatically apply delta-ARI/ton retrofit steps until convergence (default true)." },
+                            "generate_dossier": { "type": "BOOLEAN", "description": "Generate pure-vector archival Sheet S-119 with SHA-256 seal (default true)." },
+                            "include_master_index": { "type": "BOOLEAN", "description": "Also compile 20-sheet Master Dossier Index S-000 (default false in tool calls for low latency)." }
                         }
                     }
                 })
@@ -3666,6 +3691,158 @@ pub fn execute_headless_tool_with_city(
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
         }
+        "run_autonomous_engineering_pipeline" => {
+            let prompt = call
+                .args
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Design a seismic multi-story building with Eigen-Fusion and S-119 dossier");
+            let mut req = crate::core::eigen_pipeline::parse_autonomous_brief(
+                prompt,
+                site_lat_lon,
+                None,
+            );
+            if let Some(loc) = call
+                .args
+                .get("location_query")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                req.location_query = Some(loc.to_string());
+                if arg_f64(&call.args, "target_lat").is_none()
+                    && arg_f64(&call.args, "target_lon").is_none()
+                {
+                    req.target_lat = None;
+                    req.target_lon = None;
+                }
+            }
+            if let Some(la) = arg_f64(&call.args, "target_lat") {
+                req.target_lat = Some(la.clamp(-85.0, 85.0));
+            }
+            if let Some(lo) = arg_f64(&call.args, "target_lon") {
+                req.target_lon = Some(lo.clamp(-180.0, 180.0));
+            }
+            if let Some(pname) = call
+                .args
+                .get("project_name")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                req.project_name = Some(pname.to_string());
+            }
+            if let Some(t) = call
+                .args
+                .get("typology")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                req.typology = Some(t.to_ascii_lowercase());
+            }
+            if let Some(ps) = call
+                .args
+                .get("plan_shape")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                req.plan_shape = Some(ps.to_ascii_lowercase());
+            }
+            if let Some(st) = arg_usize(&call.args, "stories") {
+                req.stories = Some(st.clamp(1, 12));
+            }
+            if let Some(bx) = arg_usize(&call.args, "bays_x") {
+                req.bays_x = Some(bx.clamp(1, 8));
+            }
+            if let Some(by) = arg_usize(&call.args, "bays_y") {
+                req.bays_y = Some(by.clamp(1, 8));
+            }
+            if let Some(rs) = arg_f64(&call.args, "roof_slope_deg") {
+                req.roof_slope_deg = Some(rs.clamp(0.0, 35.0));
+            }
+            if let Some(sys) = call
+                .args
+                .get("structural_system")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                req.structural_system = Some(sys.to_ascii_lowercase());
+            }
+            req.auto_converge_fusion = arg_bool(&call.args, "auto_converge_fusion").unwrap_or(true);
+            req.generate_dossier = arg_bool(&call.args, "generate_dossier").unwrap_or(true);
+            req.include_master_index_s000 =
+                arg_bool(&call.args, "include_master_index").unwrap_or(false);
+
+            let earth_world = crate::core::gis::PlanetaryWorldState::default();
+            match crate::core::eigen_pipeline::run_autonomous_engineering_pipeline(
+                bim_bus,
+                &earth_world,
+                &req,
+            ) {
+                Ok(rep) => {
+                    let steps_json: Vec<Value> = rep
+                        .steps
+                        .iter()
+                        .map(|s| {
+                            json!({
+                                "index": s.index,
+                                "pillar": s.pillar,
+                                "title": s.title,
+                                "status": s.status.badge_label(),
+                                "detail": s.detail,
+                            })
+                        })
+                        .collect();
+                    let capture_delta_name = if rep.fusion_report.total_retrofit_steps > 0 {
+                        Some("Autonomous Eigen-Fusion Delta".to_string())
+                    } else {
+                        None
+                    };
+                    ToolExecutionOutcome {
+                        name: name.to_string(),
+                        ok: true,
+                        summary: rep.summary.clone(),
+                        result_json: json!({
+                            "ok": true,
+                            "resolved_site": rep.resolved_site_label,
+                            "site_lat_lon": [rep.site_lat_lon.0, rep.site_lat_lon.1],
+                            "seismic_ss_g": rep.site_hazard.seismic_ss_g,
+                            "design_wind_ms": rep.site_hazard.design_wind_ms,
+                            "building_summary": rep.building_report.summary,
+                            "plan_shape": rep.building_report.plan_shape,
+                            "levels": rep.building_report.levels,
+                            "columns": rep.building_report.columns,
+                            "rooms": rep.building_report.rooms_count,
+                            "fusion_converged": rep.fusion_report.converged,
+                            "compute_savings_pct": rep.fusion_report.compute_savings_pct,
+                            "total_retrofit_steps": rep.fusion_report.total_retrofit_steps,
+                            "s119_sha256": rep.s119_dossier.as_ref().map(|d| d.sha256_seal.clone()),
+                            "s000_sha256": rep.s000_index.as_ref().map(|d| d.sha256_seal.clone()),
+                            "steps": steps_json,
+                        }),
+                        mutated_bim: true,
+                        sync_fem_and_earth: true,
+                        fit_camera: true,
+                        section_box_update: None,
+                        fly_target: Some((rep.site_lat_lon.0, rep.site_lat_lon.1, 18.2)),
+                        vg_command: None,
+                        cad_layer_command: None,
+                        eigenflow_command: Some(ToolEigenFlowCommand::SyncFusionReport {
+                            open_studio: false,
+                            show_3d: true,
+                            capture_delta_name,
+                        }),
+                        research_command: None,
+                    }
+                }
+                Err(err) => ToolExecutionOutcome::err(name, err),
+            }
+        }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),
     }
 }
@@ -3681,7 +3858,7 @@ mod tests {
         let fn_decls = decls[0]["functionDeclarations"]
             .as_array()
             .expect("functionDeclarations array");
-        assert_eq!(fn_decls.len(), 29);
+        assert_eq!(fn_decls.len(), 30);
         for expected in registered_tool_names() {
             assert!(
                 fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),

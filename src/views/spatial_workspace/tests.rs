@@ -9675,9 +9675,9 @@ use crate::theme::MacTheme;
         use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
         use crate::core::web_bridge::WebLlmChatReply;
 
-        // 1. Registered tools (29 total including detailed architectural synthesizer)
+        // 1. Registered tools (30 total including autonomous pipeline)
         let tool_names = registered_tool_names();
-        assert_eq!(tool_names.len(), 29);
+        assert_eq!(tool_names.len(), 30);
         for req in [
             "query_ifcx_graph",
             "manage_ifcx_stack",
@@ -9685,6 +9685,7 @@ use crate::theme::MacTheme;
             "run_parametric_sweep",
             "create_building",
             "design_detailed_building",
+            "run_autonomous_engineering_pipeline",
             "draw_bim_element",
             "modify_bim_element",
             "transform_building",
@@ -9698,7 +9699,7 @@ use crate::theme::MacTheme;
                 .as_array()
                 .map(|a| a.len())
                 .unwrap_or(0),
-            29
+            30
         );
 
         // 2. IFCXQL parser + deterministic query_graph + SHA-256 provenance + CSV
@@ -10194,12 +10195,13 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Registry & Gemini functionDeclarations expose all 29 tools including authoring suite
+        // 1. Registry & Gemini functionDeclarations expose all 30 tools including authoring & autopilot suite
         let names = registered_tool_names();
-        assert_eq!(names.len(), 29);
+        assert_eq!(names.len(), 30);
         for tool in [
             "create_building",
             "design_detailed_building",
+            "run_autonomous_engineering_pipeline",
             "draw_bim_element",
             "modify_bim_element",
             "transform_building",
@@ -10208,7 +10210,7 @@ use crate::theme::MacTheme;
             assert!(names.contains(&tool), "Missing tool {tool}");
         }
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 29);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 30);
 
         let mut bus = crate::core::BimCommandBus::new();
         let site = SiteEnvironmentalCoupling::default();
@@ -11720,5 +11722,202 @@ use crate::theme::MacTheme;
                 );
             });
             out.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn test_v0916_eigenthink_autonomous_pipeline_and_polished_settings_layout() {
+        use crate::core::agent_tools::{
+            execute_headless_tool, gemini_function_declarations, registered_tool_names,
+            GeminiToolCall,
+        };
+        use crate::core::eigen_pipeline::{
+            is_autonomous_pipeline_intent, parse_autonomous_brief,
+            run_autonomous_engineering_pipeline, AutonomousStepStatus,
+        };
+        use crate::core::gis::PlanetaryWorldState;
+        use crate::core::BimCommandBus;
+        use crate::theme::ThemeMode;
+        use crate::views::settings::{
+            SettingsSubTab, SettingsView, SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS,
+            SHOW_EIGENTHINK_SETTINGS_CARD, SHOW_EXTERNAL_API_SETTINGS,
+        };
+        use egui::{Rect, Vec2};
+
+        let _guard =
+            crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+
+        // 1. Bilingual intent detection & brief parsing
+        let id_prompt = "Desain ruko 4 lantai tahan gempa di Surabaya dan siapkan laporan lengkap";
+        assert!(is_autonomous_pipeline_intent(id_prompt, false));
+        let parsed = parse_autonomous_brief(id_prompt, (-6.2088, 106.8456), None);
+        assert_eq!(parsed.location_query.as_deref(), Some("surabaya"));
+        assert_eq!(parsed.typology.as_deref(), Some("commercial"));
+        assert_eq!(parsed.stories, Some(4));
+
+        // 2. Direct 4-stage pipeline execution (fast S-119 verification)
+        let mut req_fast = parsed.clone();
+        req_fast.bays_x = Some(2);
+        req_fast.bays_y = Some(1);
+        req_fast.stories = Some(2);
+        req_fast.include_master_index_s000 = false;
+        let mut bus = BimCommandBus::new();
+        let rep = run_autonomous_engineering_pipeline(
+            &mut bus,
+            &PlanetaryWorldState::default(),
+            &req_fast,
+        )
+        .expect("Autonomous 4-stage pipeline succeeds");
+        assert!(rep.resolved_site_label.contains("Surabaya"));
+        assert_eq!(rep.steps.len(), 4);
+        assert!(rep.building_report.columns >= 6);
+        assert!(rep.building_report.rooms_count >= 1);
+        let s119 = rep
+            .s119_dossier
+            .as_ref()
+            .expect("Sheet S-119 pure-vector dossier generated");
+        assert!(s119.svg_content.starts_with("<svg"));
+        assert!(!s119.svg_content.contains("<image"));
+        assert!(s119.svg_content.contains("SHEET S-119"));
+        assert_eq!(s119.sha256_seal.len(), 64);
+        assert_eq!(rep.steps[3].status, AutonomousStepStatus::Completed);
+
+        // 3. Tool #30 registration & deterministic headless execution
+        let names = registered_tool_names();
+        assert_eq!(names.len(), 30);
+        assert!(names.contains(&"run_autonomous_engineering_pipeline"));
+        let decls = gemini_function_declarations();
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 30);
+
+        let mut tool_bus = BimCommandBus::new();
+        let site = crate::core::lifecycle_ops::SiteEnvironmentalCoupling::default();
+        let tool_out = execute_headless_tool(
+            &GeminiToolCall {
+                name: "run_autonomous_engineering_pipeline".to_string(),
+                args: serde_json::json!({
+                    "prompt": "Build 2-story seismic office in Bandung",
+                    "location_query": "Bandung",
+                    "typology": "office",
+                    "stories": 2,
+                    "bays_x": 2,
+                    "bays_y": 1,
+                    "include_master_index": false
+                }),
+            },
+            &mut tool_bus,
+            &site,
+            (-6.9175, 107.6191),
+            0,
+            false,
+        );
+        assert!(tool_out.ok, "Tool #30 failed: {}", tool_out.summary);
+        assert!(tool_out.mutated_bim);
+        assert!(tool_out.sync_fem_and_earth);
+        assert!(
+            tool_out.result_json["resolved_site"]
+                .as_str()
+                .unwrap_or("")
+                .contains("Bandung"),
+            "Expected Bandung site label, got {:?}",
+            tool_out.result_json["resolved_site"]
+        );
+
+        // 4. `/autopilot` slash command, Dynamic Island stepper card & zero-overflow rendering
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/autopilot"));
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let act = spatial.execute_spatial_input(
+            "/autopilot 2-story seismic residential villa in Bandung",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act.sync_fem_and_earth);
+        assert!(act.fit_camera);
+        assert!(spatial.active_autonomous_pipeline.is_some());
+        assert!(spatial.autonomous_pipeline_card_visible);
+        assert!(canvas.eigen_fusion_overlay_visible);
+
+        let dark_theme = MacTheme::for_mode(ThemeMode::ProDark);
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = spatial.render_hud_overlays(
+                    ui.ctx(),
+                    &dark_theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+                assert!(
+                    ui.min_rect().right() <= win_w + 0.5,
+                    "Autopilot stepper card overflowed {win_w}px viewport (right={})",
+                    ui.min_rect().right()
+                );
+            });
+            out.textures_delta.clear();
+        }
+
+        // 5. Polished Settings -> Workspace & About responsive grid zero-overflow in Dark & Light
+        assert!(!SHOW_EXTERNAL_API_SETTINGS);
+        assert!(!SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS);
+        assert!(!SHOW_EIGENTHINK_SETTINGS_CARD);
+
+        let mut settings = SettingsView::default();
+        let mut ai_vis = true;
+        let vars: Vec<crate::models::ParametricVariable> = Vec::new();
+        let mut reg = crate::features::FeatureRegistry::default();
+        let mut pillar = crate::models::NavigationPillar::GeometryAssembly;
+
+        for mode in [ThemeMode::ProDark, ThemeMode::EngineeringLight] {
+            let mut settings_theme = MacTheme::for_mode(mode);
+            for subtab in [SettingsSubTab::WorkspaceSettings, SettingsSubTab::About] {
+                settings.active_subtab = subtab;
+                for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+                    let ctx = egui::Context::default();
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(win_w, win_h),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let _ = settings.show(
+                            ui,
+                            &mut settings_theme,
+                            &mut canvas,
+                            &mut ai_vis,
+                            &build.bim_bus.project,
+                            &members,
+                            &vars,
+                            &mut reg,
+                            &mut pillar,
+                        );
+                        assert!(
+                            ui.min_rect().right() <= win_w + 0.5,
+                            "Polished Settings {mode:?} {subtab:?} overflowed {win_w}px viewport (right={})",
+                            ui.min_rect().right()
+                        );
+                    });
+                    out.textures_delta.clear();
+                }
+            }
         }
     }

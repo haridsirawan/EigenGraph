@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.2 (5/10)]
+## [Unreleased — Next: v0.9.2 (6/10)]
+
+### Update 6/10 (`v0.9.1.6` -> `v0.9.2`) — EigenThink Autonomous End-to-End Pipeline (Tool #30, `/autopilot` & Live Dynamic Island Stepper) + Polished Responsive Settings (`Workspace` & `About`)
+- **EigenThink 4-Stage Autonomous Engineering Pipeline (`src/core/eigen_pipeline.rs`, `src/core/mod.rs`)**:
+  - Added [`AutonomousPipelineRequest`](src/core/eigen_pipeline.rs), [`AutonomousPipelineReport`](src/core/eigen_pipeline.rs), [`AutonomousPipelineStep`](src/core/eigen_pipeline.rs), [`AutonomousStepStatus`](src/core/eigen_pipeline.rs), [`is_autonomous_pipeline_intent`](src/core/eigen_pipeline.rs), [`parse_autonomous_brief`](src/core/eigen_pipeline.rs) (bilingual EN/ID city, coordinate, story count, typology, shape, structural system & 3x3 Photo-to-BIM parameter parser), and [`run_autonomous_engineering_pipeline`](src/core/eigen_pipeline.rs): **Stage 1 (`Earth & Site`)** -> **Stage 2 (`LOD 400 BIM`)** -> **Stage 3 (`Eigen-Fusion`)** -> **Stage 4 (`Dossier S-119/S-000`)**.
+- **Deterministic AI Tool #30 & ML Dataset Sync (`src/core/agent_tools.rs`, `ml/qwen35_geobim/generate_dataset.py`)**:
+  - Expanded the registered solver suite (`29 -> 30`) with [`run_autonomous_engineering_pipeline`](src/core/agent_tools.rs) and added a matching bilingual Indonesian/English SFT scenario in `generate_dataset.py`.
+- **`/autopilot`, Natural-Language/Photo Orchestration & Live Stepper Card (`src/views/spatial_workspace/{mod.rs,types.rs,commands.rs,island_ui.rs}`)**:
+  - Added `/autopilot` slash command, [`run_autonomous_pipeline_from_brief`](src/views/spatial_workspace/commands.rs) (auto-routing matching full-workflow briefs and photo+workflow prompts directly into the 4-stage orchestrator), and [`render_autonomous_pipeline_progress_card`](src/views/spatial_workspace/island_ui.rs) inside the Dynamic Island with 4 stage pills and 1-click `Fusion 3D`, `Sheet S-119 .svg`, `Master S-000 .svg`, and `Fusion Cockpit` actions.
+- **Polished Responsive `Settings -> Workspace` & `Settings -> About` (`src/views/settings.rs`)**:
+  - Replaced jagged horizontal scroll trays with clean responsive grids (`two_col` on Desktop/wide tablets, single-column stacked on phones) with uniform icon+title headers, full-width Engineering Vault card, crisp About hero badge header, search + clean category filter toolbar, and aligned 2-column engine catalog cards with equation boxes (`30 Tools`).
 
 ### Update 5/10 (`v0.9.1.5` -> `v0.9.2`) — 3D WebGPU `Eigen-Fusion` Lens (`material_kind = 36.0`), Archival Sheet `S-119` (`S-000` Register `S-100`–`S-119`), Wrapper-Only Active Toolbox Tiles & Realistic Daylight Initial Earth
 - **3D WebGPU `Eigen-Fusion` Lens (`src/views/webgpu_earth/mesh_builders.rs`, `src/views/webgpu_earth/mod.rs`, `src/views/universal_canvas/mod.rs`)**:

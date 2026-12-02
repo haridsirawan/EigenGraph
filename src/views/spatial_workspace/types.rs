@@ -2002,6 +2002,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Printer,
     },
     SlashCommandSpec {
+        cmd: "/autopilot",
+        category: "Agent",
+        description: "Run 4-stage EigenThink autonomous pipeline (Earth -> LOD 400 -> Eigen-Fusion -> Dossier S-119/S-000)",
+        icon: AppIcon::Sparkles,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",
