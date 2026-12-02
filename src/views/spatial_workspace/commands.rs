@@ -3531,6 +3531,15 @@ impl SpatialWorkspaceState {
                     let (la, lo) = universal_canvas.ground_origin_lat_lon;
                     self.trigger_real_world_site_load(la, lo, &format!("Site ({la:.4}, {lo:.4})"));
                 }
+                "/replace-osm" | "/site-replace" => {
+                    let zid = arg.trim().parse::<usize>().ok();
+                    self.open_city_hub_drawer(2);
+                    actions.replace_osm_footprint_lod400 = Some(zid);
+                    self.push_trace(
+                        "Replacing OSM footprint with Architectural LOD 400 BIM + Auto-Grade pad...",
+                        true,
+                    );
+                }
                 "/fusion" => {
                     let arg_low = arg.trim().to_ascii_lowercase();
                     let auto_ret = matches!(arg_low.as_str(), "auto" | "retrofit" | "fix" | "converge");

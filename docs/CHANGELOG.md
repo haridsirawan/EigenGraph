@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.2 (3/10)]
+## [Unreleased — Next: v0.9.2 (4/10)]
+
+### Update 4/10 (`v0.9.1.4` -> `v0.9.2`) — Real-World Earth v2 (OSM Building/Roof Semantics, Auto-Hazard Coupling & 1-Click Replace OSM -> LOD 400 + Grade) + Restored White Circular Browser Favicon
+- **Restored White Circular EigenGraph Browser Favicon (`assets/favicon-circle.png`, `assets/favicon-48.png`, `favicon.ico`, `index.html`)**:
+  - Regenerated `assets/favicon-circle.png` (`384×384`), `assets/favicon-48.png` (`48×48`), and multi-resolution `favicon.ico` (`16×16`, `32×32`, `48×48`) with the **EigenGraph** wireframe horse emblem centered over a crisp pure-white (`#FFFFFF`) circular background with subtle `#E4E4E7` hairline edge, and bumped favicon cache-buster URLs to `?v=5` in `index.html`.
+- **Real-World Earth v2: OSM Semantics, Auto-Hazard Coupling & 1-Click Replace OSM -> LOD 400 + Grade ([`real_world_stream.rs`](src/core/gis/real_world_stream.rs), [`gis/mod.rs`](src/core/gis/mod.rs), [`core/mod.rs`](src/core/mod.rs), [`universal_canvas/mod.rs`](src/views/universal_canvas/mod.rs), [`spatial_workspace/{types.rs, commands.rs, drawers.rs}`](src/views/spatial_workspace/drawers.rs), [`app.rs`](src/app.rs))**:
+  - Added [`OsmRoofShape`](src/core/gis/real_world_stream.rs), [`OsmBuildingSemantics`](src/core/gis/real_world_stream.rs), [`RealWorldSiteHazardProfile`](src/core/gis/real_world_stream.rs), [`parse_osm_building_semantics_tags`](src/core/gis/real_world_stream.rs) (extracting `height` in `m`/`ft`, `building:levels`, `roof:shape`, `roof:angle`, `amenity`, and typology), [`compute_real_world_site_hazard_profile`](src/core/gis/real_world_stream.rs) (deriving seismic $S_s/S_1$, design wind speed, mean DEM slope, coastal flood risk, and recommended `SC`/`SD`/`SE` site class), and [`parse_overpass_osm_to_geobim_with_semantics`](src/core/gis/real_world_stream.rs).
+  - Enriched [`build_real_world_ifcx_node`](src/core/gis/real_world_stream.rs) (`eigengraph::gis::real_world_site`) with site hazard metrics, pitched roof counts, and typology breakdown.
+  - Added [`UniversalCanvasState::replace_osm_footprint_with_lod400_bim`](src/views/universal_canvas/mod.rs) converting any streamed OSM footprint into an Architectural LOD 400 [`BimProject`](src/core/bim.rs) matching OSM `levels` & `roof_slope_deg`, suppressing its OSM shell, recentering the Earth site, and auto-grading a Cut/Fill pad on the DEM TIN, wired to City Hub Tab 2 (`Replace OSM -> LOD 400 + Grade`), `/replace-osm`, and `app.rs` FEM sync.
+- **Verification**: Added [`test_v0914_real_world_earth_v2_osm_semantics_hazard_replace_and_white_favicon`](src/views/spatial_workspace/tests.rs) verifying white circular favicon PNGs + `?v=5`, OSM semantics extraction, live hazard profile + IFCX export, LOD 400 OSM replacement + Cut/Fill grading, `/replace-osm`, and zero-overflow City Hub Tab 2 rendering.
 
 ### Update 3/10 (`v0.9.1.3` -> `v0.9.2`) — Architectural LOD 400 3D WebGPU Geometry & Shaders + Always-ON Hidden `100% Pure WebGPU`
 - **Architectural LOD 400 3D WebGPU Geometry & WGSL Shaders ([`mesh_builders.rs`](src/views/webgpu_earth/mesh_builders.rs), [`webgpu_earth/mod.rs`](src/views/webgpu_earth/mod.rs))**:

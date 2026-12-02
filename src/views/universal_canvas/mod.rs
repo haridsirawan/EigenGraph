@@ -286,6 +286,9 @@ pub struct UniversalCanvasState {
     // Update v0.9.0.5 (5/10 -> v0.9.1): Real-World Earth Streamer Telemetry
     pub last_real_world_site_summary: Option<String>,
     pub last_real_world_bundle_meta: Option<(f64, f64, String, usize, usize, f32, f32)>,
+    // Update v0.9.1.4 (4/10 -> v0.9.2): Real-World Earth v2 Semantics & Auto-Coupled Site Hazard Profile
+    pub last_real_world_semantics: Vec<crate::core::gis::OsmBuildingSemantics>,
+    pub last_real_world_hazard: Option<crate::core::gis::RealWorldSiteHazardProfile>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -504,6 +507,8 @@ impl Default for UniversalCanvasState {
             last_experiment_sweep: None,
             last_real_world_site_summary: None,
             last_real_world_bundle_meta: None,
+            last_real_world_semantics: Vec::new(),
+            last_real_world_hazard: None,
         }
     }
 }
@@ -616,6 +621,7 @@ impl UniversalCanvasState {
         self.earth_world.camera.tilt_deg = 45.0;
         self.show_terrain_contours = true;
         self.realistic_landscape_enabled = true;
+        self.show_water_surface = bundle.min_elev_m <= 4.0;
         self.site_tin_from_ifc = false;
         self.active_site_tin = Some(bundle.tin);
         self.urban_vectors.replace_features(bundle.urban_features);
@@ -632,8 +638,13 @@ impl UniversalCanvasState {
         self.city_scene.promoted_zone_id = None;
         self.city_scene.next_id = max_id + 1;
 
+        let pitched_cnt = bundle
+            .building_semantics
+            .iter()
+            .filter(|s| s.roof_slope_deg > 1.0)
+            .count();
         let summary = format!(
-            "{} ({:.4}, {:.4}) | DEM {:.1}..{:.1} m (relief {:.1} m) | {} buildings, {} roads [{}]",
+            "{} ({:.4}, {:.4}) | DEM {:.1}..{:.1} m (relief {:.1} m) | {} buildings ({} pitched), {} roads | {} [{}]",
             bundle.place_label,
             bundle.origin_lat,
             bundle.origin_lon,
@@ -641,9 +652,13 @@ impl UniversalCanvasState {
             bundle.max_elev_m,
             bundle.relief_m,
             bundle.building_count,
+            pitched_cnt,
             bundle.road_count,
+            bundle.site_hazard_profile.advisory_summary,
             bundle.source_label,
         );
+        self.last_real_world_semantics = bundle.building_semantics;
+        self.last_real_world_hazard = Some(bundle.site_hazard_profile);
         self.last_real_world_bundle_meta = Some((
             bundle.origin_lat,
             bundle.origin_lon,
@@ -2505,6 +2520,151 @@ impl UniversalCanvasState {
         let _ = self.run_road_intersections();
         self.status_message = Some(summary.summary_line.clone());
         Some((bim, summary))
+    }
+
+    /// Replaces an OSM building footprint (`zone_id_opt` or largest unpromoted parcel) with an
+    /// Architectural LOD 400 `BimProject`, suppresses its OSM shell, recenters the Earth site,
+    /// and auto-grades a flat Cut/Fill foundation pad on the active DEM TIN.
+    pub fn replace_osm_footprint_with_lod400_bim(
+        &mut self,
+        zone_id_opt: Option<usize>,
+        bim_bus: &mut crate::core::BimCommandBus,
+    ) -> Option<(crate::core::bim::DetailedBuildingReport, crate::core::gis::IfcxGradedPad)> {
+        use crate::core::bim::{BuildingPlanShape, DetailedBuildingSpec};
+        use crate::core::gis::{OsmBuildingSemantics, OsmRoofShape};
+
+        let sem = if let Some(zid) = zone_id_opt {
+            self.last_real_world_semantics
+                .iter()
+                .find(|s| s.zone_id == zid)
+                .cloned()
+        } else {
+            self.last_real_world_semantics
+                .iter()
+                .filter(|s| Some(s.zone_id) != self.city_scene.promoted_zone_id)
+                .max_by(|a, b| a.footprint_area_m2.total_cmp(&b.footprint_area_m2))
+                .cloned()
+        }
+        .or_else(|| {
+            let z = if let Some(zid) = zone_id_opt {
+                self.city_scene.zones.iter().find(|z| z.id == zid).cloned()
+            } else {
+                self.city_scene
+                    .zones
+                    .iter()
+                    .filter(|z| Some(z.id) != self.city_scene.promoted_zone_id)
+                    .max_by(|a, b| (a.width_m * a.depth_m).total_cmp(&(b.width_m * b.depth_m)))
+                    .cloned()
+            }?;
+            let typology = match z.kind {
+                crate::core::gis::IfcxZoneKind::Commercial => "office",
+                crate::core::gis::IfcxZoneKind::Industrial => "warehouse",
+                crate::core::gis::IfcxZoneKind::Civic => "commercial",
+                _ => "residential",
+            };
+            let levels = match z.density {
+                crate::core::gis::ZoneDensityTier::HighDensity => 6,
+                crate::core::gis::ZoneDensityTier::MediumDensity => 3,
+                crate::core::gis::ZoneDensityTier::LowDensity => 2,
+            };
+            let roof_shape = if levels <= 3 {
+                OsmRoofShape::Gabled
+            } else {
+                OsmRoofShape::Flat
+            };
+            Some(OsmBuildingSemantics {
+                way_id: z.id as u64,
+                name: z.name.clone(),
+                typology: typology.to_string(),
+                levels,
+                height_m: levels as f32 * 3.5,
+                roof_shape,
+                roof_slope_deg: roof_shape.default_slope_deg(),
+                amenity: String::new(),
+                footprint_area_m2: z.width_m * z.depth_m,
+                center_enu_m: z.center_enu_m,
+                width_m: z.width_m,
+                depth_m: z.depth_m,
+                rotation_deg: z.rotation_deg,
+                zone_id: z.id,
+            })
+        })?;
+
+        let plan_shape = if sem.footprint_area_m2 >= 480.0 && sem.typology == "office" {
+            BuildingPlanShape::LShape
+        } else {
+            BuildingPlanShape::Rectangular
+        };
+        let mut spec = DetailedBuildingSpec::for_typology_and_shape(&sem.typology, plan_shape);
+        let bays_x = (sem.width_m / 4.8).round().clamp(1.0, 6.0) as usize;
+        let bays_y = (sem.depth_m / 4.8).round().clamp(1.0, 6.0) as usize;
+        spec.base.project_name = format!("{} (LOD 400)", sem.name);
+        spec.base.stories = sem.levels.clamp(1, 10);
+        spec.base.bays_x = bays_x;
+        spec.base.bays_y = bays_y;
+        spec.base.span_x_m = (sem.width_m / bays_x as f64).clamp(3.0, 9.0);
+        spec.base.span_y_m = (sem.depth_m / bays_y as f64).clamp(3.0, 9.0);
+        spec.base.roof_slope_deg = sem.roof_slope_deg.clamp(0.0, 35.0);
+        spec.base.clear_existing = true;
+        spec.base.include_roof = true;
+        spec.base.include_openings = true;
+        spec.include_balcony_canopy = true;
+        spec.include_core_stairwell = spec.base.stories >= 2;
+
+        let report = bim_bus.create_detailed_building(&spec).ok()?;
+        self.city_scene.promoted_zone_id = Some(sem.zone_id);
+        self.city_scene.recenter_origin_enu(sem.center_enu_m);
+
+        let (lat0, lon0) = self.ground_origin_lat_lon;
+        let cos_lat = lat0.to_radians().cos().abs().max(0.15);
+        let new_lat = (lat0
+            + (sem.center_enu_m[1] / crate::core::gis::map_widget::EARTH_RADIUS_METERS).to_degrees())
+        .clamp(-85.0, 85.0);
+        let new_lon = lon0
+            + (sem.center_enu_m[0]
+                / (crate::core::gis::map_widget::EARTH_RADIUS_METERS * cos_lat))
+                .to_degrees();
+        self.ground_origin_lat_lon = (new_lat, new_lon);
+        self.ground_origin_anchored = true;
+        self.world_map.set_center(new_lat, new_lon);
+        self.placing_heading_deg = sem.rotation_deg;
+        if let Some(ref rel) = self.active_world_project_rel_path {
+            if let Some(proxy) = self
+                .world_index
+                .buildings
+                .iter_mut()
+                .find(|b| b.rel_path == *rel)
+            {
+                proxy.heading_deg = sem.rotation_deg;
+                proxy.lat = new_lat;
+                proxy.lon = new_lon;
+            }
+        }
+
+        self.ensure_site_tin_generated();
+        let tin = self.active_site_tin.get_or_insert_with(|| {
+            crate::core::gis::TinSurfaceMesh::generate_from_dem_preset(
+                self.site_tin_preset,
+                400.0,
+                400.0,
+                36,
+                36,
+                1.0,
+            )
+        });
+        let pad = self.city_scene.auto_grade_building_pad(&bim_bus.project, tin);
+        self.show_terrain_contours = true;
+        let _ = self.run_road_intersections();
+        self.status_message = Some(format!(
+            "Replaced OSM '{}' with {}F LOD 400 {} (slope {:.0}°) | Cut {:.0} m³ / Fill {:.0} m³",
+            sem.name,
+            spec.base.stories,
+            sem.typology,
+            sem.roof_slope_deg,
+            pad.cut_volume_m3,
+            pad.fill_volume_m3
+        ));
+        Some((report, pad))
     }
 
     /// Synchronizes an incoming peer `.ifcx` delta through the collaborative sync relay buffer

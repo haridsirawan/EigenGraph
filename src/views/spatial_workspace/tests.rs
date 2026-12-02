@@ -11407,3 +11407,155 @@ use crate::theme::MacTheme;
             out.textures_delta.clear();
         }
     }
+
+    #[test]
+    fn test_v0914_real_world_earth_v2_osm_semantics_hazard_replace_and_white_favicon() {
+        use crate::core::gis::{
+            build_real_world_bundle_from_payloads, build_real_world_ifcx_node,
+            parse_overpass_osm_to_geobim_with_semantics, OsmRoofShape,
+        };
+        use crate::core::web_bridge::parse_image_dimensions_from_bytes;
+
+        // 1. Restored white circular browser favicon assets & index.html cache-busting ?v=5
+        let fav_circle = include_bytes!("../../../assets/favicon-circle.png");
+        let fav_48 = include_bytes!("../../../assets/favicon-48.png");
+        let fav_ico = include_bytes!("../../../favicon.ico");
+        assert_eq!(parse_image_dimensions_from_bytes(fav_circle), Some((384, 384, "image/png")));
+        assert_eq!(parse_image_dimensions_from_bytes(fav_48), Some((48, 48, "image/png")));
+        assert!(!fav_ico.is_empty());
+        let index_html = include_str!("../../../index.html");
+        assert!(index_html.contains("/assets/favicon-circle.png?v=5"));
+        assert!(index_html.contains("/assets/favicon-48.png?v=5"));
+        assert!(index_html.contains("/favicon.ico?v=5"));
+
+        // 2. OSM Overpass semantics parsing (building:levels, roof:shape, roof:angle, amenity)
+        let osm_json = r#"{
+            "elements": [
+                {
+                    "type": "way",
+                    "id": 9001,
+                    "tags": {
+                        "building": "school",
+                        "name": "SDN Harapan",
+                        "building:levels": "3",
+                        "roof:shape": "gabled",
+                        "roof:angle": "24",
+                        "amenity": "school"
+                    },
+                    "geometry": [
+                        {"lat": -6.91750, "lon": 107.61900},
+                        {"lat": -6.91750, "lon": 107.61922},
+                        {"lat": -6.91764, "lon": 107.61922},
+                        {"lat": -6.91764, "lon": 107.61900},
+                        {"lat": -6.91750, "lon": 107.61900}
+                    ]
+                }
+            ]
+        }"#;
+        let (_uv, _roads, zones, sems) =
+            parse_overpass_osm_to_geobim_with_semantics(osm_json, -6.9175, 107.6191, None)
+                .expect("OSM semantics parse");
+        assert_eq!(zones.len(), 1);
+        assert_eq!(sems.len(), 1);
+        assert_eq!(sems[0].name, "SDN Harapan");
+        assert_eq!(sems[0].levels, 3);
+        assert_eq!(sems[0].roof_shape, OsmRoofShape::Gabled);
+        assert!((sems[0].roof_slope_deg - 24.0).abs() < 1e-6);
+        assert_eq!(sems[0].amenity, "school");
+        assert_eq!(sems[0].typology, "commercial");
+
+        // 3. Auto-coupled site hazard profile + enriched IFCX RealWorldContext node
+        let mut elev_vals = Vec::new();
+        for iy in 0..9 {
+            for ix in 0..9 {
+                elev_vals.push(710.0 + (ix as f64) * 1.2 + (iy as f64) * 0.8);
+            }
+        }
+        let elev_json = serde_json::json!({ "elevation": elev_vals }).to_string();
+        let bundle = build_real_world_bundle_from_payloads(
+            -6.9175,
+            107.6191,
+            "Bandung Campus",
+            220.0,
+            9,
+            Some(&elev_json),
+            Some(osm_json),
+        );
+        assert!(bundle.site_hazard_profile.seismic_ss_g > 0.0);
+        assert!(bundle.site_hazard_profile.design_wind_ms > 0.0);
+        assert!(!bundle.site_hazard_profile.recommended_site_class.is_empty());
+        let ifcx_node = build_real_world_ifcx_node(&bundle);
+        let site_attr = ifcx_node
+            .attributes
+            .get(crate::core::gis::NS_EG_REAL_WORLD_SITE)
+            .expect("real_world_site attr");
+        assert!(site_attr["seismic_ss_g"].as_f64().unwrap_or(0.0) > 0.0);
+        assert!(site_attr["pitched_roof_count"].as_u64().unwrap_or(0) >= 1);
+
+        // 4. 1-click Replace OSM Footprint -> LOD 400 BIM + Auto-Grade Cut/Fill pad
+        let mut canvas = UniversalCanvasState::default();
+        canvas.apply_real_world_site_bundle(bundle);
+        assert_eq!(canvas.last_real_world_semantics.len(), 1);
+        assert!(canvas.last_real_world_hazard.is_some());
+
+        let mut bus = crate::core::BimCommandBus::default();
+        let (rep, pad) = canvas
+            .replace_osm_footprint_with_lod400_bim(None, &mut bus)
+            .expect("replace OSM footprint with LOD 400");
+        assert_eq!(rep.levels, 4); // Ground + 3 stories
+        assert!(rep.openings > 0);
+        assert!(bus
+            .project
+            .slabs
+            .iter()
+            .any(|s| s.is_roof && (s.roof_slope_deg - 24.0).abs() < 1e-6));
+        assert_eq!(canvas.city_scene.promoted_zone_id, Some(sems[0].zone_id));
+        assert!(pad.cut_volume_m3 >= 0.0 && pad.fill_volume_m3 >= 0.0);
+
+        // 5. /replace-osm slash command & City Hub Tab 2 zero-overflow UI across Desktop, Tablet & Mobile
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = bus;
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        let slash_act = spatial.execute_spatial_input(
+            "/replace-osm",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(slash_act.replace_osm_footprint_lod400.is_some());
+
+        spatial.open_city_hub_drawer(2);
+        let theme = MacTheme::default();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = spatial.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+                assert!(
+                    ui.min_rect().right() <= win_w + 0.5,
+                    "City Hub Tab 2 overflowed {win_w}px viewport (right={})",
+                    ui.min_rect().right()
+                );
+            });
+            out.textures_delta.clear();
+        }
+    }

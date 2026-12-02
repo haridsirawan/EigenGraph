@@ -1984,6 +1984,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::MapPin,
     },
     SlashCommandSpec {
+        cmd: "/replace-osm",
+        category: "Earth",
+        description: "Replace largest OSM building footprint with Architectural LOD 400 BIM + Auto-Grade Cut/Fill pad",
+        icon: AppIcon::Building,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",
@@ -3892,6 +3898,8 @@ pub struct SpatialHudActions {
     pub export_urban_utilities_ifcx: bool,
     // Update v0.8.7.8 (8/10 -> v0.8.8): Interactive City-to-BIM Promotion & Smart Road Intersections
     pub promote_city_zone_to_bim: Option<Option<usize>>,
+    // Update v0.9.1.4 (4/10 -> v0.9.2): 1-Click Replace OSM Footprint with LOD 400 BIM + Grade
+    pub replace_osm_footprint_lod400: Option<Option<usize>>,
     pub run_road_intersections: bool,
     pub toggle_roundabout_mode: bool,
     pub export_intersections_ifcx: bool,
@@ -4410,6 +4418,9 @@ impl SpatialHudActions {
         self.export_urban_utilities_ifcx |= other.export_urban_utilities_ifcx;
         if other.promote_city_zone_to_bim.is_some() {
             self.promote_city_zone_to_bim = other.promote_city_zone_to_bim;
+        }
+        if other.replace_osm_footprint_lod400.is_some() {
+            self.replace_osm_footprint_lod400 = other.replace_osm_footprint_lod400;
         }
         self.run_road_intersections |= other.run_road_intersections;
         self.toggle_roundabout_mode |= other.toggle_roundabout_mode;

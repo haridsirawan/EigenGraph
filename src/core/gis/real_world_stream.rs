@@ -47,6 +47,70 @@ pub struct RealWorldGeocodeHit {
     pub category: String,
 }
 
+/// Roof geometry tag extracted from OSM `roof:shape`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum OsmRoofShape {
+    #[default]
+    Flat,
+    Gabled,
+    Hipped,
+    Pyramidal,
+    Skillion,
+}
+
+impl OsmRoofShape {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Flat => "Flat",
+            Self::Gabled => "Gabled",
+            Self::Hipped => "Hipped",
+            Self::Pyramidal => "Pyramidal",
+            Self::Skillion => "Skillion",
+        }
+    }
+
+    pub fn default_slope_deg(self) -> f64 {
+        match self {
+            Self::Flat => 0.0,
+            Self::Gabled => 22.0,
+            Self::Hipped => 20.0,
+            Self::Pyramidal => 24.0,
+            Self::Skillion => 12.0,
+        }
+    }
+}
+
+/// Rich building-level semantics parsed from OpenStreetMap Overpass tags.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OsmBuildingSemantics {
+    pub way_id: u64,
+    pub name: String,
+    pub typology: String,
+    pub levels: usize,
+    pub height_m: f32,
+    pub roof_shape: OsmRoofShape,
+    pub roof_slope_deg: f64,
+    pub amenity: String,
+    pub footprint_area_m2: f64,
+    pub center_enu_m: [f64; 2],
+    pub width_m: f64,
+    pub depth_m: f64,
+    pub rotation_deg: f64,
+    pub zone_id: usize,
+}
+
+/// Auto-coupled seismic, wind, topographic slope, and coastal flood hazard profile for a Real-World site.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RealWorldSiteHazardProfile {
+    pub seismic_ss_g: f32,
+    pub seismic_s1_g: f32,
+    pub design_wind_ms: f32,
+    pub mean_slope_deg: f32,
+    pub coastal_flood_risk_pct: f32,
+    pub recommended_site_class: String,
+    pub advisory_summary: String,
+}
+
 /// Complete real-world terrain + existing urban context bundle ready to apply to the 3D Earth & BIM canvas.
 #[derive(Debug, Clone)]
 pub struct RealWorldSiteBundle {
@@ -59,6 +123,8 @@ pub struct RealWorldSiteBundle {
     pub urban_features: Vec<UrbanVectorFeature>,
     pub city_roads: Vec<IfcxRoadSegment>,
     pub city_zones: Vec<IfcxSpatialZone>,
+    pub building_semantics: Vec<OsmBuildingSemantics>,
+    pub site_hazard_profile: RealWorldSiteHazardProfile,
     pub building_count: usize,
     pub road_count: usize,
     pub min_elev_m: f32,
@@ -254,19 +320,23 @@ pub fn parse_open_meteo_elevation_to_tin(
 
 fn parse_osm_height_m(tags: &MapRef<'_>) -> f32 {
     if let Some(raw_h) = tags.get("height").and_then(|v| v.as_str()) {
-        let cleaned = raw_h
-            .trim()
+        let lower_h = raw_h.trim().to_ascii_lowercase();
+        let is_feet = lower_h.ends_with("ft") || lower_h.ends_with('\'');
+        let cleaned = lower_h
+            .trim_end_matches("ft")
+            .trim_end_matches('\'')
             .trim_end_matches('m')
             .trim()
             .replace(',', ".");
-        if let Ok(h) = cleaned.parse::<f32>() {
+        if let Ok(val) = cleaned.parse::<f32>() {
+            let h = if is_feet { val * 0.3048 } else { val };
             if h.is_finite() && (2.5..=450.0).contains(&h) {
                 return h;
             }
         }
     }
     if let Some(raw_lvl) = tags.get("building:levels").and_then(|v| v.as_str()) {
-        if let Ok(lv) = raw_lvl.trim().parse::<f32>() {
+        if let Ok(lv) = raw_lvl.trim().replace(',', ".").parse::<f32>() {
             if lv.is_finite() && (1.0..=120.0).contains(&lv) {
                 return lv * 3.5;
             }
@@ -276,6 +346,148 @@ fn parse_osm_height_m(tags: &MapRef<'_>) -> f32 {
 }
 
 type MapRef<'a> = &'a serde_json::Map<String, Value>;
+
+/// Parses OSM building typology, story levels, height, roof shape/slope, and amenity tag.
+pub fn parse_osm_building_semantics_tags(
+    tags: &serde_json::Map<String, Value>,
+) -> (String, usize, f32, OsmRoofShape, f64, String) {
+    let height_m = parse_osm_height_m(&tags);
+    let levels = tags
+        .get("building:levels")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok())
+        .map(|l| l.round().clamp(1.0, 120.0) as usize)
+        .unwrap_or_else(|| ((height_m as f64 / 3.5).round().clamp(1.0, 80.0)) as usize);
+
+    let roof_raw = tags
+        .get("roof:shape")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let roof_shape = match roof_raw.as_str() {
+        "gabled" | "gable" => OsmRoofShape::Gabled,
+        "hipped" | "half-hipped" | "hip" => OsmRoofShape::Hipped,
+        "pyramidal" => OsmRoofShape::Pyramidal,
+        "skillion" | "lean_to" | "pitched" => OsmRoofShape::Skillion,
+        "flat" => OsmRoofShape::Flat,
+        _ => {
+            if levels <= 3 {
+                OsmRoofShape::Gabled
+            } else {
+                OsmRoofShape::Flat
+            }
+        }
+    };
+    let explicit_angle = tags
+        .get("roof:angle")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.trim().trim_end_matches('°').replace(',', ".").parse::<f64>().ok())
+        .filter(|a| a.is_finite() && (0.0..=45.0).contains(a));
+    let roof_slope_deg = explicit_angle.unwrap_or_else(|| roof_shape.default_slope_deg());
+
+    let b = tags
+        .get("building")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let amenity = tags
+        .get("amenity")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let typology = if matches!(
+        b.as_str(),
+        "warehouse" | "industrial" | "factory" | "hangar"
+    ) {
+        "warehouse"
+    } else if matches!(
+        b.as_str(),
+        "office" | "commercial" | "retail" | "hotel" | "supermarket" | "mall"
+    ) || matches!(amenity.as_str(), "bank" | "marketplace")
+    {
+        "office"
+    } else if matches!(
+        b.as_str(),
+        "school" | "university" | "hospital" | "civic" | "public" | "mosque" | "church"
+    ) || !amenity.is_empty()
+    {
+        "commercial"
+    } else if levels >= 8 {
+        "tower"
+    } else {
+        "residential"
+    }
+    .to_string();
+
+    (typology, levels, height_m, roof_shape, roof_slope_deg, amenity)
+}
+
+/// Computes an auto-coupled seismic, wind, topographic slope, and coastal flood profile for a streamed Real-World site.
+pub fn compute_real_world_site_hazard_profile(
+    origin_lat: f64,
+    origin_lon: f64,
+    tin: &TinSurfaceMesh,
+) -> RealWorldSiteHazardProfile {
+    let coupling = crate::core::lifecycle_ops::compute_site_environmental_coupling(
+        origin_lat,
+        origin_lon,
+        &super::earth_globe::PlanetaryWorldState::default(),
+    );
+    let mut slope_sum = 0.0_f32;
+    let mut slope_cnt = 0usize;
+    let half_x = (tin.extent_x_m * 0.42).max(20.0);
+    let half_y = (tin.extent_y_m * 0.42).max(20.0);
+    for iy in -2..=2 {
+        for ix in -2..=2 {
+            let x = (ix as f32 / 2.0) * half_x;
+            let y = (iy as f32 / 2.0) * half_y;
+            let (_, slp) = tin.sample_elevation_and_slope(x, y);
+            if slp.is_finite() {
+                slope_sum += slp;
+                slope_cnt += 1;
+            }
+        }
+    }
+    let mean_slope_deg = if slope_cnt > 0 {
+        (slope_sum / slope_cnt as f32).clamp(0.0, 60.0)
+    } else {
+        0.0
+    };
+    let min_elev = tin.min_elevation;
+    let recommended_site_class = if min_elev <= 8.0 {
+        "SE (Soft Coastal/Alluvial)".to_string()
+    } else if min_elev >= 250.0 || mean_slope_deg >= 12.0 {
+        "SC (Stiff Foothill/Rock)".to_string()
+    } else {
+        "SD (Medium Stiff Soil)".to_string()
+    };
+    let coastal_flood_risk_pct = if min_elev <= 4.0 {
+        ((1.0 - (min_elev.max(0.0) / 5.0)) * 45.0 + coupling.flood_risk_index * 55.0).clamp(10.0, 96.0)
+    } else {
+        (coupling.flood_risk_index * 60.0).clamp(2.0, 65.0)
+    };
+    let advisory_summary = format!(
+        "Ss={:.2}g • S1={:.2}g • Wind={:.0} m/s • {} • Mean Slope={:.1}° • Flood={:.0}%",
+        coupling.seismic_pga_ss_g,
+        coupling.seismic_pga_s1_g,
+        coupling.design_wind_ms,
+        recommended_site_class,
+        mean_slope_deg,
+        coastal_flood_risk_pct,
+    );
+    RealWorldSiteHazardProfile {
+        seismic_ss_g: coupling.seismic_pga_ss_g,
+        seismic_s1_g: coupling.seismic_pga_s1_g,
+        design_wind_ms: coupling.design_wind_ms,
+        mean_slope_deg,
+        coastal_flood_risk_pct,
+        recommended_site_class,
+        advisory_summary,
+    }
+}
 
 fn classify_zone_kind(tags: &serde_json::Map<String, Value>) -> IfcxZoneKind {
     let b = tags
@@ -343,6 +555,27 @@ pub fn parse_overpass_osm_to_geobim(
     origin_lon: f64,
     tin: Option<&TinSurfaceMesh>,
 ) -> Result<(Vec<UrbanVectorFeature>, Vec<IfcxRoadSegment>, Vec<IfcxSpatialZone>), String> {
+    let (uv, roads, zones, _) =
+        parse_overpass_osm_to_geobim_with_semantics(raw_json, origin_lat, origin_lon, tin)?;
+    Ok((uv, roads, zones))
+}
+
+/// Parses OpenStreetMap Overpass JSON into vector features, roads, promotable zones, and rich
+/// per-building semantic records (`levels`, `roof:shape`, `roof:angle`, `amenity`, `typology`).
+pub fn parse_overpass_osm_to_geobim_with_semantics(
+    raw_json: &str,
+    origin_lat: f64,
+    origin_lon: f64,
+    tin: Option<&TinSurfaceMesh>,
+) -> Result<
+    (
+        Vec<UrbanVectorFeature>,
+        Vec<IfcxRoadSegment>,
+        Vec<IfcxSpatialZone>,
+        Vec<OsmBuildingSemantics>,
+    ),
+    String,
+> {
     let val: Value =
         serde_json::from_str(raw_json).map_err(|e| format!("Invalid Overpass JSON: {e}"))?;
     let elements = val
@@ -364,7 +597,7 @@ pub fn parse_overpass_osm_to_geobim(
     }
 
     let mut urban_features = Vec::new();
-    let mut building_candidates: Vec<(f64, IfcxSpatialZone)> = Vec::new();
+    let mut building_candidates: Vec<(f64, IfcxSpatialZone, OsmBuildingSemantics)> = Vec::new();
     let mut city_roads = Vec::new();
     let mut next_road_id = 1usize;
     let empty_tags = serde_json::Map::new();
@@ -406,7 +639,8 @@ pub fn parse_overpass_osm_to_geobim(
             .to_string();
 
         if tags.contains_key("building") && pts_ll.len() >= 3 {
-            let height_m = parse_osm_height_m(&tags);
+            let (typology, levels, height_m, roof_shape, roof_slope_deg, amenity) =
+                parse_osm_building_semantics_tags(tags);
             let b_label = if name.is_empty() {
                 format!("OSM Building #{way_id}")
             } else {
@@ -471,6 +705,7 @@ pub fn parse_overpass_osm_to_geobim(
                 let width_m = (max_u - min_u).clamp(6.0, 120.0);
                 let depth_m = (max_v - min_v).clamp(6.0, 120.0);
                 let area = width_m * depth_m;
+                let rot_deg = best_ang.to_degrees();
                 let density = if height_m >= 28.0 {
                     ZoneDensityTier::HighDensity
                 } else if height_m >= 12.0 {
@@ -478,21 +713,35 @@ pub fn parse_overpass_osm_to_geobim(
                 } else {
                     ZoneDensityTier::LowDensity
                 };
-                building_candidates.push((
-                    area,
-                    IfcxSpatialZone {
-                        id: 0,
-                        name: b_label,
-                        kind: classify_zone_kind(tags),
-                        center_enu_m: [cx, cy],
-                        width_m,
-                        depth_m,
-                        rotation_deg: best_ang.to_degrees(),
-                        synthesize_context_towers: true,
-                        tree_density: 0,
-                        density,
-                    },
-                ));
+                let zone = IfcxSpatialZone {
+                    id: 0,
+                    name: b_label.clone(),
+                    kind: classify_zone_kind(tags),
+                    center_enu_m: [cx, cy],
+                    width_m,
+                    depth_m,
+                    rotation_deg: rot_deg,
+                    synthesize_context_towers: true,
+                    tree_density: 0,
+                    density,
+                };
+                let sem = OsmBuildingSemantics {
+                    way_id,
+                    name: b_label,
+                    typology,
+                    levels,
+                    height_m,
+                    roof_shape,
+                    roof_slope_deg,
+                    amenity,
+                    footprint_area_m2: area,
+                    center_enu_m: [cx, cy],
+                    width_m,
+                    depth_m,
+                    rotation_deg: rot_deg,
+                    zone_id: 0,
+                };
+                building_candidates.push((area, zone, sem));
             }
         } else if let Some(hw) = tags.get("highway").and_then(|v| v.as_str()) {
             let (uv_kind, road_kind, width_m, lanes) = classify_road_kind(hw);
@@ -572,20 +821,19 @@ pub fn parse_overpass_osm_to_geobim(
     // Keep top 60 largest buildings so 3D WebGPU stays smooth and promotable
     building_candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
     building_candidates.truncate(60);
-    let mut city_zones: Vec<IfcxSpatialZone> = building_candidates
-        .into_iter()
-        .enumerate()
-        .map(|(idx, (_, mut z))| {
-            z.id = next_road_id + idx;
-            z
-        })
-        .collect();
+    let mut city_zones = Vec::with_capacity(building_candidates.len());
+    let mut building_semantics = Vec::with_capacity(building_candidates.len());
+    for (idx, (_, mut z, mut s)) in building_candidates.into_iter().enumerate() {
+        let zid = next_road_id + idx;
+        z.id = zid;
+        s.zone_id = zid;
+        city_zones.push(z);
+        building_semantics.push(s);
+    }
     if city_zones.is_empty() && city_roads.is_empty() && urban_features.is_empty() {
         return Err("Overpass returned zero building, road, or waterway features".to_string());
     }
-    // Deduplicate sequential road IDs against zone IDs
-    let _ = &mut city_zones;
-    Ok((urban_features, city_roads, city_zones))
+    Ok((urban_features, city_roads, city_zones, building_semantics))
 }
 
 /// Deterministic geodetically-seeded TIN + baseline street/parcel bundle when live DEM/OSM is offline.
@@ -710,6 +958,41 @@ pub fn synthesize_offline_real_world_bundle(
         });
     }
 
+    let building_semantics = vec![
+        OsmBuildingSemantics {
+            way_id: 3,
+            name: "Existing North-East Block".to_string(),
+            typology: "office".to_string(),
+            levels: 4,
+            height_m: 16.0,
+            roof_shape: OsmRoofShape::Flat,
+            roof_slope_deg: 0.0,
+            amenity: "office".to_string(),
+            footprint_area_m2: 24.0 * 18.0,
+            center_enu_m: [38.0, 34.0],
+            width_m: 24.0,
+            depth_m: 18.0,
+            rotation_deg: 0.0,
+            zone_id: 3,
+        },
+        OsmBuildingSemantics {
+            way_id: 4,
+            name: "Existing South-West Block".to_string(),
+            typology: "residential".to_string(),
+            levels: 2,
+            height_m: 8.0,
+            roof_shape: OsmRoofShape::Gabled,
+            roof_slope_deg: 22.0,
+            amenity: String::new(),
+            footprint_area_m2: 20.0 * 14.0,
+            center_enu_m: [-42.0, -32.0],
+            width_m: 20.0,
+            depth_m: 14.0,
+            rotation_deg: 0.0,
+            zone_id: 4,
+        },
+    ];
+    let site_hazard_profile = compute_real_world_site_hazard_profile(origin_lat, origin_lon, &tin);
     let min_elev_m = tin.min_elevation;
     let max_elev_m = tin.max_elevation;
     let relief_m = (max_elev_m - min_elev_m).max(0.0);
@@ -725,6 +1008,8 @@ pub fn synthesize_offline_real_world_bundle(
         road_count: city_roads.len(),
         city_roads,
         city_zones,
+        building_semantics,
+        site_hazard_profile,
         min_elev_m,
         max_elev_m,
         relief_m,
@@ -759,18 +1044,24 @@ pub fn build_real_world_bundle_from_payloads(
     }
 
     if let Some(raw_osm) = overpass_json.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Ok((uv, roads, zones)) =
-            parse_overpass_osm_to_geobim(raw_osm, origin_lat, origin_lon, Some(&bundle.tin))
-        {
+        if let Ok((uv, roads, zones, semantics)) = parse_overpass_osm_to_geobim_with_semantics(
+            raw_osm,
+            origin_lat,
+            origin_lon,
+            Some(&bundle.tin),
+        ) {
             bundle.building_count = zones.len();
             bundle.road_count = roads.len();
             bundle.urban_features = uv;
             bundle.city_roads = roads;
             bundle.city_zones = zones;
+            bundle.building_semantics = semantics;
             osm_live = true;
         }
     }
 
+    bundle.site_hazard_profile =
+        compute_real_world_site_hazard_profile(origin_lat, origin_lon, &bundle.tin);
     bundle.source_label = match (dem_live, osm_live) {
         (true, true) => "Live Open-Meteo DEM + Live OSM Overpass".to_string(),
         (true, false) => "Live Open-Meteo DEM + Offline Urban Context".to_string(),
@@ -783,6 +1074,15 @@ pub fn build_real_world_bundle_from_payloads(
 /// Emits a composable `eigengraph::gis::real_world_site` IFCX (IFC 5) node describing the loaded site.
 pub fn build_real_world_ifcx_node(bundle: &RealWorldSiteBundle) -> IfcxNode {
     let mut attributes = BTreeMap::new();
+    let pitched_roof_count = bundle
+        .building_semantics
+        .iter()
+        .filter(|s| s.roof_slope_deg > 1.0)
+        .count();
+    let mut typology_counts: BTreeMap<String, usize> = BTreeMap::new();
+    for sem in &bundle.building_semantics {
+        *typology_counts.entry(sem.typology.clone()).or_insert(0) += 1;
+    }
     attributes.insert(
         ns::BSI_CLASS.to_string(),
         json!({ "code": "IfcSite", "uri": "https://identifier.buildingsmart.org/uri/buildingsmart/ifc/4.3/class/IfcSite" }),
@@ -800,6 +1100,14 @@ pub fn build_real_world_ifcx_node(bundle: &RealWorldSiteBundle) -> IfcxNode {
             "min_elev_m": bundle.min_elev_m,
             "max_elev_m": bundle.max_elev_m,
             "relief_m": bundle.relief_m,
+            "seismic_ss_g": bundle.site_hazard_profile.seismic_ss_g,
+            "seismic_s1_g": bundle.site_hazard_profile.seismic_s1_g,
+            "design_wind_ms": bundle.site_hazard_profile.design_wind_ms,
+            "mean_slope_deg": bundle.site_hazard_profile.mean_slope_deg,
+            "coastal_flood_risk_pct": bundle.site_hazard_profile.coastal_flood_risk_pct,
+            "recommended_site_class": bundle.site_hazard_profile.recommended_site_class,
+            "pitched_roof_count": pitched_roof_count,
+            "typology_breakdown": typology_counts,
         }),
     );
     IfcxNode {

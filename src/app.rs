@@ -5254,6 +5254,40 @@ impl EigenGraphApp {
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
         }
+        if let Some(zid_opt) = hud_actions.replace_osm_footprint_lod400 {
+            if let Some((rep, pad)) = self
+                .universal_canvas
+                .replace_osm_footprint_with_lod400_bim(zid_opt, &mut self.build_view.bim_bus)
+            {
+                self.parametric_view.bim_bus.project = self.build_view.bim_bus.project.clone();
+                self.sync_bim_to_fem();
+                self.build_view
+                    .fit_view_to_project(&mut self.universal_canvas, &self.members);
+                if self.spatial_workspace.spatial_mode_enabled {
+                    let target = self.universal_canvas.ground_origin_lat_lon;
+                    self.universal_canvas.globe_mode = true;
+                    self.universal_canvas.earth_world.start_fly_to(
+                        &self.universal_canvas.world_map,
+                        target.0,
+                        target.1,
+                        self.universal_canvas.world_map.zoom_level.max(18.0),
+                        "OSM Replacement Site",
+                    );
+                }
+                self.spatial_workspace.push_trace(
+                    format!(
+                        "{} • Graded Pad Cut {:.0} m³ / Fill {:.0} m³",
+                        rep.summary, pad.cut_volume_m3, pad.fill_volume_m3
+                    ),
+                    true,
+                );
+            } else {
+                self.spatial_workspace.push_trace(
+                    "No OSM building footprint available to replace — run /real-earth first",
+                    false,
+                );
+            }
+        }
         if let Some(zid_opt) = hud_actions.promote_city_zone_to_bim {
             if let Some((new_bim, summary)) = self.universal_canvas.promote_city_zone_to_bim(zid_opt)
             {

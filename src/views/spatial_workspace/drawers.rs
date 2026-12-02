@@ -9252,15 +9252,27 @@ impl SpatialWorkspaceState {
                             if let Some((la, lo, ref lbl, b_cnt, r_cnt, min_z, max_z)) =
                                 universal_canvas.last_real_world_bundle_meta
                             {
+                                let pitched_cnt = universal_canvas
+                                    .last_real_world_semantics
+                                    .iter()
+                                    .filter(|s| s.roof_slope_deg > 1.0)
+                                    .count();
                                 ui.label(
                                     RichText::new(format!(
-                                        "{lbl} ({la:.4}, {lo:.4})\nDEM: {min_z:.1}..{max_z:.1} m (relief {:.1} m)\nOSM Context: {b_cnt} buildings • {r_cnt} roads",
+                                        "{lbl} ({la:.4}, {lo:.4})\nDEM: {min_z:.1}..{max_z:.1} m (relief {:.1} m)\nOSM Context: {b_cnt} buildings ({pitched_cnt} pitched) • {r_cnt} roads",
                                         (max_z - min_z).max(0.0),
                                     ))
                                     .size(8.4)
                                     .monospace()
                                     .color(theme.text_secondary),
                                 );
+                                if let Some(ref hz) = universal_canvas.last_real_world_hazard {
+                                    ui.label(
+                                        RichText::new(format!("Hazard: {}", hz.advisory_summary))
+                                            .size(8.2)
+                                            .color(theme.accent_orange),
+                                    );
+                                }
                             } else {
                                 let (la, lo) = universal_canvas.ground_origin_lat_lon;
                                 ui.label(
@@ -9316,6 +9328,19 @@ impl SpatialWorkspaceState {
                                 .clicked()
                                 {
                                     actions.auto_grade_pad = true;
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Sparkles),
+                                    "Replace OSM -> LOD 400 + Grade",
+                                    false,
+                                    theme.accent_orange,
+                                    "Replace largest OSM building with Architectural LOD 400 BIM & auto-grade Cut/Fill pad",
+                                )
+                                .clicked()
+                                {
+                                    actions.replace_osm_footprint_lod400 = Some(None);
                                 }
                             });
                         }
