@@ -302,7 +302,7 @@ pub struct GlobeFlyTarget {
 }
 
 fn default_sun_time_of_day() -> f32 {
-    14.0
+    12.2
 }
 
 /// 3D Google Earth-style orbital camera orientation and atmospheric lighting controls.
@@ -333,7 +333,7 @@ impl Default for GlobeCamera {
             angular_vel_lat: 0.0,
             angular_vel_lon: 0.0,
             day_night_lighting: true,
-            sun_lon_deg: 84.0,
+            sun_lon_deg: 118.0,
             sun_time_of_day: default_sun_time_of_day(),
             fly_to: None,
         }

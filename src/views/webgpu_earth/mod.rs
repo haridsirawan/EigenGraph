@@ -532,7 +532,8 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
 
     let ndotl = dot(n, l);
     let day_diffuse = smoothstep(-0.22, 0.85, ndotl);
-    let lit = mix(1.0, mix(0.24, 1.0, day_diffuse), u_lit);
+    let min_amb = select(0.24, 0.44, kind < 1.5 && u_night < 0.45);
+    let lit = mix(1.0, mix(min_amb, 1.0, day_diffuse), u_lit);
     let hemi = 0.84 + 0.16 * clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
     let sun_tint = mix(vec3<f32>(1.0, 0.99, 0.96), vec3<f32>(1.0, 0.72, 0.44), u_gold * 0.75);
     var col = f_in.color.rgb * sun_tint * lit * hemi * ao;
@@ -543,7 +544,11 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
         let spec = pow(max(dot(n, h), 0.0), 42.0) * max(ndotl, 0.0) * 0.42;
         let fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 2.8);
-        col += sun_tint * spec + u_atmo * (fresnel * 0.58);
+        let tropic = 1.0 - smoothstep(0.0, 0.75, abs(f_in.world_pos.y));
+        col = mix(col, col * vec3<f32>(0.88, 1.08, 1.18), tropic * 0.36);
+        let cloud_raw = sin(f_in.world_pos.x * 7.5 + f_in.world_pos.z * 5.2 + u_time * 0.04) * cos(f_in.world_pos.y * 9.0 - f_in.world_pos.x * 4.5);
+        let cloud = smoothstep(0.42, 0.88, cloud_raw) * (1.0 - u_night * 0.75) * 0.32;
+        col = mix(col + sun_tint * spec, vec3<f32>(0.96, 0.98, 1.0), cloud) + u_atmo * (fresnel * 0.62);
     } else if (kind > 1.5 && kind < 2.5) {
         let is_wall = 1.0 - step(0.85, abs(n.z));
         let story_v = fract(height_m / 3.4);
@@ -557,6 +562,13 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
         col += win_glow * (glass_mask * lit_on * night_strength * 0.82);
+    } else if (kind >= 35.5) {
+        // Update v0.9.1.5 (5/10 -> v0.9.2): 3D WebGPU Eigen-Fusion 4-Pillar Gatekeeper / Bottleneck / Convergence Halo
+        let pulse = 0.76 + 0.28 * sin(u_time * 3.0 + phase * 2.5);
+        let ndotv = max(abs(dot(n, v)), 0.12);
+        let rim = pow(1.0 - ndotv, 1.55) * 0.48;
+        col = f_in.color.rgb * (pulse + rim);
+        out_alpha = f_in.color.a;
     } else if (kind >= 34.5) {
         // Update v0.9.1.3 (3/10 -> v0.9.2): Architectural LOD 400 Metal Trim, Mullions, Doors, Railings & Pitched Roofs
         let hv = l + v;
@@ -833,8 +845,11 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let bed = 0.88 + 0.12 * sin(f_in.world_pos.z * 7.5 + sin(f_in.world_pos.x * 0.45 + f_in.world_pos.y * 0.35) * 1.4);
         col *= bed;
     } else if (kind < 1.5) {
+        let relief = 0.91 + 0.14 * sin(f_in.world_pos.x * 24.0) * cos(f_in.world_pos.z * 22.0);
+        let cloud_raw = sin(f_in.world_pos.x * 7.5 + f_in.world_pos.z * 5.2 + u_time * 0.04) * cos(f_in.world_pos.y * 9.0 - f_in.world_pos.x * 4.5);
+        let cloud = smoothstep(0.46, 0.90, cloud_raw) * (1.0 - u_night * 0.75) * 0.22;
         let fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.2);
-        col += u_atmo * (fresnel * 0.16);
+        col = mix(col * relief, vec3<f32>(0.96, 0.98, 1.0), cloud) + u_atmo * (fresnel * 0.24);
     }
 
     if (u_fog_d > 0.0) {
@@ -1000,6 +1015,7 @@ pub struct WebGpuEarthResources {
     risk_heatmap: GpuMeshSlot,
     field_qaqc: GpuMeshSlot,
     eigenflow: GpuMeshSlot,
+    eigen_fusion: GpuMeshSlot,
     extreme_events: GpuMeshSlot,
     isolation: GpuMeshSlot,
     wind_aero: GpuMeshSlot,
@@ -1261,6 +1277,7 @@ impl WebGpuEarthResources {
             risk_heatmap: GpuMeshSlot::default(),
             field_qaqc: GpuMeshSlot::default(),
             eigenflow: GpuMeshSlot::default(),
+            eigen_fusion: GpuMeshSlot::default(),
             extreme_events: GpuMeshSlot::default(),
             isolation: GpuMeshSlot::default(),
             wind_aero: GpuMeshSlot::default(),
@@ -1404,6 +1421,7 @@ impl WebGpuEarthResources {
             || self.risk_heatmap.index_count > 0
             || self.field_qaqc.index_count > 0
             || self.eigenflow.index_count > 0
+            || self.eigen_fusion.index_count > 0
             || self.extreme_events.index_count > 0
             || self.isolation.index_count > 0
             || self.wind_aero.index_count > 0
@@ -1471,6 +1489,7 @@ impl WebGpuEarthResources {
             self.risk_heatmap.draw(&mut pass);
             self.field_qaqc.draw(&mut pass);
             self.eigenflow.draw(&mut pass);
+            self.eigen_fusion.draw(&mut pass);
             self.extreme_events.draw(&mut pass);
             self.isolation.draw(&mut pass);
             self.wind_aero.draw(&mut pass);
@@ -1522,6 +1541,7 @@ struct WebGpuEarthPaintCallback {
     pending_risk_heatmap: Option<(u64, GpuMeshPayload)>,
     pending_field_qaqc: Option<(u64, GpuMeshPayload)>,
     pending_eigenflow: Option<(u64, GpuMeshPayload)>,
+    pending_eigen_fusion: Option<(u64, GpuMeshPayload)>,
     pending_extreme_events: Option<(u64, GpuMeshPayload)>,
     pending_isolation: Option<(u64, GpuMeshPayload)>,
     pending_wind: Option<(u64, GpuMeshPayload)>,
@@ -1628,6 +1648,12 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
             if res.eigenflow.revision_uploaded != ef_in.0 {
                 res.eigenflow
                     .upload(device, queue, "eigenflow_mesh", ef_in.0, &ef_in.1);
+            }
+        }
+        if let Some(ref fu_in) = self.pending_eigen_fusion {
+            if res.eigen_fusion.revision_uploaded != fu_in.0 {
+                res.eigen_fusion
+                    .upload(device, queue, "eigen_fusion_mesh", fu_in.0, &fu_in.1);
             }
         }
         if let Some(ref ex_in) = self.pending_extreme_events {
@@ -1852,6 +1878,7 @@ pub struct WebGpuEarthState {
     cached_risk_heatmap_hash: u64,
     cached_field_qaqc_hash: u64,
     cached_eigenflow_hash: u64,
+    cached_eigen_fusion_hash: u64,
     cached_extreme_events_hash: u64,
     cached_isolation_hash: u64,
     cached_wind_hash: u64,
@@ -1885,6 +1912,7 @@ pub struct WebGpuEarthState {
     pub last_risk_heatmap_tris: usize,
     pub last_field_qaqc_tris: usize,
     pub last_eigenflow_tris: usize,
+    pub last_eigen_fusion_tris: usize,
     pub last_extreme_events_tris: usize,
     pub last_isolation_tris: usize,
     pub last_wind_tris: usize,
@@ -1906,6 +1934,7 @@ pub struct WebGpuEarthState {
     pub last_water_surface_tris: usize,
     pub last_city_ambience_tris: usize,
     pub last_compute_particles: u32,
+    pub active_eigen_fusion_overlay: Option<crate::core::eigen_fusion::EigenFusionReport>,
     pub bim_visibility: crate::views::universal_canvas::BimCategoryVisibility,
     #[cfg(not(target_arch = "wasm32"))]
     wgpu_device: Option<wgpu::Device>,
@@ -1933,6 +1962,7 @@ impl Default for WebGpuEarthState {
             cached_risk_heatmap_hash: 0,
             cached_field_qaqc_hash: 0,
             cached_eigenflow_hash: 0,
+            cached_eigen_fusion_hash: 0,
             cached_extreme_events_hash: 0,
             cached_isolation_hash: 0,
             cached_wind_hash: 0,
@@ -1966,6 +1996,7 @@ impl Default for WebGpuEarthState {
             last_risk_heatmap_tris: 0,
             last_field_qaqc_tris: 0,
             last_eigenflow_tris: 0,
+            last_eigen_fusion_tris: 0,
             last_extreme_events_tris: 0,
             last_isolation_tris: 0,
             last_wind_tris: 0,
@@ -1987,6 +2018,7 @@ impl Default for WebGpuEarthState {
             last_water_surface_tris: 0,
             last_city_ambience_tris: 0,
             last_compute_particles: 0,
+            active_eigen_fusion_overlay: None,
             bim_visibility: crate::views::universal_canvas::BimCategoryVisibility::default(),
             #[cfg(not(target_arch = "wasm32"))]
             wgpu_device: None,
@@ -2649,6 +2681,41 @@ impl WebGpuEarthState {
             } else if self.cached_field_qaqc_hash != 0 {
                 self.cached_field_qaqc_hash = 0;
                 self.last_field_qaqc_tris = 0;
+                Some((0, GpuMeshPayload::default()))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let pending_eigen_fusion = if render_site_pass {
+            if let (Some(ref bim_in), Some(ref fusion_rep)) =
+                (active_bim.as_ref(), self.active_eigen_fusion_overlay.as_ref())
+            {
+                let mut rev: u64 = (fusion_rep.iterations.len() as u64).wrapping_mul(131)
+                    ^ ((fusion_rep.bottleneck_member_ids.len() as u64) << 12)
+                    ^ ((fusion_rep.total_retrofit_steps as u64) << 20)
+                    ^ ((bim_in.heading_deg.round() as i64 as u64) << 28)
+                    ^ u64::from(fusion_rep.converged).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                for b in fusion_rep.final_ifcx_sha256_prefix.bytes() {
+                    rev = rev.wrapping_mul(131).wrapping_add(b as u64);
+                }
+                if rev != self.cached_eigen_fusion_hash {
+                    let mesh = build_rtc_eigen_fusion_mesh(&EigenFusionGpuInput {
+                        project: bim_in.project,
+                        report: fusion_rep,
+                        heading_deg: bim_in.heading_deg,
+                    });
+                    self.last_eigen_fusion_tris = mesh.indices.len() / 3;
+                    self.cached_eigen_fusion_hash = rev;
+                    Some((rev, mesh))
+                } else {
+                    None
+                }
+            } else if self.cached_eigen_fusion_hash != 0 {
+                self.cached_eigen_fusion_hash = 0;
+                self.last_eigen_fusion_tris = 0;
                 Some((0, GpuMeshPayload::default()))
             } else {
                 None
@@ -3391,6 +3458,7 @@ impl WebGpuEarthState {
                 pending_risk_heatmap,
                 pending_field_qaqc,
                 pending_eigenflow,
+                pending_eigen_fusion,
                 pending_extreme_events,
                 pending_isolation,
                 pending_wind,
@@ -3434,7 +3502,8 @@ impl WebGpuEarthState {
         let evac_animated = evacuation_input.as_ref().is_some_and(|e| e.visible);
         let risk_heatmap_animated = risk_heatmap_input.as_ref().is_some_and(|r| r.visible);
         let field_qaqc_animated = field_qaqc_input.as_ref().is_some_and(|f| f.visible);
-        let eigenflow_animated = eigenflow_input.as_ref().is_some_and(|e| e.visible);
+        let eigenflow_animated = eigenflow_input.as_ref().is_some_and(|e| e.visible)
+            || self.active_eigen_fusion_overlay.is_some();
         let extreme_events_animated = extreme_events_input.as_ref().is_some_and(|x| x.visible);
         let isolation_animated = isolation_input.as_ref().is_some_and(|i| i.visible);
         let wind_animated = wind_input.as_ref().is_some_and(|w| w.visible);

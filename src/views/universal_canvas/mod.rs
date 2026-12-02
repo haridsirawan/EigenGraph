@@ -186,6 +186,7 @@ pub struct UniversalCanvasState {
     pub last_eigenflow_report: Option<crate::core::eigenflow::EigenFlowStudioReport>,
     pub eigenflow_active_cascade_wave: usize,
     pub last_eigengate_sensitivity: Option<crate::core::eigengate::EigenGateSensitivityReport>,
+    pub eigen_fusion_overlay_visible: bool,
     pub last_eigen_fusion_report: Option<crate::core::eigen_fusion::EigenFusionReport>,
     pub eigenflow_pushover_playing: bool,
     pub eigenflow_play_accum_sec: f32,
@@ -435,6 +436,7 @@ impl Default for UniversalCanvasState {
             last_eigenflow_report: None,
             eigenflow_active_cascade_wave: 0,
             last_eigengate_sensitivity: None,
+            eigen_fusion_overlay_visible: false,
             last_eigen_fusion_report: None,
             eigenflow_pushover_playing: false,
             eigenflow_play_accum_sec: 0.0,
@@ -529,6 +531,7 @@ impl UniversalCanvasState {
         self.ifcx_diff_overlay_active = false;
         self.field_qaqc_overlay_visible = false;
         self.eigenflow_overlay_visible = false;
+        self.eigen_fusion_overlay_visible = false;
         self.extreme_events_overlay_visible = false;
         self.isolation_overlay_visible = false;
         self.wind_overlay_visible = false;
@@ -2137,6 +2140,7 @@ impl UniversalCanvasState {
                 Some("Eigen-Fusion Auto-Retrofit Delta"),
             );
         }
+        self.eigen_fusion_overlay_visible = true;
         self.last_eigen_fusion_report = Some(rep.clone());
         Ok(rep)
     }
@@ -4776,6 +4780,10 @@ impl UniversalCanvasState {
             } else {
                 None
             };
+            self.webgpu_earth.active_eigen_fusion_overlay = self
+                .eigen_fusion_overlay_visible
+                .then(|| self.last_eigen_fusion_report.clone())
+                .flatten();
             let gpu_globe_active = self.webgpu_earth.schedule_paint_pass(
                 ui,
                 &painter,

@@ -291,7 +291,7 @@ impl Default for SlippyMapState {
             // Phase 64: Pure-Rust Vector Earth default centered on the Indonesian Archipelago & Asia-Pacific
             center_lat_lon: (-2.0, 114.0),
             zoom_level: 2.15,
-            tile_provider: VectorEarthTheme::CoastalBlueprint,
+            tile_provider: VectorEarthTheme::CityDaylight,
             vector_site_overlay: true,
             active_pin: None,
             site_pins: Vec::new(),
@@ -1170,9 +1170,6 @@ mod tests {
     #[test]
     fn test_phase64_pure_vector_theme_cycling_and_zero_raster_state() {
         let mut map = SlippyMapState::default();
-        assert_eq!(map.tile_provider, VectorEarthTheme::CoastalBlueprint);
-        assert_eq!(map.visual_layer_label(), "Blueprint");
-        map.cycle_basemap_visual_mode();
         assert_eq!(map.tile_provider, VectorEarthTheme::CityDaylight);
         assert_eq!(map.visual_layer_label(), "Daylight");
         map.cycle_basemap_visual_mode();
@@ -1181,5 +1178,8 @@ mod tests {
         assert_eq!(map.tile_provider, VectorEarthTheme::Topographic);
         map.cycle_basemap_visual_mode();
         assert_eq!(map.tile_provider, VectorEarthTheme::CoastalBlueprint);
+        assert_eq!(map.visual_layer_label(), "Blueprint");
+        map.cycle_basemap_visual_mode();
+        assert_eq!(map.tile_provider, VectorEarthTheme::CityDaylight);
     }
 }

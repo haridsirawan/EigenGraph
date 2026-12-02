@@ -6359,4 +6359,133 @@ pub fn build_rtc_city_ambience_mesh(input: &CityAmbienceGpuInput<'_>) -> GpuMesh
     }
 }
 
+/// GPU input payload for Update v0.9.1.5 3D WebGPU Eigen-Fusion 4-Pillar Lens (`material_kind = 36.0`).
+pub struct EigenFusionGpuInput<'a> {
+    pub project: &'a BimProject,
+    pub report: &'a crate::core::eigen_fusion::EigenFusionReport,
+    pub heading_deg: f64,
+}
+
+/// Builds 3D Pure WebGPU Eigen-Fusion 4-Pillar sleeves (`material_kind = 36.0`):
+/// - Bottleneck escalated columns/beams glow amber-crimson
+/// - Gatekeeper-cleared columns emit translucent emerald envelopes
+/// - Converged/retrofitted structures display a cyan-gold rooftop convergence crown & corner beacons
+pub fn build_rtc_eigen_fusion_mesh(input: &EigenFusionGpuInput<'_>) -> GpuMeshPayload {
+    let proj = input.project;
+    if proj.is_empty() {
+        return GpuMeshPayload::default();
+    }
+    let mut verts = Vec::with_capacity(1024);
+    let mut idxs = Vec::with_capacity(2048);
+
+    let level_elev_m = |lvl_id: usize| -> f64 {
+        proj.levels
+            .iter()
+            .find(|l| l.id == lvl_id)
+            .map(|l| l.elevation_mm * 0.001)
+            .unwrap_or(0.0)
+    };
+    let rad = input.heading_deg.to_radians();
+    let (sr, cr) = (rad.sin(), rad.cos());
+    let rot_xy = |x_m: f64, y_m: f64| -> [f64; 2] { [x_m * cr - y_m * sr, x_m * sr + y_m * cr] };
+
+    for c in &proj.columns {
+        let is_bottleneck = input.report.bottleneck_member_ids.contains(&c.id);
+        let col = if is_bottleneck {
+            [0.98, 0.44, 0.14, 0.72]
+        } else {
+            [0.14, 0.86, 0.52, 0.26]
+        };
+        let pad = if is_bottleneck { 0.10 } else { 0.05 };
+        let z0 = level_elev_m(c.base_level_id) as f32;
+        let z1 = (level_elev_m(c.top_level_id) as f32).max(z0 + 0.4);
+        let hw = c.width_mm * 0.0005 + pad;
+        let hd = c.depth_mm * 0.0005 + pad;
+        let cx = c.pos.0 * 0.001;
+        let cy = c.pos.1 * 0.001;
+        let fp = [
+            rot_xy(cx - hw, cy - hd),
+            rot_xy(cx + hw, cy - hd),
+            rot_xy(cx + hw, cy + hd),
+            rot_xy(cx - hw, cy + hd),
+        ];
+        push_box_prism_enu(&mut verts, &mut idxs, &fp, z0, z1, col, 36.0);
+    }
+
+    for r in &proj.runs {
+        if !input.report.bottleneck_member_ids.contains(&r.id) {
+            continue;
+        }
+        let col = [0.98, 0.36, 0.12, 0.72];
+        let z_top = (level_elev_m(r.level_id) + r.start_offset_mm * 0.001 + 0.06) as f32;
+        let z_bot = z_top - (r.depth_mm * 0.001).max(0.20) as f32 - 0.12;
+        let ax = r.start.0 * 0.001;
+        let ay = r.start.1 * 0.001;
+        let bx = r.end.0 * 0.001;
+        let by = r.end.1 * 0.001;
+        let dx = bx - ax;
+        let dy = by - ay;
+        let len = dx.hypot(dy).max(0.05);
+        let hw = (r.width_mm * 0.0005).max(0.10) + 0.08;
+        let nx = -dy / len * hw;
+        let ny = dx / len * hw;
+        let fp = [
+            rot_xy(ax - nx, ay - ny),
+            rot_xy(bx - nx, by - ny),
+            rot_xy(bx + nx, by + ny),
+            rot_xy(ax + nx, ay + ny),
+        ];
+        push_box_prism_enu(&mut verts, &mut idxs, &fp, z_bot, z_top, col, 36.0);
+    }
+
+    if input.report.converged || input.report.total_retrofit_steps > 0 {
+        if let Some((bmin, bmax)) = proj.plan_extents_mm() {
+            let x0 = bmin[0] * 0.001 - 0.35;
+            let x1 = bmax[0] * 0.001 + 0.35;
+            let y0 = bmin[1] * 0.001 - 0.35;
+            let y1 = bmax[1] * 0.001 + 0.35;
+            let top_z = proj
+                .levels
+                .iter()
+                .map(|l| l.elevation_mm * 0.001)
+                .fold(3.4_f64, f64::max) as f32;
+            let crown_col = if input.report.converged {
+                [0.18, 0.88, 0.96, 0.78]
+            } else {
+                [0.98, 0.68, 0.16, 0.78]
+            };
+            let corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+            for i in 0..4 {
+                let a = corners[i];
+                let b = corners[(i + 1) % 4];
+                let dx = b[0] - a[0];
+                let dy = b[1] - a[1];
+                let len = dx.hypot(dy).max(0.1);
+                let nx = -dy / len * 0.11;
+                let ny = dx / len * 0.11;
+                let fp = [
+                    rot_xy(a[0] - nx, a[1] - ny),
+                    rot_xy(b[0] - nx, b[1] - ny),
+                    rot_xy(b[0] + nx, b[1] + ny),
+                    rot_xy(a[0] + nx, a[1] + ny),
+                ];
+                push_box_prism_enu(&mut verts, &mut idxs, &fp, top_z + 0.35, top_z + 0.60, crown_col, 36.0);
+
+                let bfp = [
+                    rot_xy(a[0] - 0.18, a[1] - 0.18),
+                    rot_xy(a[0] + 0.18, a[1] - 0.18),
+                    rot_xy(a[0] + 0.18, a[1] + 0.18),
+                    rot_xy(a[0] - 0.18, a[1] + 0.18),
+                ];
+                push_box_prism_enu(&mut verts, &mut idxs, &bfp, 0.0, top_z + 0.85, crown_col, 36.0);
+            }
+        }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
 

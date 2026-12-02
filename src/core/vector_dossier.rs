@@ -6795,10 +6795,203 @@ pub fn evaluate_master_dossier_entries(
                     && inter.all_los_acceptable,
             }
         },
+        {
+            let mut fusion_bus = crate::core::bim::BimCommandBus::from_project(bim.clone());
+            let site_ref = site
+                .cloned()
+                .unwrap_or_else(crate::core::lifecycle_ops::SiteEnvironmentalCoupling::default);
+            let cfg = crate::core::eigen_fusion::EigenFusionConfig {
+                auto_retrofit: false,
+                force_nonlinear: false,
+                capture_ifcx_delta: false,
+                ..Default::default()
+            };
+            match crate::core::eigen_fusion::run_eigen_fusion_pipeline(
+                &mut fusion_bus,
+                &site_ref,
+                (site_ref.lat_deg, site_ref.lon_deg),
+                &cfg,
+            ) {
+                Ok(rep) => {
+                    let ov = rep.to_ifcx_overlay();
+                    MasterDossierSheetEntry {
+                        sheet_code: "S-119".to_string(),
+                        title: "Eigen-Fusion 4-Pillar Closed-Loop Verification".to_string(),
+                        standard: "EigenGraph / EigenGate / EigenFlow".to_string(),
+                        key_metric: format!(
+                            "Gate {} | EG {:.2} | Save {:.0}% | RRR {:.2}",
+                            ov.final_gate_decision,
+                            ov.final_min_ari,
+                            ov.compute_savings_pct,
+                            ov.final_rrr
+                        ),
+                        is_compliant: rep.converged,
+                    }
+                }
+                Err(_) => MasterDossierSheetEntry {
+                    sheet_code: "S-119".to_string(),
+                    title: "Eigen-Fusion 4-Pillar Closed-Loop Verification".to_string(),
+                    standard: "EigenGraph / EigenGate / EigenFlow".to_string(),
+                    key_metric: "Gate PENDING | Awaiting BIM geometry".to_string(),
+                    is_compliant: false,
+                },
+            }
+        },
     ]
 }
 
-/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-118`).
+/// Generates Archival A3 Landscape Sheet `S-119` — `Eigen-Fusion` 4-Pillar Closed-Loop Verification Proof SVG (`0` raster tags).
+pub fn build_eigen_fusion_proof_svg(
+    project_name: &str,
+    report: &crate::core::eigen_fusion::EigenFusionReport,
+    checkpoint_hash: Option<&str>,
+) -> VectorDossierExport {
+    let mut svg = String::with_capacity(32_000);
+    let seal_token = "__EIGENGRAPH_FUSION_PROOF_S119_SHA256__";
+    let ov = report.to_ifcx_overlay();
+    let _ = writeln!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131" style="background:#ffffff;font-family:'Segoe UI',Arial,sans-serif;">
+<rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
+<rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#f48120" stroke-width="1.1"/>
+<text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH ARCHIVAL SHEET S-119 — EIGEN-FUSION 4-PILLAR VERIFICATION ({})</text>
+<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#c2410c">SHEET S-119 • EIGEN-FUSION PROOF • 100% PURE VECTOR</text>"##,
+        escape_xml(project_name),
+    );
+
+    // 4-Pillar Vector Pipeline Flow Diagram
+    let pillars = [
+        ("1. EigenGraph", &format!("IFCX SHA {}", report.baseline_ifcx_sha256_prefix), "#0284c7"),
+        ("2. EigenGate", &format!("Gate {}", ov.initial_gate_decision), "#d97706"),
+        ("3. EigenFlow", &format!("Save {:.1}% | RRR {:.2}", ov.compute_savings_pct, ov.final_rrr), "#7c3aed"),
+        ("4. EigenThink", &format!("Final {} ({} steps)", ov.final_gate_decision, report.total_retrofit_steps), "#059669"),
+    ];
+    for (idx, (title, sub, col)) in pillars.iter().enumerate() {
+        let bx = 36.0 + (idx as f64) * 388.0;
+        let _ = writeln!(
+            svg,
+            r##"<rect x="{bx:.1}" y="66" width="356" height="84" rx="8" fill="#f8fafc" stroke="{col}" stroke-width="2.0"/>
+<text x="{:.1}" y="98" font-size="13" font-weight="bold" fill="#0f172a">{title}</text>
+<text x="{:.1}" y="124" font-size="10.2" font-family="monospace" fill="{col}">{}</text>"##,
+            bx + 16.0,
+            bx + 16.0,
+            escape_xml(sub),
+        );
+        if idx < 3 {
+            let ax0 = bx + 356.0;
+            let ax1 = bx + 388.0;
+            let _ = writeln!(
+                svg,
+                r##"<line x1="{ax0:.1}" y1="108" x2="{ax1:.1}" y2="108" stroke="#475569" stroke-width="2.2"/>
+<polyline points="{:.1},102 {ax1:.1},108 {:.1},114" fill="none" stroke="#475569" stroke-width="2.2"/>"##,
+                ax1 - 7.0,
+                ax1 - 7.0,
+            );
+        }
+    }
+
+    // Before vs. After Convergence KPI Bars
+    let _ = writeln!(
+        svg,
+        r##"<rect x="36" y="172" width="1528" height="178" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="52" y="196" font-size="12" font-weight="bold" fill="#0f172a">CLOSED-LOOP CONVERGENCE TELEMETRY (BEFORE -> AFTER RETROFIT)</text>"##,
+    );
+    let kpis = [
+        ("Min EigenGate Index", ov.baseline_min_ari.clamp(0.0, 1.0), ov.final_min_ari.clamp(0.0, 1.0), "#059669"),
+        ("Max DCR Ratio", (ov.baseline_max_dcr_pct / 120.0).clamp(0.0, 1.0), (ov.final_max_dcr_pct / 120.0).clamp(0.0, 1.0), "#ea580c"),
+        ("Residual Reserve (RRR)", ov.final_rrr.clamp(0.0, 1.0), ov.final_rrr.clamp(0.0, 1.0), "#0284c7"),
+        ("Selective Compute Savings", (ov.compute_savings_pct / 100.0).clamp(0.0, 1.0), (ov.compute_savings_pct / 100.0).clamp(0.0, 1.0), "#7c3aed"),
+    ];
+    for (idx, (lbl, b_frac, a_frac, col)) in kpis.iter().enumerate() {
+        let ky = 216.0 + (idx as f64) * 32.0;
+        let bw = 820.0 * b_frac;
+        let aw = 820.0 * a_frac;
+        let _ = writeln!(
+            svg,
+            r##"<text x="52" y="{:.1}" font-size="10.2" font-weight="bold" fill="#334155">{lbl}</text>
+<rect x="290" y="{:.1}" width="820" height="10" rx="3" fill="#e2e8f0"/>
+<rect x="290" y="{:.1}" width="{bw:.1}" height="10" rx="3" fill="#94a3b8"/>
+<rect x="290" y="{:.1}" width="820" height="10" rx="3" fill="#e2e8f0"/>
+<rect x="290" y="{:.1}" width="{aw:.1}" height="10" rx="3" fill="{col}"/>
+<text x="1126" y="{:.1}" font-size="9.6" font-family="monospace" fill="#0f172a">Base {:.2} -> Final {:.2}</text>"##,
+            ky + 14.0,
+            ky,
+            ky,
+            ky + 13.0,
+            ky + 13.0,
+            ky + 16.0,
+            b_frac,
+            a_frac,
+        );
+    }
+
+    // Iteration Trace Ledger Table
+    let _ = writeln!(
+        svg,
+        r##"<rect x="36" y="370" width="1528" height="36" rx="4" fill="#121214"/>
+<text x="52" y="393" font-size="10.2" font-weight="bold" font-family="monospace" fill="#ffffff">ITER  ACTION                                  GATE      MIN EG    MAX DCR%   N-2   RRR    SAVINGS%</text>"##,
+    );
+    for (idx, r) in report.iterations.iter().take(10).enumerate() {
+        let ry = 412.0 + (idx as f64) * 44.0;
+        let bg = if idx % 2 == 0 { "#ffffff" } else { "#f8fafc" };
+        let _ = writeln!(
+            svg,
+            r##"<rect x="36" y="{ry:.1}" width="1528" height="38" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
+<text x="52" y="{:.1}" font-size="9.5" font-family="monospace" fill="#0f172a">#{:<4} {:<39} {:<9} {:<9.3} {:<10.1} {:<5} {:<6.2} {:<7.1}%</text>"##,
+            ry + 23.0,
+            r.iteration,
+            escape_xml(&truncate_clean(&r.action_taken, 38)),
+            escape_xml(r.gate_decision.short_code()),
+            r.min_eigengate_ari,
+            r.max_dcr_pct,
+            r.n2_mechanism_pairs,
+            r.residual_reserve_rrr,
+            r.compute_savings_pct,
+        );
+    }
+
+    let _ = writeln!(
+        svg,
+        r##"<rect x="36" y="968" width="1528" height="128" rx="6" fill="#fff7ed" stroke="#f48120" stroke-width="1.3"/>
+<text x="52" y="998" font-size="11.8" font-weight="bold" fill="#9a3412">VERDICT: {}</text>
+<text x="52" y="1026" font-size="9.6" font-family="monospace" fill="#334155">SITE: {} ({:.4}, {:.4}) • ADDED MASS: {:.1} kg • RETROFIT COST: USD {:.0} • NS: eigengraph::fusion</text>
+<text x="52" y="1054" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token} • {}</text>
+<text x="52" y="1080" font-size="9.0" font-family="monospace" fill="#c2410c">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Raster Pixels</text>
+</svg>"##,
+        escape_xml(&truncate_clean(&report.summary_verdict, 118)),
+        escape_xml(&report.site_label),
+        report.site_lat_lon.0,
+        report.site_lat_lon.1,
+        report.total_added_mass_kg,
+        report.total_added_cost_usd,
+        escape_xml(
+            &checkpoint_hash
+                .map(|h| format!("CHECKPOINT: {h}"))
+                .unwrap_or_else(|| format!("IFCX FINAL DIGEST: {}", report.final_ifcx_sha256_prefix)),
+        ),
+    );
+
+    let canonical_bytes = svg.replace(seal_token, "EIGENGRAPH_FUSION_PROOF_S119");
+    let digest = Sha256Hasher::digest(canonical_bytes.as_bytes());
+    let sha256_seal: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let final_svg = svg.replace(seal_token, &sha256_seal);
+
+    VectorDossierExport {
+        svg_content: final_svg,
+        sha256_seal: sha256_seal.clone(),
+        panel_count: 4,
+        element_count: report.iterations.len() + 4,
+        summary: format!(
+            "Exported Sheet S-119 Eigen-Fusion Proof SVG (Gate {} -> {}, Save {:.0}%, SHA-256 {})",
+            ov.initial_gate_decision,
+            ov.final_gate_decision,
+            ov.compute_savings_pct,
+            &sha256_seal[..12.min(sha256_seal.len())]
+        ),
+    }
+}
+
+/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-119`).
 pub fn build_master_dossier_index_svg(
     project_name: &str,
     entries: &[MasterDossierSheetEntry],
@@ -6813,15 +7006,15 @@ pub fn build_master_dossier_index_svg(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131" style="background:#ffffff;font-family:'Segoe UI',Arial,sans-serif;">
 <rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
 <rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#0284c7" stroke-width="1.0"/>
-<text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH v0.8.8 MASTER ENGINEERING DOSSIER DRAWING INDEX (SHEET S-000) — {}</text>
-<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-118 REGISTER • 100% PURE VECTOR</text>
+<text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH v0.9.2 MASTER ENGINEERING DOSSIER DRAWING INDEX (SHEET S-000) — {}</text>
+<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-119 REGISTER • 100% PURE VECTOR</text>
 <rect x="32" y="56" width="1536" height="36" rx="4" fill="#0f172a"/>
 <text x="48" y="79" font-size="10.2" font-weight="bold" font-family="monospace" fill="#ffffff">SHEET    ENGINEERING DELIVERABLE / STUDIO                     GOVERNING CODE                KEY TELEMETRY                              STATUS</text>"##,
         escape_xml(project_name),
     );
 
-    for (idx, row) in entries.iter().take(19).enumerate() {
-        let ry = 96.0 + (idx as f64) * 45.5;
+    for (idx, row) in entries.iter().take(20).enumerate() {
+        let ry = 96.0 + (idx as f64) * 43.2;
         let bg = if idx % 2 == 0 { "#ffffff" } else { "#f8fafc" };
         let (st_col, st_lbl) = if row.is_compliant {
             ("#059669", "PASS")
@@ -6830,30 +7023,30 @@ pub fn build_master_dossier_index_svg(
         };
         let _ = writeln!(
             svg,
-            r##"<rect x="32" y="{ry:.1}" width="1536" height="40" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
+            r##"<rect x="32" y="{ry:.1}" width="1536" height="38" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
 <text x="48" y="{:.1}" font-size="9.6" font-weight="bold" font-family="monospace" fill="#0369a1">{:<8} </text>
 <text x="128" y="{:.1}" font-size="9.6" font-weight="bold" fill="#0f172a">{}</text>
 <text x="640" y="{:.1}" font-size="8.9" font-family="monospace" fill="#334155">{}</text>
 <text x="950" y="{:.1}" font-size="8.7" font-family="monospace" fill="#0f172a">{}</text>
 <rect x="1474" y="{:.1}" width="76" height="22" rx="4" fill="{st_col}"/>
 <text x="1512" y="{:.1}" font-size="8.8" font-weight="bold" text-anchor="middle" fill="#ffffff">{st_lbl}</text>"##,
-            ry + 24.5,
-            escape_xml(&row.sheet_code),
-            ry + 24.5,
-            escape_xml(&truncate_clean(&row.title, 52)),
-            ry + 24.5,
-            escape_xml(&truncate_clean(&row.standard, 30)),
-            ry + 24.5,
-            escape_xml(&truncate_clean(&row.key_metric, 50)),
-            ry + 9.0,
             ry + 23.5,
+            escape_xml(&row.sheet_code),
+            ry + 23.5,
+            escape_xml(&truncate_clean(&row.title, 52)),
+            ry + 23.5,
+            escape_xml(&truncate_clean(&row.standard, 30)),
+            ry + 23.5,
+            escape_xml(&truncate_clean(&row.key_metric, 50)),
+            ry + 8.0,
+            ry + 22.5,
         );
     }
 
     let _ = writeln!(
         svg,
         r##"<rect x="32" y="974" width="1536" height="122" rx="6" fill="#f0f9ff" stroke="#38bdf8" stroke-width="1.2"/>
-<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.8.8 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-118)</text>
+<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.9.2 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-119)</text>
 <text x="48" y="1032" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
 <text x="48" y="1058" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
 <text x="48" y="1082" font-size="9.0" font-family="monospace" fill="#0369a1">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Legacy STEP IFC • Zero Raster Pixels</text>
@@ -7369,7 +7562,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(master_entries.len(), 19);
+        assert_eq!(master_entries.len(), 20);
         let s000 = build_master_dossier_index_svg(
             &field_proj.project_name,
             &master_entries,
@@ -7378,13 +7571,13 @@ mod tests {
         assert!(s000.svg_content.starts_with("<svg"));
         assert!(s000.svg_content.contains(r#"viewBox="0 0 1600 1131""#));
         assert!(s000.svg_content.contains("SHEET S-000"));
-        assert!(s000.svg_content.contains("v0.8.8"));
         assert!(s000.svg_content.contains("S-100"));
         assert!(s000.svg_content.contains("S-114"));
         assert!(s000.svg_content.contains("S-115"));
         assert!(s000.svg_content.contains("S-116"));
         assert!(s000.svg_content.contains("S-117"));
         assert!(s000.svg_content.contains("S-118"));
+        assert!(s000.svg_content.contains("S-119"));
         assert!(!s000.svg_content.contains("<image"));
         assert!(!s000.svg_content.contains("ARI"));
         assert_eq!(s000.sha256_seal.len(), 64);

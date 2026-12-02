@@ -2494,10 +2494,10 @@ use crate::theme::MacTheme;
         let mut db_components = Vec::new();
         let theme = crate::theme::MacTheme::default();
 
-        // Default startup uses 100% Pure-Rust Vector Earth CoastalBlueprint theme
+        // Default startup uses 100% Pure-Rust Vector Earth realistic CityDaylight theme
         assert_eq!(
             canvas.world_map.tile_provider,
-            crate::core::gis::VectorEarthTheme::CoastalBlueprint
+            crate::core::gis::VectorEarthTheme::CityDaylight
         );
         spatial.mobile_deck_pinned = true;
         spatial.studio_tab = DynamicIslandStudioTab::GisAndSite;
@@ -11553,6 +11553,169 @@ use crate::theme::MacTheme;
                 assert!(
                     ui.min_rect().right() <= win_w + 0.5,
                     "City Hub Tab 2 overflowed {win_w}px viewport (right={})",
+                    ui.min_rect().right()
+                );
+            });
+            out.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn test_v0915_eigen_fusion_3d_s119_wrapper_only_toolbox_and_daylight_initial_earth() {
+        use crate::core::eigen_fusion::{EigenFusionConfig, run_eigen_fusion_pipeline};
+        use crate::core::gis::{GlobeCamera, SlippyMapState, VectorEarthTheme};
+        use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
+        use crate::core::{
+            BimCommandBus, ParametricBuildingSpec, build_eigen_fusion_proof_svg,
+            build_master_dossier_index_svg, evaluate_master_dossier_entries,
+        };
+        use crate::views::webgpu_earth::{EigenFusionGpuInput, build_rtc_eigen_fusion_mesh};
+        use egui::{Rect, Vec2};
+
+        // 1. Realistic Daylight Initial Earth defaults & vivid palette
+        assert_eq!(VectorEarthTheme::default(), VectorEarthTheme::CityDaylight);
+        let map_default = SlippyMapState::default();
+        assert_eq!(map_default.tile_provider, VectorEarthTheme::CityDaylight);
+        let globe_cam = GlobeCamera::default();
+        assert!(
+            (11.0..=14.0).contains(&globe_cam.sun_time_of_day),
+            "Default sun time should be bright daylight, got {}",
+            globe_cam.sun_time_of_day
+        );
+        let daylight = VectorEarthTheme::CityDaylight.palette();
+        assert!(
+            daylight.deep_ocean.b() > 140,
+            "CityDaylight deep ocean should be vivid blue, got {:?}",
+            daylight.deep_ocean
+        );
+        assert!(
+            daylight.land_base.g() > 130,
+            "CityDaylight land base should be vivid green, got {:?}",
+            daylight.land_base
+        );
+
+        // 2. 3D WebGPU Eigen-Fusion lens mesh generation (material_kind = 36.0)
+        let mut bus = BimCommandBus::new();
+        bus.create_parametric_building(&ParametricBuildingSpec::default())
+            .expect("create parametric building");
+        let site = SiteEnvironmentalCoupling::default();
+        let report = run_eigen_fusion_pipeline(
+            &mut bus,
+            &site,
+            (site.lat_deg, site.lon_deg),
+            &EigenFusionConfig::default(),
+        )
+        .expect("Eigen-Fusion pipeline succeeds");
+        let gpu_mesh = build_rtc_eigen_fusion_mesh(&EigenFusionGpuInput {
+            project: &bus.project,
+            report: &report,
+            heading_deg: 0.0,
+        });
+        assert!(
+            !gpu_mesh.vertices.is_empty() && !gpu_mesh.indices.is_empty(),
+            "3D Eigen-Fusion GPU mesh should emit vertices and indices"
+        );
+        assert!(
+            gpu_mesh
+                .vertices
+                .iter()
+                .all(|v| (v.meta[0] - 36.0).abs() < 0.01),
+            "All 3D Eigen-Fusion GPU vertices must carry material_kind = 36.0"
+        );
+
+        // 3. Pure-vector Archival Sheet S-119 & Master Index S-000 (20 sheets: S-100..S-119)
+        let s119 = build_eigen_fusion_proof_svg(&bus.project.project_name, &report, Some("s119seal"));
+        assert!(s119.svg_content.starts_with("<svg"));
+        assert!(!s119.svg_content.contains("<image"));
+        assert!(s119.svg_content.contains("SHEET S-119"));
+        assert_eq!(s119.sha256_seal.len(), 64);
+
+        let master_entries = evaluate_master_dossier_entries(
+            &bus.project,
+            Some(&site),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert_eq!(master_entries.len(), 20);
+        let s000 =
+            build_master_dossier_index_svg(&bus.project.project_name, &master_entries, Some("seal"));
+        assert!(s000.svg_content.contains("S-119"));
+
+        // 4. Slash commands /fusion-3d and /fusion-svg dispatch cleanly
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/fusion-3d"));
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/fusion-svg"));
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = bus;
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let act_3d = spatial.execute_spatial_input(
+            "/fusion-3d",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_3d.toggle_eigen_fusion_3d);
+
+        let act_svg = spatial.execute_spatial_input(
+            "/fusion-svg",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_svg.export_eigen_fusion_s119);
+
+        // 5. Responsive Ribbon (active tile wrapper) & Eigen-Fusion Tab 3 render with zero overflow
+        spatial.active_ribbon_tab = RibbonCategoryTab::Planning;
+        spatial.command_bar_expanded = true;
+        spatial.mobile_deck_pinned = true;
+        spatial.open_eigenflow_drawer(3);
+        let theme = MacTheme::default();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = spatial.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+                assert!(
+                    ui.min_rect().right() <= win_w + 0.5,
+                    "Ribbon + Eigen-Fusion Tab 3 overflowed {win_w}px viewport (right={})",
                     ui.min_rect().right()
                 );
             });

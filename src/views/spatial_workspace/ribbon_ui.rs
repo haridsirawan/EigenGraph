@@ -68,7 +68,7 @@ impl SpatialWorkspaceState {
             painter.rect(rect, CornerRadius::same(7), fill, stroke, egui::StrokeKind::Inside);
         }
 
-        let fg = if active { accent } else { theme.text_primary };
+        let fg = theme.text_primary;
         let icon_rect = Rect::from_center_size(
             Pos2::new(rect.center().x, rect.top() + 17.5),
             Vec2::splat(19.0),
@@ -3112,6 +3112,19 @@ impl SpatialWorkspaceState {
                     .clicked()
                     {
                         actions.export_eigen_fusion_csv = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Printer,
+                        "Fusion S-119",
+                        false,
+                        theme.accent_orange,
+                        "Export Archival A3 Sheet S-119 Pure-Vector Eigen-Fusion Verification Proof (.svg)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_eigen_fusion_s119 = true;
                     }
                     if Self::ribbon_tool_tile(
                         ui,

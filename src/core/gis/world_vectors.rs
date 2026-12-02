@@ -12,11 +12,11 @@ use egui::Color32;
 /// deserialize transparently without error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum VectorEarthTheme {
-    /// EigenGraph signature Coastal Marine Teal engineering blueprint palette (default).
-    #[default]
+    /// EigenGraph signature Coastal Marine Teal engineering blueprint palette.
     #[serde(alias = "SyntheticVectorTerrain", alias = "EsriWorldImagery")]
     CoastalBlueprint,
-    /// Bright stylized city-builder daylight simulator palette.
+    /// Bright stylized city-builder daylight simulator palette (realistic daytime default).
+    #[default]
     #[serde(alias = "OpenStreetMap")]
     CityDaylight,
     /// Deep twilight cyber-twin palette with luminous urban corridors.
@@ -127,14 +127,14 @@ impl VectorEarthTheme {
                 corridor_stroke: Color32::from_rgba_unmultiplied(91, 182, 208, 72),
             },
             Self::CityDaylight => VectorEarthPalette {
-                space_bg: Color32::from_rgb(16, 30, 52),
-                sky_horizon: Color32::from_rgb(186, 220, 244),
-                atmosphere_rgb: [104, 192, 255],
-                deep_ocean: Color32::from_rgb(42, 118, 168),
-                shallow_shelf: Color32::from_rgba_unmultiplied(120, 212, 226, 82),
-                land_base: Color32::from_rgb(122, 168, 118),
-                land_arid: Color32::from_rgb(204, 188, 144),
-                land_polar: Color32::from_rgb(234, 242, 248),
+                space_bg: Color32::from_rgb(10, 18, 34),
+                sky_horizon: Color32::from_rgb(176, 214, 246),
+                atmosphere_rgb: [108, 196, 255],
+                deep_ocean: Color32::from_rgb(28, 104, 168),
+                shallow_shelf: Color32::from_rgba_unmultiplied(64, 188, 214, 110),
+                land_base: Color32::from_rgb(86, 152, 88),
+                land_arid: Color32::from_rgb(206, 182, 130),
+                land_polar: Color32::from_rgb(238, 245, 252),
                 coast_stroke: Color32::from_rgb(218, 236, 216),
                 river_stroke: Color32::from_rgba_unmultiplied(64, 164, 218, 185),
                 ridge_stroke: Color32::from_rgba_unmultiplied(126, 116, 94, 105),
@@ -490,14 +490,14 @@ mod tests {
         assert!(WORLD_MAJOR_RIVERS.len() >= 10);
 
         let mut theme = VectorEarthTheme::default();
-        assert_eq!(theme, VectorEarthTheme::CoastalBlueprint);
+        assert_eq!(theme, VectorEarthTheme::CityDaylight);
         let mut seen = Vec::new();
         for _ in 0..4 {
             let _pal = theme.palette();
             seen.push(theme);
             theme = theme.cycle_next();
         }
-        assert_eq!(theme, VectorEarthTheme::CoastalBlueprint);
+        assert_eq!(theme, VectorEarthTheme::CityDaylight);
         assert_eq!(seen.len(), 4);
     }
 }

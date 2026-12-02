@@ -3540,6 +3540,14 @@ impl SpatialWorkspaceState {
                         true,
                     );
                 }
+                "/fusion-3d" => {
+                    self.open_eigenflow_drawer(3);
+                    actions.toggle_eigen_fusion_3d = true;
+                }
+                "/fusion-svg" | "/s119" => {
+                    self.open_eigenflow_drawer(3);
+                    actions.export_eigen_fusion_s119 = true;
+                }
                 "/fusion" => {
                     let arg_low = arg.trim().to_ascii_lowercase();
                     let auto_ret = matches!(arg_low.as_str(), "auto" | "retrofit" | "fix" | "converge");

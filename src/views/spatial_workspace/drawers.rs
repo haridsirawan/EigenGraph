@@ -2608,6 +2608,36 @@ impl SpatialWorkspaceState {
                     {
                         actions.export_eigen_fusion_ifcx = true;
                     }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Cube3D),
+                        if universal_canvas.eigen_fusion_overlay_visible {
+                            "Fusion 3D: ON"
+                        } else {
+                            "Fusion 3D"
+                        },
+                        universal_canvas.eigen_fusion_overlay_visible,
+                        theme.accent_orange,
+                        "Toggle 3D WebGPU Eigen-Fusion 4-pillar gatekeeper/bottleneck/convergence overlay",
+                    )
+                    .clicked()
+                    {
+                        actions.toggle_eigen_fusion_3d = true;
+                    }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Printer),
+                        "Sheet S-119 .svg",
+                        false,
+                        theme.accent_blue,
+                        "Export Archival A3 Sheet S-119 Pure-Vector Eigen-Fusion Verification Proof",
+                    )
+                    .clicked()
+                    {
+                        actions.export_eigen_fusion_s119 = true;
+                    }
                 }
                 if Self::glass_pill_button(
                     ui,

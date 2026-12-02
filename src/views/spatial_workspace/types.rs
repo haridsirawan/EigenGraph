@@ -1990,6 +1990,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Building,
     },
     SlashCommandSpec {
+        cmd: "/fusion-3d",
+        category: "Analysis",
+        description: "Toggle 3D WebGPU Eigen-Fusion 4-pillar gatekeeper/bottleneck/convergence overlay",
+        icon: AppIcon::Bolt,
+    },
+    SlashCommandSpec {
+        cmd: "/fusion-svg",
+        category: "Export",
+        description: "Export Archival A3 Sheet S-119 Pure-Vector Eigen-Fusion Verification Proof (.svg)",
+        icon: AppIcon::Printer,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",
@@ -3933,6 +3945,9 @@ pub struct SpatialHudActions {
     pub export_eigen_fusion_latex: bool,
     pub export_eigen_fusion_csv: bool,
     pub export_eigen_fusion_ifcx: bool,
+    // Update v0.9.1.5 (5/10 -> v0.9.2): 3D WebGPU Eigen-Fusion Lens & Sheet S-119 SVG
+    pub toggle_eigen_fusion_3d: bool,
+    pub export_eigen_fusion_s119: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4448,5 +4463,7 @@ impl SpatialHudActions {
         self.export_eigen_fusion_latex |= other.export_eigen_fusion_latex;
         self.export_eigen_fusion_csv |= other.export_eigen_fusion_csv;
         self.export_eigen_fusion_ifcx |= other.export_eigen_fusion_ifcx;
+        self.toggle_eigen_fusion_3d |= other.toggle_eigen_fusion_3d;
+        self.export_eigen_fusion_s119 |= other.export_eigen_fusion_s119;
     }
 }

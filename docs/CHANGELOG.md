@@ -7,7 +7,21 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.2 (4/10)]
+## [Unreleased — Next: v0.9.2 (5/10)]
+
+### Update 5/10 (`v0.9.1.5` -> `v0.9.2`) — 3D WebGPU `Eigen-Fusion` Lens (`material_kind = 36.0`), Archival Sheet `S-119` (`S-000` Register `S-100`–`S-119`), Wrapper-Only Active Toolbox Tiles & Realistic Daylight Initial Earth
+- **3D WebGPU `Eigen-Fusion` Lens (`src/views/webgpu_earth/mesh_builders.rs`, `src/views/webgpu_earth/mod.rs`, `src/views/universal_canvas/mod.rs`)**:
+  - Added `EigenFusionGpuInput` and `build_rtc_eigen_fusion_mesh` emitting RTC WebGPU geometry with `material_kind = 36.0` (bottleneck amber-crimson structural sleeves, gatekeeper emerald compliance sleeves, and rooftop convergence crown with 4 corner beacons).
+  - Wired `WebGpuEarthResources::eigen_fusion`, `WebGpuEarthPaintCallback::pending_eigen_fusion`, and hash-cached `active_eigen_fusion_overlay` synthesis inside `schedule_paint_pass` plus dedicated WGSL halo shading in `EARTH_WGSL::fs_main` and `UniversalCanvasState::eigen_fusion_overlay_visible`.
+- **Archival Sheet `S-119` & Master Index `S-000` Expansion (`src/core/vector_dossier.rs`, `src/core/mod.rs`)**:
+  - Implemented `build_eigen_fusion_proof_svg(...)` (pure-vector A3 `1600x1131` archival dossier sheet with 4-pillar architecture diagram, baseline vs. optimized KPI comparison bars, iteration convergence ledger, and SHA-256 seal).
+  - Expanded `evaluate_master_dossier_entries` and `build_master_dossier_index_svg` from 19 sheets (`S-100`–`S-118`) to 20 sheets (`S-100`–`S-119`).
+- **Spatial Cockpit & Slash Commands (`src/views/spatial_workspace/{types.rs,commands.rs,drawers.rs,ribbon_ui.rs}`, `src/app.rs`)**:
+  - Added `/fusion-3d` and `/fusion-svg` (with `/s119` alias) slash commands, `toggle_eigen_fusion_3d` / `export_eigen_fusion_s119` actions, `Fusion 3D` / `Sheet S-119 .svg` controls in Eigen-Fusion Tab 3, and the `Fusion S-119` Ribbon export tile.
+- **Wrapper-Only Active Toolbox Tiles (`src/views/spatial_workspace/ribbon_ui.rs`)**:
+  - Updated `ribbon_tool_tile` so active toolbox items highlight only their outer wrapper (`fill` and `stroke`), keeping vector icons and text captions in `theme.text_primary`.
+- **Realistic Daylight Initial Startup Earth (`src/core/gis/{world_vectors.rs,map_widget.rs,earth_globe.rs}`, `src/views/webgpu_earth/mod.rs`)**:
+  - Switched `VectorEarthTheme` default and `SlippyMapState::default().tile_provider` to vivid satellite `VectorEarthTheme::CityDaylight`, aligned `GlobeCamera` noon solar illumination (`12.2h`, `118.0°E`), and boosted daylight ambient/ocean/cloud/Rayleigh Fresnel shading in `EARTH_WGSL::fs_main`.
 
 ### Update 4/10 (`v0.9.1.4` -> `v0.9.2`) — Real-World Earth v2 (OSM Building/Roof Semantics, Auto-Hazard Coupling & 1-Click Replace OSM -> LOD 400 + Grade) + Restored White Circular Browser Favicon
 - **Restored White Circular EigenGraph Browser Favicon (`assets/favicon-circle.png`, `assets/favicon-48.png`, `favicon.ico`, `index.html`)**:
