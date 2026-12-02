@@ -951,11 +951,24 @@ impl UniversalCanvasState {
                             Some(WorldPickOutcome::HydrateBuilding(rel)) => Some(rel),
                             _ => None,
                         };
+                    if self.world_map.zoom_level >= 13.0 {
+                        self.gizmo_hovered_axis =
+                            self.hit_test_3d_gizmo_axis(hover, rect, bim_project);
+                        self.hovered_bim_element =
+                            self.pick_bim_element_at_screen(hover, rect, bim_project);
+                    } else {
+                        self.gizmo_hovered_axis = crate::views::webgpu_earth::GizmoAxis::None;
+                        self.hovered_bim_element = None;
+                    }
                 } else {
                     self.hovered_world_building_rel_path = None;
+                    self.gizmo_hovered_axis = crate::views::webgpu_earth::GizmoAxis::None;
+                    self.hovered_bim_element = None;
                 }
-            } else {
+            } else if !response.dragged() {
                 self.hovered_world_building_rel_path = None;
+                self.gizmo_hovered_axis = crate::views::webgpu_earth::GizmoAxis::None;
+                self.hovered_bim_element = None;
             }
             if self.globe_mode
                 && !ui.ctx().egui_wants_keyboard_input()
@@ -974,13 +987,48 @@ impl UniversalCanvasState {
                     }
                 }
             }
-            if response.dragged_by(egui::PointerButton::Primary) {
-                let delta = response.drag_delta();
-                if self.globe_mode {
-                    self.orbit_globe_by_pixels(rect, delta, alt_held, dt);
-                } else {
-                    self.world_map.pan_by_pixels(delta.x, delta.y);
+            if response.drag_started_by(egui::PointerButton::Primary)
+                && self.globe_mode
+                && self.gizmo_enabled
+            {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    let hit = self.hit_test_3d_gizmo_axis(pos, rect, bim_project);
+                    if hit != crate::views::webgpu_earth::GizmoAxis::None {
+                        self.gizmo_active_axis = hit;
+                        self.gizmo_drag_start_screen = Some(pos);
+                        self.gizmo_drag_delta_mm = [0.0; 3];
+                    }
                 }
+            }
+            if response.dragged_by(egui::PointerButton::Primary) {
+                if self.gizmo_active_axis != crate::views::webgpu_earth::GizmoAxis::None {
+                    if let (Some(start_pos), Some(cur_pos)) = (
+                        self.gizmo_drag_start_screen,
+                        response.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos()),
+                    ) {
+                        let drag_px = cur_pos - start_pos;
+                        self.gizmo_drag_delta_mm = self.compute_gizmo_drag_delta_mm(
+                            self.gizmo_active_axis,
+                            drag_px,
+                            rect,
+                            bim_project,
+                        );
+                    }
+                } else {
+                    let delta = response.drag_delta();
+                    if self.globe_mode {
+                        self.orbit_globe_by_pixels(rect, delta, alt_held, dt);
+                    } else {
+                        self.world_map.pan_by_pixels(delta.x, delta.y);
+                    }
+                }
+            } else if response.drag_stopped_by(egui::PointerButton::Primary)
+                && self.gizmo_active_axis != crate::views::webgpu_earth::GizmoAxis::None
+            {
+                let _ = self.commit_gizmo_drag_to_bim_commands(bim_project);
+                self.gizmo_active_axis = crate::views::webgpu_earth::GizmoAxis::None;
+                self.gizmo_drag_start_screen = None;
+                self.gizmo_drag_delta_mm = [0.0; 3];
             } else if response.clicked_by(egui::PointerButton::Primary) {
                 if let Some(pos) = response.interact_pointer_pos() {
                     if let Some((kind, id)) = self.pick_bim_element_at_screen(pos, rect, bim_project) {

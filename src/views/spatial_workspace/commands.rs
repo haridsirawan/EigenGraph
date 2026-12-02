@@ -3658,6 +3658,41 @@ impl SpatialWorkspaceState {
                         self.push_trace(format!("Autopilot error: {err}"), false);
                     }
                 }
+                "/gizmo" => {
+                    let arg_low = arg.trim().to_ascii_lowercase();
+                    if arg_low == "on" {
+                        universal_canvas.gizmo_enabled = true;
+                        self.push_trace(
+                            format!(
+                                "3D Manipulation Gizmo enabled (Snap {:.0} mm)",
+                                universal_canvas.gizmo_snap_step_mm
+                            ),
+                            true,
+                        );
+                    } else if arg_low == "off" {
+                        universal_canvas.gizmo_enabled = false;
+                        self.push_trace("3D Manipulation Gizmo disabled", true);
+                    } else if let Ok(step_mm) = arg_low.parse::<f64>() {
+                        universal_canvas.gizmo_snap_step_mm = step_mm.clamp(50.0, 2000.0);
+                        universal_canvas.gizmo_enabled = true;
+                        self.push_trace(
+                            format!(
+                                "3D Gizmo snap step set to {:.0} mm",
+                                universal_canvas.gizmo_snap_step_mm
+                            ),
+                            true,
+                        );
+                    } else {
+                        universal_canvas.gizmo_enabled = !universal_canvas.gizmo_enabled;
+                        self.push_trace(
+                            format!(
+                                "3D Manipulation Gizmo {}",
+                                if universal_canvas.gizmo_enabled { "ON" } else { "OFF" }
+                            ),
+                            true,
+                        );
+                    }
+                }
                 "/fusion" => {
                     let arg_low = arg.trim().to_ascii_lowercase();
                     let auto_ret = matches!(arg_low.as_str(), "auto" | "retrofit" | "fix" | "converge");

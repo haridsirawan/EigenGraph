@@ -11921,3 +11921,165 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v0917_direct_manip_3d_halo_xyz_gizmo_snap_and_bottleneck_retrofit() {
+        use crate::core::eigen_fusion::{run_eigen_fusion_pipeline, EigenFusionConfig};
+        use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
+        use crate::core::{BimCommandBus, BimElementKind, BimProject};
+        use crate::views::webgpu_earth::{
+            build_rtc_direct_manip_mesh, DirectManipGpuInput, GizmoAxis,
+        };
+        use egui::{Rect, Vec2};
+
+        // 1. WebGPU 3D Selection/Hover Halo & XYZ Gizmo mesh (material_kind = 37.0)
+        let mut bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let col_id = bus.project.columns[0].id;
+        let col2_id = bus.project.columns.get(1).map(|c| c.id).unwrap_or(col_id);
+        let mesh = build_rtc_direct_manip_mesh(&DirectManipGpuInput {
+            project: &bus.project,
+            selected: Some((BimElementKind::Column, col_id)),
+            hovered: Some((BimElementKind::Column, col2_id)),
+            active_axis: GizmoAxis::AxisX,
+            drag_preview_delta_mm: [500.0, 0.0, 0.0],
+            heading_deg: 0.0,
+            show_gizmo: true,
+        });
+        assert!(!mesh.vertices.is_empty() && !mesh.indices.is_empty());
+        assert!(
+            mesh.vertices.iter().all(|v| (v.meta[0] - 37.0).abs() < 0.01),
+            "All 3D Direct Manipulation vertices must carry material_kind = 37.0"
+        );
+        assert!(
+            mesh.vertices.iter().any(|v| v.meta[3] > 0.90),
+            "Gizmo XYZ arrows & grip must emit solid gizmo phase > 0.90"
+        );
+
+        // 2. Interactive 3D Gizmo snapped drag + atomic MoveElement & Undo
+        let mut canvas = UniversalCanvasState::default();
+        canvas.globe_mode = true;
+        canvas.world_map.zoom_level = 18.0;
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1280.0, 800.0));
+        canvas.highlighted_bim_element = Some((BimElementKind::Column, col_id));
+        canvas.gizmo_snap_step_mm = 250.0;
+        canvas.snap_to_grid = true;
+
+        let snapped_delta = canvas.compute_gizmo_drag_delta_mm(
+            GizmoAxis::AxisX,
+            Vec2::new(60.0, 0.0),
+            rect,
+            &bus.project,
+        );
+        assert_eq!(snapped_delta[1], 0.0);
+        assert_eq!(snapped_delta[2], 0.0);
+        assert!(
+            ((snapped_delta[0] / 250.0).round() * 250.0 - snapped_delta[0]).abs() < 1e-6,
+            "AxisX drag delta must snap cleanly to 250 mm grid, got {}",
+            snapped_delta[0]
+        );
+
+        canvas.gizmo_drag_delta_mm = [500.0, 0.0, 0.0];
+        let commit_msg = canvas
+            .commit_gizmo_drag_to_bim_commands(&bus.project)
+            .expect("commit_gizmo_drag_to_bim_commands produces MoveElement");
+        assert!(commit_msg.contains("+500"));
+        assert_eq!(canvas.pending_earth_bim_commands.len(), 1);
+        let orig_x = bus.project.columns[0].pos.0;
+        let cmd = canvas.pending_earth_bim_commands.pop().unwrap();
+        bus.execute(cmd).expect("MoveElement executes cleanly");
+        assert!((bus.project.columns[0].pos.0 - (orig_x + 500.0)).abs() < 1e-4);
+        assert!(bus.undo().is_some());
+        assert!((bus.project.columns[0].pos.0 - orig_x).abs() < 1e-4);
+
+        // 3. `/gizmo` slash command & Eigen-Fusion bottleneck SmartPopup zero-overflow rendering
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/gizmo"));
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut build = BuildView::default();
+        let site = SiteEnvironmentalCoupling::default();
+        let report = run_eigen_fusion_pipeline(
+            &mut bus,
+            &site,
+            (site.lat_deg, site.lon_deg),
+            &EigenFusionConfig {
+                auto_retrofit: false,
+                force_nonlinear: false,
+                capture_ifcx_delta: false,
+                ..Default::default()
+            },
+        )
+        .expect("Eigen-Fusion baseline audit succeeds");
+        let target_col_id = report
+            .bottleneck_member_ids
+            .iter()
+            .find_map(|&fid| bus.project.bim_ref_for_fem_id(fid))
+            .map(|(_, id)| id)
+            .unwrap_or(col_id);
+        canvas.last_eigen_fusion_report = Some(report);
+        build.bim_bus = bus;
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let _ = spatial.execute_spatial_input(
+            "/gizmo 500",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((canvas.gizmo_snap_step_mm - 500.0).abs() < 1e-6);
+        let _ = spatial.execute_spatial_input(
+            "/gizmo off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.gizmo_enabled);
+        let _ = spatial.execute_spatial_input(
+            "/gizmo on",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.gizmo_enabled);
+
+        spatial.selected_target = Some(SmartSelectionTarget::Column(target_col_id));
+        spatial.popup_pinned = true;
+        spatial.popup_tab = SmartPopupTab::Properties;
+        canvas.highlighted_bim_element = Some((BimElementKind::Column, target_col_id));
+        let theme = MacTheme::default();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = spatial.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+                assert!(
+                    ui.min_rect().right() <= win_w + 0.5,
+                    "SmartPopup Bottleneck + Gizmo Nudge overflowed {win_w}px viewport (right={})",
+                    ui.min_rect().right()
+                );
+            });
+            out.textures_delta.clear();
+        }
+    }

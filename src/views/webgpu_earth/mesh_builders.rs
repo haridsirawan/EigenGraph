@@ -6488,4 +6488,394 @@ pub fn build_rtc_eigen_fusion_mesh(input: &EigenFusionGpuInput<'_>) -> GpuMeshPa
     }
 }
 
+/// Interactive 3D translation gizmo axis / handle under hover or active drag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum GizmoAxis {
+    #[default]
+    None,
+    AxisX,
+    AxisY,
+    AxisZ,
+    PlaneXY,
+}
+
+impl GizmoAxis {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::AxisX => "X",
+            Self::AxisY => "Y",
+            Self::AxisZ => "Z",
+            Self::PlaneXY => "XY",
+        }
+    }
+}
+
+/// Synchronized 3D hover/selection halo & gizmo overlay state passed from `UniversalCanvasState`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DirectManipOverlayState {
+    pub selected: Option<(crate::core::BimElementKind, usize)>,
+    pub hovered: Option<(crate::core::BimElementKind, usize)>,
+    pub active_axis: GizmoAxis,
+    pub drag_preview_delta_mm: [f64; 3],
+    pub show_gizmo: bool,
+}
+
+/// GPU input payload for Update v0.9.1.7 (7/10 -> v0.9.2) 3D Selection/Hover Halo & XYZ Gizmo (`material_kind = 37.0`).
+pub struct DirectManipGpuInput<'a> {
+    pub project: &'a BimProject,
+    pub selected: Option<(crate::core::BimElementKind, usize)>,
+    pub hovered: Option<(crate::core::BimElementKind, usize)>,
+    pub active_axis: GizmoAxis,
+    pub drag_preview_delta_mm: [f64; 3],
+    pub heading_deg: f64,
+    pub show_gizmo: bool,
+}
+
+fn push_box_prism_with_phase(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    fp: &[[f64; 2]; 4],
+    z0: f32,
+    z1: f32,
+    col: [f32; 4],
+    meta_kind: f32,
+    phase: f32,
+) {
+    let start = verts.len();
+    push_box_prism_enu(verts, idxs, fp, z0, z1, col, meta_kind);
+    for v in &mut verts[start..] {
+        v.meta[3] = phase;
+    }
+}
+
+/// Builds 3D Pure WebGPU Selection/Hover Halos and Interactive 3D XYZ Translation Gizmo (`material_kind = 37.0`).
+pub fn build_rtc_direct_manip_mesh(input: &DirectManipGpuInput<'_>) -> GpuMeshPayload {
+    use crate::core::BimElementKind;
+
+    let proj = input.project;
+    if proj.is_empty() || (input.selected.is_none() && input.hovered.is_none()) {
+        return GpuMeshPayload::default();
+    }
+
+    let mut verts = Vec::with_capacity(512);
+    let mut idxs = Vec::with_capacity(1024);
+
+    let level_elev_m = |lvl_id: usize| -> f64 {
+        proj.levels
+            .iter()
+            .find(|l| l.id == lvl_id)
+            .map(|l| l.elevation_mm * 0.001)
+            .unwrap_or(0.0)
+    };
+    let rad = input.heading_deg.to_radians();
+    let (sr, cr) = (rad.sin(), rad.cos());
+    let rot_xy = |x_m: f64, y_m: f64| -> [f64; 2] { [x_m * cr - y_m * sr, x_m * sr + y_m * cr] };
+
+    let mut emit_halo = |kind: BimElementKind,
+                         elem_id: usize,
+                         pad: f64,
+                         delta_m: [f64; 3],
+                         col: [f32; 4],
+                         phase: f32|
+     -> Option<[f64; 3]> {
+        let dx_m = delta_m[0];
+        let dy_m = delta_m[1];
+        let dz_m = delta_m[2] as f32;
+        match kind {
+            BimElementKind::Column => proj.columns.iter().find(|c| c.id == elem_id).map(|c| {
+                let z0 = level_elev_m(c.base_level_id) as f32 + dz_m;
+                let z1 = ((level_elev_m(c.top_level_id) as f32).max(z0 + 0.4)) + dz_m;
+                let cx = c.pos.0 * 0.001 + dx_m;
+                let cy = c.pos.1 * 0.001 + dy_m;
+                let hw = (c.width_mm * 0.0005).max(0.08) + pad;
+                let hd = (c.depth_mm * 0.0005).max(0.08) + pad;
+                let fp = [
+                    rot_xy(cx - hw, cy - hd),
+                    rot_xy(cx + hw, cy - hd),
+                    rot_xy(cx + hw, cy + hd),
+                    rot_xy(cx - hw, cy + hd),
+                ];
+                push_box_prism_with_phase(&mut verts, &mut idxs, &fp, z0, z1, col, 37.0, phase);
+                [cx, cy, z1 as f64]
+            }),
+            BimElementKind::Run => proj.runs.iter().find(|r| r.id == elem_id).map(|r| {
+                let z_top = (level_elev_m(r.level_id) + r.start_offset_mm * 0.001) as f32 + dz_m + pad as f32;
+                let z_bot = z_top - (r.depth_mm * 0.001).max(0.18) as f32 - (pad as f32 * 2.0);
+                let ax = r.start.0 * 0.001 + dx_m;
+                let ay = r.start.1 * 0.001 + dy_m;
+                let bx = r.end.0 * 0.001 + dx_m;
+                let by = r.end.1 * 0.001 + dy_m;
+                let dx = bx - ax;
+                let dy = by - ay;
+                let len = dx.hypot(dy).max(0.05);
+                let hw = (r.width_mm * 0.0005).max(0.08) + pad;
+                let nx = -dy / len * hw;
+                let ny = dx / len * hw;
+                let fp = [
+                    rot_xy(ax - nx, ay - ny),
+                    rot_xy(bx - nx, by - ny),
+                    rot_xy(bx + nx, by + ny),
+                    rot_xy(ax + nx, ay + ny),
+                ];
+                push_box_prism_with_phase(&mut verts, &mut idxs, &fp, z_bot, z_top, col, 37.0, phase);
+                [0.5 * (ax + bx), 0.5 * (ay + by), z_top as f64]
+            }),
+            BimElementKind::Wall => proj.walls.iter().find(|w| w.id == elem_id).map(|w| {
+                let z0 = level_elev_m(w.base_level_id) as f32 + dz_m;
+                let z1 = (w
+                    .top_level_id
+                    .map(&level_elev_m)
+                    .unwrap_or_else(|| level_elev_m(w.base_level_id) + w.unconnected_height_mm * 0.001)
+                    as f32)
+                    .max(z0 + 0.4)
+                    + dz_m;
+                let ax = w.start.0 * 0.001 + dx_m;
+                let ay = w.start.1 * 0.001 + dy_m;
+                let bx = w.end.0 * 0.001 + dx_m;
+                let by = w.end.1 * 0.001 + dy_m;
+                let dx = bx - ax;
+                let dy = by - ay;
+                let len = dx.hypot(dy).max(0.05);
+                let hw = (w.thickness_mm * 0.0005).max(0.06) + pad;
+                let nx = -dy / len * hw;
+                let ny = dx / len * hw;
+                let fp = [
+                    rot_xy(ax - nx, ay - ny),
+                    rot_xy(bx - nx, by - ny),
+                    rot_xy(bx + nx, by + ny),
+                    rot_xy(ax + nx, ay + ny),
+                ];
+                push_box_prism_with_phase(&mut verts, &mut idxs, &fp, z0, z1, col, 37.0, phase);
+                [0.5 * (ax + bx), 0.5 * (ay + by), z1 as f64]
+            }),
+            BimElementKind::Slab => proj.slabs.iter().find(|s| s.id == elem_id).and_then(|s| {
+                if s.boundary.is_empty() {
+                    return None;
+                }
+                let mut min_x = f64::INFINITY;
+                let mut max_x = f64::NEG_INFINITY;
+                let mut min_y = f64::INFINITY;
+                let mut max_y = f64::NEG_INFINITY;
+                for p in &s.boundary {
+                    min_x = min_x.min(p.0 * 0.001);
+                    max_x = max_x.max(p.0 * 0.001);
+                    min_y = min_y.min(p.1 * 0.001);
+                    max_y = max_y.max(p.1 * 0.001);
+                }
+                let z_top = level_elev_m(s.level_id) as f32 + dz_m + pad as f32;
+                let z_bot = z_top - (s.thickness_mm * 0.001).max(0.10) as f32 - (pad as f32 * 2.0);
+                let fp = [
+                    rot_xy(min_x - pad + dx_m, min_y - pad + dy_m),
+                    rot_xy(max_x + pad + dx_m, min_y - pad + dy_m),
+                    rot_xy(max_x + pad + dx_m, max_y + pad + dy_m),
+                    rot_xy(min_x - pad + dx_m, max_y + pad + dy_m),
+                ];
+                push_box_prism_with_phase(&mut verts, &mut idxs, &fp, z_bot, z_top, col, 37.0, phase);
+                Some([0.5 * (min_x + max_x) + dx_m, 0.5 * (min_y + max_y) + dy_m, z_top as f64])
+            }),
+            BimElementKind::Footing => proj.footings.iter().find(|f| f.id == elem_id).map(|f| {
+                let z_top = level_elev_m(f.level_id) as f32 + dz_m + pad as f32;
+                let z_bot = z_top - (f.thickness_mm * 0.001).max(0.25) as f32 - (pad as f32 * 2.0);
+                let cx = f.pos.0 * 0.001 + dx_m;
+                let cy = f.pos.1 * 0.001 + dy_m;
+                let hw = (f.width_mm * 0.0005).max(0.25) + pad;
+                let hl = (f.length_mm * 0.0005).max(0.25) + pad;
+                let fp = [
+                    rot_xy(cx - hw, cy - hl),
+                    rot_xy(cx + hw, cy - hl),
+                    rot_xy(cx + hw, cy + hl),
+                    rot_xy(cx - hw, cy + hl),
+                ];
+                push_box_prism_with_phase(&mut verts, &mut idxs, &fp, z_bot, z_top, col, 37.0, phase);
+                [cx, cy, z_top as f64]
+            }),
+        }
+    };
+
+    // 1. Hover Halo (Sky Cyan) when hovering an unselected element
+    if let Some((hkind, hid)) = input.hovered {
+        if input.selected != Some((hkind, hid)) {
+            let _ = emit_halo(
+                hkind,
+                hid,
+                0.045,
+                [0.0, 0.0, 0.0],
+                [0.22, 0.74, 0.97, 0.34],
+                0.25,
+            );
+        }
+    }
+
+    // 2. Selected Halo + Live Drag Ghost Preview (Cloudflare Orange) + 3D XYZ Gizmo
+    if let Some((skind, sid)) = input.selected {
+        let d_m = [
+            input.drag_preview_delta_mm[0] * 0.001,
+            input.drag_preview_delta_mm[1] * 0.001,
+            input.drag_preview_delta_mm[2] * 0.001,
+        ];
+        if let Some([ax, ay, az]) = emit_halo(
+            skind,
+            sid,
+            0.065,
+            d_m,
+            [0.96, 0.51, 0.13, 0.48],
+            0.75,
+        ) {
+            if input.show_gizmo {
+                let gold = [1.0_f32, 0.92, 0.38, 1.0];
+                let shaft_len = 1.65_f64;
+                let head_len = 0.28_f64;
+
+                // Center XY grip cube
+                let grip_col = if input.active_axis == GizmoAxis::PlaneXY {
+                    gold
+                } else {
+                    [0.98, 0.68, 0.25, 0.96]
+                };
+                let gh = if input.active_axis == GizmoAxis::PlaneXY {
+                    0.095
+                } else {
+                    0.075
+                };
+                let gfp = [
+                    rot_xy(ax - gh, ay - gh),
+                    rot_xy(ax + gh, ay - gh),
+                    rot_xy(ax + gh, ay + gh),
+                    rot_xy(ax - gh, ay + gh),
+                ];
+                push_box_prism_with_phase(
+                    &mut verts,
+                    &mut idxs,
+                    &gfp,
+                    (az - gh) as f32,
+                    (az + gh) as f32,
+                    grip_col,
+                    37.0,
+                    0.95,
+                );
+
+                // +X Axis shaft & arrowhead
+                let x_active = input.active_axis == GizmoAxis::AxisX;
+                let x_col = if x_active { gold } else { [0.94, 0.27, 0.27, 0.96] };
+                let x_ht = if x_active { 0.065 } else { 0.045 };
+                let xfp = [
+                    rot_xy(ax, ay - x_ht),
+                    rot_xy(ax + shaft_len, ay - x_ht),
+                    rot_xy(ax + shaft_len, ay + x_ht),
+                    rot_xy(ax, ay + x_ht),
+                ];
+                push_box_prism_with_phase(
+                    &mut verts,
+                    &mut idxs,
+                    &xfp,
+                    (az - x_ht) as f32,
+                    (az + x_ht) as f32,
+                    x_col,
+                    37.0,
+                    0.95,
+                );
+                let xh_ht = x_ht * 2.2;
+                let xhfp = [
+                    rot_xy(ax + shaft_len, ay - xh_ht),
+                    rot_xy(ax + shaft_len + head_len, ay - xh_ht * 0.28),
+                    rot_xy(ax + shaft_len + head_len, ay + xh_ht * 0.28),
+                    rot_xy(ax + shaft_len, ay + xh_ht),
+                ];
+                push_box_prism_with_phase(
+                    &mut verts,
+                    &mut idxs,
+                    &xhfp,
+                    (az - xh_ht) as f32,
+                    (az + xh_ht) as f32,
+                    x_col,
+                    37.0,
+                    0.95,
+                );
+
+                // +Y Axis shaft & arrowhead
+                let y_active = input.active_axis == GizmoAxis::AxisY;
+                let y_col = if y_active { gold } else { [0.13, 0.77, 0.37, 0.96] };
+                let y_ht = if y_active { 0.065 } else { 0.045 };
+                let yfp = [
+                    rot_xy(ax - y_ht, ay),
+                    rot_xy(ax + y_ht, ay),
+                    rot_xy(ax + y_ht, ay + shaft_len),
+                    rot_xy(ax - y_ht, ay + shaft_len),
+                ];
+                push_box_prism_with_phase(
+                    &mut verts,
+                    &mut idxs,
+                    &yfp,
+                    (az - y_ht) as f32,
+                    (az + y_ht) as f32,
+                    y_col,
+                    37.0,
+                    0.95,
+                );
+                let yh_ht = y_ht * 2.2;
+                let yhfp = [
+                    rot_xy(ax - yh_ht, ay + shaft_len),
+                    rot_xy(ax + yh_ht, ay + shaft_len),
+                    rot_xy(ax + yh_ht * 0.28, ay + shaft_len + head_len),
+                    rot_xy(ax - yh_ht * 0.28, ay + shaft_len + head_len),
+                ];
+                push_box_prism_with_phase(
+                    &mut verts,
+                    &mut idxs,
+                    &yhfp,
+                    (az - yh_ht) as f32,
+                    (az + yh_ht) as f32,
+                    y_col,
+                    37.0,
+                    0.95,
+                );
+
+                // +Z Axis shaft & arrowhead
+                let z_active = input.active_axis == GizmoAxis::AxisZ;
+                let z_col = if z_active { gold } else { [0.23, 0.51, 0.96, 0.96] };
+                let z_ht = if z_active { 0.065 } else { 0.045 };
+                let zfp = [
+                    rot_xy(ax - z_ht, ay - z_ht),
+                    rot_xy(ax + z_ht, ay - z_ht),
+                    rot_xy(ax + z_ht, ay + z_ht),
+                    rot_xy(ax - z_ht, ay + z_ht),
+                ];
+                push_box_prism_with_phase(
+                    &mut verts,
+                    &mut idxs,
+                    &zfp,
+                    az as f32,
+                    (az + shaft_len) as f32,
+                    z_col,
+                    37.0,
+                    0.95,
+                );
+                let zh_ht = z_ht * 2.2;
+                let zhfp = [
+                    rot_xy(ax - zh_ht, ay - zh_ht),
+                    rot_xy(ax + zh_ht, ay - zh_ht),
+                    rot_xy(ax + zh_ht, ay + zh_ht),
+                    rot_xy(ax - zh_ht, ay + zh_ht),
+                ];
+                push_box_prism_with_phase(
+                    &mut verts,
+                    &mut idxs,
+                    &zhfp,
+                    (az + shaft_len) as f32,
+                    (az + shaft_len + head_len) as f32,
+                    z_col,
+                    37.0,
+                    0.95,
+                );
+            }
+        }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
 

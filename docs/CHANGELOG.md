@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.2 (6/10)]
+## [Unreleased — Next: v0.9.2 (7/10)]
+
+### Update 7/10 (`v0.9.1.7` -> `v0.9.2`) — Interactive 3D Direct Manipulation, WebGPU Selection/Hover Halo (`material_kind = 37.0`), 3D XYZ Gizmo & Snapping + Click-on-Bottleneck `Eigen-Fusion` Retrofit
+- **3D WebGPU Selection/Hover Halo & XYZ Translation Gizmo (`src/views/webgpu_earth/mesh_builders.rs`, `src/views/webgpu_earth/mod.rs`)**:
+  - Added [`GizmoAxis`](src/views/webgpu_earth/mesh_builders.rs), [`DirectManipOverlayState`](src/views/webgpu_earth/mesh_builders.rs), [`DirectManipGpuInput`](src/views/webgpu_earth/mesh_builders.rs), and [`build_rtc_direct_manip_mesh`](src/views/webgpu_earth/mesh_builders.rs) emitting `material_kind = 37.0` geometry (sky-cyan hover halo, Cloudflare orange selection + live drag ghost halo, and high-contrast 3D X/Y/Z shafts, arrowheads, and XY grip cube).
+  - Wired `EARTH_WGSL::fs_main` `kind >= 36.5` shading (solid gizmo highlight + pulsed Fresnel rim halo), `WebGpuEarthResources::direct_manip`, `pending_direct_manip`, and hash-cached `active_direct_manip` synthesis in `schedule_paint_pass`.
+- **Interactive 3D Hover, Gizmo Hit-Testing, Snapped Drag & Atomic Commit (`src/views/universal_canvas/mod.rs`, `src/views/universal_canvas/interaction.rs`)**:
+  - Added `hovered_bim_element`, `gizmo_enabled`, `gizmo_active_axis`, `gizmo_hovered_axis`, `gizmo_drag_delta_mm`, `gizmo_snap_step_mm` (default `250 mm`), `hit_test_3d_gizmo_axis`, `compute_gizmo_drag_delta_mm`, `commit_gizmo_drag_to_bim_commands`, and screen-space XYZ axis tip badges & live delta telemetry pills in `paint_selected_element_badge_overlay`.
+  - Updated `handle_canvas_interaction` (`SelectPan`) to hover-highlight hovered BIM elements/axes, lock primary pointer drags onto hit gizmo handles without orbiting the globe, and enqueue undoable `BimCommand::MoveElement` / `SetLevelElevation` transactions on release.
+- **Click-on-Bottleneck `Eigen-Fusion` Retrofit, Precision Nudge & `/gizmo` Command (`src/views/spatial_workspace/{smart_popup.rs,types.rs,commands.rs}`)**:
+  - Added [`render_eigen_fusion_quick_retrofit_card`](src/views/spatial_workspace/smart_popup.rs) showing matching bottleneck strategy & $\Delta\text{ARI}/\text{ton}$ with 1-click Undoable `Apply 1-Click Retrofit` and [`render_3d_gizmo_nudge_controls`](src/views/spatial_workspace/smart_popup.rs) (`3D Gizmo: ON/OFF`, `100/250/500/1000 mm` snap steps, `-X/+X/-Y/+Y` nudge buttons) in SmartPopup, plus `/gizmo` slash command.
 
 ### Update 6/10 (`v0.9.1.6` -> `v0.9.2`) — EigenThink Autonomous End-to-End Pipeline (Tool #30, `/autopilot` & Live Dynamic Island Stepper) + Polished Responsive Settings (`Workspace` & `About`)
 - **EigenThink 4-Stage Autonomous Engineering Pipeline (`src/core/eigen_pipeline.rs`, `src/core/mod.rs`)**:

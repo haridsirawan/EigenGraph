@@ -1174,6 +1174,24 @@ impl SpatialWorkspaceState {
                             );
                         }
                         ui.add_space(4.0);
+                        self.render_eigen_fusion_quick_retrofit_card(
+                            ui,
+                            theme,
+                            BimElementKind::Column,
+                            col_id,
+                            universal_canvas,
+                            build_view,
+                            &mut actions,
+                        );
+                        self.render_3d_gizmo_nudge_controls(
+                            ui,
+                            theme,
+                            col_id,
+                            universal_canvas,
+                            build_view,
+                            &mut actions,
+                        );
+                        ui.add_space(4.0);
                         if icons::icon_button(
                             ui,
                             AppIcon::Trash,
@@ -1511,6 +1529,24 @@ impl SpatialWorkspaceState {
                             );
                         }
                         ui.add_space(4.0);
+                        self.render_eigen_fusion_quick_retrofit_card(
+                            ui,
+                            theme,
+                            BimElementKind::Run,
+                            run_id,
+                            universal_canvas,
+                            build_view,
+                            &mut actions,
+                        );
+                        self.render_3d_gizmo_nudge_controls(
+                            ui,
+                            theme,
+                            run_id,
+                            universal_canvas,
+                            build_view,
+                            &mut actions,
+                        );
+                        ui.add_space(4.0);
                         if icons::icon_button(
                             ui,
                             AppIcon::Trash,
@@ -1717,6 +1753,15 @@ impl SpatialWorkspaceState {
                             actions.sync_fem_and_earth = true;
                         }
                         ui.add_space(4.0);
+                        self.render_3d_gizmo_nudge_controls(
+                            ui,
+                            theme,
+                            wall_id,
+                            universal_canvas,
+                            build_view,
+                            &mut actions,
+                        );
+                        ui.add_space(4.0);
                         if icons::icon_button(
                             ui,
                             AppIcon::Trash,
@@ -1883,6 +1928,15 @@ impl SpatialWorkspaceState {
                             actions.sync_fem_and_earth = true;
                         }
                         ui.add_space(4.0);
+                        self.render_3d_gizmo_nudge_controls(
+                            ui,
+                            theme,
+                            foot_id,
+                            universal_canvas,
+                            build_view,
+                            &mut actions,
+                        );
+                        ui.add_space(4.0);
                         if icons::icon_button(
                             ui,
                             AppIcon::Trash,
@@ -1980,6 +2034,15 @@ impl SpatialWorkspaceState {
                         Self::render_kv_row(ui, theme, "Footprint Area", &format!("{area_m2:.2} m²"), theme.accent_green);
                         Self::render_kv_row(ui, theme, "Shaft Openings", &format!("{}", slab.openings.len()), theme.text_secondary);
                         ui.add_space(6.0);
+                        self.render_3d_gizmo_nudge_controls(
+                            ui,
+                            theme,
+                            slab_id,
+                            universal_canvas,
+                            build_view,
+                            &mut actions,
+                        );
+                        ui.add_space(6.0);
                         if icons::icon_button(
                             ui,
                             AppIcon::Trash,
@@ -2030,6 +2093,203 @@ impl SpatialWorkspaceState {
         }
 
         actions
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_eigen_fusion_quick_retrofit_card(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        kind: BimElementKind,
+        element_id: usize,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+    ) {
+        let Some(ref fusion_rep) = universal_canvas.last_eigen_fusion_report else {
+            return;
+        };
+        let fem_id_opt = build_view
+            .bim_bus
+            .project
+            .fem_id_for_bim_element(kind, element_id);
+        let candidate = fusion_rep
+            .sensitivity_report
+            .as_ref()
+            .and_then(|sr| {
+                sr.candidates
+                    .iter()
+                    .find(|c| fem_id_opt == Some(c.member_id) || c.member_id == element_id)
+            });
+        let is_bottleneck = fusion_rep.bottleneck_member_ids.contains(&element_id)
+            || fem_id_opt.is_some_and(|fid| fusion_rep.bottleneck_member_ids.contains(&fid));
+        if !is_bottleneck && candidate.is_none() {
+            return;
+        }
+
+        let strategy = candidate
+            .map(|c| c.strategy)
+            .unwrap_or(crate::core::RetrofitStrategyKind::SectionUpgrade25Pct);
+        let eff_str = candidate
+            .map(|c| {
+                format!(
+                    "{} | +{:.3} ΔARI | {:.2} ΔARI/t | +{:.0}kg",
+                    strategy.label(),
+                    c.delta_system_ari,
+                    c.efficiency_ari_per_ton,
+                    c.added_mass_kg
+                )
+            })
+            .unwrap_or_else(|| format!("Recommended: {}", strategy.label()));
+        let target_fem_id = candidate
+            .map(|c| c.member_id)
+            .or(fem_id_opt)
+            .unwrap_or(element_id);
+
+        ui.add_space(4.0);
+        Frame::new()
+            .fill(theme.accent_orange.gamma_multiply(0.14))
+            .stroke(Stroke::new(1.0, theme.accent_orange.gamma_multiply(0.65)))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                ui.set_max_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    icons::icon_label(
+                        ui,
+                        AppIcon::Bolt,
+                        12.0,
+                        theme.accent_orange,
+                        "EIGEN-FUSION BOTTLENECK",
+                        9.8,
+                        theme.accent_orange,
+                        true,
+                    );
+                });
+                ui.label(
+                    RichText::new(eff_str)
+                        .size(9.5)
+                        .color(theme.text_secondary),
+                );
+                ui.add_space(4.0);
+                if icons::icon_button(
+                    ui,
+                    AppIcon::CheckCircle,
+                    "Apply 1-Click Retrofit",
+                    10.0,
+                    Color32::WHITE,
+                    theme.accent_orange,
+                    Stroke::NONE,
+                    CornerRadius::same(7),
+                    Vec2::new(ui.available_width(), 24.0),
+                )
+                .clicked()
+                {
+                    let snap = build_view.bim_bus.project.clone();
+                    build_view.bim_bus.undo_stack.push(snap);
+                    build_view.bim_bus.redo_stack.clear();
+                    build_view.bim_bus.revision = build_view.bim_bus.revision.wrapping_add(1);
+                    let msg = crate::core::apply_eigengate_retrofit_to_bim(
+                        &mut build_view.bim_bus.project,
+                        target_fem_id,
+                        strategy,
+                    );
+                    build_view.bim_bus.log.push(msg.clone());
+                    self.push_trace(msg, true);
+                    actions.sync_fem_and_earth = true;
+                    actions.run_eigen_fusion_audit = true;
+                }
+            });
+    }
+
+    pub(super) fn render_3d_gizmo_nudge_controls(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        element_id: usize,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+    ) {
+        ui.add_space(4.0);
+        Frame::new()
+            .fill(theme.ribbon_tray_fill())
+            .stroke(Stroke::new(0.9, theme.border_subtle))
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                ui.set_max_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    let g_on = universal_canvas.gizmo_enabled;
+                    if icons::icon_button(
+                        ui,
+                        AppIcon::Target,
+                        if g_on { "3D Gizmo: ON" } else { "3D Gizmo: OFF" },
+                        9.6,
+                        if g_on { Color32::WHITE } else { theme.text_primary },
+                        if g_on { theme.accent_blue } else { theme.bg_card },
+                        Stroke::new(
+                            0.9,
+                            if g_on { theme.accent_blue } else { theme.border_subtle },
+                        ),
+                        CornerRadius::same(6),
+                        Vec2::new(0.0, 21.0),
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.gizmo_enabled = !g_on;
+                    }
+                    for step in [100.0_f64, 250.0, 500.0, 1000.0] {
+                        let active = (universal_canvas.gizmo_snap_step_mm - step).abs() < 1.0;
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(format!("{step:.0}mm"))
+                                        .size(9.2)
+                                        .color(if active { Color32::WHITE } else { theme.text_secondary }),
+                                )
+                                .fill(if active { theme.accent_blue } else { theme.bg_card })
+                                .corner_radius(CornerRadius::same(5))
+                                .min_size(Vec2::new(0.0, 20.0)),
+                            )
+                            .clicked()
+                        {
+                            universal_canvas.gizmo_snap_step_mm = step;
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+                let step_mm = universal_canvas.gizmo_snap_step_mm.clamp(50.0, 2000.0);
+                ui.horizontal_wrapped(|ui| {
+                    for (lbl, dx, dy) in [
+                        ("-X", -step_mm, 0.0),
+                        ("+X", step_mm, 0.0),
+                        ("-Y", 0.0, -step_mm),
+                        ("+Y", 0.0, step_mm),
+                    ] {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(lbl).size(9.6).strong().color(theme.text_primary),
+                                )
+                                .fill(theme.bg_card)
+                                .stroke(Stroke::new(0.9, theme.border_subtle))
+                                .corner_radius(CornerRadius::same(5))
+                                .min_size(Vec2::new(36.0, 21.0)),
+                            )
+                            .clicked()
+                        {
+                            if let Ok(msg) = build_view.bim_bus.execute(BimCommand::MoveElement {
+                                element_id,
+                                delta: crate::core::P2(dx, dy),
+                            }) {
+                                actions.sync_fem_and_earth = true;
+                                self.push_trace(msg, true);
+                            }
+                        }
+                    }
+                });
+            });
     }
 
     pub(super) fn render_structural_kpi_strip(

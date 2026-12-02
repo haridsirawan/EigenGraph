@@ -88,6 +88,14 @@ pub struct UniversalCanvasState {
     pub last_picked_earth_lat_lon: Option<(f64, f64)>,
     pub highlighted_bim_element: Option<(crate::core::BimElementKind, usize)>,
     pub spatial_pick_seq: u64,
+    // Update v0.9.1.7 (7/10 -> v0.9.2): Interactive 3D Direct Manipulation, Halo & XYZ Gizmo
+    pub hovered_bim_element: Option<(crate::core::BimElementKind, usize)>,
+    pub gizmo_enabled: bool,
+    pub gizmo_active_axis: crate::views::webgpu_earth::GizmoAxis,
+    pub gizmo_hovered_axis: crate::views::webgpu_earth::GizmoAxis,
+    pub gizmo_drag_start_screen: Option<Pos2>,
+    pub gizmo_drag_delta_mm: [f64; 3],
+    pub gizmo_snap_step_mm: f64,
     // Phase 55: Direct BIM authoring & command emission straight onto Earth 3D
     pub earth_bim_author: EarthBimAuthorConfig,
     pub pending_earth_bim_commands: Vec<crate::core::BimCommand>,
@@ -362,6 +370,13 @@ impl Default for UniversalCanvasState {
             last_picked_earth_lat_lon: None,
             highlighted_bim_element: None,
             spatial_pick_seq: 0,
+            hovered_bim_element: None,
+            gizmo_enabled: true,
+            gizmo_active_axis: crate::views::webgpu_earth::GizmoAxis::None,
+            gizmo_hovered_axis: crate::views::webgpu_earth::GizmoAxis::None,
+            gizmo_drag_start_screen: None,
+            gizmo_drag_delta_mm: [0.0; 3],
+            gizmo_snap_step_mm: 250.0,
             earth_bim_author: EarthBimAuthorConfig::default(),
             pending_earth_bim_commands: Vec::new(),
             world_index: crate::core::gis::WorldSpatialIndex::default(),
@@ -954,26 +969,31 @@ impl UniversalCanvasState {
         }
     }
 
-    /// Update `v0.8.8.4` (`4/10` -> `v0.8.9`): Projects and draws a crisp pure-vector pill badge above
-    /// the active 3D selected BIM element showing section/span dimensions and `· LOCKED` amber status.
-    pub fn paint_selected_element_badge_overlay(
+    /// Returns the screen-space [`GlobeScreenTransform`] for `rect`, reusing `last_globe_xform` if identical.
+    pub fn globe_screen_transform_for_rect(&self, rect: Rect) -> GlobeScreenTransform {
+        self.last_globe_xform
+            .as_ref()
+            .filter(|x| x.rect == rect)
+            .cloned()
+            .unwrap_or_else(|| {
+                GlobeScreenTransform::from_view(
+                    rect,
+                    self.world_map.center_lat_lon.0,
+                    self.world_map.center_lat_lon.1,
+                    self.world_map.zoom_level,
+                    &self.earth_world.camera,
+                )
+            })
+    }
+
+    /// Resolves local BIM anchor `([x_mm, y_mm], elev_m, label)` for 3D selection badges & XYZ gizmos.
+    pub fn selected_bim_anchor_mm_and_z_m(
         &self,
-        painter: &egui::Painter,
-        xform: &crate::core::gis::GlobeScreenTransform,
         bim_project: &BimProject,
-    ) {
-        let Some((kind, id)) = self.highlighted_bim_element else {
-            return;
-        };
-        if !self.visibility_graphics.bim.is_bim_kind_visible(kind) {
-            return;
-        }
-        let lift_scale = if self.world_map.zoom_level < 14.5 {
-            8.0
-        } else {
-            1.0
-        };
-        let resolved: Option<((f64, f64), f64, String)> = match kind {
+        kind: crate::core::BimElementKind,
+        id: usize,
+    ) -> Option<([f64; 2], f64, String)> {
+        match kind {
             crate::core::BimElementKind::Column => bim_project
                 .columns
                 .iter()
@@ -981,7 +1001,7 @@ impl UniversalCanvasState {
                 .map(|c| {
                     let z_m = bim_project.level_elevation(c.top_level_id) * 0.001;
                     (
-                        (c.pos.0, c.pos.1),
+                        [c.pos.0, c.pos.1],
                         z_m,
                         format!("{} {:.0}×{:.0} mm", c.name, c.width_mm, c.depth_mm),
                     )
@@ -991,7 +1011,7 @@ impl UniversalCanvasState {
                 .iter()
                 .find(|r| r.id == id)
                 .map(|r| {
-                    let mid = (0.5 * (r.start.0 + r.end.0), 0.5 * (r.start.1 + r.end.1));
+                    let mid = [0.5 * (r.start.0 + r.end.0), 0.5 * (r.start.1 + r.end.1)];
                     let z_m = bim_project.level_elevation(r.level_id) * 0.001;
                     let span_m = ((r.end.0 - r.start.0).hypot(r.end.1 - r.start.1)) * 0.001;
                     (
@@ -1008,7 +1028,7 @@ impl UniversalCanvasState {
                 .iter()
                 .find(|w| w.id == id)
                 .map(|w| {
-                    let mid = (0.5 * (w.start.0 + w.end.0), 0.5 * (w.start.1 + w.end.1));
+                    let mid = [0.5 * (w.start.0 + w.end.0), 0.5 * (w.start.1 + w.end.1)];
                     let z_m = w
                         .top_level_id
                         .map(|tid| bim_project.level_elevation(tid))
@@ -1029,10 +1049,13 @@ impl UniversalCanvasState {
                 .find(|s| s.id == id)
                 .map(|s| {
                     let n = s.boundary.len().max(1) as f64;
-                    let centroid = s.boundary.iter().fold((0.0, 0.0), |acc, p| (acc.0 + p.0, acc.1 + p.1));
+                    let centroid = s
+                        .boundary
+                        .iter()
+                        .fold((0.0, 0.0), |acc, p| (acc.0 + p.0, acc.1 + p.1));
                     let z_m = bim_project.level_elevation(s.level_id) * 0.001;
                     (
-                        (centroid.0 / n, centroid.1 / n),
+                        [centroid.0 / n, centroid.1 / n],
                         z_m,
                         format!("{} t={:.0}mm", s.name, s.thickness_mm),
                     )
@@ -1044,7 +1067,7 @@ impl UniversalCanvasState {
                 .map(|f| {
                     let z_m = bim_project.level_elevation(f.level_id) * 0.001;
                     (
-                        (f.pos.0, f.pos.1),
+                        [f.pos.0, f.pos.1],
                         z_m,
                         format!(
                             "{} {:.0}×{:.0}×{:.0} mm",
@@ -1052,11 +1075,301 @@ impl UniversalCanvasState {
                         ),
                     )
                 }),
+        }
+    }
+
+    fn point_to_segment_dist_px(p: Pos2, a: Pos2, b: Pos2) -> f32 {
+        let ab = b - a;
+        let len2 = ab.length_sq();
+        if len2 <= 1e-4 {
+            return p.distance(a);
+        }
+        let t = ((p - a).dot(ab) / len2).clamp(0.0, 1.0);
+        p.distance(a + ab * t)
+    }
+
+    /// Hit-tests the active element's 3D XYZ gizmo handles (`PlaneXY`, `AxisX`, `AxisY`, `AxisZ`).
+    pub fn hit_test_3d_gizmo_axis(
+        &self,
+        screen_pos: Pos2,
+        rect: Rect,
+        bim_project: &BimProject,
+    ) -> crate::views::webgpu_earth::GizmoAxis {
+        use crate::views::webgpu_earth::GizmoAxis;
+        if !self.gizmo_enabled || !self.globe_mode {
+            return GizmoAxis::None;
+        }
+        let Some((kind, id)) = self.highlighted_bim_element else {
+            return GizmoAxis::None;
         };
-        let Some((pos_mm, elev_m, mut badge)) = resolved else {
+        if !self.visibility_graphics.bim.is_bim_kind_visible(kind)
+            || self.visibility_graphics.bim.is_bim_kind_locked(kind)
+        {
+            return GizmoAxis::None;
+        }
+        let Some(([ax_mm, ay_mm], az_m, _)) =
+            self.selected_bim_anchor_mm_and_z_m(bim_project, kind, id)
+        else {
+            return GizmoAxis::None;
+        };
+        let lift_scale = if self.world_map.zoom_level < 14.5 {
+            8.0
+        } else {
+            1.0
+        };
+        let xf = self.globe_screen_transform_for_rect(rect);
+        let Some(p0) = self.project_active_bim_mm(&xf, ax_mm, ay_mm, az_m, lift_scale) else {
+            return GizmoAxis::None;
+        };
+        if p0.distance(screen_pos) <= 12.0 {
+            return GizmoAxis::PlaneXY;
+        }
+
+        let candidates = [
+            (
+                GizmoAxis::AxisX,
+                self.project_active_bim_mm(&xf, ax_mm + 1650.0, ay_mm, az_m, lift_scale),
+            ),
+            (
+                GizmoAxis::AxisY,
+                self.project_active_bim_mm(&xf, ax_mm, ay_mm + 1650.0, az_m, lift_scale),
+            ),
+            (
+                GizmoAxis::AxisZ,
+                self.project_active_bim_mm(&xf, ax_mm, ay_mm, az_m + 1.65, lift_scale),
+            ),
+        ];
+        let mut best_axis = GizmoAxis::None;
+        let mut best_dist = 14.0_f32;
+        for (ax, tip_opt) in candidates {
+            if let Some(tip) = tip_opt {
+                let d = Self::point_to_segment_dist_px(screen_pos, p0, tip);
+                if d <= best_dist {
+                    best_dist = d;
+                    best_axis = ax;
+                }
+            }
+        }
+        best_axis
+    }
+
+    /// Converts screen-space pointer drag delta into snapped local BIM millimeter delta `[dx, dy, dz]`.
+    pub fn compute_gizmo_drag_delta_mm(
+        &self,
+        axis: crate::views::webgpu_earth::GizmoAxis,
+        drag_px: Vec2,
+        rect: Rect,
+        bim_project: &BimProject,
+    ) -> [f64; 3] {
+        use crate::views::webgpu_earth::GizmoAxis;
+        let Some((kind, id)) = self.highlighted_bim_element else {
+            return [0.0; 3];
+        };
+        let Some(([ax_mm, ay_mm], az_m, _)) =
+            self.selected_bim_anchor_mm_and_z_m(bim_project, kind, id)
+        else {
+            return [0.0; 3];
+        };
+        let lift_scale = if self.world_map.zoom_level < 14.5 {
+            8.0
+        } else {
+            1.0
+        };
+        let xf = self.globe_screen_transform_for_rect(rect);
+        let Some(p0) = self.project_active_bim_mm(&xf, ax_mm, ay_mm, az_m, lift_scale) else {
+            return [0.0; 3];
+        };
+
+        let step = if self.snap_to_grid {
+            self.gizmo_snap_step_mm.clamp(50.0, 2000.0)
+        } else {
+            50.0
+        };
+        let snap_mm = |val_mm: f64| -> f64 { (val_mm / step).round() * step };
+
+        let vx = self
+            .project_active_bim_mm(&xf, ax_mm + 1000.0, ay_mm, az_m, lift_scale)
+            .map(|p| p - p0)
+            .unwrap_or(Vec2::new(24.0, 0.0));
+        let vy = self
+            .project_active_bim_mm(&xf, ax_mm, ay_mm + 1000.0, az_m, lift_scale)
+            .map(|p| p - p0)
+            .unwrap_or(Vec2::new(0.0, -24.0));
+        let vz = self
+            .project_active_bim_mm(&xf, ax_mm, ay_mm, az_m + 1.0, lift_scale)
+            .map(|p| p - p0)
+            .unwrap_or(Vec2::new(0.0, -28.0));
+
+        match axis {
+            GizmoAxis::None => [0.0; 3],
+            GizmoAxis::AxisX => {
+                let t_m = drag_px.dot(vx) as f64 / vx.length_sq().max(16.0) as f64;
+                [snap_mm(t_m * 1000.0), 0.0, 0.0]
+            }
+            GizmoAxis::AxisY => {
+                let t_m = drag_px.dot(vy) as f64 / vy.length_sq().max(16.0) as f64;
+                [0.0, snap_mm(t_m * 1000.0), 0.0]
+            }
+            GizmoAxis::AxisZ => {
+                let t_m = drag_px.dot(vz) as f64 / vz.length_sq().max(16.0) as f64;
+                [0.0, 0.0, snap_mm(t_m * 1000.0)]
+            }
+            GizmoAxis::PlaneXY => {
+                let det = vx.x * vy.y - vy.x * vx.y;
+                if det.abs() > 1e-2 {
+                    let tx = (drag_px.x * vy.y - vy.x * drag_px.y) as f64 / det as f64;
+                    let ty = (vx.x * drag_px.y - drag_px.x * vx.y) as f64 / det as f64;
+                    [snap_mm(tx * 1000.0), snap_mm(ty * 1000.0), 0.0]
+                } else {
+                    let tx = drag_px.dot(vx) as f64 / vx.length_sq().max(16.0) as f64;
+                    let ty = drag_px.dot(vy) as f64 / vy.length_sq().max(16.0) as f64;
+                    [snap_mm(tx * 1000.0), snap_mm(ty * 1000.0), 0.0]
+                }
+            }
+        }
+    }
+
+    /// Commits any snapped 3D gizmo drag delta into undoable [`BimCommand`] operations.
+    pub fn commit_gizmo_drag_to_bim_commands(&mut self, bim_project: &BimProject) -> Option<String> {
+        let Some((kind, id)) = self.highlighted_bim_element else {
+            return None;
+        };
+        if self.visibility_graphics.bim.is_bim_kind_locked(kind) {
+            return None;
+        }
+        let [dx, dy, dz] = self.gizmo_drag_delta_mm;
+        if dx.abs() >= 1.0 || dy.abs() >= 1.0 {
+            self.pending_earth_bim_commands
+                .push(crate::core::BimCommand::MoveElement {
+                    element_id: id,
+                    delta: crate::core::P2(dx, dy),
+                });
+            let msg = format!(
+                "3D Gizmo moved {:?} #{id} by ({dx:+.0}, {dy:+.0}) mm",
+                kind
+            );
+            self.status_message = Some(msg.clone());
+            return Some(msg);
+        }
+        if dz.abs() >= 50.0 {
+            let level_id = match kind {
+                crate::core::BimElementKind::Column => bim_project
+                    .columns
+                    .iter()
+                    .find(|c| c.id == id)
+                    .map(|c| c.top_level_id),
+                crate::core::BimElementKind::Run => bim_project
+                    .runs
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| r.level_id),
+                crate::core::BimElementKind::Wall => bim_project
+                    .walls
+                    .iter()
+                    .find(|w| w.id == id)
+                    .and_then(|w| w.top_level_id.or(Some(w.base_level_id))),
+                crate::core::BimElementKind::Slab => bim_project
+                    .slabs
+                    .iter()
+                    .find(|s| s.id == id)
+                    .map(|s| s.level_id),
+                crate::core::BimElementKind::Footing => bim_project
+                    .footings
+                    .iter()
+                    .find(|f| f.id == id)
+                    .map(|f| f.level_id),
+            };
+            if let Some(lid) = level_id {
+                let cur_elev = bim_project.level_elevation(lid);
+                let next_elev = (cur_elev + dz).clamp(0.0, 200_000.0);
+                self.pending_earth_bim_commands
+                    .push(crate::core::BimCommand::SetLevelElevation {
+                        level_id: lid,
+                        elevation_mm: next_elev,
+                    });
+                let msg = format!(
+                    "3D Gizmo adjusted Level #{lid} elevation -> {:.0} mm ({dz:+.0} mm)",
+                    next_elev
+                );
+                self.status_message = Some(msg.clone());
+                return Some(msg);
+            }
+        }
+        None
+    }
+
+    /// Update `v0.8.8.4` (`4/10` -> `v0.8.9`) & `v0.9.1.7` (`7/10` -> `v0.9.2`): Projects and draws
+    /// hover indicators, active 3D selected BIM badge, and screen-space XYZ gizmo handles + live snap delta.
+    pub fn paint_selected_element_badge_overlay(
+        &self,
+        painter: &egui::Painter,
+        xform: &crate::core::gis::GlobeScreenTransform,
+        bim_project: &BimProject,
+    ) {
+        let lift_scale = if self.world_map.zoom_level < 14.5 {
+            8.0
+        } else {
+            1.0
+        };
+        let clip_painter = painter.with_clip_rect(xform.rect);
+
+        if let Some((hkind, hid)) = self.hovered_bim_element {
+            if self.highlighted_bim_element != Some((hkind, hid))
+                && self.visibility_graphics.bim.is_bim_kind_visible(hkind)
+            {
+                if let Some(([hx, hy], hz_m, hlabel)) =
+                    self.selected_bim_anchor_mm_and_z_m(bim_project, hkind, hid)
+                {
+                    if let Some(hanchor) =
+                        self.project_active_bim_mm(xform, hx, hy, hz_m, lift_scale)
+                    {
+                        if xform.rect.expand(48.0).contains(hanchor) {
+                            let hcol = Color32::from_rgb(56, 189, 248);
+                            let hbg = Color32::from_rgba_unmultiplied(12, 24, 38, 212);
+                            let hgal = painter.layout_no_wrap(
+                                format!("Hover: {hlabel}"),
+                                egui::FontId::proportional(9.8),
+                                hcol,
+                            );
+                            let hsz = hgal.size() + egui::vec2(12.0, 5.0);
+                            let hpos = Pos2::new(
+                                (hanchor.x - hsz.x * 0.5).clamp(
+                                    xform.rect.left() + 6.0,
+                                    (xform.rect.right() - hsz.x - 6.0).max(xform.rect.left() + 6.0),
+                                ),
+                                (hanchor.y - hsz.y - 10.0).clamp(
+                                    xform.rect.top() + 6.0,
+                                    (xform.rect.bottom() - hsz.y - 6.0).max(xform.rect.top() + 6.0),
+                                ),
+                            );
+                            let hrect = Rect::from_min_size(hpos, hsz);
+                            clip_painter.circle_filled(hanchor, 3.0, hcol);
+                            clip_painter.rect(
+                                hrect,
+                                CornerRadius::same(5),
+                                hbg,
+                                Stroke::new(1.0, hcol.gamma_multiply(0.75)),
+                                egui::StrokeKind::Inside,
+                            );
+                            clip_painter.galley(hrect.min + egui::vec2(6.0, 2.5), hgal, hcol);
+                        }
+                    }
+                }
+            }
+        }
+
+        let Some((kind, id)) = self.highlighted_bim_element else {
             return;
         };
-        let Some(anchor) = self.project_active_bim_mm(xform, pos_mm.0, pos_mm.1, elev_m, lift_scale)
+        if !self.visibility_graphics.bim.is_bim_kind_visible(kind) {
+            return;
+        }
+        let Some((pos_mm, elev_m, mut badge)) =
+            self.selected_bim_anchor_mm_and_z_m(bim_project, kind, id)
+        else {
+            return;
+        };
+        let Some(anchor) = self.project_active_bim_mm(xform, pos_mm[0], pos_mm[1], elev_m, lift_scale)
         else {
             return;
         };
@@ -1070,9 +1383,9 @@ impl UniversalCanvasState {
         let accent = if locked {
             Color32::from_rgb(245, 158, 11)
         } else {
-            Color32::from_rgb(56, 189, 248)
+            Color32::from_rgb(244, 129, 32)
         };
-        let bg = Color32::from_rgba_unmultiplied(11, 20, 39, 224);
+        let bg = Color32::from_rgba_unmultiplied(18, 18, 20, 228);
         let galley = painter.layout_no_wrap(badge, egui::FontId::proportional(10.5), accent);
         let pill_sz = galley.size() + egui::vec2(14.0, 6.0);
         let mut pill_min = anchor + egui::vec2(-pill_sz.x * 0.5, -pill_sz.y - 12.0);
@@ -1083,12 +1396,11 @@ impl UniversalCanvasState {
             .y
             .clamp(xform.rect.top() + 6.0, (xform.rect.bottom() - pill_sz.y - 6.0).max(xform.rect.top() + 6.0));
         let pill_rect = Rect::from_min_size(pill_min, pill_sz);
-        let clip_painter = painter.with_clip_rect(xform.rect);
         clip_painter.line_segment(
             [anchor, Pos2::new(pill_rect.center().x, pill_rect.bottom())],
             Stroke::new(1.2, accent.gamma_multiply(0.8)),
         );
-        clip_painter.circle_filled(anchor, 3.2, accent);
+        clip_painter.circle_filled(anchor, 3.4, accent);
         clip_painter.rect(
             pill_rect,
             CornerRadius::same(6),
@@ -1097,6 +1409,93 @@ impl UniversalCanvasState {
             egui::StrokeKind::Inside,
         );
         clip_painter.galley(pill_rect.min + egui::vec2(7.0, 3.0), galley, accent);
+
+        if self.gizmo_enabled && self.globe_mode && !locked {
+            use crate::views::webgpu_earth::GizmoAxis;
+            let active_or_hover = if self.gizmo_active_axis != GizmoAxis::None {
+                self.gizmo_active_axis
+            } else {
+                self.gizmo_hovered_axis
+            };
+            let axes = [
+                (
+                    GizmoAxis::AxisX,
+                    "X",
+                    Color32::from_rgb(239, 68, 68),
+                    self.project_active_bim_mm(xform, pos_mm[0] + 1850.0, pos_mm[1], elev_m, lift_scale),
+                ),
+                (
+                    GizmoAxis::AxisY,
+                    "Y",
+                    Color32::from_rgb(34, 197, 94),
+                    self.project_active_bim_mm(xform, pos_mm[0], pos_mm[1] + 1850.0, elev_m, lift_scale),
+                ),
+                (
+                    GizmoAxis::AxisZ,
+                    "Z",
+                    Color32::from_rgb(59, 130, 246),
+                    self.project_active_bim_mm(xform, pos_mm[0], pos_mm[1], elev_m + 1.85, lift_scale),
+                ),
+            ];
+            for (ax, lbl, col, tip_opt) in axes {
+                if let Some(tip) = tip_opt {
+                    let is_hot = active_or_hover == ax;
+                    let ax_col = if is_hot {
+                        Color32::from_rgb(250, 204, 21)
+                    } else {
+                        col
+                    };
+                    clip_painter.circle_filled(tip, if is_hot { 9.5 } else { 7.5 }, bg);
+                    clip_painter.circle_stroke(tip, if is_hot { 9.5 } else { 7.5 }, Stroke::new(1.3, ax_col));
+                    clip_painter.text(
+                        tip,
+                        egui::Align2::CENTER_CENTER,
+                        lbl,
+                        egui::FontId::proportional(9.5),
+                        ax_col,
+                    );
+                }
+            }
+
+            if active_or_hover != GizmoAxis::None {
+                let [dx, dy, dz] = self.gizmo_drag_delta_mm;
+                let snap_txt = if self.snap_to_grid {
+                    format!("Snap {:.0}mm", self.gizmo_snap_step_mm)
+                } else {
+                    "Snap 50mm".to_string()
+                };
+                let delta_lbl = format!(
+                    "Gizmo {} • Δ({:+.0}, {:+.0}, {:+.0}) mm • {}",
+                    active_or_hover.label(),
+                    dx,
+                    dy,
+                    dz,
+                    snap_txt
+                );
+                let dcol = Color32::from_rgb(250, 173, 63);
+                let dgal = painter.layout_no_wrap(delta_lbl, egui::FontId::proportional(9.8), dcol);
+                let dsz = dgal.size() + egui::vec2(12.0, 5.0);
+                let dpos = Pos2::new(
+                    (anchor.x - dsz.x * 0.5).clamp(
+                        xform.rect.left() + 6.0,
+                        (xform.rect.right() - dsz.x - 6.0).max(xform.rect.left() + 6.0),
+                    ),
+                    (anchor.y + 14.0).clamp(
+                        xform.rect.top() + 6.0,
+                        (xform.rect.bottom() - dsz.y - 6.0).max(xform.rect.top() + 6.0),
+                    ),
+                );
+                let drect = Rect::from_min_size(dpos, dsz);
+                clip_painter.rect(
+                    drect,
+                    CornerRadius::same(6),
+                    bg,
+                    Stroke::new(1.0, dcol.gamma_multiply(0.8)),
+                    egui::StrokeKind::Inside,
+                );
+                clip_painter.galley(drect.min + egui::vec2(6.0, 2.5), dgal, dcol);
+            }
+        }
     }
 
     /// Equips Cities: Skylines II road/bridge spline authoring and clears conflicting sculpt brushes.
@@ -4784,6 +5183,28 @@ impl UniversalCanvasState {
                 .eigen_fusion_overlay_visible
                 .then(|| self.last_eigen_fusion_report.clone())
                 .flatten();
+            let active_axis = if self.gizmo_active_axis != crate::views::webgpu_earth::GizmoAxis::None {
+                self.gizmo_active_axis
+            } else {
+                self.gizmo_hovered_axis
+            };
+            self.webgpu_earth.active_direct_manip = if self.globe_mode
+                && (self.highlighted_bim_element.is_some() || self.hovered_bim_element.is_some())
+            {
+                Some(crate::views::webgpu_earth::DirectManipOverlayState {
+                    selected: self.highlighted_bim_element,
+                    hovered: self.hovered_bim_element,
+                    active_axis,
+                    drag_preview_delta_mm: self.gizmo_drag_delta_mm,
+                    show_gizmo: self.gizmo_enabled
+                        && self.globe_mode
+                        && self.highlighted_bim_element.is_some_and(|(k, _)| {
+                            !self.visibility_graphics.bim.is_bim_kind_locked(k)
+                        }),
+                })
+            } else {
+                None
+            };
             let gpu_globe_active = self.webgpu_earth.schedule_paint_pass(
                 ui,
                 &painter,

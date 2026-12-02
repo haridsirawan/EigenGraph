@@ -562,6 +562,18 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
         col += win_glow * (glass_mask * lit_on * night_strength * 0.82);
+    } else if (kind >= 36.5) {
+        // Update v0.9.1.7 (7/10 -> v0.9.2): 3D Selection/Hover Halo & Interactive XYZ Translation Gizmo
+        if (phase > 0.90) {
+            col = f_in.color.rgb * (0.88 + 0.22 * max(ndotl, 0.0));
+            out_alpha = f_in.color.a;
+        } else {
+            let pulse = 0.82 + 0.18 * sin(u_time * 3.6 + phase * 4.0);
+            let ndotv = max(abs(dot(n, v)), 0.10);
+            let rim = pow(1.0 - ndotv, 1.45) * 0.55;
+            col = f_in.color.rgb * (pulse + rim);
+            out_alpha = clamp(f_in.color.a + rim * 0.25, 0.22, 0.85);
+        }
     } else if (kind >= 35.5) {
         // Update v0.9.1.5 (5/10 -> v0.9.2): 3D WebGPU Eigen-Fusion 4-Pillar Gatekeeper / Bottleneck / Convergence Halo
         let pulse = 0.76 + 0.28 * sin(u_time * 3.0 + phase * 2.5);
@@ -1016,6 +1028,7 @@ pub struct WebGpuEarthResources {
     field_qaqc: GpuMeshSlot,
     eigenflow: GpuMeshSlot,
     eigen_fusion: GpuMeshSlot,
+    direct_manip: GpuMeshSlot,
     extreme_events: GpuMeshSlot,
     isolation: GpuMeshSlot,
     wind_aero: GpuMeshSlot,
@@ -1278,6 +1291,7 @@ impl WebGpuEarthResources {
             field_qaqc: GpuMeshSlot::default(),
             eigenflow: GpuMeshSlot::default(),
             eigen_fusion: GpuMeshSlot::default(),
+            direct_manip: GpuMeshSlot::default(),
             extreme_events: GpuMeshSlot::default(),
             isolation: GpuMeshSlot::default(),
             wind_aero: GpuMeshSlot::default(),
@@ -1422,6 +1436,7 @@ impl WebGpuEarthResources {
             || self.field_qaqc.index_count > 0
             || self.eigenflow.index_count > 0
             || self.eigen_fusion.index_count > 0
+            || self.direct_manip.index_count > 0
             || self.extreme_events.index_count > 0
             || self.isolation.index_count > 0
             || self.wind_aero.index_count > 0
@@ -1490,6 +1505,7 @@ impl WebGpuEarthResources {
             self.field_qaqc.draw(&mut pass);
             self.eigenflow.draw(&mut pass);
             self.eigen_fusion.draw(&mut pass);
+            self.direct_manip.draw(&mut pass);
             self.extreme_events.draw(&mut pass);
             self.isolation.draw(&mut pass);
             self.wind_aero.draw(&mut pass);
@@ -1542,6 +1558,7 @@ struct WebGpuEarthPaintCallback {
     pending_field_qaqc: Option<(u64, GpuMeshPayload)>,
     pending_eigenflow: Option<(u64, GpuMeshPayload)>,
     pending_eigen_fusion: Option<(u64, GpuMeshPayload)>,
+    pending_direct_manip: Option<(u64, GpuMeshPayload)>,
     pending_extreme_events: Option<(u64, GpuMeshPayload)>,
     pending_isolation: Option<(u64, GpuMeshPayload)>,
     pending_wind: Option<(u64, GpuMeshPayload)>,
@@ -1654,6 +1671,12 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
             if res.eigen_fusion.revision_uploaded != fu_in.0 {
                 res.eigen_fusion
                     .upload(device, queue, "eigen_fusion_mesh", fu_in.0, &fu_in.1);
+            }
+        }
+        if let Some(ref dm_in) = self.pending_direct_manip {
+            if res.direct_manip.revision_uploaded != dm_in.0 {
+                res.direct_manip
+                    .upload(device, queue, "direct_manip_mesh", dm_in.0, &dm_in.1);
             }
         }
         if let Some(ref ex_in) = self.pending_extreme_events {
@@ -1879,6 +1902,7 @@ pub struct WebGpuEarthState {
     cached_field_qaqc_hash: u64,
     cached_eigenflow_hash: u64,
     cached_eigen_fusion_hash: u64,
+    cached_direct_manip_hash: u64,
     cached_extreme_events_hash: u64,
     cached_isolation_hash: u64,
     cached_wind_hash: u64,
@@ -1913,6 +1937,7 @@ pub struct WebGpuEarthState {
     pub last_field_qaqc_tris: usize,
     pub last_eigenflow_tris: usize,
     pub last_eigen_fusion_tris: usize,
+    pub last_direct_manip_tris: usize,
     pub last_extreme_events_tris: usize,
     pub last_isolation_tris: usize,
     pub last_wind_tris: usize,
@@ -1935,6 +1960,7 @@ pub struct WebGpuEarthState {
     pub last_city_ambience_tris: usize,
     pub last_compute_particles: u32,
     pub active_eigen_fusion_overlay: Option<crate::core::eigen_fusion::EigenFusionReport>,
+    pub active_direct_manip: Option<DirectManipOverlayState>,
     pub bim_visibility: crate::views::universal_canvas::BimCategoryVisibility,
     #[cfg(not(target_arch = "wasm32"))]
     wgpu_device: Option<wgpu::Device>,
@@ -1963,6 +1989,7 @@ impl Default for WebGpuEarthState {
             cached_field_qaqc_hash: 0,
             cached_eigenflow_hash: 0,
             cached_eigen_fusion_hash: 0,
+            cached_direct_manip_hash: 0,
             cached_extreme_events_hash: 0,
             cached_isolation_hash: 0,
             cached_wind_hash: 0,
@@ -1997,6 +2024,7 @@ impl Default for WebGpuEarthState {
             last_field_qaqc_tris: 0,
             last_eigenflow_tris: 0,
             last_eigen_fusion_tris: 0,
+            last_direct_manip_tris: 0,
             last_extreme_events_tris: 0,
             last_isolation_tris: 0,
             last_wind_tris: 0,
@@ -2019,6 +2047,7 @@ impl Default for WebGpuEarthState {
             last_city_ambience_tris: 0,
             last_compute_particles: 0,
             active_eigen_fusion_overlay: None,
+            active_direct_manip: None,
             bim_visibility: crate::views::universal_canvas::BimCategoryVisibility::default(),
             #[cfg(not(target_arch = "wasm32"))]
             wgpu_device: None,
@@ -2716,6 +2745,114 @@ impl WebGpuEarthState {
             } else if self.cached_eigen_fusion_hash != 0 {
                 self.cached_eigen_fusion_hash = 0;
                 self.last_eigen_fusion_tris = 0;
+                Some((0, GpuMeshPayload::default()))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let pending_direct_manip = if render_site_pass {
+            if let (Some(ref bim_in), Some(ref dm_in)) =
+                (active_bim.as_ref(), self.active_direct_manip.as_ref())
+            {
+                if dm_in.selected.is_some() || dm_in.hovered.is_some() {
+                    let mut rev: u64 = 0x517C_C1B7_2722_0A95;
+                    let hash_pair = |r: &mut u64, pair: Option<(crate::core::BimElementKind, usize)>| {
+                        *r = r.wrapping_mul(131);
+                        if let Some((k, id)) = pair {
+                            *r = r.wrapping_add(((k as u64 + 1) << 24) ^ (id as u64));
+                        }
+                    };
+                    hash_pair(&mut rev, dm_in.selected);
+                    hash_pair(&mut rev, dm_in.hovered);
+                    rev = rev
+                        .wrapping_mul(131)
+                        .wrapping_add(dm_in.active_axis as u64 + 1)
+                        ^ (u64::from(dm_in.show_gizmo) << 33)
+                        ^ ((bim_in.heading_deg.round() as i64 as u64) << 18)
+                        ^ ((bim_in.project.element_count() as u64) << 8);
+                    for d in dm_in.drag_preview_delta_mm {
+                        rev = rev.wrapping_mul(131).wrapping_add(d.round() as i64 as u64);
+                    }
+                    if let Some((sk, sid)) = dm_in.selected {
+                        let pos_seed = match sk {
+                            crate::core::BimElementKind::Column => bim_in
+                                .project
+                                .columns
+                                .iter()
+                                .find(|c| c.id == sid)
+                                .map(|c| {
+                                    (c.pos.0.round() as i64 as u64)
+                                        ^ ((c.pos.1.round() as i64 as u64) << 16)
+                                        ^ ((c.base_level_id as u64 + c.top_level_id as u64) << 32)
+                                })
+                                .unwrap_or(0),
+                            crate::core::BimElementKind::Run => bim_in
+                                .project
+                                .runs
+                                .iter()
+                                .find(|r| r.id == sid)
+                                .map(|r| {
+                                    (r.start.0.round() as i64 as u64)
+                                        ^ ((r.start.1.round() as i64 as u64) << 16)
+                                })
+                                .unwrap_or(0),
+                            crate::core::BimElementKind::Wall => bim_in
+                                .project
+                                .walls
+                                .iter()
+                                .find(|w| w.id == sid)
+                                .map(|w| {
+                                    (w.start.0.round() as i64 as u64)
+                                        ^ ((w.start.1.round() as i64 as u64) << 16)
+                                })
+                                .unwrap_or(0),
+                            crate::core::BimElementKind::Slab => bim_in
+                                .project
+                                .slabs
+                                .iter()
+                                .find(|s| s.id == sid)
+                                .and_then(|s| s.boundary.first())
+                                .map(|p| (p.0.round() as i64 as u64) ^ ((p.1.round() as i64 as u64) << 16))
+                                .unwrap_or(0),
+                            crate::core::BimElementKind::Footing => bim_in
+                                .project
+                                .footings
+                                .iter()
+                                .find(|f| f.id == sid)
+                                .map(|f| (f.pos.0.round() as i64 as u64) ^ ((f.pos.1.round() as i64 as u64) << 16))
+                                .unwrap_or(0),
+                        };
+                        rev ^= pos_seed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+                    }
+                    if rev != self.cached_direct_manip_hash {
+                        let mesh = build_rtc_direct_manip_mesh(&DirectManipGpuInput {
+                            project: bim_in.project,
+                            selected: dm_in.selected,
+                            hovered: dm_in.hovered,
+                            active_axis: dm_in.active_axis,
+                            drag_preview_delta_mm: dm_in.drag_preview_delta_mm,
+                            heading_deg: bim_in.heading_deg,
+                            show_gizmo: dm_in.show_gizmo,
+                        });
+                        self.last_direct_manip_tris = mesh.indices.len() / 3;
+                        self.cached_direct_manip_hash = rev;
+                        Some((rev, mesh))
+                    } else {
+                        None
+                    }
+                } else if self.cached_direct_manip_hash != 0 {
+                    self.cached_direct_manip_hash = 0;
+                    self.last_direct_manip_tris = 0;
+                    Some((0, GpuMeshPayload::default()))
+                } else {
+                    None
+                }
+            } else if self.cached_direct_manip_hash != 0 {
+                self.cached_direct_manip_hash = 0;
+                self.last_direct_manip_tris = 0;
                 Some((0, GpuMeshPayload::default()))
             } else {
                 None
@@ -3459,6 +3596,7 @@ impl WebGpuEarthState {
                 pending_field_qaqc,
                 pending_eigenflow,
                 pending_eigen_fusion,
+                pending_direct_manip,
                 pending_extreme_events,
                 pending_isolation,
                 pending_wind,
@@ -3503,7 +3641,11 @@ impl WebGpuEarthState {
         let risk_heatmap_animated = risk_heatmap_input.as_ref().is_some_and(|r| r.visible);
         let field_qaqc_animated = field_qaqc_input.as_ref().is_some_and(|f| f.visible);
         let eigenflow_animated = eigenflow_input.as_ref().is_some_and(|e| e.visible)
-            || self.active_eigen_fusion_overlay.is_some();
+            || self.active_eigen_fusion_overlay.is_some()
+            || self
+                .active_direct_manip
+                .as_ref()
+                .is_some_and(|dm| dm.selected.is_some() || dm.hovered.is_some());
         let extreme_events_animated = extreme_events_input.as_ref().is_some_and(|x| x.visible);
         let isolation_animated = isolation_input.as_ref().is_some_and(|i| i.visible);
         let wind_animated = wind_input.as_ref().is_some_and(|w| w.visible);

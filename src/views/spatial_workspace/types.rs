@@ -2008,6 +2008,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Sparkles,
     },
     SlashCommandSpec {
+        cmd: "/gizmo",
+        category: "Modeling",
+        description: "Toggle 3D WebGPU Direct Manipulation Gizmo or set snap step (e.g. /gizmo 250)",
+        icon: AppIcon::Target,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",
