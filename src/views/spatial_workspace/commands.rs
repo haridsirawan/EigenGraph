@@ -6957,7 +6957,7 @@ impl SpatialWorkspaceState {
              Prefer calling the registered engineering function tools ({tool_list}) to inspect deterministic physics and verify modifications rather than guessing numbers. \
              Current Earth Site: ({lat:.3} deg, {lon:.3} deg), Elevation={:.1}m, Seismic Ss={:.2}g, Wind={:.1}m/s, SectionBox={sec_box}. \
              Active BIM '{}': elements={}, Slabs={}, FEM members={}. Top members: {crit_ctx}{mep_ctx}{clash_ctx}{util_ctx}{int_ctx}{promo_ctx}{vg_ctx}{cad_ctx}{cascade_ctx}{sens_ctx}{fusion_ctx}. \
-             City Scene: {} roads, {} zones. Pure-Vector Sheets available: S-000, S-100..S-119; IFCX-native 2D drafting & VG-filtered IFCX exports supported via tools. \
+             City Scene: {} roads, {} zones. Pure-Vector Sheets available: S-000, S-100..S-120; IFCX-native 2D drafting & VG-filtered IFCX exports supported via tools. \
              For legacy studio sheets not covered by function declarations, you may append bracket directives such as \
              [[OPEN_SHEET:Analysis|Scheduling|Budgeting|Sustainability|Safety|Report]].",
             site.elevation_m,

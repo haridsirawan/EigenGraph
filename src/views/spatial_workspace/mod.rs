@@ -28,6 +28,8 @@ pub use types::*;
 pub struct SpatialWorkspaceState {
     pub spatial_mode_enabled: bool,
     pub active_canvas_mode: SpatialCanvasMode,
+    pub active_view_mode: ViewportViewMode,
+    pub view_mode_menu_open: bool,
     pub active_lens: SpatialLens,
     pub selected_target: Option<SmartSelectionTarget>,
     pub popup_pinned: bool,
@@ -250,6 +252,8 @@ impl Default for SpatialWorkspaceState {
         Self {
             spatial_mode_enabled: true,
             active_canvas_mode: SpatialCanvasMode::EarthGlobe,
+            active_view_mode: ViewportViewMode::Isometric3D,
+            view_mode_menu_open: false,
             active_lens: SpatialLens::Clean,
             selected_target: None,
             popup_pinned: false,
@@ -518,6 +522,7 @@ impl SpatialWorkspaceState {
             || self.webllm_pending_prompt.is_some()
             || self.mobile_deck_pinned
             || self.selected_target.is_some()
+            || self.view_mode_menu_open
             || self.command_bar_expanded;
         hovered_island || engaged
     }
@@ -525,6 +530,7 @@ impl SpatialWorkspaceState {
     /// Collapses any pinned Dynamic Island drawers/popovers so moving cursor to Earth folds it back.
     pub fn collapse_dynamic_island(&mut self) {
         self.command_bar_expanded = false;
+        self.view_mode_menu_open = false;
         self.context_picker_open = false;
         self.vault_drawer_open = false;
         self.vault_path_popover_open = false;
@@ -1695,7 +1701,7 @@ impl SpatialWorkspaceState {
                 self.push_trace("Earth 3D Camera: Top Plan (0°)", true);
             }
             "front" => {
-                universal_canvas.earth_world.camera.tilt_deg = 64.0;
+                universal_canvas.earth_world.camera.tilt_deg = 72.0;
                 universal_canvas.earth_world.camera.heading_deg = 0.0;
                 build_view.cam_yaw = 0.0;
                 build_view.cam_pitch = 0.04;
@@ -1705,9 +1711,82 @@ impl SpatialWorkspaceState {
                     target.0,
                     target.1,
                     zoom_tgt,
-                    "Earth Elevation View",
+                    "Earth Front Elevation",
                 );
-                self.push_trace("Earth 3D Camera: Low Elevation", true);
+                self.push_trace("Earth 3D Camera: Front (S) Elevation", true);
+            }
+            "right" => {
+                universal_canvas.earth_world.camera.tilt_deg = 72.0;
+                universal_canvas.earth_world.camera.heading_deg = 90.0;
+                build_view.cam_yaw = std::f32::consts::FRAC_PI_2;
+                build_view.cam_pitch = 0.04;
+                build_view.perspective = false;
+                universal_canvas.earth_world.start_fly_to(
+                    &universal_canvas.world_map,
+                    target.0,
+                    target.1,
+                    zoom_tgt,
+                    "Earth Right Elevation",
+                );
+                self.push_trace("Earth 3D Camera: Right (E) Elevation", true);
+            }
+            "back" => {
+                universal_canvas.earth_world.camera.tilt_deg = 72.0;
+                universal_canvas.earth_world.camera.heading_deg = 180.0;
+                build_view.cam_yaw = std::f32::consts::PI;
+                build_view.cam_pitch = 0.04;
+                build_view.perspective = false;
+                universal_canvas.earth_world.start_fly_to(
+                    &universal_canvas.world_map,
+                    target.0,
+                    target.1,
+                    zoom_tgt,
+                    "Earth Rear Elevation",
+                );
+                self.push_trace("Earth 3D Camera: Rear (N) Elevation", true);
+            }
+            "left" => {
+                universal_canvas.earth_world.camera.tilt_deg = 72.0;
+                universal_canvas.earth_world.camera.heading_deg = 270.0;
+                build_view.cam_yaw = -std::f32::consts::FRAC_PI_2;
+                build_view.cam_pitch = 0.04;
+                build_view.perspective = false;
+                universal_canvas.earth_world.start_fly_to(
+                    &universal_canvas.world_map,
+                    target.0,
+                    target.1,
+                    zoom_tgt,
+                    "Earth Left Elevation",
+                );
+                self.push_trace("Earth 3D Camera: Left (W) Elevation", true);
+            }
+            "street" => {
+                universal_canvas.earth_world.camera.tilt_deg = 66.0;
+                universal_canvas.earth_world.camera.heading_deg = 38.0;
+                build_view.cam_yaw = 0.72;
+                build_view.cam_pitch = 0.24;
+                build_view.perspective = true;
+                universal_canvas.earth_world.start_fly_to(
+                    &universal_canvas.world_map,
+                    target.0,
+                    target.1,
+                    zoom_tgt.max(19.0),
+                    "Street Orbit",
+                );
+                self.push_trace("Earth 3D Camera: Street Orbit (66°)", true);
+            }
+            "globe" => {
+                universal_canvas.earth_world.camera.tilt_deg = 18.0;
+                universal_canvas.earth_world.camera.heading_deg = 0.0;
+                build_view.perspective = true;
+                universal_canvas.earth_world.start_fly_to(
+                    &universal_canvas.world_map,
+                    target.0,
+                    target.1,
+                    3.2,
+                    "Planetary Earth Globe",
+                );
+                self.push_trace("Earth 3D Camera: Planetary Globe Overview", true);
             }
             _ => {
                 universal_canvas.earth_world.camera.tilt_deg = 42.0;
@@ -1723,6 +1802,50 @@ impl SpatialWorkspaceState {
                     "Earth Isometric 3D",
                 );
                 self.push_trace("Earth 3D Camera: Isometric (42°)", true);
+            }
+        }
+    }
+
+    /// Applies any Multi-Mode View Switcher selection (camera angles or Concrete X-Ray / Section Box inspection modes).
+    pub fn apply_viewport_view_mode(
+        &mut self,
+        mode: ViewportViewMode,
+        build_view: &mut BuildView,
+        universal_canvas: &mut UniversalCanvasState,
+        actions: &mut SpatialHudActions,
+    ) {
+        self.active_view_mode = mode;
+        self.view_mode_menu_open = false;
+        match mode {
+            ViewportViewMode::ConcreteXRay => {
+                self.apply_camera_preset(build_view, universal_canvas, "iso");
+                universal_canvas.concrete_xray_mode = true;
+                universal_canvas.rebar_3d_visible = true;
+                if build_view.bim_bus.project.rebars.is_empty() {
+                    let _ = build_view.bim_bus.execute(
+                        crate::core::BimCommand::ReinforceAllConcrete {
+                            preset: crate::core::RebarPreset::default(),
+                        },
+                    );
+                }
+                actions.sync_fem_and_earth = true;
+                self.push_trace("View Mode: Concrete X-Ray + 3D SNI 2847 Rebar", true);
+            }
+            ViewportViewMode::SectionCutView => {
+                self.apply_camera_preset(build_view, universal_canvas, "iso");
+                universal_canvas.section_box.enabled = true;
+                actions.sync_fem_and_earth = true;
+                self.push_trace("View Mode: 3D Section Box Cut", true);
+            }
+            ViewportViewMode::EarthGlobe => {
+                self.apply_camera_preset(build_view, universal_canvas, "globe");
+            }
+            ViewportViewMode::PerspectiveOrbit => {
+                self.apply_camera_preset(build_view, universal_canvas, "street");
+            }
+            other => {
+                self.apply_camera_preset(build_view, universal_canvas, other.preset_key());
+                actions.fit_camera = true;
             }
         }
     }

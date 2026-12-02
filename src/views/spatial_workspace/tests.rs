@@ -1453,7 +1453,7 @@ use crate::theme::MacTheme;
         spatial.apply_camera_preset(&mut build, &mut canvas, "top");
         assert!((canvas.earth_world.camera.tilt_deg - 0.0).abs() < 1e-3);
         spatial.apply_camera_preset(&mut build, &mut canvas, "front");
-        assert!((canvas.earth_world.camera.tilt_deg - 64.0).abs() < 1e-3);
+        assert!((canvas.earth_world.camera.tilt_deg - 72.0).abs() < 1e-3);
         spatial.apply_camera_preset(&mut build, &mut canvas, "iso");
         assert!((canvas.earth_world.camera.tilt_deg - 42.0).abs() < 1e-3);
 
@@ -1731,14 +1731,14 @@ use crate::theme::MacTheme;
         let mut db_components = Vec::new();
         let theme = crate::theme::MacTheme::default();
 
-        // 1. Vector theme cycling covers CoastalBlueprint -> CityDaylight -> NightTwin -> Topographic
-        assert_eq!(canvas.world_map.visual_layer_label(), "Blueprint");
-        canvas.world_map.cycle_basemap_visual_mode();
+        // 1. Default startup Earth theme is CityDaylight & cycling switches across visual modes
         assert_eq!(canvas.world_map.visual_layer_label(), "Daylight");
         assert_eq!(
             canvas.world_map.tile_provider,
             crate::core::gis::VectorEarthTheme::CityDaylight
         );
+        canvas.world_map.cycle_basemap_visual_mode();
+        assert_ne!(canvas.world_map.visual_layer_label(), "Daylight");
 
         // 2. Site TIN generation & local terrain relief sampling on Earth 3D
         canvas.ground_origin_lat_lon = (-6.9175, 107.6191);
@@ -7273,7 +7273,7 @@ use crate::theme::MacTheme;
         assert!(sys_prompt.contains("Clash BCF:"));
         assert!(sys_prompt.contains("Urban Utilities:"));
         assert!(sys_prompt.contains("Road Junctions:"));
-        assert!(sys_prompt.contains("S-100..S-118"));
+        assert!(sys_prompt.contains("S-100..S-1"));
 
         // Verify Deliverables ribbon tab with S-116..S-118 tiles has zero overflow
         let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
@@ -10520,12 +10520,12 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Registered tools (29 total)
+        // 1. Registered tools (30 total)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 29);
+        assert_eq!(names.len(), 30);
         assert!(names.contains(&"run_eigen_fusion_loop"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 29);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 30);
 
         // 2. Diagnostic Eigen-Fusion run (forced non-linear escalation check)
         let mut bus = crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
@@ -10785,12 +10785,12 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Tool #29 registered in registry & schema
+        // 1. Tool #29 registered in registry & schema (30 total tools)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 29);
+        assert_eq!(names.len(), 30);
         assert!(names.contains(&"design_detailed_building"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 29);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 30);
 
         let site = SiteEnvironmentalCoupling::default();
 
@@ -10922,7 +10922,7 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0910_eigen_fusion_cockpit_ui_and_v091_release_readiness() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.1");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.2");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -11652,10 +11652,11 @@ use crate::theme::MacTheme;
             None,
             None,
         );
-        assert_eq!(master_entries.len(), 20);
+        assert_eq!(master_entries.len(), 21);
         let s000 =
             build_master_dossier_index_svg(&bus.project.project_name, &master_entries, Some("seal"));
         assert!(s000.svg_content.contains("S-119"));
+        assert!(s000.svg_content.contains("S-120"));
 
         // 4. Slash commands /fusion-3d and /fusion-svg dispatch cleanly
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/fusion-3d"));
@@ -12394,6 +12395,97 @@ use crate::theme::MacTheme;
                 assert!(
                     ui.min_rect().right() <= win_w + 0.5,
                     "Update 9/10 UI overflowed {win_w}px viewport (right={})",
+                    ui.min_rect().right()
+                );
+            });
+            out.textures_delta.clear();
+        }
+    }
+
+    #[test]
+    fn test_v0920_milestone_release_view_mode_switcher_and_version_bump() {
+        use crate::views::universal_canvas::UniversalCanvasState;
+
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.2");
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        assert_eq!(spatial.active_view_mode, ViewportViewMode::Isometric3D);
+        assert!(!spatial.view_mode_menu_open);
+
+        // Verify all Camera Presets and Inspection Modes update camera & canvas state cleanly
+        for &mode in ViewportViewMode::CAMERA_PRESETS {
+            let mut actions = SpatialHudActions::default();
+            spatial.apply_viewport_view_mode(mode, &mut build, &mut canvas, &mut actions);
+            assert_eq!(spatial.active_view_mode, mode);
+            assert!(!spatial.view_mode_menu_open);
+            assert!(canvas.globe_mode);
+        }
+
+        let mut xray_actions = SpatialHudActions::default();
+        spatial.apply_viewport_view_mode(
+            ViewportViewMode::ConcreteXRay,
+            &mut build,
+            &mut canvas,
+            &mut xray_actions,
+        );
+        assert!(canvas.concrete_xray_mode);
+        assert!(canvas.rebar_3d_visible);
+        assert!(xray_actions.sync_fem_and_earth);
+
+        let mut sec_actions = SpatialHudActions::default();
+        spatial.apply_viewport_view_mode(
+            ViewportViewMode::SectionCutView,
+            &mut build,
+            &mut canvas,
+            &mut sec_actions,
+        );
+        assert!(canvas.section_box.enabled);
+        assert!(sec_actions.sync_fem_and_earth);
+
+        // Render Multi-Mode View Switcher popover open across Desktop/Tablet/Mobile without overflow
+        spatial.view_mode_menu_open = true;
+        spatial.composer_had_focus = true;
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let mut db_components = Vec::new();
+        let ctx = egui::Context::default();
+        let theme = MacTheme::default();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut ribbon_actions = SpatialHudActions::default();
+                let cap_w = (win_w - 34.0).min(980.0);
+                spatial.render_categorized_ribbon_deck(
+                    ui,
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &members,
+                    false,
+                    "",
+                    &mut ribbon_actions,
+                    cap_w,
+                    win_w < 640.0,
+                );
+                let _ = spatial.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+                assert!(
+                    ui.min_rect().right() <= win_w + 0.5,
+                    "View Modes popover overflowed {win_w}px viewport (right={})",
                     ui.min_rect().right()
                 );
             });

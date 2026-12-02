@@ -29,6 +29,83 @@ impl SpatialCanvasMode {
     }
 }
 
+/// Interactive camera & inspection viewport view modes exposed in the View Modes switcher beside Redo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ViewportViewMode {
+    #[default]
+    Isometric3D,
+    TopPlan,
+    FrontElevation,
+    RightElevation,
+    BackElevation,
+    LeftElevation,
+    PerspectiveOrbit,
+    EarthGlobe,
+    ConcreteXRay,
+    SectionCutView,
+}
+
+impl ViewportViewMode {
+    pub const CAMERA_PRESETS: &'static [Self] = &[
+        Self::Isometric3D,
+        Self::TopPlan,
+        Self::FrontElevation,
+        Self::RightElevation,
+        Self::BackElevation,
+        Self::LeftElevation,
+        Self::PerspectiveOrbit,
+        Self::EarthGlobe,
+    ];
+
+    pub const INSPECTION_MODES: &'static [Self] = &[
+        Self::ConcreteXRay,
+        Self::SectionCutView,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Isometric3D => "3D Isometric",
+            Self::TopPlan => "Top Plan",
+            Self::FrontElevation => "Front (S)",
+            Self::RightElevation => "Right (E)",
+            Self::BackElevation => "Rear (N)",
+            Self::LeftElevation => "Left (W)",
+            Self::PerspectiveOrbit => "Street Orbit",
+            Self::EarthGlobe => "Earth Globe",
+            Self::ConcreteXRay => "Concrete X-Ray",
+            Self::SectionCutView => "Section Box",
+        }
+    }
+
+    pub fn icon(self) -> AppIcon {
+        match self {
+            Self::Isometric3D => AppIcon::Cube3D,
+            Self::TopPlan => AppIcon::MapPin,
+            Self::FrontElevation
+            | Self::RightElevation
+            | Self::BackElevation
+            | Self::LeftElevation => AppIcon::Building,
+            Self::PerspectiveOrbit => AppIcon::Compass,
+            Self::EarthGlobe => AppIcon::Globe,
+            Self::ConcreteXRay => AppIcon::Layers,
+            Self::SectionCutView => AppIcon::SlidersPanel,
+        }
+    }
+
+    pub fn preset_key(self) -> &'static str {
+        match self {
+            Self::Isometric3D | Self::ConcreteXRay | Self::SectionCutView => "iso",
+            Self::TopPlan => "top",
+            Self::FrontElevation => "front",
+            Self::RightElevation => "right",
+            Self::BackElevation => "back",
+            Self::LeftElevation => "left",
+            Self::PerspectiveOrbit => "street",
+            Self::EarthGlobe => "globe",
+        }
+    }
+}
+
 /// On-canvas structural & lifecycle visualization lens invoked via `/lens ...`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SpatialLens {

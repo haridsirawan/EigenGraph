@@ -302,20 +302,165 @@ impl SpatialWorkspaceState {
             actions.redo = true;
         }
         ui.separator();
-        if Self::glass_icon_button(
+        let view_btn_resp = Self::glass_icon_button(
             ui,
             theme,
-            AppIcon::Cube3D,
-            self.active_canvas_mode == SpatialCanvasMode::EarthGlobe,
+            self.active_view_mode.icon(),
+            self.view_mode_menu_open || self.active_view_mode != ViewportViewMode::Isometric3D,
             theme.accent_blue,
-            "Default 3D Isometric Earth / BIM View",
-        )
-        .clicked()
-        {
-            self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
-            universal_canvas.globe_mode = true;
-            self.apply_camera_preset(build_view, universal_canvas, "iso");
-            actions.fit_camera = true;
+            &format!(
+                "View Modes · {} — Switch Camera & Inspection Views",
+                self.active_view_mode.label()
+            ),
+        );
+        if view_btn_resp.clicked() {
+            self.view_mode_menu_open = !self.view_mode_menu_open;
+        }
+        if self.view_mode_menu_open {
+            if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.view_mode_menu_open = false;
+            } else {
+                let vp = ui.ctx().content_rect().size();
+                let pop_w = (vp.x - 16.0).min(276.0).max(180.0);
+                let pop_x = view_btn_resp
+                    .rect
+                    .left()
+                    .clamp(8.0, (vp.x - pop_w - 8.0).max(8.0));
+                let pop_y = (view_btn_resp.rect.top() - 8.0).max(80.0);
+                let pop_resp = egui::Area::new(egui::Id::new("eg_view_modes_popover"))
+                    .order(egui::Order::Tooltip)
+                    .pivot(Align2::LEFT_BOTTOM)
+                    .fixed_pos(egui::Pos2::new(pop_x, pop_y))
+                    .constrain(true)
+                    .show(ui.ctx(), |ui| {
+                        Self::antigravity_glass_frame(theme, 12, Margin::same(10)).show(ui, |ui| {
+                            let inner_w = (pop_w - 22.0).max(150.0);
+                            ui.set_width(inner_w);
+                            ui.set_max_width(inner_w);
+                            ui.horizontal(|ui| {
+                                ui.set_width(inner_w);
+                                icons::icon_label(
+                                    ui,
+                                    AppIcon::Cube3D,
+                                    13.0,
+                                    theme.accent_blue,
+                                    "View Modes",
+                                    11.0,
+                                    theme.text_primary,
+                                    true,
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if Self::glass_icon_button(
+                                        ui,
+                                        theme,
+                                        AppIcon::Close,
+                                        false,
+                                        theme.text_secondary,
+                                        "Close View Modes (Esc)",
+                                    )
+                                    .clicked()
+                                    {
+                                        self.view_mode_menu_open = false;
+                                    }
+                                });
+                            });
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new("Camera Views")
+                                    .size(9.4)
+                                    .strong()
+                                    .color(theme.text_secondary),
+                            );
+                            ui.add_space(2.0);
+                            let col_w = ((inner_w - 6.0) * 0.5).floor().max(72.0);
+                            for pair in ViewportViewMode::CAMERA_PRESETS.chunks(2) {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    for &mode in pair {
+                                        let active = self.active_view_mode == mode;
+                                        let (fg, bg, stroke) =
+                                            theme.glass_chip_style(active, theme.accent_blue);
+                                        if icons::icon_button(
+                                            ui,
+                                            mode.icon(),
+                                            mode.label(),
+                                            9.8,
+                                            fg,
+                                            bg,
+                                            stroke,
+                                            CornerRadius::same(7),
+                                            Vec2::new(col_w, 22.0),
+                                        )
+                                        .clicked()
+                                        {
+                                            self.apply_viewport_view_mode(
+                                                mode,
+                                                build_view,
+                                                universal_canvas,
+                                                actions,
+                                            );
+                                        }
+                                    }
+                                });
+                            }
+                            ui.add_space(5.0);
+                            ui.label(
+                                egui::RichText::new("Inspection & Fit")
+                                    .size(9.4)
+                                    .strong()
+                                    .color(theme.text_secondary),
+                            );
+                            ui.add_space(2.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                                for &mode in ViewportViewMode::INSPECTION_MODES {
+                                    let active = match mode {
+                                        ViewportViewMode::ConcreteXRay => {
+                                            universal_canvas.concrete_xray_mode
+                                        }
+                                        ViewportViewMode::SectionCutView => {
+                                            universal_canvas.section_box.enabled
+                                        }
+                                        _ => self.active_view_mode == mode,
+                                    };
+                                    if Self::glass_pill_button(
+                                        ui,
+                                        theme,
+                                        Some(mode.icon()),
+                                        mode.label(),
+                                        active,
+                                        theme.accent_orange,
+                                        mode.label(),
+                                    )
+                                    .clicked()
+                                    {
+                                        self.apply_viewport_view_mode(
+                                            mode,
+                                            build_view,
+                                            universal_canvas,
+                                            actions,
+                                        );
+                                    }
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Target),
+                                    "Fit Model",
+                                    false,
+                                    theme.accent_green,
+                                    "Fit camera extents cleanly around active structure",
+                                )
+                                .clicked()
+                                {
+                                    actions.fit_camera = true;
+                                    self.view_mode_menu_open = false;
+                                }
+                            });
+                        });
+                    });
+                self.hud_rects.push(pop_resp.response.rect);
+            }
         }
 
         let vg_filtered = !universal_canvas.visibility_graphics.bim.is_all_visible()

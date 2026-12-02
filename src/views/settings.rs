@@ -286,10 +286,10 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
     AboutFeatureMathSpec {
         category_idx: 2,
         category_badge: "EigenGate & Flow",
-        title: "Eigen-Fusion 4-Pillar Closed-Loop, LOD 400 Synthesizer, Photo-to-BIM & Autopilot (30 Tools)",
-        modules_and_codes: "core/eigen_fusion.rs, core/eigen_pipeline.rs, core/gis/real_world_stream.rs, core/bim.rs • S-119",
-        capabilities: "Fuses EigenGraph (IFCX SHA-256 + Real-World Earth v2 DEM/OSM semantics) -> EigenGate (SVD + N-1/N-2 gatekeeper) -> EigenFlow (selective P1->P2 cascade & ADRS) -> EigenThink (Qwen3.5-9B WebGPU 30-tool synthesis, /autopilot 4-stage pipeline, LOD 400 WebGPU shaders, 3x3 Photo-to-BIM, 1-click Delta .ifcx convergence, and archival Sheet S-119).",
-        math_logic: "Gatekeeper Savings: compute_savings_pct = (1 - k_escalated / N_total) * 100\nClosed-Loop Retrofit: argmax_i (Delta_ARI_i / Delta_m_i) -> UserDelta .ifcx + Atomic Rollback Guard\nAutopilot 4-Stage Chain: Earth Site/Hazard -> LOD 400 BIM -> Eigen-Fusion Converge -> S-119/S-000 SHA-256",
+        title: "Eigen-Fusion 4-Pillar Closed-Loop, LOD 400 + 3D Rebar, Photo-to-BIM, View Switcher & Autopilot (30 Tools)",
+        modules_and_codes: "core/eigen_fusion.rs, core/eigen_pipeline.rs, core/gis/real_world_stream.rs, core/bim.rs • S-119..S-120",
+        capabilities: "Fuses EigenGraph (IFCX SHA-256 + Real-World Earth v2 DEM/OSM semantics + Multi-Mode View Switcher) -> EigenGate (SVD + N-1/N-2 gatekeeper) -> EigenFlow (selective P1->P2 cascade & ADRS) -> EigenThink (auto-boot Qwen3.5-9B WebGPU 30-tool synthesis, /autopilot 4-stage pipeline, LOD 400 + 3D SNI 2847 Rebar Cages & Concrete X-Ray WGSL shaders, 3D XYZ direct-manip gizmo, 3x3 Photo-to-BIM, and archival Sheets S-119 & S-120).",
+        math_logic: "Gatekeeper Savings: compute_savings_pct = (1 - k_escalated / N_total) * 100\nClosed-Loop Retrofit: argmax_i (Delta_ARI_i / Delta_m_i) -> UserDelta .ifcx + Atomic Rollback Guard\nRebar & Autopilot: SNI 2847 rho% Audit -> S-120 BBS | Earth -> LOD 400 -> Eigen-Fusion -> S-119/S-000",
     },
 ];
 
@@ -1560,7 +1560,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.1");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.2");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.2 (9/10)]
+## [0.9.2] - 2026-12-02
+
+### Update 10/10 (`v0.9.2` Milestone Release) — Multi-Mode Viewport View Switcher (`CAMERA_PRESETS` & Inspection Modes) & Full WebGPU/WASM Release
+- **Multi-Mode View Switcher Beside Redo (`src/views/spatial_workspace/{types.rs, mod.rs, ribbon_ui.rs}`)**:
+  - Replaced the single static `"Default 3D Isometric Earth / BIM View"` button next to Redo with an interactive **View Modes** toggle & Liquid Glass popover (`eg_view_modes_popover`) backed by [`ViewportViewMode`](src/views/spatial_workspace/types.rs) (`3D Isometric`, `Top Plan`, `Front (S)`, `Right (E)`, `Rear (N)`, `Left (W)`, `Street Orbit`, `Earth Globe`, `Concrete X-Ray`, `Section Box`, and `Fit Model`).
+  - Extended [`SpatialWorkspaceState::apply_camera_preset`](src/views/spatial_workspace/mod.rs) with `"right"`, `"back"`, `"left"`, `"street"`, and `"globe"` presets and added [`SpatialWorkspaceState::apply_viewport_view_mode`](src/views/spatial_workspace/mod.rs).
+- **Milestone `v0.9.2` Release Bump & Full Verification (`Cargo.toml`, `src/views/settings.rs`, `docs/IFCX Earth.md`, `src/views/spatial_workspace/tests.rs`)**:
+  - Bumped crate and documentation versions to `0.9.2`, added `test_v0920_milestone_release_view_mode_switcher_and_version_bump`, and verified full `cargo test --lib` + `wasm32-unknown-unknown` release build.
 
 ### Update 9/10 (`v0.9.1.9` -> `v0.9.2`) — Pixel-Aligned Dynamic Island Toolbox, Minimize Icon & Execute Command + SNI 2847 Rebar BBS Audit & Archival Sheet `S-120`
 - **Dynamic Island Right-Edge Alignment (`src/views/spatial_workspace/island_ui.rs`, `src/views/spatial_workspace/ribbon_ui.rs`)**:

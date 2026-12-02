@@ -274,7 +274,7 @@ use crate::theme::ThemeMode;
 
         let mut canvas = UniversalCanvasState::default();
         assert!(canvas.globe_mode);
-        assert_eq!(canvas.world_map.tile_provider, VectorEarthTheme::CoastalBlueprint);
+        assert_eq!(canvas.world_map.tile_provider, VectorEarthTheme::CityDaylight);
         assert!(canvas.world_map.zoom_level < 3.0);
 
         let before_co2 = canvas.earth_world.vitals.co2_ppm;
