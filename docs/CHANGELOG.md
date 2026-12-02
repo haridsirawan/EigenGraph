@@ -7,7 +7,15 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.2 (2/10)]
+## [Unreleased — Next: v0.9.2 (3/10)]
+
+### Update 3/10 (`v0.9.1.3` -> `v0.9.2`) — Architectural LOD 400 3D WebGPU Geometry & Shaders + Always-ON Hidden `100% Pure WebGPU`
+- **Architectural LOD 400 3D WebGPU Geometry & WGSL Shaders ([`mesh_builders.rs`](src/views/webgpu_earth/mesh_builders.rs), [`webgpu_earth/mod.rs`](src/views/webgpu_earth/mod.rs))**:
+  - Added two analytical WGSL material shaders in `EARTH_WGSL::fs_main`: `material_kind = 34.0` (Fresnel sky-reflective architectural glazing, interior night glow, and laminated balcony glass balustrades) and `material_kind = 35.0` (window/door casing frames, mullions/transoms, exterior sills & drip hoods, timber/glazed doors with hardware, metallic stair handrails/stanchions, standing-seam pitched roofs, and parapet copings).
+  - Upgraded `build_rtc_active_bim_fem_mesh_with_visibility` with segmented walls around true window/door cutouts (`emit_lod400_wall_with_openings_enu`), glass balcony railings (`emit_lod400_balcony_railing_enu`), stairwell slab cutout splitting & `+550 mm` overhang `straight_skeleton_roof` gable/hip geometry + flat roof parapet copings (`emit_lod400_slab_or_roof_enu`), 3D dog-leg/straight staircase flights inside stairwell openings (`emit_lod400_staircase_in_opening_enu`), thin `push_slab_prism_enu` support (`>= 0.02 m`), and opening/roof-slope cache invalidation in [`compute_active_bim_hash`](src/views/webgpu_earth/mod.rs).
+- **Always-ON `100% Pure WebGPU` Policy & Hidden Ribbon Toggle ([`webgpu_earth/mod.rs`](src/views/webgpu_earth/mod.rs), [`ribbon_ui.rs`](src/views/spatial_workspace/ribbon_ui.rs), [`commands.rs`](src/views/spatial_workspace/commands.rs), [`types.rs`](src/views/spatial_workspace/types.rs), [`UI_ARCHITECTURE.md`](docs/UI_ARCHITECTURE.md))**:
+  - Added `ALWAYS_ON_PURE_WEBGPU = true` and `SHOW_PURE_WEBGPU_TOGGLE = false`, defaulted `WebGpuEarthState::enabled = true`, hid the manual `"WebGPU"` toggle button from the `Planning -> Earth & Sun` ribbon, and locked `/gpu` to keep Pure WebGPU permanently active.
+- **Verification**: Added [`test_v0913_architectural_lod400_webgpu_and_always_on_pure_webgpu`](src/views/spatial_workspace/tests.rs) verifying Always-ON Pure WebGPU state, LOD 400 `material_kind = 34.0`/`35.0` vertices, pitched roof ridge elevation, 3D stairwell treads, BIM hash invalidation, and zero-overflow responsive Ribbon UI.
 
 ### Update 2/10 (`v0.9.1.2` -> `v0.9.2`) — Cloudflare Dark/Light UI Parity, Hidden `EigenThink` Settings Card, Auto-Download/Auto-Enable `EigenThink` & `UI_ARCHITECTURE.md` Sync
 - **Cloudflare Dark/Light Surface Parity ([`src/theme.rs`](src/theme.rs), [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs), [`ribbon_ui.rs`](src/views/spatial_workspace/ribbon_ui.rs), [`drawers.rs`](src/views/spatial_workspace/drawers.rs), [`smart_popup.rs`](src/views/spatial_workspace/smart_popup.rs), [`UI_ARCHITECTURE.md`](docs/UI_ARCHITECTURE.md))**:

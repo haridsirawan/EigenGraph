@@ -2176,16 +2176,17 @@ impl SpatialWorkspaceState {
                     {
                         actions.fit_camera = true;
                     }
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        AppIcon::Cpu,
-                        "WebGPU",
-                        universal_canvas.webgpu_earth.is_active(),
-                        theme.accent_blue,
-                        "Toggle 100% Pure WebGPU (WGSL) 3D Vector Earth pass",
-                    )
-                    .clicked()
+                    if crate::views::webgpu_earth::SHOW_PURE_WEBGPU_TOGGLE
+                        && Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::Cpu,
+                            "WebGPU",
+                            universal_canvas.webgpu_earth.is_active(),
+                            theme.accent_blue,
+                            "Toggle 100% Pure WebGPU (WGSL) 3D Vector Earth pass",
+                        )
+                        .clicked()
                     {
                         universal_canvas.webgpu_earth.enabled =
                             !universal_canvas.webgpu_earth.enabled;

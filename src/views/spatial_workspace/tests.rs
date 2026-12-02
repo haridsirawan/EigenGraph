@@ -11233,3 +11233,177 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v0913_architectural_lod400_webgpu_and_always_on_pure_webgpu() {
+        use crate::core::bim::{BuildingPlanShape, DetailedBuildingSpec};
+        use crate::views::universal_canvas::{BimCategoryVisibility, EarthBimLens};
+        use crate::views::webgpu_earth::{
+            ActiveBimGpuInput, ALWAYS_ON_PURE_WEBGPU, SHOW_PURE_WEBGPU_TOGGLE,
+            WebGpuEarthState, build_rtc_active_bim_fem_mesh_with_visibility,
+        };
+
+        // 1. 100% Pure WebGPU is always enabled and hidden from the Ribbon toggle
+        assert!(ALWAYS_ON_PURE_WEBGPU);
+        assert!(!SHOW_PURE_WEBGPU_TOGGLE);
+        assert!(WebGpuEarthState::default().enabled);
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        assert!(canvas.webgpu_earth.enabled);
+        let mut build = BuildView::default();
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        let _ = spatial.execute_spatial_input(
+            "/gpu",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(
+            canvas.webgpu_earth.enabled,
+            "/gpu must keep Pure WebGPU always enabled"
+        );
+
+        // 2. Architectural LOD 400 geometry: openings, Fresnel glazing (34.0), trim/roof/stairs (35.0)
+        let mut spec =
+            DetailedBuildingSpec::for_typology_and_shape("residential", BuildingPlanShape::Rectangular);
+        spec.base.stories = 2;
+        spec.base.bays_x = 2;
+        spec.base.bays_y = 2;
+        spec.base.span_x_m = 4.5;
+        spec.base.span_y_m = 4.5;
+        spec.base.story_height_mm = 3400.0;
+        spec.base.roof_slope_deg = 22.0;
+        spec.base.include_roof = true;
+        spec.base.include_openings = true;
+        spec.include_balcony_canopy = true;
+        spec.include_core_stairwell = true;
+
+        let mut bus = crate::core::BimCommandBus::default();
+        let rep = bus.create_detailed_building(&spec).expect("detailed building");
+        assert!(rep.openings > 0);
+
+        let input = ActiveBimGpuInput {
+            project: &bus.project,
+            members: &[],
+            lens: EarthBimLens::Clean,
+            erection_day_limit: 999,
+            deform_scale: 1.0,
+            active_modal_mode: 0,
+            modal_phase_sin: 0.0,
+            n1_removed_bim: None,
+            cascade_failed_bim: &[],
+            cascade_step_progress: 0.0,
+            subsurface_pile_depth_m: 6.0,
+            heading_deg: 0.0,
+            diff_overlay_active: false,
+            diff_added_bim: &[],
+            diff_modified_bim: &[],
+            diff_deleted_ghosts: &[],
+            replay_story_elevs_m: &[],
+            replay_story_disp_xyz_m: &[],
+            replay_ground_shake_xyz_m: [0.0; 3],
+            replay_hinge_states: &[],
+            shm_story_retention: &[],
+        };
+        let mesh = build_rtc_active_bim_fem_mesh_with_visibility(
+            &input,
+            &BimCategoryVisibility::default(),
+        );
+        assert!(!mesh.vertices.is_empty());
+
+        let has_fresnel_glass = mesh
+            .vertices
+            .iter()
+            .any(|v| (v.meta[0] - 34.0).abs() < 0.1);
+        let has_lod400_detail = mesh
+            .vertices
+            .iter()
+            .any(|v| (v.meta[0] - 35.0).abs() < 0.1);
+        assert!(has_fresnel_glass, "expected LOD 400 glazing vertices (material_kind = 34.0)");
+        assert!(has_lod400_detail, "expected LOD 400 frame/roof/stair vertices (material_kind = 35.0)");
+
+        let roof_base_z = 2.0 * 3.4_f32;
+        let max_z = mesh
+            .vertices
+            .iter()
+            .map(|v| v.pos[2])
+            .fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            max_z > roof_base_z + 0.5,
+            "expected pitched roof ridge above {roof_base_z}m, got {max_z}m"
+        );
+
+        // Verify stairwell treads exist between Ground (0.0m) and Level 2 (3.4m) inside the core bay
+        let has_stair_mid_tread = mesh.vertices.iter().any(|v| {
+            (v.meta[0] - 35.0).abs() < 0.1
+                && v.pos[2] > 0.35
+                && v.pos[2] < 3.05
+                && v.pos[0] >= 0.5
+                && v.pos[0] <= 4.0
+                && v.pos[1] >= 4.5
+                && v.pos[1] <= 9.0
+        });
+        assert!(has_stair_mid_tread, "expected 3D staircase tread vertices inside stairwell cutout");
+
+        // 3. BIM GPU hash invalidation when roof_slope_deg or openings change
+        let hash_before = WebGpuEarthState::compute_active_bim_hash(&input);
+        let mut proj_slope = bus.project.clone();
+        if let Some(roof) = proj_slope.slabs.iter_mut().find(|s| s.is_roof) {
+            roof.roof_slope_deg = 12.0;
+        }
+        let mut input_slope = input;
+        input_slope.project = &proj_slope;
+        let hash_after_slope = WebGpuEarthState::compute_active_bim_hash(&input_slope);
+        assert_ne!(hash_before, hash_after_slope, "roof slope change must invalidate BIM GPU hash");
+
+        let mut proj_op = bus.project.clone();
+        if let Some(w) = proj_op.walls.iter_mut().find(|w| !w.openings.is_empty()) {
+            w.openings[0].width_mm += 250.0;
+        }
+        let mut input_op = input_slope;
+        input_op.project = &proj_op;
+        let hash_after_op = WebGpuEarthState::compute_active_bim_hash(&input_op);
+        assert_ne!(hash_after_slope, hash_after_op, "opening width change must invalidate BIM GPU hash");
+
+        // 4. Expanded Ribbon UI renders with zero horizontal overflow at Desktop, Tablet & Mobile
+        let theme = MacTheme::default();
+        spatial.command_bar_expanded = true;
+        spatial.active_ribbon_tab = RibbonCategoryTab::Planning;
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut actions = SpatialHudActions::default();
+                let is_mobile = win_w < 640.0;
+                let cap_w = (win_w - 24.0).clamp(240.0, 1200.0);
+                spatial.render_categorized_ribbon_deck(
+                    ui,
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &members,
+                    false,
+                    "Vault",
+                    &mut actions,
+                    cap_w,
+                    is_mobile,
+                );
+                assert!(
+                    ui.min_rect().right() <= win_w + 0.5,
+                    "Ribbon overflowed {win_w}px viewport (right={})",
+                    ui.min_rect().right()
+                );
+            });
+            out.textures_delta.clear();
+        }
+    }

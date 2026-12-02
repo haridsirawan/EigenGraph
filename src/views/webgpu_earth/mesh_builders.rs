@@ -392,6 +392,21 @@ pub(super) fn push_inclined_3d_strut_enu(
     depth_m: f64,
     col: [f32; 4],
 ) {
+    push_inclined_3d_strut_enu_kind(verts, idxs, p0_enu, p1_enu, width_m, depth_m, col, 3.0);
+}
+
+/// Pushes an oriented 3D rectangular prism strut with an explicit WGSL `material_kind`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn push_inclined_3d_strut_enu_kind(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    p0_enu: [f64; 3],
+    p1_enu: [f64; 3],
+    width_m: f64,
+    depth_m: f64,
+    col: [f32; 4],
+    meta_kind: f32,
+) {
     let dx = p1_enu[0] - p0_enu[0];
     let dy = p1_enu[1] - p0_enu[1];
     let dz = p1_enu[2] - p0_enu[2];
@@ -462,7 +477,7 @@ pub(super) fn push_inclined_3d_strut_enu(
                 pos,
                 normal: side_normals[i],
                 color: face_col,
-                meta: [3.0, pos[2].max(0.0), ao, 0.0],
+                meta: [meta_kind, pos[2].max(0.0), ao, 0.0],
             });
         }
         idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -478,7 +493,7 @@ pub(super) fn push_inclined_3d_strut_enu(
                 pos,
                 normal: n_dir,
                 color: col,
-                meta: [3.0, pos[2].max(0.0), 0.90, 0.0],
+                meta: [meta_kind, pos[2].max(0.0), 0.90, 0.0],
             });
         }
         idxs.extend_from_slice(&[cap_base, cap_base + 1, cap_base + 2, cap_base, cap_base + 2, cap_base + 3]);
@@ -1111,6 +1126,808 @@ pub(super) fn structural_dcr_color(dcr: f64) -> [f32; 4] {
     }
 }
 
+/// Pushes a thin architectural/structural polygonal prism (`height_m >= 0.02`) with explicit `meta_kind`.
+fn push_slab_prism_enu(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    footprint_enu_m: &[[f64; 2]],
+    base_z_m: f32,
+    height_m: f32,
+    col: [f32; 4],
+    meta_kind: f32,
+) {
+    if footprint_enu_m.len() < 3 || height_m < 0.02 {
+        return;
+    }
+    let top_z = base_z_m + height_m;
+    let top_col = mix_rgb(col, [0.96, 0.98, 1.0, 1.0], 0.08);
+    let n = footprint_enu_m.len();
+    for i in 0..n {
+        let a = footprint_enu_m[i];
+        let b = footprint_enu_m[(i + 1) % n];
+        let dx = (b[0] - a[0]) as f32;
+        let dy = (b[1] - a[1]) as f32;
+        let seg_len = dx.hypot(dy);
+        if seg_len < 0.02 {
+            continue;
+        }
+        let nx = dy / seg_len;
+        let ny = -dx / seg_len;
+        let base = verts.len() as u32;
+        for (px, py, pz, ao) in [
+            (a[0] as f32, a[1] as f32, base_z_m, 0.80_f32),
+            (b[0] as f32, b[1] as f32, base_z_m, 0.80),
+            (b[0] as f32, b[1] as f32, top_z, 1.0),
+            (a[0] as f32, a[1] as f32, top_z, 1.0),
+        ] {
+            verts.push(GpuEarthVertex {
+                pos: [px, py, pz],
+                normal: [nx, ny, 0.0],
+                color: col,
+                meta: [meta_kind, pz.max(0.0), ao, 0.0],
+            });
+        }
+        idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    let roof_tris = ear_clip_indices_2d(footprint_enu_m);
+    if !roof_tris.is_empty() {
+        let rbase = verts.len() as u32;
+        for pt in footprint_enu_m {
+            verts.push(GpuEarthVertex {
+                pos: [pt[0] as f32, pt[1] as f32, top_z],
+                normal: [0.0, 0.0, 1.0],
+                color: top_col,
+                meta: [meta_kind, top_z.max(0.0), 1.0, 0.0],
+            });
+        }
+        for [i0, i1, i2] in roof_tris {
+            idxs.extend_from_slice(&[rbase + i0 as u32, rbase + i1 as u32, rbase + i2 as u32]);
+        }
+    }
+}
+
+/// Pushes an oriented 3D triangle face with upward-guaranteed normal when `force_upward` is set.
+#[allow(clippy::too_many_arguments)]
+fn push_triangle_enu(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    p0: [f32; 3],
+    p1: [f32; 3],
+    p2: [f32; 3],
+    col: [f32; 4],
+    meta_kind: f32,
+    force_upward: bool,
+) {
+    let u = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+    let v = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+    let mut n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if len < 1e-6 {
+        return;
+    }
+    n[0] /= len;
+    n[1] /= len;
+    n[2] /= len;
+    let (a, b, c) = if force_upward && n[2] < 0.0 {
+        n = [-n[0], -n[1], -n[2]];
+        (p0, p2, p1)
+    } else {
+        (p0, p1, p2)
+    };
+    let z_avg = ((a[2] + b[2] + c[2]) / 3.0).max(0.0);
+    let base = verts.len() as u32;
+    for pos in [a, b, c] {
+        verts.push(GpuEarthVertex {
+            pos,
+            normal: n,
+            color: col,
+            meta: [meta_kind, z_avg, 1.0, 0.0],
+        });
+    }
+    idxs.extend_from_slice(&[base, base + 1, base + 2]);
+}
+
+/// Emits an LOD 400 balcony parapet with concrete curb, Fresnel glass balustrade (`kind = 34.0`),
+/// metallic top handrail, and evenly spaced vertical stanchions (`kind = 35.0`).
+#[allow(clippy::too_many_arguments)]
+fn emit_lod400_balcony_railing_enu(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    ax: f64,
+    ay: f64,
+    bx: f64,
+    by: f64,
+    z0: f32,
+    z1: f32,
+    wall_col: [f32; 4],
+    rot_xy: &impl Fn(f64, f64, f64) -> [f64; 2],
+) {
+    let dx = bx - ax;
+    let dy = by - ay;
+    let len = dx.hypot(dy).max(0.05);
+    let ux = dx / len;
+    let uy = dy / len;
+    let nx_u = -uy;
+    let ny_u = ux;
+    let z_mid = 0.5 * (z0 + z1) as f64;
+    let span_box = |u0: f64, u1: f64, half_t: f64| -> [[f64; 2]; 4] {
+        let sx = ax + ux * u0;
+        let sy = ay + uy * u0;
+        let ex = ax + ux * u1;
+        let ey = ay + uy * u1;
+        let ox = nx_u * half_t;
+        let oy = ny_u * half_t;
+        [
+            rot_xy(sx - ox, sy - oy, z_mid),
+            rot_xy(ex - ox, ey - oy, z_mid),
+            rot_xy(ex + ox, ey + oy, z_mid),
+            rot_xy(sx + ox, sy + oy, z_mid),
+        ]
+    };
+
+    // 1. Low structural curb
+    let curb_top = (z0 + 0.14).min(z1 - 0.10);
+    push_box_prism_enu(verts, idxs, &span_box(0.0, len, 0.06), z0, curb_top, wall_col, 3.0);
+
+    // 2. Laminated Fresnel glass balustrade
+    let rail_bot = (z1 - 0.055).max(curb_top + 0.08);
+    push_box_prism_enu(
+        verts,
+        idxs,
+        &span_box(0.02, (len - 0.02).max(0.05), 0.014),
+        curb_top,
+        rail_bot,
+        [0.46, 0.72, 0.86, 0.52],
+        34.0,
+    );
+
+    // 3. Top dark metallic handrail
+    let metal_col = [0.22, 0.24, 0.27, 1.0];
+    push_box_prism_enu(verts, idxs, &span_box(0.0, len, 0.035), rail_bot, z1, metal_col, 35.0);
+
+    // 4. Vertical stanchion posts every ~1.1 m
+    let n_posts = ((len / 1.1).ceil() as usize).clamp(2, 16);
+    for p in 0..=n_posts {
+        let u = (p as f64 / n_posts as f64) * (len - 0.06).max(0.05) + 0.03;
+        push_box_prism_enu(
+            verts,
+            idxs,
+            &span_box((u - 0.022).max(0.0), (u + 0.022).min(len), 0.024),
+            curb_top - 0.02,
+            rail_bot,
+            metal_col,
+            35.0,
+        );
+    }
+}
+
+/// Emits an LOD 400 wall segmented around its hosted windows/doors with frames, sills, mullions,
+/// Fresnel reflective glazing (`kind = 34.0`), and architectural doors/hardware (`kind = 35.0`).
+#[allow(clippy::too_many_arguments)]
+fn emit_lod400_wall_with_openings_enu(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    w: &crate::core::bim::BimWall,
+    ax: f64,
+    ay: f64,
+    bx: f64,
+    by: f64,
+    ht: f64,
+    z0: f64,
+    z1: f64,
+    wall_col: [f32; 4],
+    rot_xy: &impl Fn(f64, f64, f64) -> [f64; 2],
+    dz_wb: f64,
+    dz_wt: f64,
+) {
+    use crate::core::bim::OpeningKind;
+
+    let dx = bx - ax;
+    let dy = by - ay;
+    let len = dx.hypot(dy).max(0.05);
+    let ux = dx / len;
+    let uy = dy / len;
+    let nx_u = -uy;
+    let ny_u = ux;
+    let z_mid = 0.5 * (z0 + z1);
+    let bz0 = (z0 + dz_wb) as f32;
+    let bz1 = (z1 + dz_wt).max(z0 + dz_wb + 0.40) as f32;
+
+    let span_box = |u0: f64, u1: f64, half_t: f64| -> [[f64; 2]; 4] {
+        let sx = ax + ux * u0;
+        let sy = ay + uy * u0;
+        let ex = ax + ux * u1;
+        let ey = ay + uy * u1;
+        let ox = nx_u * half_t;
+        let oy = ny_u * half_t;
+        [
+            rot_xy(sx - ox, sy - oy, z_mid),
+            rot_xy(ex - ox, ey - oy, z_mid),
+            rot_xy(ex + ox, ey + oy, z_mid),
+            rot_xy(sx + ox, sy + oy, z_mid),
+        ]
+    };
+
+    let mut ops: Vec<&crate::core::bim::BimOpening> = w.openings.iter().collect();
+    ops.sort_by(|a, b| a.offset_along_mm.total_cmp(&b.offset_along_mm));
+
+    let mut cursor_u = 0.0_f64;
+    let frame_col = [0.18, 0.20, 0.23, 1.0];
+    let glass_col = [0.42, 0.68, 0.84, 0.56];
+    let timber_col = [0.54, 0.36, 0.22, 1.0];
+    let hardware_col = [0.84, 0.86, 0.88, 1.0];
+
+    for op in ops {
+        let raw_u0 = (op.offset_along_mm * 0.001).max(cursor_u + 0.03);
+        let raw_u1 = (raw_u0 + op.width_mm * 0.001).min(len - 0.03);
+        if raw_u1 - raw_u0 < 0.20 {
+            continue;
+        }
+        let u0 = raw_u0;
+        let u1 = raw_u1;
+
+        // Pier before opening
+        if u0 - cursor_u > 0.02 {
+            push_box_prism_enu(verts, idxs, &span_box(cursor_u, u0, ht), bz0, bz1, wall_col, 2.0);
+        }
+
+        let oz0 = (bz0 + (op.sill_height_mm * 0.001) as f32).clamp(bz0, bz1 - 0.25);
+        let oz1 = (oz0 + (op.height_mm * 0.001) as f32).clamp(oz0 + 0.25, bz1);
+
+        // Spandrel below opening & header lintel above opening
+        if oz0 - bz0 > 0.02 {
+            push_box_prism_enu(verts, idxs, &span_box(u0, u1, ht), bz0, oz0, wall_col, 2.0);
+        }
+        if bz1 - oz1 > 0.02 {
+            push_box_prism_enu(verts, idxs, &span_box(u0, u1, ht), oz1, bz1, wall_col, 2.0);
+        }
+
+        // Outer architectural casing frame (left/right jambs + head)
+        let ft = 0.052_f64.min((u1 - u0) * 0.14);
+        let fh = 0.052_f32.min((oz1 - oz0) * 0.12);
+        let frame_ht = ht + 0.018;
+        push_box_prism_enu(verts, idxs, &span_box(u0, u0 + ft, frame_ht), oz0, oz1, frame_col, 35.0);
+        push_box_prism_enu(verts, idxs, &span_box(u1 - ft, u1, frame_ht), oz0, oz1, frame_col, 35.0);
+        push_box_prism_enu(
+            verts,
+            idxs,
+            &span_box(u0, u1, frame_ht),
+            (oz1 - fh).max(oz0),
+            oz1,
+            frame_col,
+            35.0,
+        );
+
+        let iu0 = u0 + ft;
+        let iu1 = u1 - ft;
+        let iz1 = (oz1 - fh).max(oz0 + 0.08);
+        let is_door = matches!(
+            op.kind,
+            OpeningKind::SingleDoor | OpeningKind::DoubleDoor | OpeningKind::SlidingDoor
+        );
+
+        if !is_door {
+            // Projecting exterior sill & top drip hood
+            push_box_prism_enu(
+                verts,
+                idxs,
+                &span_box((u0 - 0.03).max(0.0), (u1 + 0.03).min(len), ht + 0.055),
+                oz0,
+                (oz0 + 0.055).min(iz1),
+                frame_col,
+                35.0,
+            );
+            push_box_prism_enu(
+                verts,
+                idxs,
+                &span_box((u0 - 0.02).max(0.0), (u1 + 0.02).min(len), ht + 0.045),
+                (oz1 - 0.045).max(oz0),
+                oz1 + 0.015,
+                frame_col,
+                35.0,
+            );
+            // Recessed Fresnel glass pane
+            let iz0 = (oz0 + 0.05).min(iz1 - 0.05);
+            if iu1 - iu0 > 0.04 && iz1 - iz0 > 0.05 {
+                push_box_prism_enu(verts, idxs, &span_box(iu0, iu1, 0.015), iz0, iz1, glass_col, 34.0);
+            }
+            // Vertical mullions & upper transom bar
+            let m_count = if (u1 - u0) >= 1.45 {
+                2
+            } else if op.kind != OpeningKind::FixedWindow || (u1 - u0) >= 0.85 {
+                1
+            } else {
+                0
+            };
+            for m in 1..=m_count {
+                let mu = iu0 + (iu1 - iu0) * (m as f64 / (m_count + 1) as f64);
+                push_box_prism_enu(
+                    verts,
+                    idxs,
+                    &span_box((mu - 0.02).max(iu0), (mu + 0.02).min(iu1), 0.032),
+                    iz0,
+                    iz1,
+                    frame_col,
+                    35.0,
+                );
+            }
+            if iz1 - iz0 >= 1.05 {
+                let tz = iz0 + (iz1 - iz0) * 0.72;
+                push_box_prism_enu(
+                    verts,
+                    idxs,
+                    &span_box(iu0, iu1, 0.030),
+                    tz - 0.018,
+                    tz + 0.018,
+                    frame_col,
+                    35.0,
+                );
+            }
+        } else if op.kind == OpeningKind::SlidingDoor {
+            // Twin glazed sliding panels + bottom metallic track + central overlap stile
+            push_box_prism_enu(
+                verts,
+                idxs,
+                &span_box(iu0, iu1, ht + 0.01),
+                oz0,
+                (oz0 + 0.03).min(iz1),
+                frame_col,
+                35.0,
+            );
+            push_box_prism_enu(verts, idxs, &span_box(iu0, iu1, 0.016), oz0 + 0.03, iz1, glass_col, 34.0);
+            let mid_u = 0.5 * (iu0 + iu1);
+            push_box_prism_enu(
+                verts,
+                idxs,
+                &span_box((mid_u - 0.025).max(iu0), (mid_u + 0.025).min(iu1), 0.034),
+                oz0 + 0.03,
+                iz1,
+                frame_col,
+                35.0,
+            );
+        } else if op.kind == OpeningKind::DoubleDoor {
+            // Twin timber leaves + central astragal + slim glazed sidelites + vertical pull bars
+            let mid_u = 0.5 * (iu0 + iu1);
+            push_box_prism_enu(verts, idxs, &span_box(iu0, iu1, 0.024), oz0, iz1, timber_col, 35.0);
+            push_box_prism_enu(
+                verts,
+                idxs,
+                &span_box((mid_u - 0.022).max(iu0), (mid_u + 0.022).min(iu1), 0.032),
+                oz0,
+                iz1,
+                frame_col,
+                35.0,
+            );
+            let pane_w = ((iu1 - iu0) * 0.12).clamp(0.08, 0.18);
+            for cx_u in [iu0 + (iu1 - iu0) * 0.25, iu0 + (iu1 - iu0) * 0.75] {
+                push_box_prism_enu(
+                    verts,
+                    idxs,
+                    &span_box((cx_u - pane_w * 0.5).max(iu0), (cx_u + pane_w * 0.5).min(iu1), 0.028),
+                    oz0 + 0.85,
+                    (iz1 - 0.18).max(oz0 + 1.05),
+                    glass_col,
+                    34.0,
+                );
+            }
+            for hx_u in [mid_u - 0.08, mid_u + 0.08] {
+                push_box_prism_enu(
+                    verts,
+                    idxs,
+                    &span_box((hx_u - 0.012).max(iu0), (hx_u + 0.012).min(iu1), 0.052),
+                    oz0 + 0.90,
+                    (oz0 + 1.28).min(iz1 - 0.1),
+                    hardware_col,
+                    35.0,
+                );
+            }
+        } else {
+            // Single architectural timber door leaf + lever handle bar
+            push_box_prism_enu(verts, idxs, &span_box(iu0, iu1, 0.024), oz0, iz1, timber_col, 35.0);
+            let hx_u = (iu1 - 0.11).max(iu0 + 0.08);
+            push_box_prism_enu(
+                verts,
+                idxs,
+                &span_box((hx_u - 0.045).max(iu0), (hx_u + 0.015).min(iu1), 0.050),
+                oz0 + 1.00,
+                (oz0 + 1.045).min(iz1 - 0.1),
+                hardware_col,
+                35.0,
+            );
+        }
+
+        cursor_u = u1;
+    }
+
+    if len - cursor_u > 0.02 {
+        push_box_prism_enu(verts, idxs, &span_box(cursor_u, len, ht), bz0, bz1, wall_col, 2.0);
+    }
+}
+
+/// Emits an LOD 400 slab with true rectangular stairwell hole cutouts, pitched gable/hip roofs
+/// with `550 mm` overhangs and ridge/hip caps (`kind = 35.0`), or flat roof parapet copings.
+#[allow(clippy::too_many_arguments)]
+fn emit_lod400_slab_or_roof_enu(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    s: &crate::core::bim::BimSlab,
+    z_lvl: f64,
+    base_z: f32,
+    th: f32,
+    col: [f32; 4],
+    is_clean_or_4d: bool,
+    rot_xy: &impl Fn(f64, f64, f64) -> [f64; 2],
+) {
+    let mut emitted_split = false;
+    if !s.is_roof && !s.openings.is_empty() && s.boundary.len() == 4 {
+        let mut bx0 = f64::INFINITY;
+        let mut bx1 = f64::NEG_INFINITY;
+        let mut by0 = f64::INFINITY;
+        let mut by1 = f64::NEG_INFINITY;
+        for p in &s.boundary {
+            bx0 = bx0.min(p.0 * 0.001);
+            bx1 = bx1.max(p.0 * 0.001);
+            by0 = by0.min(p.1 * 0.001);
+            by1 = by1.max(p.1 * 0.001);
+        }
+        let is_axis_rect = s.boundary.iter().all(|p| {
+            let x = p.0 * 0.001;
+            let y = p.1 * 0.001;
+            ((x - bx0).abs() < 0.05 || (x - bx1).abs() < 0.05)
+                && ((y - by0).abs() < 0.05 || (y - by1).abs() < 0.05)
+        });
+        if is_axis_rect && s.openings[0].len() >= 3 {
+            let mut hx0 = f64::INFINITY;
+            let mut hx1 = f64::NEG_INFINITY;
+            let mut hy0 = f64::INFINITY;
+            let mut hy1 = f64::NEG_INFINITY;
+            for p in &s.openings[0] {
+                hx0 = hx0.min(p.0 * 0.001);
+                hx1 = hx1.max(p.0 * 0.001);
+                hy0 = hy0.min(p.1 * 0.001);
+                hy1 = hy1.max(p.1 * 0.001);
+            }
+            hx0 = hx0.clamp(bx0 + 0.05, bx1 - 0.05);
+            hx1 = hx1.clamp(hx0, bx1 - 0.05);
+            hy0 = hy0.clamp(by0 + 0.05, by1 - 0.05);
+            hy1 = hy1.clamp(hy0, by1 - 0.05);
+            if hx1 - hx0 >= 0.4 && hy1 - hy0 >= 0.4 {
+                emitted_split = true;
+                for strip in [
+                    [bx0, bx1, by0, hy0],
+                    [bx0, bx1, hy1, by1],
+                    [bx0, hx0, hy0, hy1],
+                    [hx1, bx1, hy0, hy1],
+                ] {
+                    if strip[1] - strip[0] > 0.04 && strip[3] - strip[2] > 0.04 {
+                        let fp = [
+                            rot_xy(strip[0], strip[2], z_lvl),
+                            rot_xy(strip[1], strip[2], z_lvl),
+                            rot_xy(strip[1], strip[3], z_lvl),
+                            rot_xy(strip[0], strip[3], z_lvl),
+                        ];
+                        push_box_prism_enu(verts, idxs, &fp, base_z, base_z + th, col, 3.0);
+                    }
+                }
+            }
+        }
+    }
+
+    if !emitted_split {
+        let fp: Vec<[f64; 2]> = s
+            .boundary
+            .iter()
+            .map(|p| rot_xy(p.0 * 0.001, p.1 * 0.001, z_lvl))
+            .collect();
+        push_slab_prism_enu(verts, idxs, &fp, base_z, th, col, 3.0);
+    }
+
+    if !s.is_roof {
+        return;
+    }
+
+    if s.roof_slope_deg > 1.0 && s.boundary.len() >= 3 {
+        // Expand roof footprint outward by 550 mm overhang around centroid
+        let n = s.boundary.len() as f64;
+        let cx = s.boundary.iter().map(|p| p.0).sum::<f64>() / n;
+        let cy = s.boundary.iter().map(|p| p.1).sum::<f64>() / n;
+        let overhang_mm: Vec<crate::core::P2> = s
+            .boundary
+            .iter()
+            .map(|p| {
+                let dx = p.0 - cx;
+                let dy = p.1 - cy;
+                let d = dx.hypot(dy).max(1.0);
+                crate::core::P2(p.0 + (dx / d) * 550.0, p.1 + (dy / d) * 550.0)
+            })
+            .collect();
+        let eave_fp: Vec<[f64; 2]> = overhang_mm
+            .iter()
+            .map(|p| rot_xy(p.0 * 0.001, p.1 * 0.001, z_lvl))
+            .collect();
+        let fascia_col = if is_clean_or_4d {
+            [0.24, 0.26, 0.30, 1.0]
+        } else {
+            col
+        };
+        push_slab_prism_enu(verts, idxs, &eave_fp, base_z, th, fascia_col, 35.0);
+
+        let skel = crate::core::geom::straight_skeleton_roof(
+            &overhang_mm,
+            (base_z + th) as f64 * 1000.0,
+            s.roof_slope_deg,
+            &[],
+        );
+        let roof_col = if is_clean_or_4d {
+            [0.34, 0.37, 0.42, 1.0]
+        } else {
+            col
+        };
+        let to_world_3d = |pt: [f64; 3]| -> [f32; 3] {
+            let xy = rot_xy(pt[0] * 0.001, pt[1] * 0.001, z_lvl);
+            [xy[0] as f32, xy[1] as f32, (pt[2] * 0.001) as f32]
+        };
+        for face in &skel.faces_3d {
+            if face.len() == 3 {
+                push_triangle_enu(
+                    verts,
+                    idxs,
+                    to_world_3d(face[0]),
+                    to_world_3d(face[1]),
+                    to_world_3d(face[2]),
+                    roof_col,
+                    35.0,
+                    true,
+                );
+            } else if face.len() >= 4 {
+                let p0 = to_world_3d(face[0]);
+                for k in 1..(face.len() - 1) {
+                    push_triangle_enu(
+                        verts,
+                        idxs,
+                        p0,
+                        to_world_3d(face[k]),
+                        to_world_3d(face[k + 1]),
+                        roof_col,
+                        35.0,
+                        true,
+                    );
+                }
+            }
+        }
+        let ridge_col = if is_clean_or_4d {
+            [0.20, 0.22, 0.25, 1.0]
+        } else {
+            col
+        };
+        for (a3, b3) in &skel.ridge_hip_segments {
+            let axy = rot_xy(a3[0] * 0.001, a3[1] * 0.001, z_lvl);
+            let bxy = rot_xy(b3[0] * 0.001, b3[1] * 0.001, z_lvl);
+            push_inclined_3d_strut_enu_kind(
+                verts,
+                idxs,
+                [axy[0], axy[1], a3[2] * 0.001 + 0.02],
+                [bxy[0], bxy[1], b3[2] * 0.001 + 0.02],
+                0.14,
+                0.10,
+                ridge_col,
+                35.0,
+            );
+        }
+    } else if s.boundary.len() >= 3 {
+        // Flat roof perimeter parapet wall + metallic coping cap
+        let parapet_col = if is_clean_or_4d {
+            [0.72, 0.76, 0.80, 0.94]
+        } else {
+            col
+        };
+        let coping_col = [0.22, 0.24, 0.27, 1.0];
+        let p_bot = base_z + th;
+        let p_top = p_bot + 0.56;
+        for i in 0..s.boundary.len() {
+            let a = s.boundary[i];
+            let b = s.boundary[(i + 1) % s.boundary.len()];
+            let ax = a.0 * 0.001;
+            let ay = a.1 * 0.001;
+            let bx = b.0 * 0.001;
+            let by = b.1 * 0.001;
+            let dx = bx - ax;
+            let dy = by - ay;
+            let seg = dx.hypot(dy);
+            if seg < 0.2 {
+                continue;
+            }
+            let nx_p = -dy / seg * 0.08;
+            let ny_p = dx / seg * 0.08;
+            let fp_p = [
+                rot_xy(ax - nx_p, ay - ny_p, z_lvl),
+                rot_xy(bx - nx_p, by - ny_p, z_lvl),
+                rot_xy(bx + nx_p, by + ny_p, z_lvl),
+                rot_xy(ax + nx_p, ay + ny_p, z_lvl),
+            ];
+            push_box_prism_enu(verts, idxs, &fp_p, p_bot, p_top, parapet_col, 3.0);
+
+            let nx_c = -dy / seg * 0.11;
+            let ny_c = dx / seg * 0.11;
+            let fp_c = [
+                rot_xy(ax - nx_c, ay - ny_c, z_lvl),
+                rot_xy(bx - nx_c, by - ny_c, z_lvl),
+                rot_xy(bx + nx_c, by + ny_c, z_lvl),
+                rot_xy(ax + nx_c, ay + ny_c, z_lvl),
+            ];
+            push_box_prism_enu(verts, idxs, &fp_c, p_top, p_top + 0.06, coping_col, 35.0);
+        }
+    }
+}
+
+/// Emits an LOD 400 3D concrete/timber staircase flight (dog-leg or straight) with sloped
+/// stringers, mid-landing, and `0.95 m` metallic handrails inside a slab stairwell cutout.
+#[allow(clippy::too_many_arguments)]
+fn emit_lod400_staircase_in_opening_enu(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    hole: &[crate::core::P2],
+    z_bot_m: f64,
+    z_top_m: f64,
+    rot_xy: &impl Fn(f64, f64, f64) -> [f64; 2],
+) {
+    if hole.len() < 3 || z_top_m - z_bot_m < 1.5 {
+        return;
+    }
+    let mut hx0 = f64::INFINITY;
+    let mut hx1 = f64::NEG_INFINITY;
+    let mut hy0 = f64::INFINITY;
+    let mut hy1 = f64::NEG_INFINITY;
+    for p in hole {
+        hx0 = hx0.min(p.0 * 0.001);
+        hx1 = hx1.max(p.0 * 0.001);
+        hy0 = hy0.min(p.1 * 0.001);
+        hy1 = hy1.max(p.1 * 0.001);
+    }
+    let sx = hx1 - hx0;
+    let sy = hy1 - hy0;
+    if sx.min(sy) < 0.8 || sx.max(sy) < 1.2 {
+        return;
+    }
+    let rise_total = z_top_m - z_bot_m;
+    let n_steps = (rise_total / 0.175).round().clamp(10.0, 24.0) as usize;
+    let tread_col = [0.76, 0.74, 0.70, 1.0];
+    let handrail_col = [0.22, 0.24, 0.28, 1.0];
+    let z_mid = 0.5 * (z_bot_m + z_top_m);
+
+    // Local coordinates (u = run axis, v = cross-width axis) mapped back to ENU
+    let (u_len, v_len) = if sx >= sy { (sx, sy) } else { (sy, sx) };
+    let to_enu = |u: f64, v: f64| -> (f64, f64) {
+        if sx >= sy {
+            (hx0 + u, hy0 + v)
+        } else {
+            (hx0 + v, hy0 + u)
+        }
+    };
+    let emit_uv_box = |verts: &mut Vec<GpuEarthVertex>,
+                       idxs: &mut Vec<u32>,
+                       u0: f64,
+                       u1: f64,
+                       v0: f64,
+                       v1: f64,
+                       zb: f32,
+                       zt: f32,
+                       col: [f32; 4]| {
+        let p00 = to_enu(u0, v0);
+        let p10 = to_enu(u1, v0);
+        let p11 = to_enu(u1, v1);
+        let p01 = to_enu(u0, v1);
+        let fp = [
+            rot_xy(p00.0, p00.1, z_mid),
+            rot_xy(p10.0, p10.1, z_mid),
+            rot_xy(p11.0, p11.1, z_mid),
+            rot_xy(p01.0, p01.1, z_mid),
+        ];
+        push_box_prism_enu(verts, idxs, &fp, zb, zt, col, 35.0);
+    };
+
+    let emit_flight = |verts: &mut Vec<GpuEarthVertex>,
+                       idxs: &mut Vec<u32>,
+                       u_start: f64,
+                       u_end: f64,
+                       v0: f64,
+                       v1: f64,
+                       z0: f64,
+                       z1: f64,
+                       steps: usize| {
+        let du = (u_end - u_start) / (steps as f64);
+        let dz = (z1 - z0) / (steps as f64);
+        for i in 0..steps {
+            let ua = u_start + (i as f64) * du;
+            let ub = u_start + ((i + 1) as f64) * du;
+            let (umin, umax) = if ua <= ub { (ua, ub) } else { (ub, ua) };
+            let zb = (z0 + (i as f64) * dz - 0.14).max(z_bot_m - 0.05) as f32;
+            let zt = (z0 + ((i + 1) as f64) * dz) as f32;
+            emit_uv_box(verts, idxs, umin, umax, v0, v1, zb, zt, tread_col);
+        }
+        // Sloped inner handrail & balusters
+        let rail_v = 0.5 * (v0 + v1);
+        let e0 = to_enu(u_start, rail_v);
+        let e1 = to_enu(u_end, rail_v);
+        let r0 = rot_xy(e0.0, e0.1, z_mid);
+        let r1 = rot_xy(e1.0, e1.1, z_mid);
+        push_inclined_3d_strut_enu_kind(
+            verts,
+            idxs,
+            [r0[0], r0[1], z0 + 0.92],
+            [r1[0], r1[1], z1 + 0.92],
+            0.045,
+            0.045,
+            handrail_col,
+            35.0,
+        );
+        for post in 0..=2 {
+            let t = post as f64 * 0.5;
+            let pu = u_start + (u_end - u_start) * t;
+            let pz = z0 + (z1 - z0) * t;
+            emit_uv_box(
+                verts,
+                idxs,
+                pu - 0.02,
+                pu + 0.02,
+                rail_v - 0.02,
+                rail_v + 0.02,
+                pz as f32,
+                (pz + 0.92) as f32,
+                handrail_col,
+            );
+        }
+    };
+
+    if v_len >= 1.70 {
+        let land_len = (u_len * 0.28).clamp(0.85, 1.35);
+        let run_end = (u_len - land_len).max(0.6);
+        let half_steps = (n_steps / 2).max(4);
+        let z_land = z_bot_m + rise_total * 0.5;
+        let gap = 0.12_f64;
+        let mid_v = v_len * 0.5;
+        emit_flight(verts, idxs, 0.05, run_end, 0.05, mid_v - gap * 0.5, z_bot_m, z_land, half_steps);
+        emit_uv_box(
+            verts,
+            idxs,
+            run_end,
+            u_len - 0.05,
+            0.05,
+            v_len - 0.05,
+            (z_land - 0.16) as f32,
+            z_land as f32,
+            tread_col,
+        );
+        emit_flight(
+            verts,
+            idxs,
+            run_end,
+            0.05,
+            mid_v + gap * 0.5,
+            v_len - 0.05,
+            z_land,
+            z_top_m,
+            n_steps - half_steps,
+        );
+    } else {
+        emit_flight(
+            verts,
+            idxs,
+            0.05,
+            u_len - 0.05,
+            0.05,
+            v_len - 0.05,
+            z_bot_m,
+            z_top_m,
+            n_steps,
+        );
+    }
+}
+
 /// Builds the unified 3D Pure WebGPU mesh for the active editable `BimProject` with default visibility.
 pub fn build_rtc_active_bim_fem_mesh(input: &ActiveBimGpuInput<'_>) -> GpuMeshPayload {
     build_rtc_active_bim_fem_mesh_with_visibility(
@@ -1550,12 +2367,6 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
         let z_mid = 0.5 * (z0 + z1);
         let dz_wb = deform_offset(ax, ay, z0)[2];
         let dz_wt = deform_offset(bx, by, z1)[2];
-        let fp = [
-            rot_xy(ax - nx, ay - ny, z_mid),
-            rot_xy(bx - nx, by - ny, z_mid),
-            rot_xy(bx + nx, by + ny, z_mid),
-            rot_xy(ax + nx, ay + ny, z_mid),
-        ];
         let default_w = if w.name.contains("Retrofit") {
             [0.22, 0.82, 0.68, 0.94]
         } else if w.is_structural {
@@ -1564,19 +2375,61 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             [0.80, 0.84, 0.88, 0.88]
         };
         let col = elem_color(BimElementKind::Wall, w.id, z_mid, default_w);
-        push_box_prism_enu(
-            &mut verts,
-            &mut idxs,
-            &fp,
-            (z0 + dz_wb) as f32,
-            (z1 + dz_wt).max(z0 + dz_wb + 0.40) as f32,
-            col,
-            2.0,
-        );
+        let is_balcony_parapet = !w.is_structural
+            && (w.name.to_ascii_lowercase().contains("parapet") || (z1 - z0) <= 1.25)
+            && w.openings.is_empty();
+        if is_balcony_parapet {
+            emit_lod400_balcony_railing_enu(
+                &mut verts,
+                &mut idxs,
+                ax,
+                ay,
+                bx,
+                by,
+                (z0 + dz_wb) as f32,
+                (z1 + dz_wt).max(z0 + dz_wb + 0.40) as f32,
+                col,
+                &|x, y, z| rot_xy(x, y, z),
+            );
+        } else if !w.openings.is_empty() {
+            emit_lod400_wall_with_openings_enu(
+                &mut verts,
+                &mut idxs,
+                w,
+                ax,
+                ay,
+                bx,
+                by,
+                ht,
+                z0,
+                z1,
+                col,
+                &|x, y, z| rot_xy(x, y, z),
+                dz_wb,
+                dz_wt,
+            );
+        } else {
+            let fp = [
+                rot_xy(ax - nx, ay - ny, z_mid),
+                rot_xy(bx - nx, by - ny, z_mid),
+                rot_xy(bx + nx, by + ny, z_mid),
+                rot_xy(ax + nx, ay + ny, z_mid),
+            ];
+            push_box_prism_enu(
+                &mut verts,
+                &mut idxs,
+                &fp,
+                (z0 + dz_wb) as f32,
+                (z1 + dz_wt).max(z0 + dz_wb + 0.40) as f32,
+                col,
+                2.0,
+            );
+        }
     }
     }
 
-    // 5. Floor & Roof Slabs (`BimSlab`)
+    // 5. Floor & Roof Slabs (`BimSlab`) + LOD 400 Pitched Roofs, Parapet Copings & 3D Staircases
+    let is_clean_or_4d = matches!(input.lens, EarthBimLens::Clean | EarthBimLens::Erection4D);
     if vis.show_slabs {
     for (idx, s) in proj.slabs.iter().enumerate() {
         if input.lens == EarthBimLens::Erection4D && idx + 16 > input.erection_day_limit {
@@ -1593,11 +2446,6 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
         } else {
             z_lvl as f32 - th + dz_slab
         };
-        let fp: Vec<[f64; 2]> = s
-            .boundary
-            .iter()
-            .map(|p| rot_xy(p.0 * 0.001, p.1 * 0.001, z_lvl))
-            .collect();
         let col = elem_color(
             BimElementKind::Slab,
             s.id,
@@ -1608,7 +2456,39 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
                 [0.68, 0.76, 0.82, 0.82]
             },
         );
-        push_extruded_building_prism_enu(&mut verts, &mut idxs, &fp, base_z, th, col, col);
+        emit_lod400_slab_or_roof_enu(
+            &mut verts,
+            &mut idxs,
+            s,
+            z_lvl,
+            base_z,
+            th,
+            col,
+            is_clean_or_4d,
+            &|x, y, z| rot_xy(x, y, z),
+        );
+
+        // 5b. 3D Staircase flights spanning down from stairwell slab cutouts
+        if !s.is_roof && !s.openings.is_empty() {
+            if let Some(lower_z_m) = proj
+                .levels
+                .iter()
+                .map(|l| l.elevation_mm * 0.001)
+                .filter(|&e| e < z_lvl - 1.5 && e >= z_lvl - 6.8)
+                .fold(None, |acc: Option<f64>, e| Some(acc.map_or(e, |a| a.max(e))))
+            {
+                for hole in &s.openings {
+                    emit_lod400_staircase_in_opening_enu(
+                        &mut verts,
+                        &mut idxs,
+                        hole,
+                        lower_z_m,
+                        z_lvl,
+                        &|x, y, z| rot_xy(x, y, z),
+                    );
+                }
+            }
+        }
     }
     }
 

@@ -3756,15 +3756,13 @@ impl SpatialWorkspaceState {
                     self.push_trace("Earth Vector lighting set to Night (22:00, procedural windows)", true);
                 }
                 "/gpu" => {
-                    universal_canvas.webgpu_earth.enabled = !universal_canvas.webgpu_earth.enabled;
+                    universal_canvas.webgpu_earth.enabled = true;
                     let mode = if universal_canvas.webgpu_earth.is_active() {
-                        "WebGPU (WGSL) 3D active"
-                    } else if universal_canvas.webgpu_earth.enabled {
-                        "WebGPU enabled (CPU fallback in headless context)"
+                        "100% Pure WebGPU (WGSL) 3D renderer is always enabled"
                     } else {
-                        "CPU Pure-Vector mode"
+                        "100% Pure WebGPU (WGSL) always enabled (headless CPU fallback active)"
                     };
-                    self.push_trace(format!("Earth Vector renderer: {mode}"), true);
+                    self.push_trace(mode, true);
                 }
                 "/ifcx" => {
                     actions.export_ifcx = true;

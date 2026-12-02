@@ -2448,7 +2448,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/gpu",
         category: "Earth",
-        description: "Toggle 100% Pure WebGPU (WGSL) 3D Vector Earth pass vs. CPU vector fallback",
+        description: "Show 100% Pure WebGPU (WGSL) 3D Vector Earth status (always enabled)",
         icon: AppIcon::Globe,
     },
     SlashCommandSpec {

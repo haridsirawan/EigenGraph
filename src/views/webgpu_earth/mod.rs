@@ -557,6 +557,27 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
         col += win_glow * (glass_mask * lit_on * night_strength * 0.82);
+    } else if (kind >= 34.5) {
+        // Update v0.9.1.3 (3/10 -> v0.9.2): Architectural LOD 400 Metal Trim, Mullions, Doors, Railings & Pitched Roofs
+        let hv = l + v;
+        let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
+        let spec = pow(max(dot(n, h), 0.0), 28.0) * max(ndotl, 0.0) * 0.30;
+        let is_sloped_roof = step(0.20, abs(n.z)) * (1.0 - step(0.985, abs(n.z)));
+        let seam = 0.93 + 0.07 * sin((f_in.world_pos.x + f_in.world_pos.y) * 16.0);
+        col = col * mix(1.0, seam, is_sloped_roof) + sun_tint * spec;
+        out_alpha = f_in.color.a;
+    } else if (kind >= 33.5) {
+        // Update v0.9.1.3 (3/10 -> v0.9.2): Architectural LOD 400 Fresnel Reflective Glazing & Glass Balustrades
+        let hv = l + v;
+        let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
+        let ndotv = max(abs(dot(n, v)), 0.05);
+        let fresnel = pow(1.0 - ndotv, 2.4);
+        let spec = pow(max(dot(n, h), 0.0), 64.0) * max(ndotl, 0.0) * 0.65;
+        let sky_ref = mix(col * 0.85, u_atmo * 1.12, 0.35 + fresnel * 0.55);
+        let night_strength = max(u_night, u_gold * 0.52);
+        let interior_glow = vec3<f32>(1.0, 0.84, 0.54) * (night_strength * 0.42);
+        col = sky_ref + sun_tint * spec + interior_glow;
+        out_alpha = clamp(f_in.color.a + fresnel * 0.28, 0.44, 0.92);
     } else if (kind >= 32.5) {
         // Update v0.8.7.7 (7/10 -> v0.8.8): Pure Analytical WGSL Subsurface Urban Utilities & Underground X-Ray (0% raster)
         let speed = 2.6 + clamp(height_m, 0.0, 1.0) * 2.4;
@@ -1806,8 +1827,13 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
     }
 }
 
+/// Always-on policy: 100% Pure WebGPU (WGSL) 3D Earth & BIM rendering is permanently enabled when hardware is ready.
+pub const ALWAYS_ON_PURE_WEBGPU: bool = true;
+/// Dormant UI flag: hide the manual "WebGPU" toggle button from the ribbon while Pure WebGPU is always enabled.
+pub const SHOW_PURE_WEBGPU_TOGGLE: bool = false;
+
 /// Manages 100% Pure WebGPU (`egui_wgpu`) Vector Earth state with CPU vector fallback in headless tests.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct WebGpuEarthState {
     ready: bool,
     pub enabled: bool,
@@ -1887,6 +1913,89 @@ pub struct WebGpuEarthState {
     wgpu_queue: Option<wgpu::Queue>,
 }
 
+impl Default for WebGpuEarthState {
+    fn default() -> Self {
+        Self {
+            ready: false,
+            enabled: ALWAYS_ON_PURE_WEBGPU,
+            adapter_label: String::new(),
+            last_init_error: None,
+            cached_planet_theme: None,
+            cached_site_hash: 0,
+            cached_bim_hash: 0,
+            cached_hazard_hash: 0,
+            cached_subsurface_hash: 0,
+            cached_portfolio_hash: 0,
+            cached_hinge_hash: 0,
+            cached_fragility_hash: 0,
+            cached_shm_hash: 0,
+            cached_evacuation_hash: 0,
+            cached_risk_heatmap_hash: 0,
+            cached_field_qaqc_hash: 0,
+            cached_eigenflow_hash: 0,
+            cached_extreme_events_hash: 0,
+            cached_isolation_hash: 0,
+            cached_wind_hash: 0,
+            cached_shear_wall_hash: 0,
+            cached_connection_hash: 0,
+            cached_prestress_hash: 0,
+            cached_composite_hash: 0,
+            cached_reliability_hash: 0,
+            cached_foundation_hash: 0,
+            cached_construction_lca_hash: 0,
+            cached_zoning_envelope_hash: 0,
+            cached_spatial_program_hash: 0,
+            cached_massing_study_hash: 0,
+            cached_solar_envelope_hash: 0,
+            cached_daylight_interior_hash: 0,
+            cached_mep_systems_hash: 0,
+            cached_clash_guardrail_hash: 0,
+            cached_urban_utilities_hash: 0,
+            cached_water_surface_hash: 0,
+            cached_city_ambience_hash: 0,
+            last_planet_tris: 0,
+            last_site_tris: 0,
+            last_bim_tris: 0,
+            last_hazard_tris: 0,
+            last_subsurface_tris: 0,
+            last_portfolio_tris: 0,
+            last_hinge_tris: 0,
+            last_fragility_tris: 0,
+            last_shm_tris: 0,
+            last_evacuation_tris: 0,
+            last_risk_heatmap_tris: 0,
+            last_field_qaqc_tris: 0,
+            last_eigenflow_tris: 0,
+            last_extreme_events_tris: 0,
+            last_isolation_tris: 0,
+            last_wind_tris: 0,
+            last_shear_wall_tris: 0,
+            last_connection_tris: 0,
+            last_prestress_tris: 0,
+            last_composite_tris: 0,
+            last_reliability_tris: 0,
+            last_foundation_tris: 0,
+            last_construction_lca_tris: 0,
+            last_zoning_envelope_tris: 0,
+            last_spatial_program_tris: 0,
+            last_massing_study_tris: 0,
+            last_solar_envelope_tris: 0,
+            last_daylight_interior_tris: 0,
+            last_mep_systems_tris: 0,
+            last_clash_guardrail_tris: 0,
+            last_urban_utilities_tris: 0,
+            last_water_surface_tris: 0,
+            last_city_ambience_tris: 0,
+            last_compute_particles: 0,
+            bim_visibility: crate::views::universal_canvas::BimCategoryVisibility::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            wgpu_device: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            wgpu_queue: None,
+        }
+    }
+}
+
 impl std::fmt::Debug for WebGpuEarthState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WebGpuEarthState")
@@ -1958,9 +2067,9 @@ impl WebGpuEarthState {
         None
     }
 
-    /// True when the native WebGPU pipeline is initialized and enabled by the user.
+    /// True when the native WebGPU pipeline is initialized and active (always-on policy).
     pub fn is_active(&self) -> bool {
-        self.enabled && self.ready
+        self.ready && (ALWAYS_ON_PURE_WEBGPU || self.enabled)
     }
 
     /// True when a WebGPU adapter & pipeline were successfully initialized.
@@ -2021,7 +2130,7 @@ impl WebGpuEarthState {
         h
     }
 
-    fn compute_active_bim_hash(input: &ActiveBimGpuInput<'_>) -> u64 {
+    pub(crate) fn compute_active_bim_hash(input: &ActiveBimGpuInput<'_>) -> u64 {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
         let mix = |acc: &mut u64, val: u64| {
             *acc ^= val;
@@ -2039,6 +2148,23 @@ impl WebGpuEarthState {
         }
         for w in &input.project.walls {
             mix(&mut h, u64::from(w.name.contains("Retrofit")));
+            mix(&mut h, u64::from(w.is_structural));
+            mix(&mut h, u64::from(w.name.to_ascii_lowercase().contains("parapet")));
+            mix(&mut h, w.openings.len() as u64);
+            for op in &w.openings {
+                let packed = (op.kind as u64 + 1)
+                    ^ ((op.offset_along_mm.round() as i64) as u64).wrapping_mul(31)
+                    ^ ((op.width_mm.round() as i64) as u64).wrapping_mul(131)
+                    ^ ((op.height_mm.round() as i64) as u64).wrapping_mul(257)
+                    ^ ((op.sill_height_mm.round() as i64) as u64).wrapping_mul(521);
+                mix(&mut h, packed);
+            }
+        }
+        for s in &input.project.slabs {
+            mix(&mut h, u64::from(s.is_roof));
+            mix(&mut h, (s.roof_slope_deg * 100.0).round() as i64 as u64);
+            mix(&mut h, s.openings.len() as u64);
+            mix(&mut h, s.boundary.len() as u64);
         }
         mix(&mut h, input.lens as u64 + 1);
         mix(&mut h, input.erection_day_limit as u64);
@@ -2183,7 +2309,7 @@ impl WebGpuEarthState {
         hazard_compute_input: Option<HazardComputeInput>,
         section_box: &crate::views::universal_canvas::SectionBoxConfig,
     ) -> bool {
-        if !self.ready || !self.enabled || !rect.is_positive() {
+        if !self.ready || (!ALWAYS_ON_PURE_WEBGPU && !self.enabled) || !rect.is_positive() {
             return false;
         }
 
