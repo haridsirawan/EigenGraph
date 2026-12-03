@@ -10195,9 +10195,9 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Registry & Gemini functionDeclarations expose all 30 tools including authoring & autopilot suite
+        // 1. Registry & Gemini functionDeclarations expose all 32 tools including authoring, compositional & autopilot suite
         let names = registered_tool_names();
-        assert_eq!(names.len(), 30);
+        assert_eq!(names.len(), 32);
         for tool in [
             "create_building",
             "design_detailed_building",
@@ -10205,12 +10205,14 @@ use crate::theme::MacTheme;
             "draw_bim_element",
             "modify_bim_element",
             "transform_building",
+            "batch_bim_commands",
+            "run_what_if_branch",
             "run_eigen_fusion_loop",
         ] {
             assert!(names.contains(&tool), "Missing tool {tool}");
         }
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 30);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
 
         let mut bus = crate::core::BimCommandBus::new();
         let site = SiteEnvironmentalCoupling::default();
@@ -10520,12 +10522,12 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Registered tools (30 total)
+        // 1. Registered tools (32 total)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 30);
+        assert_eq!(names.len(), 32);
         assert!(names.contains(&"run_eigen_fusion_loop"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 30);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
 
         // 2. Diagnostic Eigen-Fusion run (forced non-linear escalation check)
         let mut bus = crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
@@ -10785,12 +10787,12 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Tool #29 registered in registry & schema (30 total tools)
+        // 1. Tool #29 registered in registry & schema (32 total tools)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 30);
+        assert_eq!(names.len(), 32);
         assert!(names.contains(&"design_detailed_building"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 30);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
 
         let site = SiteEnvironmentalCoupling::default();
 
@@ -11785,10 +11787,10 @@ use crate::theme::MacTheme;
 
         // 3. Tool #30 registration & deterministic headless execution
         let names = registered_tool_names();
-        assert_eq!(names.len(), 30);
+        assert_eq!(names.len(), 32);
         assert!(names.contains(&"run_autonomous_engineering_pipeline"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 30);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
 
         let mut tool_bus = BimCommandBus::new();
         let site = crate::core::lifecycle_ops::SiteEnvironmentalCoupling::default();
@@ -12491,4 +12493,164 @@ use crate::theme::MacTheme;
             });
             out.textures_delta.clear();
         }
+    }
+
+    #[test]
+    fn test_v0922_eigenthink_9b_orchestrator_compositional_tools_self_repair_and_compaction() {
+        use crate::core::agent_tools::{
+            execute_headless_tool, gemini_function_declarations, registered_tool_names,
+            tool_schema_for_names, GeminiToolCall,
+        };
+        use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
+        use crate::core::web_bridge::{
+            parse_webllm_geobim_turn, WebLlmChatReply,
+        };
+        use crate::core::{BimCommandBus, BimProject};
+        use crate::views::universal_canvas::UniversalCanvasState;
+
+        // 1. Registered tools expanded 30 -> 32 with compositional primitives & schema lookup
+        let names = registered_tool_names();
+        assert_eq!(names.len(), 32);
+        assert!(names.contains(&"batch_bim_commands"));
+        assert!(names.contains(&"run_what_if_branch"));
+        let decls = gemini_function_declarations();
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
+        let filtered = tool_schema_for_names(&["resize_column", "batch_bim_commands"]);
+        assert_eq!(filtered.as_array().unwrap().len(), 2);
+
+        // 2. batch_bim_commands executes atomically inside 1 undo snapshot & rolls back on error
+        let mut bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let site = SiteEnvironmentalCoupling::default();
+        let initial_walls = bus.project.walls.len();
+        let initial_undo = bus.undo_stack.len();
+
+        let bad_batch = execute_headless_tool(
+            &GeminiToolCall {
+                name: "batch_bim_commands".to_string(),
+                args: serde_json::json!({
+                    "atomic": true,
+                    "operations": [
+                        { "tool": "draw_bim_element", "arguments": { "kind": "wall", "start_m": [0, 0], "end_m": [4, 0] } },
+                        { "tool": "nonexistent_tool", "arguments": {} }
+                    ]
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(!bad_batch.ok);
+        assert_eq!(bus.project.walls.len(), initial_walls, "Atomic batch must roll back on error");
+        assert_eq!(bus.undo_stack.len(), initial_undo);
+
+        let good_batch = execute_headless_tool(
+            &GeminiToolCall {
+                name: "batch_bim_commands".to_string(),
+                args: serde_json::json!({
+                    "label": "Two walls",
+                    "atomic": true,
+                    "operations": [
+                        { "tool": "draw_bim_element", "arguments": { "kind": "wall", "start_m": [0, 0], "end_m": [5, 0] } },
+                        { "tool": "draw_bim_element", "arguments": { "kind": "wall", "start_m": [5, 0], "end_m": [5, 4] } }
+                    ]
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(good_batch.ok, "Batch failed: {}", good_batch.summary);
+        assert_eq!(bus.project.walls.len(), initial_walls + 2);
+        assert_eq!(bus.undo_stack.len(), initial_undo + 1, "Batch must collapse into 1 Undo snapshot");
+        assert!(bus.undo().is_some());
+        assert_eq!(bus.project.walls.len(), initial_walls);
+
+        // 3. run_what_if_branch simulates in sandbox without mutating live project unless commit_if_improved
+        let col_id = bus.project.columns[0].id;
+        let orig_col_w = bus.project.columns[0].width_mm;
+        let what_if = execute_headless_tool(
+            &GeminiToolCall {
+                name: "run_what_if_branch".to_string(),
+                args: serde_json::json!({
+                    "label": "Test larger column",
+                    "commit_if_improved": false,
+                    "operations": [
+                        { "tool": "resize_column", "arguments": { "column_id": col_id, "width_mm": orig_col_w + 150.0, "depth_mm": orig_col_w + 150.0 } }
+                    ]
+                }),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(what_if.ok, "What-if failed: {}", what_if.summary);
+        assert!(!what_if.mutated_bim);
+        assert_eq!(what_if.result_json["committed"].as_bool(), Some(false));
+        assert!((bus.project.columns[0].width_mm - orig_col_w).abs() < 1e-6);
+
+        // 4. Malformed <tool_call> detection, duplicate signature & KV compaction helpers
+        let malformed = parse_webllm_geobim_turn("<tool_call>{\"name\": \"resize_column\", bad}</tool_call>");
+        assert!(malformed.calls.is_empty());
+        assert!(!malformed.parse_errors.is_empty());
+
+        let sig_a = SpatialWorkspaceState::build_webllm_tool_signature(&[GeminiToolCall {
+            name: "inspect_model".into(),
+            args: serde_json::json!({ "include_elements": true }),
+        }]);
+        let sig_b = SpatialWorkspaceState::build_webllm_tool_signature(&[GeminiToolCall {
+            name: "inspect_model".into(),
+            args: serde_json::json!({ "include_elements": true }),
+        }]);
+        assert_eq!(sig_a, sig_b);
+
+        let mut msgs = vec![
+            serde_json::json!({"role":"user","content":"start"}),
+            serde_json::json!({"role":"user","content": serde_json::json!({"deterministic_tool_results":[{"name":"inspect_model","summary":"s1","ok":true}]}).to_string()}),
+            serde_json::json!({"role":"user","content": serde_json::json!({"deterministic_tool_results":[{"name":"run_structural_audit","summary":"s2","ok":true}]}).to_string()}),
+            serde_json::json!({"role":"user","content": serde_json::json!({"deterministic_tool_results":[{"name":"run_what_if_branch","summary":"s3","ok":true}]}).to_string()}),
+        ];
+        SpatialWorkspaceState::compact_webllm_tool_loop_messages(&mut msgs, 2);
+        assert!(msgs[1]["content"].as_str().unwrap().starts_with("[Compacted Tool Obs]:"));
+        assert!(msgs[2]["content"].as_str().unwrap().contains("deterministic_tool_results"));
+        assert!(msgs[3]["content"].as_str().unwrap().contains("deterministic_tool_results"));
+
+        // 5. handle_webllm_reply handles depth > 4 cleanly (budget 8) & preserves 1-turn atomic Undo
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+
+        spatial.webllm_tool_loop_depth = 5;
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 99,
+                model: "Qwen3.5-9B-q4f16_1-MLC".into(),
+                ok: true,
+                text: "Berdasarkan analisis struktur SRPMK, kekakuan portal dan daktilitas terpenuhi."
+                    .into(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        assert!(ai.chat_history.last().unwrap().message.contains("SRPMK"));
+
+        // 6. Verify Goal-Driven system prompt & index.html WebGPU KV-cache / token settings
+        let sys_prompt = spatial.build_webllm_geobim_system_prompt(&canvas, &build.bim_bus.project, &members);
+        assert!(sys_prompt.contains("Goal-Driven Multi-Step Loop"));
+        assert!(sys_prompt.contains("batch_bim_commands"));
+        assert!(sys_prompt.contains("run_what_if_branch"));
+
+        let html = include_str!("../../../index.html");
+        assert!(html.contains("context_window_size: 8192"));
+        assert!(html.contains(": 2048"));
     }

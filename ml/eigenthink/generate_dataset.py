@@ -30,6 +30,8 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "draw_bim_element",
     "modify_bim_element",
     "transform_building",
+    "batch_bim_commands",
+    "run_what_if_branch",
     "resize_column",
     "resize_beam",
     "add_story",
@@ -367,6 +369,36 @@ def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
                 "compute_savings_pct": 85.0,
             },
             "final": "Pipeline otonom 4 tahap selesai untuk ruko 4 lantai LOD 400 di Surabaya: koordinat & bahaya seismik terpasang, struktur terverifikasi Eigen-Fusion (penghematan 85%), dan Sheet S-119 bersegel SHA-256 siap diekspor.",
+        },
+        {
+            "user": "Build a custom structural wall and audit the updated model in one atomic batch.",
+            "tool": "batch_bim_commands",
+            "args": {
+                "label": "Custom shear bay + audit",
+                "atomic": True,
+                "operations": [
+                    {
+                        "tool": "draw_bim_element",
+                        "arguments": {"kind": "wall", "start_m": [0, 0], "end_m": [6, 0], "thickness_mm": 200, "is_structural": True},
+                    },
+                    {"tool": "run_structural_audit", "arguments": {}},
+                ],
+            },
+            "obs": {"ok": True, "operations_executed": 2, "atomic": True},
+            "final": "Atomic BIM batch completed cleanly in one undoable transaction: added the 6m structural wall and verified 6-DOF FEM + EigenGate stability.",
+        },
+        {
+            "user": "Uji coba perbesar kolom #1 jadi 550x550mm di branch sementara dulu, commit jika DCR & EigenGate aman.",
+            "tool": "run_what_if_branch",
+            "args": {
+                "label": "Test Column #1 550x550mm",
+                "commit_if_improved": True,
+                "operations": [
+                    {"tool": "resize_column", "arguments": {"column_id": 1, "width_mm": 550, "depth_mm": 550}}
+                ],
+            },
+            "obs": {"ok": True, "committed": True, "improved_or_safe": True, "delta_max_dcr": -0.06},
+            "final": "Simulasi branch sandbox lulus guard kinematik dengan penurunan DCR sebesar 6%, sehingga perubahan kolom #1 ke 550x550 mm otomatis di-commit ke model utama.",
         },
         # Direct conceptual Q&A (no tool invocation)
         {

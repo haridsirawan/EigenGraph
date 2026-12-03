@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.3 (1/10)]
+## [Unreleased — Next: v0.9.3 (2/10)]
+
+### Update 2/10 (`v0.9.2.2` -> `v0.9.3`) — Goal-Driven `EigenThink 9B` Agentic Orchestrator, Self-Repair, KV Compaction & Compositional Primitives (`30 -> 32` Tools)
+- **Compositional & Sandbox Agent Tools (`src/core/agent_tools.rs`, `src/core/mod.rs`)**:
+  - Expanded registered deterministic engineering tools (`30 -> 32`) with [`batch_bim_commands`](src/core/agent_tools.rs) (atomic up-to-32-step BIM/IFCX command execution with rollback on failure and 1-snapshot undo collapse) and [`run_what_if_branch`](src/core/agent_tools.rs) (sandbox structural evaluation comparing baseline vs. candidate FEM Max DCR, Min EigenGate ARI, steel mass, and concrete volume with safe `commit_if_improved` gating).
+  - Added [`tool_schema_for_names`](src/core/agent_tools.rs) for targeted on-demand JSON schema injection.
+- **Self-Repair Parser & WebGPU KV-Cache Efficiency (`src/core/web_bridge.rs`, `index.html`)**:
+  - Added [`ParsedWebLlmTurn`](src/core/web_bridge.rs) and [`parse_webllm_geobim_turn`](src/core/web_bridge.rs) capturing malformed/unclosed `<tool_call>` JSON diagnostics alongside parsed calls and cleaned prose.
+  - Raised default `max_tokens` (`1024 -> 2048`) in `webllm_send_messages` & `index.html`, and configured `CreateMLCEngine` `chatOpts: { context_window_size: 8192 }` to keep WebGPU KV-cache VRAM lean alongside the 3D Earth renderer.
+- **Goal-Driven Loop, Duplicate Guard, Compaction & 1-Turn Atomic Undo (`src/views/spatial_workspace/{mod.rs, commands.rs}`, `src/views/settings.rs`, `ml/eigenthink/generate_dataset.py`)**:
+  - Upgraded [`handle_webllm_reply`](src/views/spatial_workspace/commands.rs) with `WEBLLM_MAX_TOOL_LOOP_DEPTH = 8`, automatic malformed-JSON self-repair (up to 2 retries), failed-tool `expected_schema` feedback, canonical [`build_webllm_tool_signature`](src/views/spatial_workspace/commands.rs) duplicate-call guard, 1-turn atomic Undo collapse on `bim_bus`, and [`compact_webllm_tool_loop_messages`](src/views/spatial_workspace/commands.rs) compressing older observation payloads to 1-line summaries.
+  - Updated [`build_webllm_geobim_system_prompt`](src/views/spatial_workspace/commands.rs) to support open conceptual engineering reasoning, multi-step Plan -> Act -> Audit -> Refine workflows, and compositional primitives; synced `ml/eigenthink/generate_dataset.py` and `Settings -> About` (`32 Tools`).
 
 ### Update 1/10 (`v0.9.2.1` -> `v0.9.3`) — Model-Agnostic `ml/eigenthink/` ML Workspace Rename
 - **ML Pipeline Directory Consolidation (`ml/eigenthink/`)**:

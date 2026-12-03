@@ -1972,7 +1972,7 @@ pub fn webllm_send_messages(
             "model_id": model_id,
             "messages": full_msgs,
             "temperature": 0.2,
-            "max_tokens": 1024
+            "max_tokens": 2048
         })
         .to_string();
         if js_vault::webllm_start_chat(req_id as u32, &payload) {
@@ -2135,13 +2135,21 @@ pub fn strip_qwen_think_blocks(raw: &str) -> (String, Option<String>) {
     (visible.trim().to_string(), combined_thoughts)
 }
 
+/// Structured parse result from a Qwen 3.5 / EigenThink WebGPU turn, capturing valid calls plus
+/// malformed `<tool_call>` diagnostics so the agent orchestrator can self-repair on the next turn.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ParsedWebLlmTurn {
+    pub prose: String,
+    pub calls: Vec<crate::core::agent_tools::GeminiToolCall>,
+    pub parse_errors: Vec<String>,
+}
+
 /// Parses Qwen 3.5 `<tool_call>...</tool_call>` blocks or structured JSON tool-call envelopes into
-/// deterministic [`crate::core::agent_tools::GeminiToolCall`] invocations alongside cleaned prose.
-pub fn parse_webllm_geobim_tool_calls(
-    raw_text: &str,
-) -> (String, Vec<crate::core::agent_tools::GeminiToolCall>) {
+/// verified calls, cleaned prose, and malformed JSON diagnostics for self-repair.
+pub fn parse_webllm_geobim_turn(raw_text: &str) -> ParsedWebLlmTurn {
     let (cleaned, _) = strip_qwen_think_blocks(raw_text);
     let mut calls = Vec::new();
+    let mut parse_errors = Vec::new();
     let mut prose = String::new();
     let mut rest = cleaned.as_str();
 
@@ -2158,17 +2166,38 @@ pub fn parse_webllm_geobim_tool_calls(
             let block = strip_markdown_json_fence(&after_open[..end]);
             if let Some(val) = parse_lenient_json(block) {
                 if let Some(arr) = val.get("tool_calls").and_then(|v| v.as_array()) {
+                    let mut parsed_any = false;
                     for item in arr {
                         if let Some(c) = json_value_to_tool_call(item) {
                             calls.push(c);
+                            parsed_any = true;
                         }
+                    }
+                    if !parsed_any {
+                        parse_errors.push(
+                            "<tool_call> 'tool_calls' array contained no valid {name, arguments} entries."
+                                .to_string(),
+                        );
                     }
                 } else if let Some(c) = json_value_to_tool_call(&val) {
                     calls.push(c);
+                } else {
+                    parse_errors.push(
+                        "<tool_call> JSON parsed but missed required 'name' / 'arguments' fields."
+                            .to_string(),
+                    );
                 }
+            } else {
+                parse_errors.push(format!(
+                    "Malformed JSON inside <tool_call>...</tool_call>: '{}'",
+                    block.trim().chars().take(120).collect::<String>()
+                ));
             }
             rest = &after_open[end + "</tool_call>".len()..];
         } else {
+            parse_errors.push(
+                "Unclosed <tool_call> tag detected — missing closing </tool_call>.".to_string(),
+            );
             break;
         }
     }
@@ -2179,7 +2208,11 @@ pub fn parse_webllm_geobim_tool_calls(
             }
             prose.push_str(rest.trim());
         }
-        return (prose.trim().to_string(), calls);
+        return ParsedWebLlmTurn {
+            prose: prose.trim().to_string(),
+            calls,
+            parse_errors,
+        };
     }
 
     let candidate = strip_markdown_json_fence(&cleaned);
@@ -2202,12 +2235,33 @@ pub fn parse_webllm_geobim_tool_calls(
                     .unwrap_or("")
                     .trim()
                     .to_string();
-                return (reply_txt, calls);
+                return ParsedWebLlmTurn {
+                    prose: reply_txt,
+                    calls,
+                    parse_errors,
+                };
             }
         }
     }
 
-    (cleaned.trim().to_string(), Vec::new())
+    ParsedWebLlmTurn {
+        prose: if parse_errors.is_empty() {
+            cleaned.trim().to_string()
+        } else {
+            prose.trim().to_string()
+        },
+        calls: Vec::new(),
+        parse_errors,
+    }
+}
+
+/// Parses Qwen 3.5 `<tool_call>...</tool_call>` blocks or structured JSON tool-call envelopes into
+/// deterministic [`crate::core::agent_tools::GeminiToolCall`] invocations alongside cleaned prose.
+pub fn parse_webllm_geobim_tool_calls(
+    raw_text: &str,
+) -> (String, Vec<crate::core::agent_tools::GeminiToolCall>) {
+    let parsed = parse_webllm_geobim_turn(raw_text);
+    (parsed.prose, parsed.calls)
 }
 
 /// Asynchronous Real-World Earth stream event (Nominatim geocoding or DEM + OSM site payload).

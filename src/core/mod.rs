@@ -394,9 +394,9 @@ pub use daylight_interior::{
     InteriorSpaceTypology, RoomFinishScheduleItem, NS_EG_DAYLIGHT_INTERIOR,
 };
 pub use agent_tools::{
-    execute_headless_tool, gemini_function_declarations, registered_tool_names, GeminiToolCall,
-    ToolCadLayerCommand, ToolEigenFlowCommand, ToolExecutionOutcome, ToolResearchCommand,
-    ToolSectionBoxCommand, ToolVgCommand,
+    execute_headless_tool, gemini_function_declarations, registered_tool_names,
+    tool_schema_for_names, GeminiToolCall, ToolCadLayerCommand, ToolEigenFlowCommand,
+    ToolExecutionOutcome, ToolResearchCommand, ToolSectionBoxCommand, ToolVgCommand,
 };
 pub use mep_engine::{
     evaluate_mep_systems, FireHazardClass, FireSprinklerSummary, HvacSystemPreset,

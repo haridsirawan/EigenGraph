@@ -1695,6 +1695,7 @@ self.onmessage = async (ev) => {
       try {
         engine = await webllm.CreateMLCEngine(targetId, {
           appConfig,
+          chatOpts: { context_window_size: 8192 },
           initProgressCallback: progressCb
         });
       } catch (firstErr) {
@@ -1704,6 +1705,7 @@ self.onmessage = async (ev) => {
           self.postMessage({ type: "progress", progress: 0.05, text: "GPU lacks shader-f16 — switching to Qwen3.5-9B-q4f32_1-MLC..." });
           engine = await webllm.CreateMLCEngine(targetId, {
             appConfig,
+            chatOpts: { context_window_size: 8192 },
             initProgressCallback: progressCb
           });
         } else {
@@ -1737,7 +1739,7 @@ self.onmessage = async (ev) => {
       const streamIter = await engine.chat.completions.create({
         messages: Array.isArray(msgsPayload) ? msgsPayload : [],
         temperature: typeof msg.temperature === "number" ? msg.temperature : 0.2,
-        max_tokens: typeof msg.maxTokens === "number" ? msg.maxTokens : 1024,
+        max_tokens: typeof msg.maxTokens === "number" ? msg.maxTokens : 2048,
         stream: true
       });
       let fullText = "";
@@ -2057,7 +2059,7 @@ self.onmessage = async (ev) => {
                 reqId: numId,
                 messages: Array.isArray(p.messages) ? p.messages : [],
                 temperature: typeof p.temperature === "number" ? p.temperature : 0.2,
-                maxTokens: typeof p.max_tokens === "number" ? p.max_tokens : 1024
+                maxTokens: typeof p.max_tokens === "number" ? p.max_tokens : 2048
               });
               return true;
             } catch (err) {

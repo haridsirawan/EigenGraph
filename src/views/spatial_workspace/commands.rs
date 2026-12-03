@@ -2549,8 +2549,47 @@ impl SpatialWorkspaceState {
             return out;
         }
 
-        let (prose, tool_calls) =
-            crate::core::web_bridge::parse_webllm_geobim_tool_calls(&reply.text);
+        let parsed = crate::core::web_bridge::parse_webllm_geobim_turn(&reply.text);
+        if self.webllm_json_tools_enabled
+            && parsed.calls.is_empty()
+            && !parsed.parse_errors.is_empty()
+            && self.webllm_self_repair_attempts < 2
+            && self.webllm_tool_loop_depth < Self::WEBLLM_MAX_TOOL_LOOP_DEPTH
+        {
+            self.webllm_tool_loop_messages.push(serde_json::json!({
+                "role": "assistant",
+                "content": reply.text.clone()
+            }));
+            let repair_payload = serde_json::json!({
+                "tool_call_parse_errors": parsed.parse_errors,
+                "instruction": "Your previous <tool_call> envelope could not be parsed cleanly. Re-emit valid <tool_call>{\"name\":\"TOOL_NAME\",\"arguments\":{...}}</tool_call> JSON, or answer directly without a <tool_call> tag if no tool execution is required."
+            });
+            self.webllm_tool_loop_messages.push(serde_json::json!({
+                "role": "user",
+                "content": repair_payload.to_string()
+            }));
+            Self::compact_webllm_tool_loop_messages(&mut self.webllm_tool_loop_messages, 2);
+            self.webllm_self_repair_attempts += 1;
+            self.webllm_tool_loop_depth += 1;
+            let model_id = if reply.model.trim().is_empty() {
+                self.webllm_model_id.clone()
+            } else {
+                reply.model.clone()
+            };
+            if let Ok(next_id) = crate::core::web_bridge::webllm_send_messages(
+                &model_id,
+                &self.webllm_tool_loop_system_prompt,
+                &self.webllm_tool_loop_messages,
+            ) {
+                self.webllm_inflight_req_id = Some(next_id);
+                self.push_trace("EigenThink: self-repairing malformed <tool_call> JSON", true);
+                self.sessions_dirty = true;
+                return out;
+            }
+        }
+
+        let prose = parsed.prose;
+        let tool_calls = parsed.calls;
         if self.webllm_json_tools_enabled && !tool_calls.is_empty() {
             let (lat, lon) = universal_canvas.ground_origin_lat_lon;
             let site =
@@ -2558,6 +2597,12 @@ impl SpatialWorkspaceState {
             let mut summaries = Vec::with_capacity(tool_calls.len());
             let mut tool_results_json = Vec::with_capacity(tool_calls.len());
             let mut refresh_eigenflow_after_batch = false;
+
+            // Wrap all mutations in one turn into a single atomic Undo checkpoint.
+            let pre_turn_undo_len = build_view.bim_bus.undo_stack.len();
+            let pre_turn_snapshot = build_view.bim_bus.project.clone();
+            let mut any_turn_bim_mutation = false;
+            let mut any_tool_failed = false;
 
             for call in &tool_calls {
                 let outcome = crate::core::agent_tools::execute_headless_tool_with_city(
@@ -2571,6 +2616,10 @@ impl SpatialWorkspaceState {
                     universal_canvas.active_site_tin.as_ref(),
                     universal_canvas.sea_level_m,
                 );
+                any_turn_bim_mutation |= outcome.mutated_bim;
+                if !outcome.ok {
+                    any_tool_failed = true;
+                }
                 self.apply_agent_tool_outcome(
                     &outcome,
                     universal_canvas,
@@ -2583,12 +2632,22 @@ impl SpatialWorkspaceState {
                     outcome.ok,
                 );
                 summaries.push(format!("• `{}`: {}", call.name, outcome.summary));
-                tool_results_json.push(serde_json::json!({
+                let mut row = serde_json::json!({
                     "name": outcome.name,
                     "ok": outcome.ok,
                     "summary": outcome.summary,
                     "result": outcome.result_json
-                }));
+                });
+                if !outcome.ok {
+                    row["expected_schema"] =
+                        crate::core::agent_tools::tool_schema_for_names(&[&call.name]);
+                }
+                tool_results_json.push(row);
+            }
+            if any_turn_bim_mutation {
+                build_view.bim_bus.undo_stack.truncate(pre_turn_undo_len);
+                build_view.bim_bus.undo_stack.push(pre_turn_snapshot);
+                build_view.bim_bus.redo_stack.clear();
             }
             if refresh_eigenflow_after_batch {
                 let rep = universal_canvas.run_eigenflow_studio(&build_view.bim_bus.project);
@@ -2596,19 +2655,40 @@ impl SpatialWorkspaceState {
                     rep.cascade.waves.len().saturating_sub(1);
             }
 
-            if self.webllm_tool_loop_depth < 4 {
+            let sig = Self::build_webllm_tool_signature(&tool_calls);
+            let is_duplicate_call =
+                self.webllm_last_tool_signature.as_deref() == Some(sig.as_str());
+            self.webllm_last_tool_signature = Some(sig);
+
+            if self.webllm_tool_loop_depth < Self::WEBLLM_MAX_TOOL_LOOP_DEPTH {
                 self.webllm_tool_loop_messages.push(serde_json::json!({
                     "role": "assistant",
                     "content": reply.text.clone()
                 }));
+                let bbs = build_view.bim_bus.project.compute_rebar_bbs_report();
                 let obs_payload = serde_json::json!({
                     "deterministic_tool_results": tool_results_json,
-                    "instruction": "Synthesize a concise engineering answer strictly from these verified Rust solver results. Do not call more tools unless critical parameters are missing."
+                    "model_health_snapshot": {
+                        "elements": build_view.bim_bus.project.element_count(),
+                        "rebars": build_view.bim_bus.project.rebars.len(),
+                        "total_rebar_kg": (bbs.total_weight_kg * 10.0).round() / 10.0,
+                        "congested_members": bbs.congested_members,
+                        "any_tool_failed": any_tool_failed,
+                        "duplicate_tool_signature": is_duplicate_call,
+                    },
+                    "goal_check_prompt": if is_duplicate_call {
+                        "Identical tool signature repeated cleanly — synthesize your final grounded civil & structural engineering answer now without calling the same tool unchanged."
+                    } else if any_tool_failed {
+                        "One or more tools returned an error (`expected_schema` provided). Correct your arguments or choose another tool cleanly if needed; otherwise synthesize what is verified."
+                    } else {
+                        "Evaluate whether the user's architectural & structural objectives are fully satisfied. Continue calling inspection, compositional (`batch_bim_commands`/`run_what_if_branch`), or analysis tools if refinements/audits remain; once verified, respond directly with your engineering synthesis."
+                    }
                 });
                 self.webllm_tool_loop_messages.push(serde_json::json!({
                     "role": "user",
                     "content": obs_payload.to_string()
                 }));
+                Self::compact_webllm_tool_loop_messages(&mut self.webllm_tool_loop_messages, 2);
                 self.webllm_tool_loop_depth += 1;
                 let model_id = if reply.model.trim().is_empty() {
                     self.webllm_model_id.clone()
@@ -6463,6 +6543,8 @@ impl SpatialWorkspaceState {
                 self.webllm_tool_loop_messages = msgs.clone();
                 self.webllm_tool_loop_system_prompt = sys_prompt.clone();
                 self.webllm_tool_loop_depth = 0;
+                self.webllm_last_tool_signature = None;
+                self.webllm_self_repair_attempts = 0;
 
                 let model_lbl = self.active_model_display_label();
                 let user_idx = ai_assistant.chat_history.len();
@@ -6972,7 +7054,71 @@ impl SpatialWorkspaceState {
         )
     }
 
-    /// Builds a compact, deterministic JSON-tool-grounded system prompt tailored for local WebGPU EigenThink (Qwen 3.5 9B).
+    /// Maximum multi-step Goal-Driven loop turns for EigenThink WebGPU 9B orchestrator.
+    pub const WEBLLM_MAX_TOOL_LOOP_DEPTH: u8 = 8;
+
+    /// Computes a canonical signature of a WebLLM tool-call batch for duplicate-loop detection.
+    pub fn build_webllm_tool_signature(
+        calls: &[crate::core::agent_tools::GeminiToolCall],
+    ) -> String {
+        calls
+            .iter()
+            .map(|c| format!("{}::{}", c.name.trim(), c.args))
+            .collect::<Vec<_>>()
+            .join("|")
+    }
+
+    /// Compacts older `"deterministic_tool_results"` observation messages beyond the newest
+    /// `keep_recent_obs` turns into 1-line summaries to keep WebGPU KV-cache VRAM lean.
+    pub fn compact_webllm_tool_loop_messages(
+        messages: &mut Vec<serde_json::Value>,
+        keep_recent_obs: usize,
+    ) {
+        let obs_indices: Vec<usize> = messages
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, msg)| {
+                let role_ok = msg.get("role").and_then(|v| v.as_str()) == Some("user");
+                let content_str = msg.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                if role_ok && content_str.contains("\"deterministic_tool_results\"") {
+                    Some(idx)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if obs_indices.len() <= keep_recent_obs {
+            return;
+        }
+        let compact_upto = obs_indices.len() - keep_recent_obs;
+        for &idx in &obs_indices[..compact_upto] {
+            let summary_line = messages
+                .get(idx)
+                .and_then(|m| m.get("content"))
+                .and_then(|v| v.as_str())
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+                .and_then(|v| {
+                    v.get("deterministic_tool_results")
+                        .and_then(|arr| arr.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|item| {
+                                    let n = item.get("name").and_then(|s| s.as_str())?;
+                                    let s = item.get("summary").and_then(|s| s.as_str()).unwrap_or("");
+                                    Some(format!("{n}: {s}"))
+                                })
+                                .collect::<Vec<_>>()
+                                .join(" | ")
+                        })
+                })
+                .unwrap_or_else(|| "Previous tool results compacted".to_string());
+            messages[idx]["content"] = serde_json::Value::String(format!(
+                "[Compacted Tool Obs]: {summary_line}"
+            ));
+        }
+    }
+
+    /// Builds a Goal-Driven JSON-tool & open-reasoning system prompt tailored for EigenThink (Qwen 3.5 9B).
     pub fn build_webllm_geobim_system_prompt(
         &self,
         universal_canvas: &UniversalCanvasState,
@@ -6985,25 +7131,25 @@ impl SpatialWorkspaceState {
         let tool_list = crate::core::agent_tools::registered_tool_names().join(", ");
         let tool_guidance = if self.webllm_json_tools_enabled {
             format!(
-                "Never guess structural forces, DCR/ARI numbers, or coordinates. To invoke deterministic Rust GeoBIM/IFCX solvers and 3D BIM building authoring tools, emit:\n\
+                "Operating Modes (choose naturally per user request — never restrict yourself unnecessarily):\n\
+                 1) Free-Form Conceptual Reasoning: For architectural theory, SNI 2847 / SNI 1726 / AISC 360 questions, or design trade-offs with no model mutation needed, answer directly in rich engineering prose WITHOUT forcing any <tool_call>.\n\
+                 2) Exploratory & Goal-Driven Multi-Step Loop (Plan -> Act -> Audit -> Refine): You may call multiple read/modify/audit tools sequentially across up to {} steps until objectives are verified.\n\
+                 3) Compositional Primitives & Sandbox: Use `batch_bim_commands` for bespoke atomic 3D structures in one undoable transaction, and `run_what_if_branch` to test structural alternatives safely before committing.\n\
+                 Never guess FEM DCR/ARI numbers or geometry coordinates — use deterministic Rust tools via:\n\
                  <tool_call>{{\"name\":\"TOOL_NAME\",\"arguments\":{{}}}}</tool_call>\n\
                  Keep tool names & JSON arguments strictly in English schema. Coordinate inputs use meters (`[x, y]`).\n\
-                 Authoring & Modification Examples:\n\
-                 • Create 3-story 3x2 office building / \"buat gedung kantor 3 lantai 3x2 bentang 6m\": <tool_call>{{\"name\":\"create_building\",\"arguments\":{{\"typology\":\"office\",\"bays_x\":3,\"bays_y\":2,\"span_x_m\":6.0,\"span_y_m\":5.5,\"stories\":3}}}}</tool_call>\n\
-                 • Create LOD 350+ detailed house/villa with L/U/setback shape, interior rooms & doors, balconies, multi-bay windows, stairwell core & 3D rebar / \"buat rumah lengkap kamar, balkon, tulangan\": <tool_call>{{\"name\":\"design_detailed_building\",\"arguments\":{{\"typology\":\"residential\",\"plan_shape\":\"l_shape\",\"stories\":2,\"roof_slope_deg\":14,\"windows_per_bay\":2,\"include_interior_rooms\":true,\"include_balcony_canopy\":true,\"include_rebar_3d\":true}}}}</tool_call>\n\
-                 • Draw structural wall from (0,0) to (6,0)m / \"gambar dinding\": <tool_call>{{\"name\":\"draw_bim_element\",\"arguments\":{{\"kind\":\"wall\",\"start_m\":[0,0],\"end_m\":[6,0],\"thickness_mm\":200,\"is_structural\":true}}}}</tool_call>\n\
-                 • Add door/window in wall #4 / \"pasang pintu di dinding\": <tool_call>{{\"name\":\"draw_bim_element\",\"arguments\":{{\"kind\":\"door\",\"wall_id\":4,\"opening_kind\":\"double_door\",\"width_mm\":1600}}}}</tool_call>\n\
-                 • Move or delete element #5 / \"geser/hapus elemen\": <tool_call>{{\"name\":\"modify_bim_element\",\"arguments\":{{\"action\":\"move\",\"element_id\":5,\"dx_m\":2.0,\"dy_m\":0.0}}}}</tool_call>\n\
-                 • Add 2 stories or sloped roof / \"tambah lantai / renovasi atap\": <tool_call>{{\"name\":\"transform_building\",\"arguments\":{{\"operation\":\"add_stories\",\"count\":2,\"capture_renovation_delta\":true}}}}</tool_call>\n\
-                 • Full 4-pillar EigenGraph -> EigenGate -> EigenFlow closed-loop fusion / \"jalankan fusion lengkap & perkuat otomatis\": <tool_call>{{\"name\":\"run_eigen_fusion_loop\",\"arguments\":{{\"auto_retrofit\":true,\"capture_ifcx_delta\":true}}}}</tool_call>\n\
-                 • Full 4-stage autonomous end-to-end pipeline (Earth site + LOD 400 BIM + Eigen-Fusion + Sheet S-119) / \"desain ruko 4 lantai tahan gempa di Surabaya lengkap dengan laporan\": <tool_call>{{\"name\":\"run_autonomous_engineering_pipeline\",\"arguments\":{{\"prompt\":\"Desain ruko 4 lantai tahan gempa di Surabaya\",\"location_query\":\"Surabaya\",\"typology\":\"commercial\",\"stories\":4,\"auto_converge_fusion\":true,\"generate_dossier\":true}}}}</tool_call>\n\
-                 • Reconstruct uploaded reference photo at pointed Earth coordinates `(lat, lon)` / \"gambarkan foto rumah ini di lokasi yang ditunjuk\": inspect `[Reference Building Photo]` & `[Pointed Earth Coordinates]` context, then call <tool_call>{{\"name\":\"create_building\",\"arguments\":{{\"typology\":\"residential\",\"bays_x\":2,\"bays_y\":2,\"stories\":2,\"roof_slope_deg\":14,\"target_lat\":-6.2088,\"target_lon\":106.8456}}}}</tool_call>\n\
-                 • Audit structure & inspect IDs: <tool_call>{{\"name\":\"inspect_model\",\"arguments\":{{\"include_elements\":true}}}}</tool_call> and <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>\n\
-                 • Resize column 1 or query IFCX: <tool_call>{{\"name\":\"resize_column\",\"arguments\":{{\"column_id\":1,\"width_mm\":500,\"depth_mm\":500}}}}</tool_call>, <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>.\n\
-                 Registered tools: {tool_list}."
+                 Key Examples:\n\
+                 • Create 3-story 3x2 office / \"buat gedung kantor 3 lantai 3x2 bentang 6m\": <tool_call>{{\"name\":\"create_building\",\"arguments\":{{\"typology\":\"office\",\"bays_x\":3,\"bays_y\":2,\"span_x_m\":6.0,\"span_y_m\":5.5,\"stories\":3}}}}</tool_call>\n\
+                 • Create LOD 350+ detailed house/villa: <tool_call>{{\"name\":\"design_detailed_building\",\"arguments\":{{\"typology\":\"residential\",\"plan_shape\":\"l_shape\",\"stories\":2,\"roof_slope_deg\":14,\"windows_per_bay\":2,\"include_interior_rooms\":true,\"include_balcony_canopy\":true,\"include_rebar_3d\":true}}}}</tool_call>\n\
+                 • Bespoke atomic sequence (`batch_bim_commands`): <tool_call>{{\"name\":\"batch_bim_commands\",\"arguments\":{{\"label\":\"Custom bay\",\"operations\":[{{\"tool\":\"draw_bim_element\",\"arguments\":{{\"kind\":\"wall\",\"start_m\":[0,0],\"end_m\":[6,0]}}}},{{\"tool\":\"run_structural_audit\",\"arguments\":{{}}}}]}}}}</tool_call>\n\
+                 • Safe What-If branch test (`run_what_if_branch`): <tool_call>{{\"name\":\"run_what_if_branch\",\"arguments\":{{\"label\":\"Upsize Col 1\",\"commit_if_improved\":true,\"operations\":[{{\"tool\":\"resize_column\",\"arguments\":{{\"column_id\":1,\"width_mm\":550,\"depth_mm\":550}}}}]}}}}</tool_call>\n\
+                 • Full 4-stage pipeline / \"desain ruko 4 lantai tahan gempa di Surabaya lengkap dengan laporan\": <tool_call>{{\"name\":\"run_autonomous_engineering_pipeline\",\"arguments\":{{\"prompt\":\"Desain ruko 4 lantai tahan gempa di Surabaya\",\"location_query\":\"Surabaya\",\"typology\":\"commercial\",\"stories\":4,\"auto_converge_fusion\":true,\"generate_dossier\":true}}}}</tool_call>\n\
+                 • Audit & inspect: <tool_call>{{\"name\":\"inspect_model\",\"arguments\":{{\"include_elements\":true}}}}</tool_call>, <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>, <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>.\n\
+                 Registered tools: {tool_list}.",
+                Self::WEBLLM_MAX_TOOL_LOOP_DEPTH
             )
         } else {
-            "Answer concisely using the provided IFCX/GeoBIM context telemetry.".to_string()
+            "Answer thoroughly using the provided IFCX/GeoBIM context telemetry.".to_string()
         };
 
         format!(

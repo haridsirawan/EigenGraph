@@ -174,7 +174,7 @@ impl ToolExecutionOutcome {
     }
 }
 
-const TOOL_NAMES: [&str; 30] = [
+const TOOL_NAMES: [&str; 32] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -190,6 +190,8 @@ const TOOL_NAMES: [&str; 30] = [
     "draw_bim_element",
     "modify_bim_element",
     "transform_building",
+    "batch_bim_commands",
+    "run_what_if_branch",
     "resize_column",
     "resize_beam",
     "add_story",
@@ -830,9 +832,109 @@ pub fn gemini_function_declarations() -> Value {
                             "include_master_index": { "type": "BOOLEAN", "description": "Also compile 20-sheet Master Dossier Index S-000 (default false in tool calls for low latency)." }
                         }
                     }
+                }),
+                json!({
+                    "name": "batch_bim_commands",
+                    "description": "Compositional primitive: execute an ordered sequence of BIM/IFCX tool calls atomically inside one undoable transaction (supports up to 32 steps). Ideal when constructing custom geometries or applying coordinated multi-member edits.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "label": { "type": "STRING", "description": "Optional label for this atomic batch transaction." },
+                            "atomic": { "type": "BOOLEAN", "description": "Roll back the entire batch if any step fails (default true)." },
+                            "operations": {
+                                "type": "ARRAY",
+                                "description": "Ordered array of { tool, arguments } operations to execute sequentially.",
+                                "items": {
+                                    "type": "OBJECT",
+                                    "properties": {
+                                        "tool": { "type": "STRING", "description": "Registered tool name (e.g., draw_bim_element, modify_bim_element, resize_column)." },
+                                        "arguments": { "type": "OBJECT", "description": "JSON arguments object for that tool." }
+                                    },
+                                    "required": ["tool"]
+                                }
+                            }
+                        },
+                        "required": ["operations"]
+                    }
+                }),
+                json!({
+                    "name": "run_what_if_branch",
+                    "description": "Compositional sandbox: clone the active BIM into a temporary what-if branch, execute candidate operations, compare FEM Max DCR, Min EigenGate ARI, Steel mass & Concrete volume against baseline, and optionally commit only if safe/improved.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "label": { "type": "STRING", "description": "Name of the what-if engineering scenario." },
+                            "commit_if_improved": { "type": "BOOLEAN", "description": "Auto-commit branch into the live model only if FEM safety & EigenGate stay healthy or improve (default false)." },
+                            "operations": {
+                                "type": "ARRAY",
+                                "description": "Ordered array of { tool, arguments } candidate changes to test in isolation.",
+                                "items": {
+                                    "type": "OBJECT",
+                                    "properties": {
+                                        "tool": { "type": "STRING" },
+                                        "arguments": { "type": "OBJECT" }
+                                    },
+                                    "required": ["tool"]
+                                }
+                            }
+                        },
+                        "required": ["operations"]
+                    }
                 })
     ]);
     json!([{ "functionDeclarations": decls }])
+}
+
+/// Returns compact JSON schema declarations matching the requested tool names (for schema self-repair / progressive disclosure).
+pub fn tool_schema_for_names(names: &[&str]) -> Value {
+    let want: Vec<String> = names
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if want.is_empty() {
+        return json!([]);
+    }
+    let decls = gemini_function_declarations();
+    let matched: Vec<Value> = decls[0]["functionDeclarations"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter(|d| {
+                    d.get("name")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|n| want.iter().any(|w| w == &n.to_ascii_lowercase()))
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    Value::Array(matched)
+}
+
+fn evaluate_project_fem_summary(
+    project: &crate::core::bim::BimProject,
+) -> Result<(f64, f64, usize, usize, bool), String> {
+    if project.is_empty() {
+        return Err("Active BIM project is empty.".to_string());
+    }
+    let model = project.to_structural_model();
+    if model.elements.is_empty() {
+        return Err("No analytical 3D frame elements found.".to_string());
+    }
+    let eval = EigenGateEngine::evaluate_redundancy(&model)?;
+    let max_dcr = eval
+        .member_results
+        .iter()
+        .map(|m| m.utilization_initial)
+        .fold(0.0_f64, f64::max);
+    Ok((
+        max_dcr,
+        eval.min_system_eigengate,
+        eval.critical_members_count,
+        eval.member_results.len(),
+        eval.kinematic_guard.is_stable,
+    ))
 }
 
 fn arg_f64(args: &Value, key: &str) -> Option<f64> {
@@ -3843,6 +3945,296 @@ pub fn execute_headless_tool_with_city(
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
         }
+        "batch_bim_commands" => {
+            let Some(ops) = call.args.get("operations").and_then(|v| v.as_array()) else {
+                return ToolExecutionOutcome::err(
+                    name,
+                    "Missing required 'operations' array of { tool, arguments } items.",
+                );
+            };
+            if ops.is_empty() {
+                return ToolExecutionOutcome::err(name, "'operations' array cannot be empty.");
+            }
+            let atomic = call
+                .args
+                .get("atomic")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let label = call
+                .args
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Atomic BIM Batch");
+
+            let pre_snapshot = bim_bus.project.clone();
+            let pre_undo_len = bim_bus.undo_stack.len();
+            let mut op_summaries = Vec::new();
+            let mut any_failed = false;
+            let mut fail_msg = String::new();
+            let mut any_mutated = false;
+            let mut any_sync = false;
+            let mut any_fit = false;
+            let mut fly_target = None;
+
+            for (idx, item) in ops.iter().take(32).enumerate() {
+                let op_name = item
+                    .get("tool")
+                    .or_else(|| item.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if op_name.is_empty() {
+                    any_failed = true;
+                    fail_msg = format!("Operation #{idx} is missing 'tool' name.");
+                    break;
+                }
+                if op_name == "batch_bim_commands" || op_name == "run_what_if_branch" {
+                    any_failed = true;
+                    fail_msg = format!(
+                        "Nested meta-tool '{op_name}' is not allowed inside batch_bim_commands."
+                    );
+                    break;
+                }
+                let op_args = item
+                    .get("arguments")
+                    .or_else(|| item.get("args"))
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let outcome = execute_headless_tool_with_city(
+                    &GeminiToolCall {
+                        name: op_name.to_string(),
+                        args: op_args,
+                    },
+                    bim_bus,
+                    site,
+                    site_lat_lon,
+                    active_story_idx,
+                    section_box_enabled,
+                    city_scene,
+                    tin,
+                    sea_level_m,
+                );
+                any_mutated |= outcome.mutated_bim;
+                any_sync |= outcome.sync_fem_and_earth;
+                any_fit |= outcome.fit_camera;
+                if outcome.fly_target.is_some() {
+                    fly_target = outcome.fly_target;
+                }
+                op_summaries.push(json!({
+                    "step": idx + 1,
+                    "tool": op_name,
+                    "ok": outcome.ok,
+                    "summary": outcome.summary,
+                }));
+                if !outcome.ok {
+                    any_failed = true;
+                    fail_msg = format!("Step #{} ('{op_name}') failed: {}", idx + 1, outcome.summary);
+                    if atomic {
+                        break;
+                    }
+                }
+            }
+
+            if atomic && any_failed {
+                bim_bus.project = pre_snapshot;
+                bim_bus.undo_stack.truncate(pre_undo_len);
+                return ToolExecutionOutcome::err(
+                    name,
+                    format!("{label} rolled back cleanly: {fail_msg}"),
+                );
+            }
+
+            if any_mutated {
+                bim_bus.undo_stack.truncate(pre_undo_len);
+                bim_bus.undo_stack.push(pre_snapshot);
+                bim_bus.redo_stack.clear();
+            }
+
+            let p = &bim_bus.project;
+            let summary = format!(
+                "{label}: executed {} op(s) cleanly (elements={}, cols={}, beams={}, walls={}, slabs={})",
+                op_summaries.len(),
+                p.element_count(),
+                p.columns.len(),
+                p.runs.len(),
+                p.walls.len(),
+                p.slabs.len(),
+            );
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: !any_failed,
+                summary,
+                result_json: json!({
+                    "ok": !any_failed,
+                    "label": label,
+                    "atomic": atomic,
+                    "operations_executed": op_summaries.len(),
+                    "steps": op_summaries,
+                    "counts": {
+                        "elements": p.element_count(),
+                        "columns": p.columns.len(),
+                        "beams": p.runs.len(),
+                        "walls": p.walls.len(),
+                        "slabs": p.slabs.len(),
+                        "rebars": p.rebars.len(),
+                    }
+                }),
+                mutated_bim: any_mutated,
+                sync_fem_and_earth: any_sync,
+                fit_camera: any_fit,
+                section_box_update: None,
+                fly_target,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+            }
+        }
+        "run_what_if_branch" => {
+            let Some(ops) = call.args.get("operations").and_then(|v| v.as_array()) else {
+                return ToolExecutionOutcome::err(
+                    name,
+                    "Missing required 'operations' array of { tool, arguments } items.",
+                );
+            };
+            if ops.is_empty() {
+                return ToolExecutionOutcome::err(name, "'operations' array cannot be empty.");
+            }
+            let label = call
+                .args
+                .get("label")
+                .and_then(|v| v.as_str())
+                .unwrap_or("What-If Sandbox Branch");
+            let commit_if_improved = call
+                .args
+                .get("commit_if_improved")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+
+            let base_fem = evaluate_project_fem_summary(&bim_bus.project).ok();
+            let base_bbs = bim_bus.project.compute_rebar_bbs_report();
+            let mut sandbox_bus = BimCommandBus::from_project(bim_bus.project.clone());
+            let mut steps = Vec::new();
+            let mut failed_reason: Option<String> = None;
+
+            for (idx, item) in ops.iter().take(24).enumerate() {
+                let op_name = item
+                    .get("tool")
+                    .or_else(|| item.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
+                if op_name.is_empty()
+                    || op_name == "batch_bim_commands"
+                    || op_name == "run_what_if_branch"
+                {
+                    failed_reason = Some(format!("Invalid sandbox op '{op_name}' at step #{idx}."));
+                    break;
+                }
+                let op_args = item
+                    .get("arguments")
+                    .or_else(|| item.get("args"))
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let outcome = execute_headless_tool_with_city(
+                    &GeminiToolCall {
+                        name: op_name.to_string(),
+                        args: op_args,
+                    },
+                    &mut sandbox_bus,
+                    site,
+                    site_lat_lon,
+                    active_story_idx,
+                    section_box_enabled,
+                    city_scene,
+                    tin,
+                    sea_level_m,
+                );
+                steps.push(json!({
+                    "step": idx + 1,
+                    "tool": op_name,
+                    "ok": outcome.ok,
+                    "summary": outcome.summary,
+                }));
+                if !outcome.ok {
+                    failed_reason = Some(format!(
+                        "Branch step #{} ('{op_name}') failed: {}",
+                        idx + 1,
+                        outcome.summary
+                    ));
+                    break;
+                }
+            }
+
+            if let Some(reason) = failed_reason {
+                return ToolExecutionOutcome::err(name, reason);
+            }
+
+            let branch_fem = evaluate_project_fem_summary(&sandbox_bus.project);
+            let branch_bbs = sandbox_bus.project.compute_rebar_bbs_report();
+            let (improved_or_safe, delta_dcr, delta_eg, br_dcr, br_eg, br_crit, br_stable) =
+                match (base_fem, branch_fem) {
+                    (Some((b_dcr, b_eg, _, _, _)), Ok((n_dcr, n_eg, crit, _, stable))) => {
+                        let dd = n_dcr - b_dcr;
+                        let de = n_eg - b_eg;
+                        let ok = stable && n_dcr <= b_dcr + 1e-4 && n_eg >= b_eg - 1e-4;
+                        (ok, dd, de, n_dcr, n_eg, crit, stable)
+                    }
+                    (None, Ok((n_dcr, n_eg, crit, _, stable))) => {
+                        (stable, 0.0, n_eg, n_dcr, n_eg, crit, stable)
+                    }
+                    (_, Err(_)) => (false, 0.0, 0.0, 0.0, 0.0, 0, false),
+                };
+
+            let mut committed = false;
+            if commit_if_improved && improved_or_safe {
+                let pre = bim_bus.project.clone();
+                bim_bus.undo_stack.push(pre);
+                bim_bus.project = sandbox_bus.project;
+                bim_bus.redo_stack.clear();
+                committed = true;
+            }
+
+            let delta_steel_kg = branch_bbs.total_weight_kg - base_bbs.total_weight_kg;
+            let delta_conc_m3 = branch_bbs.total_concrete_m3 - base_bbs.total_concrete_m3;
+            let summary = format!(
+                "{label}: Branch DCR={:.1}% (Δ{:+.1}%), Min ARI={:.3} (Δ{:+.3}), ΔSteel={:+.1} kg, Committed={committed}",
+                br_dcr * 100.0,
+                delta_dcr * 100.0,
+                br_eg,
+                delta_eg,
+                delta_steel_kg
+            );
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json: json!({
+                    "ok": true,
+                    "label": label,
+                    "committed": committed,
+                    "improved_or_safe": improved_or_safe,
+                    "branch_kinematic_stable": br_stable,
+                    "branch_max_dcr": br_dcr,
+                    "delta_max_dcr": delta_dcr,
+                    "branch_min_eigengate": br_eg,
+                    "delta_min_eigengate": delta_eg,
+                    "branch_critical_members": br_crit,
+                    "delta_steel_kg": delta_steel_kg,
+                    "delta_concrete_m3": delta_conc_m3,
+                    "steps": steps,
+                }),
+                mutated_bim: committed,
+                sync_fem_and_earth: committed,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+            }
+        }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),
     }
 }
@@ -3858,7 +4250,7 @@ mod tests {
         let fn_decls = decls[0]["functionDeclarations"]
             .as_array()
             .expect("functionDeclarations array");
-        assert_eq!(fn_decls.len(), 30);
+        assert_eq!(fn_decls.len(), 32);
         for expected in registered_tool_names() {
             assert!(
                 fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),
