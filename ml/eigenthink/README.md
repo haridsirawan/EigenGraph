@@ -25,7 +25,7 @@ mkdir -p "$EIGENGRAPH_ML_HOME"/{hf_cache,datasets,checkpoints,dist_mlc}
 export HF_HOME="$EIGENGRAPH_ML_HOME/hf_cache"
 python3 -m venv "$EIGENGRAPH_ML_HOME/.venv"
 source "$EIGENGRAPH_ML_HOME/.venv/bin/activate"
-pip install -r ml/qwen35_geobim/requirements.txt
+pip install -r ml/eigenthink/requirements.txt
 ```
 
 ---
@@ -35,7 +35,7 @@ pip install -r ml/qwen35_geobim/requirements.txt
 Generates multi-turn supervised fine-tuning pairs (`train.jsonl` and `eval.jsonl`) covering all 23 deterministic Rust tools (`inspect_model`, `run_structural_audit`, `EigenGate`, `EigenFlow`, `IFCXQL`, `IFCX Stack`, `Variant Sets`, `Parametric Sweep`, MEP, Clash, Solar, Daylight, GIS, and CAD/VG layers) in English and Indonesian:
 
 ```bash
-python3 ml/qwen35_geobim/generate_dataset.py \
+python3 ml/eigenthink/generate_dataset.py \
   --output-dir "$EIGENGRAPH_ML_HOME/datasets" \
   --count 1200 \
   --seed 42
@@ -46,7 +46,7 @@ python3 ml/qwen35_geobim/generate_dataset.py \
 ## 3. Fine-Tune `Qwen/Qwen3.5-9B` with 4-bit QLoRA
 
 ```bash
-python3 ml/qwen35_geobim/train_eigenthink_9b_qlora.py \
+python3 ml/eigenthink/train_eigenthink_9b_qlora.py \
   --base-model Qwen/Qwen3.5-9B \
   --dataset-dir "$EIGENGRAPH_ML_HOME/datasets" \
   --output-dir "$EIGENGRAPH_ML_HOME/checkpoints/eigenthink-9b-lora" \
@@ -62,7 +62,7 @@ python3 ml/qwen35_geobim/train_eigenthink_9b_qlora.py \
 Validate `<tool_call>` formatting, 23-tool allowlist compliance, JSON argument validity, and `<think>` block stripping:
 
 ```bash
-python3 ml/qwen35_geobim/eval_eigenthink.py \
+python3 ml/eigenthink/eval_eigenthink.py \
   --dataset "$EIGENGRAPH_ML_HOME/datasets/eval.jsonl" \
   --model-path "$EIGENGRAPH_ML_HOME/checkpoints/eigenthink-9b-merged"
 ```
@@ -74,7 +74,7 @@ python3 ml/qwen35_geobim/eval_eigenthink.py \
 Requires `mlc_llm` and `huggingface_hub` (`hf auth login`):
 
 ```bash
-./ml/qwen35_geobim/build_mlc_webgpu_9b.sh \
+./ml/eigenthink/build_mlc_webgpu_9b.sh \
   "$EIGENGRAPH_ML_HOME/checkpoints/eigenthink-9b-merged" \
   "$EIGENGRAPH_ML_HOME/dist_mlc/EigenThink-Qwen3.5-9B-q4f16_1-MLC" \
   haridsirawan/EigenThink

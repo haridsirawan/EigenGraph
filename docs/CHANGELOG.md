@@ -7,6 +7,13 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.3 (1/10)]
+
+### Update 1/10 (`v0.9.2.1` -> `v0.9.3`) — Model-Agnostic `ml/eigenthink/` ML Workspace Rename
+- **ML Pipeline Directory Consolidation (`ml/eigenthink/`)**:
+  - Renamed `ml/qwen35_geobim/` to [`ml/eigenthink/`](ml/eigenthink/) so the training, evaluation, and WebGPU MLC compilation workspace stays decoupled from any single model series.
+  - Updated active CLI and Colab notebook repository paths in [`ml/eigenthink/README.md`](ml/eigenthink/README.md) and [`EigenThink_9B_Colab_QLoRA_MLC.ipynb`](ml/eigenthink/EigenThink_9B_Colab_QLoRA_MLC.ipynb).
+
 ## [0.9.2] - 2026-12-02
 
 ### Update 10/10 (`v0.9.2` Milestone Release) — Multi-Mode Viewport View Switcher (`CAMERA_PRESETS` & Inspection Modes) & Full WebGPU/WASM Release
