@@ -2741,6 +2741,7 @@ use crate::theme::MacTheme;
 
         // 3. Embedded Settings / Module Sheet panel inside Dynamic Island expands wider on desktop & fits mobile cleanly
         spatial.selected_target = None;
+        spatial.reset_manual_tools_to_orbit(&mut build, &mut canvas);
         let compact_w_desktop = {
             let ctx = egui::Context::default();
             let mut out = ctx.run_ui(
@@ -9675,9 +9676,9 @@ use crate::theme::MacTheme;
         use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
         use crate::core::web_bridge::WebLlmChatReply;
 
-        // 1. Registered tools (30 total including autonomous pipeline)
+        // 1. Registered tools (32 total including autonomous pipeline & Update 2/10 compositional primitives)
         let tool_names = registered_tool_names();
-        assert_eq!(tool_names.len(), 30);
+        assert_eq!(tool_names.len(), 32);
         for req in [
             "query_ifcx_graph",
             "manage_ifcx_stack",
@@ -9690,6 +9691,8 @@ use crate::theme::MacTheme;
             "modify_bim_element",
             "transform_building",
             "run_eigen_fusion_loop",
+            "batch_bim_commands",
+            "run_what_if_branch",
         ] {
             assert!(tool_names.contains(&req), "missing tool {req}");
         }
@@ -9699,7 +9702,7 @@ use crate::theme::MacTheme;
                 .as_array()
                 .map(|a| a.len())
                 .unwrap_or(0),
-            30
+            32
         );
 
         // 2. IFCXQL parser + deterministic query_graph + SHA-256 provenance + CSV
