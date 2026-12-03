@@ -228,7 +228,7 @@ impl SpatialWorkspaceState {
         ui: &mut Ui,
         theme: &MacTheme,
         universal_canvas: &mut UniversalCanvasState,
-        build_view: &mut BuildView,
+        _build_view: &mut BuildView,
         vault_connected: bool,
         vault_name: &str,
         proj_name: &str,
@@ -309,158 +309,12 @@ impl SpatialWorkspaceState {
             self.view_mode_menu_open || self.active_view_mode != ViewportViewMode::Isometric3D,
             theme.accent_blue,
             &format!(
-                "View Modes · {} — Switch Camera & Inspection Views",
+                "View Modes · {} — Open Layer-2 Camera & Inspection Deck",
                 self.active_view_mode.label()
             ),
         );
         if view_btn_resp.clicked() {
-            self.view_mode_menu_open = !self.view_mode_menu_open;
-        }
-        if self.view_mode_menu_open {
-            if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.view_mode_menu_open = false;
-            } else {
-                let vp = ui.ctx().content_rect().size();
-                let pop_w = (vp.x - 16.0).min(276.0).max(180.0);
-                let pop_x = view_btn_resp
-                    .rect
-                    .left()
-                    .clamp(8.0, (vp.x - pop_w - 8.0).max(8.0));
-                let pop_y = (view_btn_resp.rect.top() - 8.0).max(80.0);
-                let pop_resp = egui::Area::new(egui::Id::new("eg_view_modes_popover"))
-                    .order(egui::Order::Tooltip)
-                    .pivot(Align2::LEFT_BOTTOM)
-                    .fixed_pos(egui::Pos2::new(pop_x, pop_y))
-                    .constrain(true)
-                    .show(ui.ctx(), |ui| {
-                        Self::antigravity_glass_frame(theme, 12, Margin::same(10)).show(ui, |ui| {
-                            let inner_w = (pop_w - 22.0).max(150.0);
-                            ui.set_width(inner_w);
-                            ui.set_max_width(inner_w);
-                            ui.horizontal(|ui| {
-                                ui.set_width(inner_w);
-                                icons::icon_label(
-                                    ui,
-                                    AppIcon::Cube3D,
-                                    13.0,
-                                    theme.accent_blue,
-                                    "View Modes",
-                                    11.0,
-                                    theme.text_primary,
-                                    true,
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if Self::glass_icon_button(
-                                        ui,
-                                        theme,
-                                        AppIcon::Close,
-                                        false,
-                                        theme.text_secondary,
-                                        "Close View Modes (Esc)",
-                                    )
-                                    .clicked()
-                                    {
-                                        self.view_mode_menu_open = false;
-                                    }
-                                });
-                            });
-                            ui.add_space(4.0);
-                            ui.label(
-                                egui::RichText::new("Camera Views")
-                                    .size(9.4)
-                                    .strong()
-                                    .color(theme.text_secondary),
-                            );
-                            ui.add_space(2.0);
-                            let col_w = ((inner_w - 6.0) * 0.5).floor().max(72.0);
-                            for pair in ViewportViewMode::CAMERA_PRESETS.chunks(2) {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    for &mode in pair {
-                                        let active = self.active_view_mode == mode;
-                                        let (fg, bg, stroke) =
-                                            theme.glass_chip_style(active, theme.accent_blue);
-                                        if icons::icon_button(
-                                            ui,
-                                            mode.icon(),
-                                            mode.label(),
-                                            9.8,
-                                            fg,
-                                            bg,
-                                            stroke,
-                                            CornerRadius::same(7),
-                                            Vec2::new(col_w, 22.0),
-                                        )
-                                        .clicked()
-                                        {
-                                            self.apply_viewport_view_mode(
-                                                mode,
-                                                build_view,
-                                                universal_canvas,
-                                                actions,
-                                            );
-                                        }
-                                    }
-                                });
-                            }
-                            ui.add_space(5.0);
-                            ui.label(
-                                egui::RichText::new("Inspection & Fit")
-                                    .size(9.4)
-                                    .strong()
-                                    .color(theme.text_secondary),
-                            );
-                            ui.add_space(2.0);
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                                for &mode in ViewportViewMode::INSPECTION_MODES {
-                                    let active = match mode {
-                                        ViewportViewMode::ConcreteXRay => {
-                                            universal_canvas.concrete_xray_mode
-                                        }
-                                        ViewportViewMode::SectionCutView => {
-                                            universal_canvas.section_box.enabled
-                                        }
-                                        _ => self.active_view_mode == mode,
-                                    };
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        Some(mode.icon()),
-                                        mode.label(),
-                                        active,
-                                        theme.accent_orange,
-                                        mode.label(),
-                                    )
-                                    .clicked()
-                                    {
-                                        self.apply_viewport_view_mode(
-                                            mode,
-                                            build_view,
-                                            universal_canvas,
-                                            actions,
-                                        );
-                                    }
-                                }
-                                if Self::glass_pill_button(
-                                    ui,
-                                    theme,
-                                    Some(AppIcon::Target),
-                                    "Fit Model",
-                                    false,
-                                    theme.accent_green,
-                                    "Fit camera extents cleanly around active structure",
-                                )
-                                .clicked()
-                                {
-                                    actions.fit_camera = true;
-                                    self.view_mode_menu_open = false;
-                                }
-                            });
-                        });
-                    });
-                self.hud_rects.push(pop_resp.response.rect);
-            }
+            self.toggle_exclusive_drawer("view_modes");
         }
 
         let vg_filtered = !universal_canvas.visibility_graphics.bim.is_all_visible()
@@ -600,6 +454,1259 @@ impl SpatialWorkspaceState {
         }
     }
 
+    /// Shared frosted Ribbon Tray container used identically across Layer 1 Main Ribbon,
+    /// Layer 2 `View Modes`, and Layer 2 Contextual Active Tool decks so every tray edge stays flush with `cap_w`.
+    pub(super) fn render_ribbon_tray_frame(
+        ui: &mut Ui,
+        theme: &MacTheme,
+        cap_w: f32,
+        max_h: f32,
+        id_salt: impl std::hash::Hash + std::fmt::Debug,
+        add_contents: impl FnOnce(&mut Ui),
+    ) {
+        let deck_w = cap_w.max(165.0);
+        Frame::new()
+            .fill(theme.ribbon_tray_fill())
+            .corner_radius(CornerRadius::same(10))
+            .stroke(Stroke::new(0.8, theme.border_subtle.gamma_multiply(0.7)))
+            .inner_margin(Margin {
+                left: 8,
+                right: 8,
+                top: 5,
+                bottom: 4,
+            })
+            .show(ui, |ui| {
+                let inner_w = (deck_w - 17.6).max(145.0);
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
+                let mut scroll_style = egui::style::ScrollStyle::solid();
+                scroll_style.bar_width = 5.0;
+                scroll_style.bar_inner_margin = 5.0;
+                scroll_style.bar_outer_margin = 1.5;
+                ui.style_mut().spacing.scroll = scroll_style;
+                ScrollArea::horizontal()
+                    .id_salt(id_salt)
+                    .max_width(inner_w)
+                    .max_height(max_h)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| {
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            add_contents(ui);
+                        });
+                    });
+            });
+    }
+
+    /// Renders Layer-2 `View Modes` inside the exact same Frosted Ribbon Tray style as Layer 1 (`Camera Views` + `Inspection & Fit`).
+    pub(super) fn render_view_modes_layer2_deck(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+        cap_w: f32,
+    ) {
+        Self::render_ribbon_tray_frame(
+            ui,
+            theme,
+            cap_w,
+            98.0,
+            "layer2_view_modes_tray",
+            |ui| {
+                Self::ribbon_group(ui, theme, "Camera Views", |ui| {
+                    for &mode in ViewportViewMode::CAMERA_PRESETS {
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            mode.icon(),
+                            mode.label(),
+                            self.active_view_mode == mode,
+                            theme.accent_blue,
+                            &format!("Switch camera to {}", mode.label()),
+                        )
+                        .clicked()
+                        {
+                            self.apply_viewport_view_mode(
+                                mode,
+                                build_view,
+                                universal_canvas,
+                                actions,
+                            );
+                        }
+                    }
+                });
+                Self::ribbon_group(ui, theme, "Inspection & Fit", |ui| {
+                    for &mode in ViewportViewMode::INSPECTION_MODES {
+                        let active = match mode {
+                            ViewportViewMode::ConcreteXRay => universal_canvas.concrete_xray_mode,
+                            ViewportViewMode::SectionCutView => universal_canvas.section_box.enabled,
+                            _ => self.active_view_mode == mode,
+                        };
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            mode.icon(),
+                            mode.label(),
+                            active,
+                            theme.accent_orange,
+                            &format!("Activate {} inspection mode", mode.label()),
+                        )
+                        .clicked()
+                        {
+                            self.apply_viewport_view_mode(
+                                mode,
+                                build_view,
+                                universal_canvas,
+                                actions,
+                            );
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Target,
+                        "Fit Model",
+                        false,
+                        theme.accent_green,
+                        "Fit camera extents cleanly around active structure",
+                    )
+                    .clicked()
+                    {
+                        actions.fit_camera = true;
+                        self.view_mode_menu_open = false;
+                    }
+                });
+            },
+        );
+    }
+
+    /// Renders Layer-2 Contextual Active Tool Deck inside the same Row A Header + Frosted Ribbon Tray format as Layer 1,
+    /// replacing the main toolbox cleanly whenever `Line`, `Rect`, `Wall`, `Column`, `Beam`, `Measure`, or `Terraform` is active.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_contextual_tool_layer2_deck(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+        cap_w: f32,
+        tool_title: &str,
+        tool_icon: AppIcon,
+    ) {
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.reset_manual_tools_to_orbit(build_view, universal_canvas);
+            return;
+        }
+        let deck_w = cap_w.max(165.0);
+        ui.set_width(deck_w);
+        ui.set_max_width(deck_w);
+
+        let (_, _, story_lbl, _) = self.active_base_and_top_levels(&build_view.bim_bus.project);
+        let subtitle = if let Some(b) = universal_canvas.terrain_sculpt.active_brush {
+            b.label().to_string()
+        } else if matches!(
+            universal_canvas.active_tool,
+            UniversalCanvasTool::Line | UniversalCanvasTool::Rectangle | UniversalCanvasTool::Circle
+        ) {
+            universal_canvas
+                .visibility_graphics
+                .active_cad_layer()
+                .map_or_else(|| "0-Sketch".to_string(), |l| l.name.clone())
+        } else if universal_canvas.measure_active {
+            format!("{} pts", universal_canvas.measure_points_lat_lon.len())
+        } else {
+            story_lbl.clone()
+        };
+
+        // Row A: [<- Back] | Icon ToolTitle (Subtitle)     [Done (Esc)] [⚙] [v]
+        let mut exit_tool = false;
+        ui.horizontal(|ui| {
+            ui.set_width(deck_w);
+            ui.set_max_width(deck_w);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::ChevronLeft),
+                "Back",
+                false,
+                theme.accent_blue,
+                "Exit active tool and return to main Toolbox",
+            )
+            .clicked()
+            {
+                exit_tool = true;
+            }
+            ui.separator();
+            icons::icon_label(
+                ui,
+                tool_icon,
+                13.0,
+                theme.accent_orange,
+                &format!("{tool_title} · {subtitle}"),
+                11.0,
+                theme.text_primary,
+                true,
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(7.0);
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if Self::glass_icon_button(
+                    ui,
+                    theme,
+                    AppIcon::ChevronDown,
+                    false,
+                    theme.text_secondary,
+                    "Minimize Dynamic Island",
+                )
+                .clicked()
+                {
+                    self.collapse_dynamic_island();
+                }
+                if Self::glass_icon_button(
+                    ui,
+                    theme,
+                    AppIcon::SettingsGear,
+                    false,
+                    theme.text_secondary,
+                    "Open Workspace Settings",
+                )
+                .clicked()
+                {
+                    actions.open_settings = true;
+                }
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    Some(AppIcon::Close),
+                    "Done",
+                    false,
+                    theme.text_secondary,
+                    "Exit active tool (Esc)",
+                )
+                .clicked()
+                {
+                    exit_tool = true;
+                }
+            });
+        });
+
+        ui.add_space(3.0);
+
+        let salt_key: u8 = if universal_canvas.terrain_sculpt.active_brush.is_some() {
+            1
+        } else if universal_canvas.measure_active {
+            2
+        } else if matches!(
+            universal_canvas.active_tool,
+            UniversalCanvasTool::Line | UniversalCanvasTool::Rectangle | UniversalCanvasTool::Circle
+        ) {
+            3
+        } else {
+            4
+        };
+
+        Self::render_ribbon_tray_frame(
+            ui,
+            theme,
+            deck_w,
+            106.0,
+            ("layer2_ctx_tool_tray", salt_key, tool_title),
+            |ui| {
+                match salt_key {
+                    1 | 2 => self.render_ctx_measure_and_terraform_groups(
+                        ui,
+                        theme,
+                        universal_canvas,
+                        build_view,
+                        &mut exit_tool,
+                    ),
+                    3 => self.render_ctx_2d_groups(
+                        ui,
+                        theme,
+                        universal_canvas,
+                        build_view,
+                        actions,
+                        &mut exit_tool,
+                    ),
+                    _ => self.render_ctx_3d_bim_groups(
+                        ui,
+                        theme,
+                        universal_canvas,
+                        build_view,
+                        actions,
+                        &mut exit_tool,
+                    ),
+                }
+            },
+        );
+
+        if exit_tool {
+            self.reset_manual_tools_to_orbit(build_view, universal_canvas);
+        }
+    }
+
+    fn render_ctx_2d_groups(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+        exit_tool: &mut bool,
+    ) {
+        Self::ribbon_group(ui, theme, "Draw Mode", |ui| {
+            for tool in [
+                UniversalCanvasTool::Line,
+                UniversalCanvasTool::Rectangle,
+                UniversalCanvasTool::Circle,
+            ] {
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    tool.app_icon(),
+                    tool.short_label(),
+                    universal_canvas.active_tool == tool && !universal_canvas.measure_active,
+                    theme.accent_blue,
+                    &format!("Switch to {} tool", tool.short_label()),
+                )
+                .clicked()
+                {
+                    universal_canvas.active_tool = tool;
+                    universal_canvas.measure_active = false;
+                }
+            }
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::DimensionRuler,
+                "Measure",
+                universal_canvas.measure_active,
+                theme.accent_green,
+                "Switch to Geodesic Measure",
+            )
+            .clicked()
+            {
+                universal_canvas.active_tool = UniversalCanvasTool::SelectPan;
+                universal_canvas.measure_active = true;
+            }
+        });
+
+        Self::ribbon_group(ui, theme, "Parameters", |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    match universal_canvas.active_tool {
+                        UniversalCanvasTool::Line => {
+                            ui.label(egui::RichText::new("Len:").size(9.5).color(theme.text_muted));
+                            ui.add(
+                                egui::DragValue::new(&mut self.draw_2d_len_m)
+                                    .range(0.1..=250.0)
+                                    .speed(0.25)
+                                    .suffix(" m"),
+                            );
+                            ui.label(egui::RichText::new("Ang:").size(9.5).color(theme.text_muted));
+                            ui.add(
+                                egui::DragValue::new(&mut self.draw_2d_deg)
+                                    .range(-180.0..=180.0)
+                                    .speed(1.0)
+                                    .suffix("°"),
+                            );
+                            if Self::glass_pill_button(
+                                ui,
+                                theme,
+                                Some(AppIcon::Plus),
+                                "Add Line",
+                                true,
+                                theme.accent_green,
+                                "Commit exact parametric 2D Line segment",
+                            )
+                            .clicked()
+                            {
+                                let eid = universal_canvas.commit_parametric_2d_line(
+                                    self.draw_2d_len_m,
+                                    self.draw_2d_deg,
+                                    "2D",
+                                    "Drafting",
+                                );
+                                self.selected_target = Some(SmartSelectionTarget::SketchEntity(eid));
+                                self.push_trace(
+                                    format!(
+                                        "Added 2D Line {:.2}m @ {:.0}°",
+                                        self.draw_2d_len_m, self.draw_2d_deg
+                                    ),
+                                    true,
+                                );
+                            }
+                        }
+                        UniversalCanvasTool::Rectangle => {
+                            ui.label(egui::RichText::new("W:").size(9.5).color(theme.text_muted));
+                            ui.add(
+                                egui::DragValue::new(&mut self.draw_2d_rect_w_m)
+                                    .range(0.2..=250.0)
+                                    .speed(0.25)
+                                    .suffix(" m"),
+                            );
+                            ui.label(egui::RichText::new("H:").size(9.5).color(theme.text_muted));
+                            ui.add(
+                                egui::DragValue::new(&mut self.draw_2d_rect_h_m)
+                                    .range(0.2..=250.0)
+                                    .speed(0.25)
+                                    .suffix(" m"),
+                            );
+                            if Self::glass_pill_button(
+                                ui,
+                                theme,
+                                Some(AppIcon::Plus),
+                                "Add Rect",
+                                true,
+                                theme.accent_green,
+                                "Commit exact parametric 2D Rectangle",
+                            )
+                            .clicked()
+                            {
+                                let eid = universal_canvas.commit_parametric_2d_rect(
+                                    self.draw_2d_rect_w_m,
+                                    self.draw_2d_rect_h_m,
+                                    "2D",
+                                    "Drafting",
+                                );
+                                self.selected_target = Some(SmartSelectionTarget::SketchEntity(eid));
+                                self.push_trace(
+                                    format!(
+                                        "Added 2D Rect {:.2}x{:.2}m",
+                                        self.draw_2d_rect_w_m, self.draw_2d_rect_h_m
+                                    ),
+                                    true,
+                                );
+                            }
+                        }
+                        _ => {
+                            ui.label(egui::RichText::new("Radius:").size(9.5).color(theme.text_muted));
+                            ui.add(
+                                egui::DragValue::new(&mut self.draw_2d_radius_m)
+                                    .range(0.1..=150.0)
+                                    .speed(0.2)
+                                    .suffix(" m"),
+                            );
+                            if Self::glass_pill_button(
+                                ui,
+                                theme,
+                                Some(AppIcon::Plus),
+                                "Add Circle",
+                                true,
+                                theme.accent_green,
+                                "Commit exact parametric 2D Circle",
+                            )
+                            .clicked()
+                            {
+                                let eid = universal_canvas.commit_parametric_2d_circle(
+                                    self.draw_2d_radius_m,
+                                    "2D",
+                                    "Drafting",
+                                );
+                                self.selected_target = Some(SmartSelectionTarget::SketchEntity(eid));
+                                self.push_trace(
+                                    format!("Added 2D Circle R={:.2}m", self.draw_2d_radius_m),
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                });
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Click/drag on Earth 3D canvas or enter values above · Cursor ({:.4}°, {:.4}°)",
+                        universal_canvas.cursor_lat_lon.0, universal_canvas.cursor_lat_lon.1
+                    ))
+                    .size(9.2)
+                    .color(theme.text_secondary),
+                );
+            });
+        });
+
+        Self::ribbon_group(ui, theme, "Layer & Style", |ui| {
+            let act_layer = universal_canvas
+                .visibility_graphics
+                .active_cad_layer()
+                .cloned();
+            let layer_lbl = act_layer
+                .as_ref()
+                .map_or_else(|| "0-Sketch".to_string(), |l| l.name.clone());
+            let layer_locked = act_layer.as_ref().is_some_and(|l| l.locked);
+            let layer_col = act_layer.as_ref().map_or(theme.accent_blue, |l| {
+                Color32::from_rgb(l.color_rgb[0], l.color_rgb[1], l.color_rgb[2])
+            });
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::Layers,
+                &layer_lbl,
+                true,
+                layer_col,
+                "Cycle active CAD drafting layer",
+            )
+            .clicked()
+            {
+                universal_canvas.visibility_graphics.cycle_active_cad_layer();
+            }
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                if layer_locked {
+                    AppIcon::Lock
+                } else {
+                    AppIcon::Unlock
+                },
+                if layer_locked { "Locked" } else { "Lock" },
+                layer_locked,
+                theme.accent_orange,
+                "Lock / unlock active 2D CAD drafting layer",
+            )
+            .clicked()
+            {
+                let id = universal_canvas
+                    .visibility_graphics
+                    .active_cad_layer_id
+                    .clone();
+                universal_canvas
+                    .visibility_graphics
+                    .set_cad_layer_locked(&id, !layer_locked);
+            }
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::SlidersPanel,
+                "ByLayer",
+                universal_canvas.visibility_graphics.color_by_layer,
+                theme.accent_blue,
+                "Toggle ByLayer color override",
+            )
+            .clicked()
+            {
+                universal_canvas.visibility_graphics.color_by_layer =
+                    !universal_canvas.visibility_graphics.color_by_layer;
+            }
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::Folder,
+                "VG / Layers",
+                false,
+                theme.accent_blue,
+                "Open Project Browser Layers / VG tab",
+            )
+            .clicked()
+            {
+                self.open_project_browser_drawer(1);
+            }
+        });
+
+        self.render_ctx_action_group(ui, theme, universal_canvas, build_view, actions, exit_tool);
+    }
+
+    fn render_ctx_3d_bim_groups(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+        exit_tool: &mut bool,
+    ) {
+        use crate::views::universal_canvas::EarthBimTool;
+        let cur_g = build_view.ground_author_tool;
+        let cur_e = universal_canvas.earth_bim_author.active_tool;
+
+        Self::ribbon_group(ui, theme, "Author Tool", |ui| {
+            for (g_tool, lbl, ic) in [
+                (Ground3DAuthorTool::Column, "Column", AppIcon::Column),
+                (Ground3DAuthorTool::Beam, "Beam", AppIcon::Beam),
+                (Ground3DAuthorTool::Wall, "Wall", AppIcon::Wall),
+                (Ground3DAuthorTool::Footing, "Footing", AppIcon::SolidBox),
+            ] {
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    ic,
+                    lbl,
+                    cur_g == g_tool && cur_e == EarthBimTool::None,
+                    theme.accent_orange,
+                    &format!("Switch to {lbl} 3D authoring"),
+                )
+                .clicked()
+                {
+                    universal_canvas.earth_bim_author.active_tool = EarthBimTool::None;
+                    build_view.ground_author_tool = g_tool;
+                    build_view.pending_3d_start_mm = None;
+                }
+            }
+            for (e_tool, lbl, ic) in [
+                (EarthBimTool::Slab, "Slab", AppIcon::Slab),
+                (EarthBimTool::Door, "Door", AppIcon::Door),
+                (EarthBimTool::Window, "Window", AppIcon::Window),
+            ] {
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    ic,
+                    lbl,
+                    cur_e == e_tool,
+                    theme.accent_blue,
+                    &format!("Switch to {lbl} 3D authoring"),
+                )
+                .clicked()
+                {
+                    build_view.ground_author_tool = Ground3DAuthorTool::Orbit;
+                    build_view.pending_3d_start_mm = None;
+                    universal_canvas.earth_bim_author.active_tool = e_tool;
+                }
+            }
+        });
+
+        Self::ribbon_group(ui, theme, "Parameters", |ui| {
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    if cur_e != EarthBimTool::None {
+                        match cur_e {
+                            EarthBimTool::Road | EarthBimTool::Bridge => {
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    None,
+                                    universal_canvas.city_scene.active_road_kind.label(),
+                                    false,
+                                    theme.accent_blue,
+                                    "Cycle roadway class",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.city_scene.active_road_kind =
+                                        universal_canvas.city_scene.active_road_kind.cycle_next();
+                                }
+                                ui.label(egui::RichText::new("Elev:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(
+                                        &mut universal_canvas.earth_bim_author.road_elevation_offset_m,
+                                    )
+                                    .range(0.0..=24.0)
+                                    .speed(0.5)
+                                    .suffix(" m"),
+                                );
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    None,
+                                    "Auto-Bridge",
+                                    universal_canvas.city_scene.auto_bridge_enabled,
+                                    theme.accent_green,
+                                    "Toggle cable-stayed auto-bridges over water",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.city_scene.auto_bridge_enabled =
+                                        !universal_canvas.city_scene.auto_bridge_enabled;
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Sparkles),
+                                    "Demo Hwy",
+                                    false,
+                                    theme.accent_orange,
+                                    "Generate curved coastal arterial boulevard + auto-bridge",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.synthesize_demo_coastal_highway();
+                                }
+                            }
+                            EarthBimTool::Zone => {
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    None,
+                                    universal_canvas.city_scene.active_zone_density.label(),
+                                    false,
+                                    theme.accent_blue,
+                                    "Cycle zone density tier",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.city_scene.active_zone_density =
+                                        universal_canvas.city_scene.active_zone_density.cycle_next();
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    None,
+                                    "Auto-Towers",
+                                    universal_canvas.city_scene.synthesize_zone_towers,
+                                    theme.accent_green,
+                                    "Auto-spawn procedural buildings inside new zones",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.city_scene.synthesize_zone_towers =
+                                        !universal_canvas.city_scene.synthesize_zone_towers;
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Sparkles),
+                                    "Auto-Zone",
+                                    false,
+                                    theme.accent_orange,
+                                    "Generate parcels along all roads",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.auto_populate_road_parcels();
+                                }
+                            }
+                            _ => {
+                                let hint = match cur_e {
+                                    EarthBimTool::Slab => "Click 2 diagonal corners on Earth 3D to place Floor Slab.",
+                                    EarthBimTool::Door => "Click any 3D structural wall to cut & insert Door (900x2100mm).",
+                                    EarthBimTool::Window => "Click any 3D wall to cut & insert Fresnel Window (1800x1400mm).",
+                                    _ => "Click on Earth 3D viewport to author element.",
+                                };
+                                ui.label(egui::RichText::new(hint).size(9.8).color(theme.text_primary));
+                            }
+                        }
+                    } else {
+                        match cur_g {
+                            Ground3DAuthorTool::Column => {
+                                ui.label(egui::RichText::new("W:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut build_view.author_col_width_mm)
+                                        .range(150.0..=2000.0)
+                                        .speed(25.0)
+                                        .suffix("mm"),
+                                );
+                                ui.label(egui::RichText::new("D:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut build_view.author_col_depth_mm)
+                                        .range(150.0..=2000.0)
+                                        .speed(25.0)
+                                        .suffix("mm"),
+                                );
+                                ui.label(egui::RichText::new("X:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut self.manual_place_x_mm)
+                                        .speed(100.0)
+                                        .suffix("mm"),
+                                );
+                                ui.label(egui::RichText::new("Y:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut self.manual_place_y_mm)
+                                        .speed(100.0)
+                                        .suffix("mm"),
+                                );
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Plus),
+                                    "Place @(X,Y)",
+                                    true,
+                                    theme.accent_green,
+                                    "Place column at exact (X, Y) mm coordinates",
+                                )
+                                .clicked()
+                                {
+                                    let (base_id, top_id, _, _) =
+                                        self.active_base_and_top_levels(&build_view.bim_bus.project);
+                                    let w = build_view.author_col_width_mm.clamp(150.0, 2000.0);
+                                    let d = build_view.author_col_depth_mm.clamp(150.0, 2000.0);
+                                    if let Ok(msg) = build_view.bim_bus.execute(
+                                        crate::core::BimCommand::AddColumn {
+                                            base_level_id: base_id,
+                                            top_level_id: top_id,
+                                            pos: crate::core::P2(
+                                                self.manual_place_x_mm,
+                                                self.manual_place_y_mm,
+                                            ),
+                                            width_mm: w,
+                                            depth_mm: d,
+                                            is_round: false,
+                                            profile_name: format!("C{:.0}x{:.0}", w, d),
+                                        },
+                                    ) {
+                                        universal_canvas.ground_origin_anchored = true;
+                                        actions.sync_fem_and_earth = true;
+                                        self.push_trace(msg, true);
+                                    }
+                                }
+                            }
+                            Ground3DAuthorTool::Beam => {
+                                ui.label(egui::RichText::new("b:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut build_view.author_beam_width_mm)
+                                        .range(120.0..=1500.0)
+                                        .speed(25.0)
+                                        .suffix("mm"),
+                                );
+                                ui.label(egui::RichText::new("h:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut build_view.author_beam_depth_mm)
+                                        .range(150.0..=2500.0)
+                                        .speed(25.0)
+                                        .suffix("mm"),
+                                );
+                                if let Some(start_mm) = build_view.pending_3d_start_mm {
+                                    ui.label(egui::RichText::new("L:").size(9.5).color(theme.text_muted));
+                                    ui.add(
+                                        egui::DragValue::new(&mut self.manual_polar_len_m)
+                                            .range(0.5..=60.0)
+                                            .speed(0.25)
+                                            .suffix("m"),
+                                    );
+                                    ui.label(egui::RichText::new("∠:").size(9.5).color(theme.text_muted));
+                                    ui.add(
+                                        egui::DragValue::new(&mut self.manual_polar_deg)
+                                            .range(-180.0..=180.0)
+                                            .speed(5.0)
+                                            .suffix("°"),
+                                    );
+                                    if Self::glass_pill_button(
+                                        ui,
+                                        theme,
+                                        Some(AppIcon::Plus),
+                                        "Commit Span",
+                                        true,
+                                        theme.accent_green,
+                                        "Commit beam span from pending start point",
+                                    )
+                                    .clicked()
+                                    {
+                                        let rad = self.manual_polar_deg.to_radians();
+                                        let end_x =
+                                            start_mm[0] + self.manual_polar_len_m * 1000.0 * rad.cos();
+                                        let end_y =
+                                            start_mm[1] + self.manual_polar_len_m * 1000.0 * rad.sin();
+                                        let (base_id, _, _, _) =
+                                            self.active_base_and_top_levels(&build_view.bim_bus.project);
+                                        let bw = build_view.author_beam_width_mm.clamp(120.0, 1500.0);
+                                        let bd = build_view.author_beam_depth_mm.clamp(150.0, 2500.0);
+                                        if let Ok(msg) = build_view.bim_bus.execute(
+                                            crate::core::BimCommand::AddBeamRun {
+                                                level_id: base_id,
+                                                category: crate::core::RunCategory::StructuralBeam,
+                                                start: crate::core::P2(start_mm[0], start_mm[1]),
+                                                end: crate::core::P2(end_x, end_y),
+                                                width_mm: bw,
+                                                depth_mm: bd,
+                                                justify: crate::core::RunJustify::Top,
+                                                profile_name: format!("B{bw:.0}x{bd:.0}"),
+                                            },
+                                        ) {
+                                            build_view.pending_3d_start_mm = None;
+                                            actions.sync_fem_and_earth = true;
+                                            self.push_trace(msg, true);
+                                        }
+                                    }
+                                }
+                            }
+                            Ground3DAuthorTool::Wall => {
+                                ui.label(egui::RichText::new("t:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut build_view.author_wall_thickness_mm)
+                                        .range(80.0..=1200.0)
+                                        .speed(10.0)
+                                        .suffix("mm"),
+                                );
+                                if let Some(start_mm) = build_view.pending_3d_start_mm {
+                                    ui.label(egui::RichText::new("L:").size(9.5).color(theme.text_muted));
+                                    ui.add(
+                                        egui::DragValue::new(&mut self.manual_polar_len_m)
+                                            .range(0.5..=60.0)
+                                            .speed(0.25)
+                                            .suffix("m"),
+                                    );
+                                    ui.label(egui::RichText::new("∠:").size(9.5).color(theme.text_muted));
+                                    ui.add(
+                                        egui::DragValue::new(&mut self.manual_polar_deg)
+                                            .range(-180.0..=180.0)
+                                            .speed(5.0)
+                                            .suffix("°"),
+                                    );
+                                    if Self::glass_pill_button(
+                                        ui,
+                                        theme,
+                                        Some(AppIcon::Plus),
+                                        "Commit Wall",
+                                        true,
+                                        theme.accent_green,
+                                        "Commit structural wall from pending start point",
+                                    )
+                                    .clicked()
+                                    {
+                                        let rad = self.manual_polar_deg.to_radians();
+                                        let end_x =
+                                            start_mm[0] + self.manual_polar_len_m * 1000.0 * rad.cos();
+                                        let end_y =
+                                            start_mm[1] + self.manual_polar_len_m * 1000.0 * rad.sin();
+                                        let (base_id, _, _, _) =
+                                            self.active_base_and_top_levels(&build_view.bim_bus.project);
+                                        let wt =
+                                            build_view.author_wall_thickness_mm.clamp(80.0, 1200.0);
+                                        if let Ok(msg) = build_view.bim_bus.execute(
+                                            crate::core::BimCommand::AddWall {
+                                                base_level_id: base_id,
+                                                start: crate::core::P2(start_mm[0], start_mm[1]),
+                                                end: crate::core::P2(end_x, end_y),
+                                                thickness_mm: wt,
+                                                is_structural: true,
+                                            },
+                                        ) {
+                                            build_view.pending_3d_start_mm = None;
+                                            actions.sync_fem_and_earth = true;
+                                            self.push_trace(msg, true);
+                                        }
+                                    }
+                                }
+                            }
+                            Ground3DAuthorTool::Footing => {
+                                ui.label(egui::RichText::new("Size:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut build_view.author_footing_size_mm)
+                                        .range(400.0..=6000.0)
+                                        .speed(50.0)
+                                        .suffix("mm"),
+                                );
+                                ui.label(egui::RichText::new("X:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut self.manual_place_x_mm)
+                                        .speed(100.0)
+                                        .suffix("mm"),
+                                );
+                                ui.label(egui::RichText::new("Y:").size(9.5).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut self.manual_place_y_mm)
+                                        .speed(100.0)
+                                        .suffix("mm"),
+                                );
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Plus),
+                                    "Place @(X,Y)",
+                                    true,
+                                    theme.accent_green,
+                                    "Place isolated footing at exact (X, Y) mm coordinates",
+                                )
+                                .clicked()
+                                {
+                                    let (base_id, _, _, _) =
+                                        self.active_base_and_top_levels(&build_view.bim_bus.project);
+                                    let fs = build_view.author_footing_size_mm.clamp(400.0, 6000.0);
+                                    if let Ok(msg) = build_view.bim_bus.execute(
+                                        crate::core::BimCommand::AddFooting {
+                                            level_id: base_id,
+                                            pos: crate::core::P2(
+                                                self.manual_place_x_mm,
+                                                self.manual_place_y_mm,
+                                            ),
+                                            width_mm: fs,
+                                            length_mm: fs,
+                                            thickness_mm: 450.0,
+                                        },
+                                    ) {
+                                        universal_canvas.ground_origin_anchored = true;
+                                        actions.sync_fem_and_earth = true;
+                                        self.push_trace(msg, true);
+                                    }
+                                }
+                            }
+                            Ground3DAuthorTool::Orbit => {}
+                        }
+                    }
+                });
+                let snap_txt = build_view
+                    .hover_3d_ground_snap_mm
+                    .map(|[hx, hy]| format!("Snap ({:.2}, {:.2}) m", hx * 0.001, hy * 0.001))
+                    .unwrap_or_else(|| "Click viewport to place/span on Earth 3D".to_string());
+                ui.label(egui::RichText::new(snap_txt).size(9.2).color(theme.accent_blue));
+            });
+        });
+
+        Self::ribbon_group(ui, theme, "Story & Level", |ui| {
+            let (_, _, story_lbl, lvl_cnt) =
+                self.active_base_and_top_levels(&build_view.bim_bus.project);
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::Layers,
+                &story_lbl,
+                false,
+                theme.accent_blue,
+                "Cycle active base level",
+            )
+            .clicked()
+            {
+                self.active_story_idx = (self.active_story_idx + 1) % lvl_cnt.max(1);
+            }
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::Plus,
+                "+ Story",
+                false,
+                theme.accent_green,
+                "Add upper floor story (+3.5m)",
+            )
+            .clicked()
+                && self.add_story_above_top(build_view).is_ok()
+            {
+                actions.sync_fem_and_earth = true;
+                actions.fit_camera = true;
+            }
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::Slab,
+                "+ Slab",
+                false,
+                theme.accent_green,
+                "Add concrete floor slab on active level",
+            )
+            .clicked()
+                && self.add_slab_at_active_story(build_view).is_ok()
+            {
+                actions.sync_fem_and_earth = true;
+            }
+        });
+
+        self.render_ctx_action_group(ui, theme, universal_canvas, build_view, actions, exit_tool);
+    }
+
+    fn render_ctx_measure_and_terraform_groups(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        exit_tool: &mut bool,
+    ) {
+        if let Some(active_brush) = universal_canvas.terrain_sculpt.active_brush {
+            Self::ribbon_group(ui, theme, "Sculpt Brush", |ui| {
+                for (b, ic, col) in [
+                    (crate::core::gis::TerrainSculptBrush::Raise, AppIcon::Mountain, theme.accent_orange),
+                    (crate::core::gis::TerrainSculptBrush::Lower, AppIcon::ArrowDown, theme.accent_red),
+                    (crate::core::gis::TerrainSculptBrush::Flatten, AppIcon::Slab, theme.accent_green),
+                    (crate::core::gis::TerrainSculptBrush::Smooth, AppIcon::Sparkles, theme.accent_blue),
+                ] {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        ic,
+                        b.label(),
+                        active_brush == b,
+                        col,
+                        &format!("Switch terrain brush to {}", b.label()),
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.set_terrain_sculpt_brush(Some(b));
+                    }
+                }
+            });
+            Self::ribbon_group(ui, theme, "Parameters", |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 5.0;
+                        ui.label(egui::RichText::new("R:").size(9.5).color(theme.text_muted));
+                        ui.add(
+                            egui::DragValue::new(&mut universal_canvas.terrain_sculpt.brush_radius_m)
+                                .range(10.0..=180.0)
+                                .speed(1.5)
+                                .suffix(" m"),
+                        );
+                        ui.label(egui::RichText::new("Pow:").size(9.5).color(theme.text_muted));
+                        ui.add(
+                            egui::DragValue::new(&mut universal_canvas.terrain_sculpt.brush_strength_m)
+                                .range(0.5..=12.0)
+                                .speed(0.2)
+                                .suffix(" m"),
+                        );
+                        ui.label(egui::RichText::new("Sea:").size(9.5).color(theme.text_muted));
+                        ui.add(
+                            egui::DragValue::new(&mut universal_canvas.sea_level_m)
+                                .range(-8.0..=12.0)
+                                .speed(0.25)
+                                .suffix(" m"),
+                        );
+                    });
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Cut {:.0} / Fill {:.0} m³",
+                            universal_canvas.terrain_sculpt.total_cut_m3,
+                            universal_canvas.terrain_sculpt.total_fill_m3
+                        ))
+                        .size(9.4)
+                        .color(theme.text_secondary),
+                    );
+                });
+            });
+            Self::ribbon_group(ui, theme, "Actions", |ui| {
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    AppIcon::SaveDisk,
+                    "IFCX",
+                    false,
+                    theme.accent_green,
+                    "Export sculpted IfcSite topography & cut/fill balance to .ifcx",
+                )
+                .clicked()
+                {
+                    let _ = universal_canvas.export_site_terraform_ifcx(&build_view.bim_bus.project);
+                }
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    AppIcon::Close,
+                    "Done",
+                    false,
+                    theme.text_secondary,
+                    "Exit terrain sculpt mode (Esc)",
+                )
+                .clicked()
+                {
+                    *exit_tool = true;
+                }
+            });
+        } else {
+            let (dist_m, area_opt, pts_n) = universal_canvas.geodesic_measure_summary();
+            let measure_lbl = if let Some(area_m2) = area_opt {
+                format!(
+                    "Area: {:.0} m² ({:.2} ha) • Perimeter: {:.1} m",
+                    area_m2,
+                    area_m2 / 10_000.0,
+                    dist_m
+                )
+            } else if pts_n >= 2 {
+                if dist_m >= 1000.0 {
+                    format!("Distance: {:.2} km ({pts_n} pts)", dist_m / 1000.0)
+                } else {
+                    format!("Distance: {dist_m:.1} m ({pts_n} pts)")
+                }
+            } else {
+                "Click points on Earth 3D to measure geodesic distance & polygon area.".to_string()
+            };
+            Self::ribbon_group(ui, theme, "Measurement", |ui| {
+                ui.vertical(|ui| {
+                    ui.label(egui::RichText::new(measure_lbl).size(10.0).color(theme.text_primary));
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Cursor @ {:.4}°, {:.4}°",
+                            universal_canvas.cursor_lat_lon.0, universal_canvas.cursor_lat_lon.1
+                        ))
+                        .size(9.2)
+                        .color(theme.text_secondary),
+                    );
+                });
+            });
+            Self::ribbon_group(ui, theme, "Actions", |ui| {
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    AppIcon::Trash,
+                    "Clear Pts",
+                    false,
+                    theme.accent_orange,
+                    "Clear measurement points",
+                )
+                .clicked()
+                {
+                    universal_canvas.clear_measure();
+                    self.push_trace("Cleared geodesic measurement points", true);
+                }
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    AppIcon::Close,
+                    "Done",
+                    false,
+                    theme.text_secondary,
+                    "Exit measure mode (Esc)",
+                )
+                .clicked()
+                {
+                    *exit_tool = true;
+                }
+            });
+        }
+    }
+
+    fn render_ctx_action_group(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+        exit_tool: &mut bool,
+    ) {
+        let can_undo =
+            !build_view.bim_bus.undo_stack.is_empty() || !universal_canvas.undo_stack.is_empty();
+        let can_redo =
+            !build_view.bim_bus.redo_stack.is_empty() || !universal_canvas.redo_stack.is_empty();
+        Self::ribbon_group(ui, theme, "Actions", |ui| {
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::Undo,
+                "Undo",
+                false,
+                theme.accent_blue,
+                "Undo last action",
+            )
+            .clicked()
+                && can_undo
+            {
+                actions.undo = true;
+            }
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::Redo,
+                "Redo",
+                false,
+                theme.accent_blue,
+                "Redo last undone action",
+            )
+            .clicked()
+                && can_redo
+            {
+                actions.redo = true;
+            }
+            if Self::ribbon_tool_tile(
+                ui,
+                theme,
+                AppIcon::Close,
+                "Done",
+                false,
+                theme.text_secondary,
+                "Exit active tool and return to main Toolbox (Esc)",
+            )
+            .clicked()
+            {
+                *exit_tool = true;
+            }
+        });
+    }
+
     /// Renders Layer 1 of the Smart Dynamic Island:
     /// Quick-Access Top Bar + 11 Icon-Only AEC & Export Category Tabs beside Properties +
     /// Horizontal Grouped Icon-Above-Caption Ribbon Strip.
@@ -706,350 +1813,26 @@ impl SpatialWorkspaceState {
             &universal_canvas.earth_fem_cache,
         );
         let tray_bg = theme.ribbon_tray_fill();
-        Frame::new()
-            .fill(tray_bg)
-            .corner_radius(CornerRadius::same(10))
-            .stroke(Stroke::new(0.8, theme.border_subtle.gamma_multiply(0.7)))
-            .inner_margin(Margin {
-                left: 8,
-                right: 8,
-                top: 5,
-                bottom: 4,
-            })
-            .show(ui, |ui| {
-                let inner_w = (deck_w - 17.6).max(145.0);
-                ui.set_width(inner_w);
-                ui.set_max_width(inner_w);
-                let mut scroll_style = egui::style::ScrollStyle::solid();
-                scroll_style.bar_width = 5.0;
-                scroll_style.bar_inner_margin = 5.0;
-                scroll_style.bar_outer_margin = 1.5;
-                ui.style_mut().spacing.scroll = scroll_style;
-                ScrollArea::horizontal()
-                    .id_salt(("smart_ribbon_tools", self.active_ribbon_tab as usize))
-                    .max_width(inner_w)
-                    .max_height(98.0)
-                    .auto_shrink([false, true])
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-                    .show(ui, |ui| {
-                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            self.render_ribbon_tab_groups(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                build_view,
-                                members,
-                                story_lbl,
-                                lvl_cnt,
-                                actions,
-                            );
-                        });
-                    });
-            });
-
-        if let Some(active_brush) = universal_canvas.terrain_sculpt.active_brush {
-            ui.add_space(3.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.set_max_width(deck_w);
-                ui.spacing_mut().item_spacing.x = 6.0;
-                icons::icon_label(
-                    ui,
-                    AppIcon::Mountain,
-                    12.0,
-                    theme.accent_orange,
-                    &format!("Terraform: {}", active_brush.label()),
-                    10.5,
-                    theme.text_primary,
-                    true,
-                );
-                ui.label(
-                    egui::RichText::new("R:")
-                        .size(10.0)
-                        .color(theme.text_secondary),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut universal_canvas.terrain_sculpt.brush_radius_m)
-                        .range(10.0..=180.0)
-                        .speed(1.5)
-                        .suffix(" m"),
-                );
-                ui.label(
-                    egui::RichText::new("Pow:")
-                        .size(10.0)
-                        .color(theme.text_secondary),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut universal_canvas.terrain_sculpt.brush_strength_m)
-                        .range(0.5..=12.0)
-                        .speed(0.2)
-                        .suffix(" m"),
-                );
-                ui.label(
-                    egui::RichText::new("Sea:")
-                        .size(10.0)
-                        .color(theme.text_secondary),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut universal_canvas.sea_level_m)
-                        .range(-8.0..=12.0)
-                        .speed(0.25)
-                        .suffix(" m"),
-                );
-                ui.label(
-                    egui::RichText::new(format!(
-                        "Cut {:.0} / Fill {:.0} m³",
-                        universal_canvas.terrain_sculpt.total_cut_m3,
-                        universal_canvas.terrain_sculpt.total_fill_m3
-                    ))
-                    .size(10.0)
-                    .color(theme.text_secondary),
-                );
-                if Self::glass_pill_button(
+        Self::render_ribbon_tray_frame(
+            ui,
+            theme,
+            deck_w,
+            98.0,
+            ("smart_ribbon_tools", self.active_ribbon_tab as usize),
+            |ui| {
+                self.render_ribbon_tab_groups(
                     ui,
                     theme,
-                    Some(AppIcon::SaveDisk),
-                    "IFCX",
-                    false,
-                    theme.accent_green,
-                    "Export sculpted IfcSite topography & cut/fill balance to .ifcx",
-                )
-                .clicked()
-                {
-                    let _ = universal_canvas.export_site_terraform_ifcx(&build_view.bim_bus.project);
-                }
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    Some(AppIcon::Close),
-                    "Done",
-                    false,
-                    theme.text_secondary,
-                    "Exit live terrain sculpt brush",
-                )
-                .clicked()
-                {
-                    universal_canvas.set_terrain_sculpt_brush(None);
-                }
-            });
-        }
-
-        if matches!(
-            universal_canvas.earth_bim_author.active_tool,
-            crate::views::universal_canvas::EarthBimTool::Road
-                | crate::views::universal_canvas::EarthBimTool::Bridge
-        ) {
-            ui.add_space(3.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.set_max_width(deck_w);
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let is_bridge = universal_canvas.earth_bim_author.active_tool
-                    == crate::views::universal_canvas::EarthBimTool::Bridge;
-                let step_lbl = if universal_canvas.earth_bim_author.pending_start_mm.is_none() {
-                    "Click 1: Start"
-                } else if universal_canvas.city_scene.road_draw_mode
-                    == crate::core::gis::RoadDrawMode::CurvedSpline
-                    && universal_canvas
-                        .earth_bim_author
-                        .pending_road_control_mm
-                        .is_none()
-                {
-                    "Click 2: Bend"
-                } else {
-                    "Click End"
-                };
-                icons::icon_label(
-                    ui,
-                    if is_bridge {
-                        AppIcon::BridgeSpan
-                    } else {
-                        AppIcon::ArcCurve
-                    },
-                    12.0,
-                    theme.accent_blue,
-                    &format!(
-                        "{} ({}) • {}",
-                        if is_bridge { "Bridge" } else { "Road" },
-                        universal_canvas.city_scene.road_draw_mode.label(),
-                        step_lbl
-                    ),
-                    10.5,
-                    theme.text_primary,
-                    true,
+                    universal_canvas,
+                    build_view,
+                    members,
+                    story_lbl,
+                    lvl_cnt,
+                    actions,
                 );
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    None,
-                    universal_canvas.city_scene.active_road_kind.label(),
-                    false,
-                    theme.accent_blue,
-                    "Cycle roadway class (Arterial / Collector / Local / Boulevard)",
-                )
-                .clicked()
-                {
-                    universal_canvas.city_scene.active_road_kind =
-                        universal_canvas.city_scene.active_road_kind.cycle_next();
-                }
-                ui.label(
-                    egui::RichText::new("Elev:")
-                        .size(10.0)
-                        .color(theme.text_secondary),
-                );
-                ui.add(
-                    egui::DragValue::new(
-                        &mut universal_canvas.earth_bim_author.road_elevation_offset_m,
-                    )
-                    .range(0.0..=24.0)
-                    .speed(0.5)
-                    .suffix(" m"),
-                );
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    None,
-                    "Auto-Bridge",
-                    universal_canvas.city_scene.auto_bridge_enabled,
-                    theme.accent_green,
-                    "Automatically span water and bay crossings with cable-stayed IfcBridge decks & piers",
-                )
-                .clicked()
-                {
-                    universal_canvas.city_scene.auto_bridge_enabled =
-                        !universal_canvas.city_scene.auto_bridge_enabled;
-                }
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    Some(AppIcon::Sparkles),
-                    "Demo Hwy",
-                    false,
-                    theme.accent_orange,
-                    "Build a curved coastal arterial boulevard + cable-stayed auto-bridge across the bay",
-                )
-                .clicked()
-                {
-                    universal_canvas.synthesize_demo_coastal_highway();
-                }
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    Some(AppIcon::Close),
-                    "Done",
-                    false,
-                    theme.text_secondary,
-                    "Exit road/bridge authoring tool",
-                )
-                .clicked()
-                {
-                    universal_canvas.earth_bim_author.active_tool =
-                        crate::views::universal_canvas::EarthBimTool::None;
-                    universal_canvas.earth_bim_author.pending_start_mm = None;
-                    universal_canvas.earth_bim_author.pending_road_control_mm = None;
-                }
-            });
-        }
-
-        if universal_canvas.earth_bim_author.active_tool
-            == crate::views::universal_canvas::EarthBimTool::Zone
-        {
-            ui.add_space(3.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.set_max_width(deck_w);
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let metrics = universal_canvas.city_scene.district_metrics();
-                icons::icon_label(
-                    ui,
-                    AppIcon::Building,
-                    12.0,
-                    theme.accent_blue,
-                    &format!("Zoning: {}", universal_canvas.city_scene.active_zone_kind.label()),
-                    10.5,
-                    theme.text_primary,
-                    true,
-                );
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    None,
-                    universal_canvas.city_scene.active_zone_density.label(),
-                    false,
-                    theme.accent_blue,
-                    "Cycle density tier (Low -> Medium -> High-Rise Towers)",
-                )
-                .clicked()
-                {
-                    universal_canvas.city_scene.active_zone_density =
-                        universal_canvas.city_scene.active_zone_density.cycle_next();
-                }
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    None,
-                    "Auto-Towers",
-                    universal_canvas.city_scene.synthesize_zone_towers,
-                    theme.accent_green,
-                    "Automatically spawn procedural IfcBuildings inside newly zoned parcels",
-                )
-                .clicked()
-                {
-                    universal_canvas.city_scene.synthesize_zone_towers =
-                        !universal_canvas.city_scene.synthesize_zone_towers;
-                }
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    Some(AppIcon::Sparkles),
-                    "Auto-Zone",
-                    false,
-                    theme.accent_orange,
-                    "Generate road-snapped zoning parcels & procedural IfcBuildings along all roads",
-                )
-                .clicked()
-                {
-                    universal_canvas.auto_populate_road_parcels();
-                }
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} Bldgs • Pop {} • Jobs {} • {:.0} m²",
-                        metrics.building_count,
-                        metrics.total_residents,
-                        metrics.total_jobs,
-                        metrics.total_gfa_m2
-                    ))
-                    .size(10.0)
-                    .color(theme.text_secondary),
-                );
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    Some(AppIcon::Undo),
-                    "Undo",
-                    false,
-                    theme.text_secondary,
-                    "Remove last authored zone parcel",
-                )
-                .clicked()
-                {
-                    universal_canvas.city_scene.zones.pop();
-                }
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    Some(AppIcon::Close),
-                    "Done",
-                    false,
-                    theme.text_secondary,
-                    "Exit parcel zoning brush",
-                )
-                .clicked()
-                {
-                    universal_canvas.earth_bim_author.active_tool =
-                        crate::views::universal_canvas::EarthBimTool::None;
-                }
-            });
-        }
+            },
+        );
+        let _ = tray_bg;
 
         if universal_canvas.section_box.enabled {
             ui.add_space(3.0);

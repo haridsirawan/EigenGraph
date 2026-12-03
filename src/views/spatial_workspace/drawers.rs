@@ -9478,27 +9478,23 @@ impl SpatialWorkspaceState {
         cap_w: f32,
         is_mobile: bool,
     ) {
-        let bw = (cap_w - 18.0).max(160.0);
+        let deck_w = cap_w.max(165.0);
+        let bw = (deck_w - 17.6).max(160.0);
         Frame::new()
-            .fill(theme.bg_card.gamma_multiply(0.32))
-            .corner_radius(CornerRadius::same(12))
-            .stroke(Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.32)))
-            .inner_margin(Margin::same(8))
+            .fill(theme.ribbon_tray_fill())
+            .corner_radius(CornerRadius::same(10))
+            .stroke(Stroke::new(0.8, theme.border_subtle.gamma_multiply(0.7)))
+            .inner_margin(Margin {
+                left: 8,
+                right: 8,
+                top: 6,
+                bottom: 6,
+            })
             .show(ui, |ui| {
                 ui.set_width(bw);
                 ui.set_max_width(bw);
 
                 ui.horizontal_wrapped(|ui| {
-                    icons::icon_label(
-                        ui,
-                        AppIcon::Layers,
-                        13.0,
-                        theme.accent_blue,
-                        "Project Browser",
-                        11.2,
-                        theme.text_primary,
-                        true,
-                    );
                     for (idx, lbl) in [
                         (0usize, "Model Tree"),
                         (1usize, "Layers / VG"),
@@ -9570,8 +9566,8 @@ impl SpatialWorkspaceState {
 
                 let split_active = !is_mobile && bw >= 820.0 && self.project_browser_split_properties;
                 if split_active {
-                    let left_w = ((bw - 18.0) * 0.40).clamp(260.0, 440.0);
-                    let right_w = (bw - left_w - 18.0).max(260.0);
+                    let left_w = ((bw - 24.0) * 0.40).clamp(260.0, 440.0);
+                    let right_w = (bw - left_w - 24.0).max(260.0);
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(
                             Vec2::new(left_w, 0.0),

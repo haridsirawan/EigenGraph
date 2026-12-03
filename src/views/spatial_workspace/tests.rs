@@ -12654,3 +12654,214 @@ use crate::theme::MacTheme;
         assert!(html.contains("context_window_size: 8192"));
         assert!(html.contains(": 2048"));
     }
+
+    #[test]
+    fn test_v0923_unified_layer2_view_modes_project_browser_and_contextual_tools() {
+        use crate::core::TerrainSculptBrush;
+        use crate::views::build::Ground3DAuthorTool;
+        use crate::views::universal_canvas::{UniversalCanvasState, UniversalCanvasTool};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        let vault_projects = Vec::new();
+
+        // 1. View Modes opens inside Dynamic Island Layer-2 Focus Mode
+        spatial.toggle_exclusive_drawer("view_modes");
+        assert!(spatial.view_mode_menu_open);
+        assert_eq!(
+            spatial.active_focus_layer_info(false),
+            Some(("View Modes", AppIcon::Cube3D))
+        );
+
+        // 2. Contextual Active Tool detection covers 2D CAD, 3D BIM, and Terraform tools
+        canvas.active_tool = UniversalCanvasTool::Line;
+        assert_eq!(
+            spatial.active_contextual_tool_info(&build, &canvas),
+            Some(("Line 2D", UniversalCanvasTool::Line.app_icon()))
+        );
+        spatial.reset_manual_tools_to_orbit(&mut build, &mut canvas);
+        assert!(spatial.active_contextual_tool_info(&build, &canvas).is_none());
+
+        build.ground_author_tool = Ground3DAuthorTool::Column;
+        assert_eq!(
+            spatial.active_contextual_tool_info(&build, &canvas),
+            Some(("Column 3D", AppIcon::Column))
+        );
+        spatial.reset_manual_tools_to_orbit(&mut build, &mut canvas);
+        assert!(spatial.active_contextual_tool_info(&build, &canvas).is_none());
+
+        canvas.terrain_sculpt.active_brush = Some(TerrainSculptBrush::Raise);
+        assert_eq!(
+            spatial.active_contextual_tool_info(&build, &canvas),
+            Some(("Terraform Brush", AppIcon::Mountain))
+        );
+        spatial.reset_manual_tools_to_orbit(&mut build, &mut canvas);
+        assert!(spatial.active_contextual_tool_info(&build, &canvas).is_none());
+
+        // 3. Verify View Modes, Contextual Tool decks, and Project Browser align to cap_w with zero overflow
+        let ctx = egui::Context::default();
+        let theme = MacTheme::default();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let cap_w = (win_w - 34.0).min(980.0);
+            let row_w = (cap_w - 14.0).max(160.0);
+
+            // (a) View Modes Layer-2 deck
+            spatial.toggle_exclusive_drawer("view_modes");
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut vm_right = 0.0_f32;
+                let mut comp_right = 0.0_f32;
+                ui.vertical(|ui| {
+                    ui.set_width(cap_w);
+                    ui.set_max_width(cap_w);
+                    let resp = ui.vertical(|ui| {
+                        let mut actions = SpatialHudActions::default();
+                        spatial.render_view_modes_layer2_deck(
+                            ui,
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut actions,
+                            cap_w,
+                        );
+                    });
+                    vm_right = resp.response.rect.right();
+                    let comp = egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                        .inner_margin(egui::Margin::same(6))
+                        .show(ui, |ui| {
+                            ui.set_width(row_w);
+                            ui.label("Composer");
+                        });
+                    comp_right = comp.response.rect.right();
+                });
+                assert!(
+                    (vm_right - comp_right).abs() <= 0.75,
+                    "View Modes Layer-2 right ({vm_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                );
+                assert!(ui.min_rect().right() <= win_w + 0.5);
+            });
+            out.textures_delta.clear();
+
+            // (b) Contextual Tool decks: Line 2D, Column 3D, Terraform Brush
+            for &(case_name, set_line, set_col, set_terr) in &[
+                ("Line 2D", true, false, false),
+                ("Column 3D", false, true, false),
+                ("Terraform Brush", false, false, true),
+            ] {
+                spatial.reset_manual_tools_to_orbit(&mut build, &mut canvas);
+                if set_line {
+                    canvas.active_tool = UniversalCanvasTool::Line;
+                } else if set_col {
+                    build.ground_author_tool = Ground3DAuthorTool::Column;
+                } else if set_terr {
+                    canvas.terrain_sculpt.active_brush = Some(TerrainSculptBrush::Raise);
+                }
+                let (tool_title, tool_icon) = spatial
+                    .active_contextual_tool_info(&build, &canvas)
+                    .expect("contextual tool must be active");
+                assert_eq!(tool_title, case_name);
+
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let mut tool_right = 0.0_f32;
+                    let mut comp_right = 0.0_f32;
+                    ui.vertical(|ui| {
+                        ui.set_width(cap_w);
+                        ui.set_max_width(cap_w);
+                        let resp = ui.vertical(|ui| {
+                            let mut actions = SpatialHudActions::default();
+                            spatial.render_contextual_tool_layer2_deck(
+                                ui,
+                                &theme,
+                                &mut canvas,
+                                &mut build,
+                                &mut actions,
+                                cap_w,
+                                tool_title,
+                                tool_icon,
+                            );
+                        });
+                        tool_right = resp.response.rect.right();
+                        let comp = egui::Frame::new()
+                            .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                            .inner_margin(egui::Margin::same(6))
+                            .show(ui, |ui| {
+                                ui.set_width(row_w);
+                                ui.label("Composer");
+                            });
+                        comp_right = comp.response.rect.right();
+                    });
+                    assert!(
+                        (tool_right - comp_right).abs() <= 0.75,
+                        "Contextual Tool '{tool_title}' right ({tool_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                    );
+                    assert!(ui.min_rect().right() <= win_w + 0.5);
+                });
+                out.textures_delta.clear();
+            }
+
+            // (c) Project Browser Layer-2 tray alignment
+            spatial.reset_manual_tools_to_orbit(&mut build, &mut canvas);
+            spatial.toggle_exclusive_drawer("project_browser");
+            assert_eq!(
+                spatial.active_focus_layer_info(false),
+                Some(("Project Browser", AppIcon::Layers))
+            );
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut pb_right = 0.0_f32;
+                let mut comp_right = 0.0_f32;
+                ui.vertical(|ui| {
+                    ui.set_width(cap_w);
+                    ui.set_max_width(cap_w);
+                    let resp = ui.vertical(|ui| {
+                        let mut actions = SpatialHudActions::default();
+                        spatial.render_project_browser_drawer(
+                            ui,
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                            &vault_projects,
+                            &mut actions,
+                            cap_w,
+                            win_w < 640.0,
+                        );
+                    });
+                    pb_right = resp.response.rect.right();
+                    let comp = egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                        .inner_margin(egui::Margin::same(6))
+                        .show(ui, |ui| {
+                            ui.set_width(row_w);
+                            ui.label("Composer");
+                        });
+                    comp_right = comp.response.rect.right();
+                });
+                assert!(
+                    (pb_right - comp_right).abs() <= 0.75,
+                    "Project Browser Layer-2 right ({pb_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                );
+                assert!(ui.min_rect().right() <= win_w + 0.5);
+            });
+            out.textures_delta.clear();
+        }
+    }

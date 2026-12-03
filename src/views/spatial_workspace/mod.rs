@@ -30,6 +30,7 @@ pub struct SpatialWorkspaceState {
     pub active_canvas_mode: SpatialCanvasMode,
     pub active_view_mode: ViewportViewMode,
     pub view_mode_menu_open: bool,
+    pub contextual_tool_layer_active: bool,
     pub active_lens: SpatialLens,
     pub selected_target: Option<SmartSelectionTarget>,
     pub popup_pinned: bool,
@@ -256,6 +257,7 @@ impl Default for SpatialWorkspaceState {
             active_canvas_mode: SpatialCanvasMode::EarthGlobe,
             active_view_mode: ViewportViewMode::Isometric3D,
             view_mode_menu_open: false,
+            contextual_tool_layer_active: false,
             active_lens: SpatialLens::Clean,
             selected_target: None,
             popup_pinned: false,
@@ -527,6 +529,7 @@ impl SpatialWorkspaceState {
             || self.mobile_deck_pinned
             || self.selected_target.is_some()
             || self.view_mode_menu_open
+            || self.contextual_tool_layer_active
             || self.command_bar_expanded;
         hovered_island || engaged
     }
@@ -748,6 +751,11 @@ impl SpatialWorkspaceState {
             self.project_browser_drawer_open = false;
         } else {
             self.project_browser_drawer_open = !self.project_browser_drawer_open;
+        }
+        if drawer != "view_modes" {
+            self.view_mode_menu_open = false;
+        } else {
+            self.view_mode_menu_open = !self.view_mode_menu_open;
         }
         if drawer != "properties" {
             self.properties_drawer_open = false;
@@ -977,6 +985,8 @@ impl SpatialWorkspaceState {
             Some(("Project Browser", AppIcon::Layers))
         } else if self.properties_drawer_open {
             Some(("Properties", AppIcon::SlidersPanel))
+        } else if self.view_mode_menu_open {
+            Some(("View Modes", AppIcon::Cube3D))
         } else if self.selected_target.is_some() {
             Some(("Smart Inspector", AppIcon::Target))
         } else if self.vault_drawer_open || self.vault_path_popover_open {
@@ -1880,11 +1890,63 @@ impl SpatialWorkspaceState {
         universal_canvas.earth_bim_author.active_tool =
             crate::views::universal_canvas::EarthBimTool::None;
         universal_canvas.earth_bim_author.pending_start_mm = None;
+        universal_canvas.earth_bim_author.pending_road_control_mm = None;
         universal_canvas.placing_unlocated_rel_path = None;
         universal_canvas.placing_hover_lat_lon = None;
         universal_canvas.active_tool = UniversalCanvasTool::SelectPan;
         universal_canvas.measure_active = false;
+        universal_canvas.set_terrain_sculpt_brush(None);
+        self.contextual_tool_layer_active = false;
         self.push_trace("Returned to Earth 3D Orbit / Select", true);
+    }
+
+    /// Returns `(title, icon)` when any contextual 2D CAD, 3D BIM author, Geodesic Measure,
+    /// or Terraform Sculpt tool is active so Dynamic Island replaces Layer 1 with a unified Layer-2 Contextual Tool Deck.
+    pub fn active_contextual_tool_info(
+        &self,
+        build_view: &BuildView,
+        universal_canvas: &UniversalCanvasState,
+    ) -> Option<(&'static str, crate::icons::AppIcon)> {
+        use crate::icons::AppIcon;
+        use crate::views::universal_canvas::EarthBimTool;
+        if universal_canvas.terrain_sculpt.active_brush.is_some() {
+            return Some(("Terraform Brush", AppIcon::Mountain));
+        }
+        if universal_canvas.measure_active {
+            return Some(("Geodesic Measure", AppIcon::DimensionRuler));
+        }
+        match universal_canvas.active_tool {
+            UniversalCanvasTool::Line => {
+                return Some(("Line 2D", universal_canvas.active_tool.app_icon()))
+            }
+            UniversalCanvasTool::Rectangle => {
+                return Some(("Rectangle 2D", universal_canvas.active_tool.app_icon()))
+            }
+            UniversalCanvasTool::Circle => {
+                return Some(("Circle 2D", universal_canvas.active_tool.app_icon()))
+            }
+            _ => {}
+        }
+        match build_view.ground_author_tool {
+            Ground3DAuthorTool::Column => return Some(("Column 3D", AppIcon::Column)),
+            Ground3DAuthorTool::Beam => return Some(("Beam 3D", AppIcon::Beam)),
+            Ground3DAuthorTool::Wall => return Some(("Wall 3D", AppIcon::Wall)),
+            Ground3DAuthorTool::Footing => return Some(("Footing 3D", AppIcon::SolidBox)),
+            Ground3DAuthorTool::Orbit => {}
+        }
+        match universal_canvas.earth_bim_author.active_tool {
+            EarthBimTool::Column => Some(("Column 3D", AppIcon::Column)),
+            EarthBimTool::Beam => Some(("Beam 3D", AppIcon::Beam)),
+            EarthBimTool::Wall => Some(("Wall 3D", AppIcon::Wall)),
+            EarthBimTool::Footing => Some(("Footing 3D", AppIcon::SolidBox)),
+            EarthBimTool::Slab => Some(("Slab 3D", AppIcon::Slab)),
+            EarthBimTool::Door => Some(("Door 3D", AppIcon::Door)),
+            EarthBimTool::Window => Some(("Window 3D", AppIcon::Window)),
+            EarthBimTool::Road => Some(("IfcRoad Alignment", AppIcon::ArcCurve)),
+            EarthBimTool::Bridge => Some(("IfcBridge Span", AppIcon::BridgeSpan)),
+            EarthBimTool::Zone => Some(("IfcSpatialZone", AppIcon::Building)),
+            EarthBimTool::None => None,
+        }
     }
 
     /// Attaches a context source into the AI composer strip without duplicates.

@@ -7,6 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.3 (3/10)]
+
+### Update 3/10 (`v0.9.2.3` -> `v0.9.3`) — Unified Dynamic Island Layer-2 Navigation (`View Modes`, `Project Browser` & Contextual Active Tool Decks)
+
+- **Unified Layer-2 `View Modes` & `Project Browser` Chrome**:
+  - Replaced the floating `eg_view_modes_popover` with an integrated Dynamic Island Layer-2 focus deck (`toggle_exclusive_drawer("view_modes")` -> `render_view_modes_layer2_deck`), matching the exact frosted ribbon tray geometry (`render_ribbon_tray_frame`), grouped tool tiles (`Camera Views`, `Inspection & Fit`), and responsive wrap layout across desktop (`1280px`), tablet (`820px`), and mobile (`390px`).
+  - Updated `render_project_browser_drawer` to adopt the unified frosted tray surface (`theme.ribbon_tray_fill()`, `CornerRadius::same(10)`, `Stroke(0.8)`, `cap_w - 17.6`) and removed redundant internal chrome headers.
+- **Contextual Active Tool Layer-2 Deck (`Line`, `Rectangle`, `Circle`, `Column`, `Beam`, `Wall`, `Footing`, `Slab`, `Door`, `Window`, `Road`, `Bridge`, `Zone`, `Measure`, `Terraform`)**:
+  - Whenever an authoring, measurement, or terrain sculpting tool becomes active, Dynamic Island swaps the Layer-1 Toolbox for a dedicated contextual Layer-2 tool deck (`render_contextual_tool_layer2_deck`) featuring `[← Back]`, active tool context badge, `[Done]` exit control, and grouped contextual trays (`Draw Mode` / `Author Tool`, `Parameters`, `Layer & Style`, `Story & Level`, `Actions`) instead of cramped inline bottom strips.
+  - Added `SpatialWorkspaceState::active_contextual_tool_info` (`spatial_workspace/mod.rs`) and `render_ribbon_tray_frame` (`ribbon_ui.rs`), wired cleanly into `render_dynamic_island_with_host` (`island_ui.rs`).
+
 ## [Unreleased — Next: v0.9.3 (2/10)]
 
 ### Update 2/10 (`v0.9.2.2` -> `v0.9.3`) — Goal-Driven `EigenThink 9B` Agentic Orchestrator, Self-Repair, KV Compaction & Compositional Primitives (`30 -> 32` Tools)
