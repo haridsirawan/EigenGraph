@@ -1,4 +1,4 @@
-# EigenThink (`Qwen 3.5 9B`) — GeoBIM & IFCX Fine-Tuning + MLC WebGPU Pipeline
+# EigenThink — GeoBIM & IFCX Fine-Tuning + MLC WebGPU Pipeline
 
 This directory contains the end-to-end dataset generator, QLoRA fine-tuning script, deterministic tool-call evaluator, and MLC-LLM WebGPU build script for **EigenThink** (`Qwen/Qwen3.5-9B` quantized to `q4f16_1` and hosted on HuggingFace Hub at `https://huggingface.co/haridsirawan/EigenThink`).
 
