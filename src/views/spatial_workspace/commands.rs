@@ -2324,28 +2324,44 @@ impl SpatialWorkspaceState {
         out
     }
 
+    /// Returns true while local WebGPU EigenThink (Qwen 3.5 9B) is downloading/initializing
+    /// or has a prompt queued waiting for the model to finish loading.
+    pub fn is_eigenthink_downloading_snapshot(
+        &self,
+        snap: &crate::core::web_bridge::WebLlmEngineSnapshot,
+    ) -> bool {
+        !snap.ready
+            && snap.supported
+            && (snap.status == "loading"
+                || snap.busy
+                || (self.webllm_pending_prompt.is_some() && snap.status != "error")
+                || (self.is_webllm_armed() && snap.status == "idle"))
+    }
+
     /// Automatically enables local WebGPU `EigenThink` (`AgentModelChoice::WebLlmLocal`)
     /// and signals one-shot background download whenever WebGPU is supported and the user
-    /// has not explicitly overridden the model. Falls back silently to `EigenAiProFem`
-    /// when WebGPU is unsupported or unavailable.
+    /// has not explicitly overridden the model. Preserves `EigenThink` on transient download
+    /// errors so users can retry instead of falling back to Copilot.
     pub fn apply_eigenthink_auto_lifecycle_snapshot(
         &mut self,
         snap: &crate::core::web_bridge::WebLlmEngineSnapshot,
     ) -> bool {
-        if snap.supported && snap.status != "error" {
-            if !self.webllm_user_overrode_model
-                && self.agent_model == AgentModelChoice::EigenAiProFem
-            {
-                self.agent_model = AgentModelChoice::WebLlmLocal;
-            }
-            if !self.webllm_autoload_triggered
-                && !self.webllm_user_overrode_model
-                && snap.status == "idle"
-                && !snap.busy
-                && !snap.ready
-            {
-                self.webllm_autoload_triggered = true;
-                return true;
+        if snap.supported {
+            if snap.status != "error" {
+                if !self.webllm_user_overrode_model
+                    && self.agent_model == AgentModelChoice::EigenAiProFem
+                {
+                    self.agent_model = AgentModelChoice::WebLlmLocal;
+                }
+                if !self.webllm_autoload_triggered
+                    && !self.webllm_user_overrode_model
+                    && snap.status == "idle"
+                    && !snap.busy
+                    && !snap.ready
+                {
+                    self.webllm_autoload_triggered = true;
+                    return true;
+                }
             }
             false
         } else {
@@ -2382,45 +2398,40 @@ impl SpatialWorkspaceState {
                         Ok(req_id) => {
                             self.webllm_inflight_req_id = Some(req_id);
                             self.webllm_pending_user_text = None;
-                            self.push_trace("EigenThink AI ready — running prompt...", true);
+                            self.push_trace("EigenThink ready — running queued prompt...", true);
                         }
-                        Err(_) => {
-                            if let Some(pending_txt) = self.webllm_pending_user_text.take() {
-                                let before_len = ai_assistant.chat_history.len();
-                                ai_assistant.execute_prompt(
-                                    &pending_txt,
-                                    self.active_overlay_pillar
-                                        .unwrap_or(NavigationPillar::GeometryAssembly),
-                                    &[],
-                                    &[],
-                                    &mut Vec::new(),
-                                );
-                                if ai_assistant.chat_history.len() >= before_len + 2 {
-                                    ai_assistant.chat_history.remove(before_len);
-                                }
-                            }
-                            self.push_trace("Answered with built-in EigenThink solver", true);
+                        Err(err) => {
+                            self.webllm_pending_user_text = None;
+                            ai_assistant.chat_history.push(crate::models::ChatMessage {
+                                is_user: false,
+                                message: format!(
+                                    "[EigenThink]: Unable to start local inference ({err}). Click Retry Download to reload EigenThink."
+                                ),
+                                time: crate::core::web_bridge::unix_timestamp_label(),
+                            });
+                            self.push_trace("EigenThink inference failed", false);
                         }
                     }
                     self.sessions_dirty = true;
                 }
             } else if snap.status == "error" || !snap.supported {
                 self.webllm_pending_prompt = None;
-                if let Some(pending_txt) = self.webllm_pending_user_text.take() {
-                    let before_len = ai_assistant.chat_history.len();
-                    ai_assistant.execute_prompt(
-                        &pending_txt,
-                        self.active_overlay_pillar
-                            .unwrap_or(NavigationPillar::GeometryAssembly),
-                        &[],
-                        &[],
-                        &mut Vec::new(),
-                    );
-                    if ai_assistant.chat_history.len() >= before_len + 2 {
-                        ai_assistant.chat_history.remove(before_len);
-                    }
-                }
-                self.push_trace("Answered with built-in EigenThink solver", true);
+                self.webllm_pending_user_text = None;
+                let detail = if !snap.last_error.trim().is_empty() {
+                    snap.last_error.trim().to_string()
+                } else if !snap.supported {
+                    "WebGPU unavailable on this browser/GPU adapter".to_string()
+                } else {
+                    "Download interrupted".to_string()
+                };
+                ai_assistant.chat_history.push(crate::models::ChatMessage {
+                    is_user: false,
+                    message: format!(
+                        "[EigenThink]: Download/WebGPU error ({detail}). Click Retry Download to retry EigenThink."
+                    ),
+                    time: crate::core::web_bridge::unix_timestamp_label(),
+                });
+                self.push_trace("EigenThink download interrupted", false);
                 self.sessions_dirty = true;
             }
         }
@@ -6497,10 +6508,13 @@ impl SpatialWorkspaceState {
             }
         }
 
-        // 4b. Local WebGPU EigenThink zero-config dispatch with auto-load & silent deterministic fallback
-        if self.is_webllm_armed() {
-            let snap = crate::core::web_bridge::webllm_state_snapshot();
-            if snap.supported && snap.status != "error" {
+        // 4b. Local WebGPU EigenThink zero-config dispatch: show live download progress & auto-run when ready (never divert to EigenAI Copilot)
+        let snap = crate::core::web_bridge::webllm_state_snapshot();
+        if !self.is_live_gemini_armed()
+            && (self.is_webllm_armed() || (!self.webllm_user_overrode_model && snap.supported))
+        {
+            if snap.supported {
+                self.agent_model = AgentModelChoice::WebLlmLocal;
                 let sys_prompt = self.build_webllm_geobim_system_prompt(
                     universal_canvas,
                     &build_view.bim_bus.project,
@@ -6577,20 +6591,14 @@ impl SpatialWorkspaceState {
                             self.push_trace(format!("Querying {model_lbl}..."), true);
                             return actions;
                         }
-                        Err(_) => {
-                            let before_len = ai_assistant.chat_history.len();
-                            ai_assistant.execute_prompt(
-                                trimmed,
-                                self.active_overlay_pillar
-                                    .unwrap_or(NavigationPillar::GeometryAssembly),
-                                &[],
-                                &[],
-                                &mut Vec::new(),
+                        Err(err) => {
+                            crate::core::web_bridge::webllm_load_eigenthink();
+                            self.webllm_pending_prompt = Some((sys_prompt, msgs));
+                            self.webllm_pending_user_text = Some(trimmed.to_string());
+                            self.push_trace(
+                                format!("Reconnecting EigenThink ({err}) — prompt queued..."),
+                                true,
                             );
-                            if ai_assistant.chat_history.len() >= before_len + 2 {
-                                ai_assistant.chat_history.remove(before_len);
-                            }
-                            self.push_trace("Answered with built-in EigenThink solver", true);
                             return actions;
                         }
                     }
@@ -6600,10 +6608,29 @@ impl SpatialWorkspaceState {
                     }
                     self.webllm_pending_prompt = Some((sys_prompt, msgs));
                     self.webllm_pending_user_text = Some(trimmed.to_string());
-                    self.push_trace("Preparing EigenThink AI...", true);
+                    self.push_trace("Downloading EigenThink (Qwen 3.5 9B) — prompt queued...", true);
                     return actions;
                 }
             } else {
+                #[cfg(target_arch = "wasm32")]
+                {
+                    ai_assistant.chat_history.push(crate::models::ChatMessage {
+                        is_user: true,
+                        message: trimmed.to_string(),
+                        time: crate::core::web_bridge::unix_timestamp_label(),
+                    });
+                    ai_assistant.chat_history.push(crate::models::ChatMessage {
+                        is_user: false,
+                        message: "[EigenThink]: WebGPU is not available on this browser/GPU adapter. Enable WebGPU hardware acceleration to download and run EigenThink.".to_string(),
+                        time: crate::core::web_bridge::unix_timestamp_label(),
+                    });
+                    self.command_bar_expanded = true;
+                    self.context_picker_open = false;
+                    self.sessions_dirty = true;
+                    self.push_trace("WebGPU unavailable for EigenThink", false);
+                    return actions;
+                }
+                #[cfg(not(target_arch = "wasm32"))]
                 self.push_trace("Answered via built-in EigenAI Pro solver", true);
             }
         }

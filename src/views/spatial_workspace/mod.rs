@@ -2039,7 +2039,7 @@ impl SpatialWorkspaceState {
         ai_assistant.chat_history.clear();
         ai_assistant.chat_history.push(crate::models::ChatMessage {
             is_user: false,
-            message: "Ready in Antigravity Agent Studio. Add a Vault folder, attach @ context, or ask me to fly Earth, generate BIM frames, or verify FEM/EigenGate redundancy.".to_string(),
+            message: "EigenThink thread ready. Attach @ context or ask me to model on Earth, author IFCX BIM elements, or audit FEM/EigenGate redundancy.".to_string(),
             time: crate::core::web_bridge::unix_timestamp_label(),
         });
         self.turn_metadata.clear();

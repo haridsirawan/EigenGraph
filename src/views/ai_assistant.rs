@@ -24,7 +24,7 @@ impl Default for AiAssistantView {
             chat_history: vec![
                 ChatMessage {
                     is_user: false,
-                    message: "Welcome to EigenAI Copilot. Ask me to optimize load paths, check SVD mechanism risks, or resize members across any workspace.".to_string(),
+                    message: "EigenThink is ready to model on Earth, author IFCX BIM elements, and run FEM/EigenGate checks.".to_string(),
                     time: "10:00 AM".to_string(),
                 }
             ],
@@ -124,7 +124,7 @@ impl AiAssistantView {
         theme.floating_pill_frame().show(ui, |ui| {
             ui.set_max_width((vp.x - 20.0).max(240.0));
             ui.horizontal(|ui| {
-                icons::icon_label(ui, AppIcon::Sparkles, 15.0, theme.accent_blue, "EigenAI", 13.0, theme.accent_blue, true);
+                icons::icon_label(ui, AppIcon::Sparkles, 15.0, theme.accent_blue, "EigenThink", 13.0, theme.accent_blue, true);
 
                 if !is_narrow {
                     ui.add_space(3.0);
@@ -154,9 +154,9 @@ impl AiAssistantView {
 
                 // Quick input field in collapsed pill
                 let hint = if is_narrow {
-                    "Ask EigenAI..."
+                    "Ask EigenThink..."
                 } else {
-                    "Ask EigenAI across all features (Ctrl+K)..."
+                    "Ask EigenThink across all features (Ctrl+K)..."
                 };
                 let input_field = ui.add(
                     egui::TextEdit::singleline(&mut self.input)
@@ -203,7 +203,7 @@ impl AiAssistantView {
                         Stroke::NONE,
                         CornerRadius::same(6),
                         Vec2::splat(24.0),
-                        "Open Copilot Console (Ctrl+K)",
+                        "Open EigenThink Console (Ctrl+K)",
                     )
                 } else {
                     icons::icon_button(
@@ -217,7 +217,7 @@ impl AiAssistantView {
                         CornerRadius::same(6),
                         Vec2::ZERO,
                     )
-                    .on_hover_text("Open Copilot Console (Ctrl+K)")
+                    .on_hover_text("Open EigenThink Console (Ctrl+K)")
                 };
                 if expand_resp.clicked() {
                     self.expanded = true;
@@ -245,7 +245,7 @@ impl AiAssistantView {
             ui.vertical(|ui| {
                 // Header Bar
                 ui.horizontal_wrapped(|ui| {
-                    icons::icon_label(ui, AppIcon::Bot, 16.0, theme.accent_blue, "EigenAI Copilot", 14.0, theme.text_primary, true);
+                    icons::icon_label(ui, AppIcon::Bot, 16.0, theme.accent_blue, "EigenThink", 14.0, theme.text_primary, true);
                     ui.add_space(6.0);
                     icons::icon_label(
                         ui,
@@ -576,7 +576,7 @@ impl AiAssistantView {
                         rep.log.join("\n  • ")
                     };
                     format!(
-                        "[EigenAI Copilot — Vault Restructuring & Cleanup Complete]:\n• Root Directory: {}\n• Total Files Scanned: {}\n• Reorganized Files: {}\n• Cleaned 0-Byte Stale Files: {}\n• Integrity Status: {}\n• Verified Categories ({}): {}\n• Activity Log:\n  • {}",
+                        "[EigenThink — Vault Restructuring & Cleanup Complete]:\n• Root Directory: {}\n• Total Files Scanned: {}\n• Reorganized Files: {}\n• Cleaned 0-Byte Stale Files: {}\n• Integrity Status: {}\n• Verified Categories ({}): {}\n• Activity Log:\n  • {}",
                         rep.vault_root,
                         rep.total_files_scanned,
                         rep.files_reorganized,
@@ -592,7 +592,7 @@ impl AiAssistantView {
         } else if p_lower.contains("autocomplete") || p_lower.contains("complete structure") || p_lower.contains("selesaikan struktur") || p_lower.contains("lengkapi balok") || p_lower.contains("lengkapi kolom") || p_lower.contains("selesaikan desain") || p_lower.contains("bantu selesaikan") {
             match crate::core::InternalVault::ai_autocomplete_active_structure() {
                 Ok(msg) => msg,
-                Err(e) => format!("[EigenAI Copilot]: {}", e),
+                Err(e) => format!("[EigenThink]: {}", e),
             }
         } else if p_lower.starts_with("read file ") || p_lower.starts_with("view file ") || p_lower.starts_with("cat ") || p_lower.starts_with("baca file ") || p_lower.starts_with("lihat file ") {
             let raw_arg = if let Some(s) = prompt.strip_prefix("read file ") {
@@ -945,7 +945,7 @@ impl AiAssistantView {
         } else {
             let vault_ctx = crate::core::InternalVault::get_live_ai_prompt_context();
             format!(
-                "[EigenAI Copilot]: Command '{}' received in {} workspace.\n\n{}\n\nStructural topology, geometric constraints, and stiffness matrices verified.",
+                "[EigenThink]: Command '{}' received in {} workspace.\n\n{}\n\nStructural topology, geometric constraints, and stiffness matrices verified.",
                 prompt,
                 pillar.clean_name(),
                 vault_ctx

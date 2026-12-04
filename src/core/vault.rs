@@ -1563,7 +1563,7 @@ impl InternalVault {
         let mem = Self::load_knowledge_memory();
 
         let mut summary = String::new();
-        summary.push_str("📁 [EigenAI Copilot — Full Vault Audit & Inspection]:\n");
+        summary.push_str("📁 [EigenThink — Full Vault Audit & Inspection]:\n");
         summary.push_str(&format!("• Vault Directory Location: {}\n", root.display()));
         summary.push_str(&format!("• Anti-Junk Protection Status: {}\n", if root.join("README_DO_NOT_DELETE.txt").exists() || root.join("BACA_SAYA_JANGAN_HAPUS.txt").exists() { "✅ Active (README_DO_NOT_DELETE.txt)" } else { "⚠️ Needs Setup" }));
         summary.push_str(&format!("• Total Category Folders: {} organized categories\n", categories.len()));
@@ -1751,10 +1751,10 @@ impl InternalVault {
         let new_rebars = project.rebars.len() - prev_rebars;
 
         // 3. Immediately re-sync model and AI context into Vault
-        Self::sync_live_bim_state(&project, "EigenAI Copilot: Autocomplete Beams & Reinforcement");
+        Self::sync_live_bim_state(&project, "EigenThink: Autocomplete Beams & Reinforcement");
 
         Ok(format!(
-            "🤖 [EigenAI Copilot — Structural Autocomplete Complete]:\n• Successfully added {} connecting beams (WF 400x200).\n• Successfully generated {} seismic rebar elements.\n• All changes immediately synced to Beams/ and Rebar/ Vault categories.\n• Project model updated in Projects/active_live_project.json.",
+            "🤖 [EigenThink — Structural Autocomplete Complete]:\n• Successfully added {} connecting beams (WF 400x200).\n• Successfully generated {} seismic rebar elements.\n• All changes immediately synced to Beams/ and Rebar/ Vault categories.\n• Project model updated in Projects/active_live_project.json.",
             new_runs, new_rebars
         ))
     }

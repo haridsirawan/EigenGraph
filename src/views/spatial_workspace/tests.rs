@@ -12868,3 +12868,115 @@ use crate::theme::MacTheme;
             out.textures_delta.clear();
         }
     }
+
+    #[test]
+    fn test_v0924_eigenthink_download_progress_replaces_copilot_and_auto_runs_when_ready() {
+        use crate::core::web_bridge::WebLlmEngineSnapshot;
+        use crate::views::ai_assistant::AiAssistantView;
+
+        // 1. Legacy "EigenAI Copilot" branding removed from welcome/reset threads
+        let mut ai = AiAssistantView::default();
+        assert!(!ai.chat_history[0].message.contains("EigenAI Copilot"));
+        assert!(ai.chat_history[0].message.contains("EigenThink"));
+
+        let mut spatial = SpatialWorkspaceState::default();
+        spatial.start_new_conversation(&mut ai);
+        assert!(!ai.chat_history[0].message.contains("EigenAI Copilot"));
+        assert!(ai.chat_history[0].message.contains("EigenThink"));
+
+        // 2. Live download snapshot detection transitions & WebGPU error preservation
+        let armed_idle = WebLlmEngineSnapshot {
+            supported: true,
+            status: "idle".to_string(),
+            ..Default::default()
+        };
+        assert!(spatial.apply_eigenthink_auto_lifecycle_snapshot(&armed_idle));
+        assert_eq!(spatial.agent_model, AgentModelChoice::WebLlmLocal);
+        assert!(spatial.is_eigenthink_downloading_snapshot(&armed_idle));
+
+        let loading_snap = WebLlmEngineSnapshot {
+            supported: true,
+            status: "loading".to_string(),
+            progress: 0.42,
+            progress_text: "Fetching param shard 4/12 (Qwen3.5-9B-q4f16_1-MLC)...".to_string(),
+            busy: true,
+            ready: false,
+            ..Default::default()
+        };
+        assert!(spatial.is_eigenthink_downloading_snapshot(&loading_snap));
+
+        let err_snap = WebLlmEngineSnapshot {
+            supported: true,
+            status: "error".to_string(),
+            last_error: "Network timeout fetching weight shard".to_string(),
+            ..Default::default()
+        };
+        assert!(!spatial.apply_eigenthink_auto_lifecycle_snapshot(&err_snap));
+        assert_eq!(spatial.agent_model, AgentModelChoice::WebLlmLocal);
+
+        let ready_snap = WebLlmEngineSnapshot {
+            supported: true,
+            status: "ready".to_string(),
+            progress: 1.0,
+            ready: true,
+            ..Default::default()
+        };
+        assert!(!spatial.is_eigenthink_downloading_snapshot(&ready_snap));
+
+        let unsupported_snap = WebLlmEngineSnapshot {
+            supported: false,
+            status: "unsupported".to_string(),
+            ..Default::default()
+        };
+        assert!(!spatial.is_eigenthink_downloading_snapshot(&unsupported_snap));
+
+        // 3. Render Download Card (loading 42% full/compact + error retry) across Desktop/Tablet/Mobile
+        let ctx = egui::Context::default();
+        let theme = MacTheme::default();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let cap_w = (win_w - 34.0).min(980.0);
+            let row_w = (cap_w - 14.0).max(160.0);
+            for &(snap_ref, compact) in &[
+                (&loading_snap, false),
+                (&loading_snap, true),
+                (&err_snap, true),
+            ] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let mut card_right = 0.0_f32;
+                    let mut comp_right = 0.0_f32;
+                    ui.vertical(|ui| {
+                        ui.set_width(cap_w);
+                        ui.set_max_width(cap_w);
+                        let card_resp = ui.vertical(|ui| {
+                            spatial.render_eigenthink_download_card(
+                                ui,
+                                &theme,
+                                snap_ref,
+                                cap_w,
+                                compact,
+                            );
+                        });
+                        card_right = card_resp.response.rect.right();
+                        let comp = egui::Frame::new()
+                            .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                            .inner_margin(egui::Margin::same(6))
+                            .show(ui, |ui| {
+                                ui.set_width(row_w);
+                                ui.label("Composer");
+                            });
+                        comp_right = comp.response.rect.right();
+                    });
+                    assert!(
+                        (card_right - comp_right).abs() <= 0.75,
+                        "EigenThink download card right ({card_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px (compact={compact})"
+                    );
+                    assert!(ui.min_rect().right() <= win_w + 0.5);
+                });
+                out.textures_delta.clear();
+            }
+        }
+    }

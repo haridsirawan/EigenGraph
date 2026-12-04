@@ -206,6 +206,107 @@ impl SpatialWorkspaceState {
         }
     }
 
+    /// Renders a live EigenThink WebGPU download/initialization progress card (or Retry card on error)
+    /// constrained strictly to `outer_w` so right edges align with Dynamic Island across all viewports.
+    pub(super) fn render_eigenthink_download_card(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        snap: &crate::core::web_bridge::WebLlmEngineSnapshot,
+        outer_w: f32,
+        compact: bool,
+    ) {
+        let is_error = snap.status == "error";
+        let accent = if is_error {
+            theme.accent_red
+        } else {
+            theme.accent_orange
+        };
+        let fill_tint = if is_error {
+            theme.accent_red.gamma_multiply(0.11)
+        } else {
+            theme.accent_orange.gamma_multiply(0.10)
+        };
+        let inner = (outer_w - 22.0).max(110.0);
+        Frame::new()
+            .fill(fill_tint)
+            .corner_radius(CornerRadius::same(9))
+            .stroke(Stroke::new(1.0, accent.gamma_multiply(0.42)))
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(inner);
+                ui.set_max_width(inner);
+                ui.horizontal(|ui| {
+                    let title = if is_error {
+                        "EigenThink download failed"
+                    } else if self.webllm_pending_prompt.is_some() {
+                        "Downloading EigenThink — prompt queued..."
+                    } else {
+                        "Downloading EigenThink (Qwen 3.5 9B)..."
+                    };
+                    icons::icon_label(
+                        ui,
+                        if is_error {
+                            AppIcon::AlertTriangle
+                        } else {
+                            AppIcon::Bolt
+                        },
+                        12.0,
+                        accent,
+                        title,
+                        10.6,
+                        accent,
+                        true,
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if is_error {
+                            if ui.small_button("Retry Download").clicked() {
+                                crate::core::web_bridge::webllm_load_eigenthink();
+                                self.push_trace("Retrying EigenThink WebGPU download...", true);
+                            }
+                        } else if self.webllm_pending_prompt.is_some()
+                            && ui.small_button("Cancel").clicked()
+                        {
+                            self.webllm_pending_prompt = None;
+                            self.webllm_pending_user_text = None;
+                            self.push_trace("Cancelled queued EigenThink prompt", false);
+                        }
+                    });
+                });
+                if is_error {
+                    if !snap.last_error.trim().is_empty() {
+                        ui.add_space(2.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(snap.last_error.trim())
+                                    .size(9.6)
+                                    .color(theme.text_muted),
+                            )
+                            .wrap(),
+                        );
+                    }
+                } else {
+                    ui.add_space(3.0);
+                    ui.add(
+                        egui::ProgressBar::new(snap.progress.clamp(0.0, 1.0))
+                            .desired_width((inner - 4.0).max(100.0))
+                            .show_percentage(),
+                    );
+                    if !compact && !snap.progress_text.trim().is_empty() {
+                        ui.add_space(2.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(snap.progress_text.trim())
+                                    .size(9.6)
+                                    .color(theme.text_muted),
+                            )
+                            .wrap(),
+                        );
+                    }
+                }
+            });
+    }
+
     pub(super) fn render_dynamic_island_row1_left(
         &mut self,
         ui: &mut Ui,
@@ -2895,9 +2996,20 @@ impl SpatialWorkspaceState {
                                 .show(ui, |ui| {
                                     let inner_w = (chat_w - 14.0).max(160.0);
                                     ui.set_max_width(inner_w);
+                                    let webllm_snap = crate::core::web_bridge::webllm_state_snapshot();
+                                    let show_download_card = self
+                                        .is_eigenthink_downloading_snapshot(&webllm_snap)
+                                        || (webllm_snap.supported && webllm_snap.status == "error");
                                     for (idx, msg) in
                                         ai_assistant.chat_history.iter().enumerate()
                                     {
+                                        if idx == 0
+                                            && !msg.is_user
+                                            && ai_assistant.chat_history.len() == 1
+                                            && show_download_card
+                                        {
+                                            continue;
+                                        }
                                         let meta =
                                             self.turn_metadata.iter().find(|m| m.msg_index == idx);
                                         if msg.is_user {
@@ -2986,47 +3098,14 @@ impl SpatialWorkspaceState {
                                         ui.add_space(4.0);
                                     }
 
-                                    let webllm_snap = crate::core::web_bridge::webllm_state_snapshot();
-                                    let eigenthink_loading = self.webllm_pending_prompt.is_some()
-                                        && (webllm_snap.status == "loading"
-                                            || (webllm_snap.busy && !webllm_snap.ready));
-                                    if eigenthink_loading {
-                                        Frame::new()
-                                            .fill(theme.accent_orange.gamma_multiply(0.10))
-                                            .corner_radius(CornerRadius::same(9))
-                                            .stroke(Stroke::new(1.0, theme.accent_orange.gamma_multiply(0.42)))
-                                            .inner_margin(Margin::symmetric(10, 6))
-                                            .show(ui, |ui| {
-                                                let card_w = (inner_w - 14.0).max(140.0);
-                                                ui.set_width(card_w);
-                                                ui.set_max_width(card_w);
-                                                ui.horizontal(|ui| {
-                                                    icons::icon_label(
-                                                        ui,
-                                                        AppIcon::Bolt,
-                                                        12.0,
-                                                        theme.accent_orange,
-                                                        "Preparing EigenThink AI...",
-                                                        10.8,
-                                                        theme.accent_orange,
-                                                        true,
-                                                    );
-                                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                                        if ui.small_button("Stop").clicked() {
-                                                            self.webllm_pending_prompt = None;
-                                                            self.webllm_pending_user_text = None;
-                                                            crate::core::web_bridge::webllm_unload_model();
-                                                            self.push_trace("Cancelled EigenThink AI request", false);
-                                                        }
-                                                    });
-                                                });
-                                                ui.add_space(3.0);
-                                                ui.add(
-                                                    egui::ProgressBar::new(webllm_snap.progress.clamp(0.0, 1.0))
-                                                        .desired_width((card_w - 20.0).max(110.0))
-                                                        .show_percentage(),
-                                                );
-                                            });
+                                    if show_download_card {
+                                        self.render_eigenthink_download_card(
+                                            ui,
+                                            theme,
+                                            &webllm_snap,
+                                            (inner_w - 8.0).max(140.0),
+                                            false,
+                                        );
                                         ui.add_space(4.0);
                                     }
 
@@ -3339,6 +3418,22 @@ impl SpatialWorkspaceState {
                                 });
                                 if let Some(k) = detach_key {
                                     self.detach_context(&k);
+                                }
+                            }
+
+                            if !self.command_bar_expanded && !slash_mode {
+                                let webllm_snap = crate::core::web_bridge::webllm_state_snapshot();
+                                if self.is_eigenthink_downloading_snapshot(&webllm_snap)
+                                    || (webllm_snap.supported && webllm_snap.status == "error")
+                                {
+                                    ui.add_space(4.0);
+                                    self.render_eigenthink_download_card(
+                                        ui,
+                                        theme,
+                                        &webllm_snap,
+                                        cap_w,
+                                        true,
+                                    );
                                 }
                             }
 

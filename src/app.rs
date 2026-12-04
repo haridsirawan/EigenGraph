@@ -1290,8 +1290,11 @@ impl EigenGraphApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         #[cfg(target_arch = "wasm32")]
-        if crate::core::web_bridge::webllm_state_snapshot().busy {
-            ctx.request_repaint_after(std::time::Duration::from_millis(150));
+        {
+            let wl = crate::core::web_bridge::webllm_state_snapshot();
+            if wl.busy || wl.status == "loading" {
+                ctx.request_repaint_after(std::time::Duration::from_millis(150));
+            }
         }
 
         let active_embedded = if self.show_settings {

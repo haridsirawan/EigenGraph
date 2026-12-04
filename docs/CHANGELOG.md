@@ -7,6 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.3 (4/10)]
+
+### Update 4/10 (`v0.9.2.4` -> `v0.9.3`) — Live `EigenThink` Download Progress & Auto-Run (No `EigenAI Copilot` Fallback)
+
+- **Removed `EigenAI Copilot` Branding & Pre-Download Fallback (`src/views/ai_assistant.rs`, `src/core/vault.rs`, `src/views/spatial_workspace/{mod.rs, commands.rs}`)**:
+  - Replaced legacy `"EigenAI Copilot"` labels and welcome messages with `EigenThink`, and removed the `ai_assistant.execute_prompt` fallback path when `EigenThink` is still downloading or initializing WebGPU.
+  - Prompts submitted before `EigenThink` finishes downloading are automatically queued (`webllm_pending_prompt`) and executed directly on `EigenThink` (`poll_webllm_replies`) the instant `snap.ready` becomes true.
+- **Unified Live Download Progress Card & Auto-Retry (`src/views/spatial_workspace/island_ui.rs`, `src/app.rs`)**:
+  - Added `render_eigenthink_download_card` showing real-time download/WebGPU shader compilation progress (`%` bar + WebLLM phase text) both inside the Chat Drawer and compactly above the Composer bar while `EigenThink` is downloading, with `Cancel` for queued prompts and `Retry Download` on transient errors (hiding automatically once `EigenThink` is ready).
+  - Updated `wasm32` frame loop scheduling in `src/app.rs` so progress bars animate smoothly throughout model initialization.
+
 ## [Unreleased — Next: v0.9.3 (3/10)]
 
 ### Update 3/10 (`v0.9.2.3` -> `v0.9.3`) — Unified Dynamic Island Layer-2 Navigation (`View Modes`, `Project Browser` & Contextual Active Tool Decks)
