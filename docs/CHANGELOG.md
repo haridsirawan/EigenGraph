@@ -7,6 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.3 (6/10)]
+
+### Update 6/10 (`v0.9.2.6` -> `v0.9.3`) — Icon-Accurate Articulated EigenGraph Wireframe Horse Splash Animation
+
+- **High-Fidelity EigenGraph Graph-Horse Animation (`index.html` -> `#eg_horse_stage` / `drawGraphHorse`)**:
+  - Upgraded the loading splash silhouette to match `assets/eigengraph-mark.png` & `assets/icon.png` with an upward-leaping ~18° posture, dense multi-tier Delaunay torso/ribcage/shoulder/pelvis truss, sculpted head with twin pointed ears and beveled polygonal muzzle, swept 3-lock flowing mane with bold tip nodes, S-curve triangulated tail, 3-segment tapered double-rail legs (`buildLegGeometry`) with depth-dimmed far limbs, and faceted angular polygonal hooves.
+  - Applied the signature EigenGraph vertical gradient (`#ff2a14` vermilion crest → `#e1123a` crimson → `#8b0e54` magenta → `#460d5c` deep violet hooves), glowing joint nodes, and live graph signal pulses traveling along core anatomical edges.
+
 ## [Unreleased — Next: v0.9.3 (5/10)]
 
 ### Update 5/10 (`v0.9.2.5` -> `v0.9.3`) — Upgraded WebGPU Boot Splash Screen & Flush Right-Aligned Dynamic Island Minimize Button

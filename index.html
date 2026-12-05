@@ -3171,90 +3171,137 @@ self.onmessage = async (ev) => {
       }
 
       function drawGraphHorse(cx, groundY, scale, ph, dt) {
-        const strideLift = Math.sin(ph) * 14 * scale;
-        const pitch = Math.sin(ph + 0.55) * 0.085;
-        const surge = Math.cos(ph - 0.8) * 6 * scale;
+        // Rhythmic rotary gallop suspension + iconic upward ~18deg leaping posture
+        const bound = Math.sin(ph);
+        const strideLift = bound * 13 * scale + 10 * scale;
+        const baseTilt = -0.22;
+        const pitch = baseTilt + Math.sin(ph + 0.65) * 0.085;
+        const surge = Math.cos(ph - 0.75) * 6.5 * scale;
+        const bodyCx = cx + surge;
+        const bodyCy = groundY - 94 * scale - strideLift;
 
-        const hipX = cx - 44 * scale + surge;
-        const hipY = groundY - 82 * scale - strideLift;
-        const shX = cx + 38 * scale + surge;
-        const shY = groundY - 94 * scale - strideLift * 0.82;
-
-        function rotCore(dx, dy) {
-          const c = Math.cos(pitch);
-          const s = Math.sin(pitch);
-          return [cx + surge + dx * c - dy * s, (hipY + shY) * 0.5 + dx * s + dy * c];
-        }
-
-        // Core articulated body nodes (withers, back, croup, chest, belly, ribs)
-        const croup = rotCore(-52 * scale, -18 * scale);
-        const loin = rotCore(-22 * scale, -14 * scale);
-        const withers = rotCore(28 * scale, -22 * scale);
-        const pelvis = [hipX, hipY];
-        const chest = [shX, shY];
-        const sternum = rotCore(14 * scale, 14 * scale);
-        const flank = rotCore(-16 * scale, 12 * scale);
-        const ribCenter = rotCore(4 * scale, -3 * scale);
-
-        // Neck & head leaping forward & slightly arching with gallop stride
-        const neckBob = Math.sin(ph + 0.35) * 7 * scale;
-        const neckMid = [withers[0] + 24 * scale, withers[1] - 24 * scale + neckBob * 0.5];
-        const crest = [chest[0] + 34 * scale, chest[1] - 42 * scale + neckBob];
-        const poll = [crest[0] + 10 * scale, crest[1] - 12 * scale];
-        const earTip1 = [poll[0] + 5 * scale, poll[1] - 17 * scale];
-        const earTip2 = [poll[0] + 11 * scale, poll[1] - 14 * scale];
-        const jaw = [poll[0] + 6 * scale, poll[1] + 18 * scale];
-        const noseBridge = [poll[0] + 24 * scale, poll[1] + 11 * scale];
-        const muzzle = [poll[0] + 28 * scale, poll[1] + 20 * scale];
-
-        // Flowing triangulated mane waves
-        const maneNodes = [];
-        for (let m = 0; m < 5; m++) {
-          const t = m / 4;
-          const baseM = [
-            withers[0] + (poll[0] - withers[0]) * t,
-            withers[1] + (poll[1] - withers[1]) * t
+        const cPitch = Math.cos(pitch);
+        const sPitch = Math.sin(pitch);
+        function P(dx, dy) {
+          return [
+            bodyCx + (dx * cPitch - dy * sPitch) * scale,
+            bodyCy + (dx * sPitch + dy * cPitch) * scale
           ];
-          const wave = Math.sin(ph * 2.0 - m * 1.1) * 5 * scale;
-          maneNodes.push(baseM);
-          maneNodes.push([baseM[0] - (18 + (1 - t) * 14) * scale, baseM[1] - (8 - t * 3) * scale + wave]);
         }
 
-        // Flowing triangulated tail waves
-        const tailNodes = [croup];
-        for (let t = 1; t <= 4; t++) {
-          const wt = t / 4;
-          const wave = Math.sin(ph * 2.0 - t * 1.25) * (7 + t * 2) * scale;
-          tailNodes.push([croup[0] - t * 18 * scale, croup[1] + t * 8 * scale + wave]);
-          if (t < 4) {
-            tailNodes.push([croup[0] - t * 15 * scale, croup[1] + (t * 8 + 10) * scale + wave * 0.8]);
-          }
-        }
+        // 1. Torso & Shoulder / Pelvis Delaunay Truss Nodes (matching assets/eigengraph-mark.png)
+        const dock = P(-68, -14);
+        const croupTop = P(-52, -23);
+        const loinBack = P(-30, -24);
+        const backDip = P(-4, -22);
+        const withers = P(24, -26);
+        const chestUpper = P(48, -16);
+        const chestPoint = P(56, 2);
+        const brisket = P(40, 14);
+        const bellyMid = P(8, 12);
+        const flankRear = P(-22, 13);
+        const stifleAnchor = P(-36, 17);
+        const hipLow = P(-56, 11);
+        const buttock = P(-68, -1);
 
-        // 4-Beat Gallop Kinematics for 4 legs
-        function legFootTarget(isFront, legPhaseOffset) {
+        // Interior FEM structural nodes for dense triangular mesh
+        const hipCore = P(-54, -8);
+        const pelvisCore = P(-37, -7);
+        const ribRear = P(-19, -5);
+        const ribCenter = P(2, -7);
+        const ribFront = P(22, -7);
+        const shoulderCore = P(38, -2);
+        const heartCore = P(16, 4);
+
+        // 2. Arched Muscular Neck & Head + Twin Pointed Ears (pitch-damped for natural head balance)
+        const neckBob = Math.sin(ph + 0.35) * 4.5;
+        const crestLower = P(34, -42 + neckBob * 0.35);
+        const crestUpper = P(47, -56 + neckBob * 0.65);
+        const neckMidCore = P(48, -32 + neckBob * 0.45);
+        const throatLower = P(56, -15 + neckBob * 0.35);
+        const throatUpper = P(62, -33 + neckBob * 0.55);
+
+        const poll = P(63, -64 + neckBob * 0.9);
+        const forehead = P(75, -56 + neckBob * 0.95);
+        const browNode = P(74, -44 + neckBob * 0.9);
+        const cheek = P(66, -42 + neckBob * 0.85);
+        const jaw = P(73, -30 + neckBob * 0.85);
+        const nasalMid = P(88, -37 + neckBob * 0.95);
+        const mouthCorner = P(82, -26 + neckBob * 0.9);
+        const muzzleTop = P(97, -23 + neckBob);
+        const muzzleFront = P(98, -15 + neckBob);
+        const muzzleChin = P(90, -14 + neckBob);
+
+        // Twin pointed triangular ears
+        const earBaseBack = P(59, -63 + neckBob * 0.9);
+        const earMid = P(67, -61 + neckBob * 0.92);
+        const earBaseFront = P(73, -58 + neckBob * 0.92);
+        const earBackTip = P(64, -80 + neckBob * 0.95);
+        const earFrontTip = P(76, -77 + neckBob * 0.95);
+
+        // 3. Signature 3-Lock Flowing Wireframe Mane with Prominent Tip Nodes
+        const w1 = Math.sin(ph * 2.0 - 0.6) * 3.8;
+        const w2 = Math.sin(ph * 2.0 - 1.5) * 4.6;
+        const w3 = Math.sin(ph * 2.0 - 2.4) * 5.2;
+        const maneTips = [
+          P(32, -62 + w1 + neckBob * 0.6),
+          P(18, -55 + w2 + neckBob * 0.45),
+          P(10, -41 + w3 + neckBob * 0.25)
+        ];
+        const maneMids = [
+          P(46, -61 + w1 * 0.5 + neckBob * 0.7),
+          P(30, -51 + w2 * 0.5 + neckBob * 0.5),
+          P(21, -35 + w3 * 0.5 + neckBob * 0.3)
+        ];
+
+        // 4. Graceful S-Curve Triangulated Tail
+        const tw1 = Math.sin(ph * 2.0 - 0.9) * 4.5;
+        const tw2 = Math.sin(ph * 2.0 - 1.9) * 6.5;
+        const tw3 = Math.sin(ph * 2.0 - 2.9) * 8.0;
+        const tailUp1 = P(-82, -16 + tw1 * 0.4);
+        const tailLow1 = P(-80, -3 + tw1 * 0.4);
+        const tailUp2 = P(-92, -6 + tw2 * 0.65);
+        const tailLow2 = P(-90, 9 + tw2 * 0.65);
+        const tailMid3 = P(-104, 15 + tw3 * 0.85);
+        const tailLow3 = P(-100, 24 + tw3 * 0.85);
+        const tailTip = P(-119, 13 + tw3);
+
+        // 5. Rotary Gallop Kinematics + Iconic Leaping Posture for 4 Tapered Truss Legs
+        function frontFootTarget(legPhaseOffset, spreadX, spreadY) {
           const p = ph + legPhaseOffset;
-          const rx = (isFront ? 54 : 52) * scale;
-          const ry = (isFront ? 28 : 26) * scale;
-          const swingX = Math.cos(p) * rx;
-          const liftY = Math.max(0, -Math.sin(p)) * ry;
-          const anchorX = isFront ? shX + 12 * scale : hipX - 10 * scale;
-          return [anchorX + swingX, groundY - 4 * scale - liftY, -Math.sin(p)];
+          const sinP = Math.sin(p);
+          const cosP = Math.cos(p);
+          const tuck = Math.max(0, -sinP);
+          const reach = Math.max(0, cosP);
+          const baseX = bodyCx + (36 + spreadX + cosP * 38 - tuck * 16) * scale;
+          const baseY = groundY - (6 + spreadY + tuck * 34 + reach * 12) * scale;
+          return [baseX, baseY, -sinP];
         }
 
-        const lfT = legFootTarget(true, Math.PI * 1.0);
-        const rfT = legFootTarget(true, Math.PI * 1.44);
-        const lhT = legFootTarget(false, 0.0);
-        const rhT = legFootTarget(false, 0.44);
+        function hindFootTarget(legPhaseOffset, spreadX, spreadY) {
+          const p = ph + legPhaseOffset;
+          const sinP = Math.sin(p);
+          const cosP = Math.cos(p);
+          const tuck = Math.max(0, -sinP);
+          const anchorX = bodyCx - (64 - spreadX) * scale;
+          const baseX = anchorX + cosP * 34 * scale;
+          const baseY = groundY - (5 + spreadY + tuck * 26) * scale;
+          return [baseX, baseY, -sinP];
+        }
 
-        const lfIK = solveLimb(shX, shY, 42 * scale, 46 * scale, lfT[0], lfT[1], true);
-        const rfIK = solveLimb(shX - 6 * scale, shY + 2 * scale, 42 * scale, 46 * scale, rfT[0], rfT[1], true);
-        const lhIK = solveLimb(hipX, hipY, 44 * scale, 46 * scale, lhT[0], lhT[1], false);
-        const rhIK = solveLimb(hipX - 6 * scale, hipY + 2 * scale, 44 * scale, 46 * scale, rhT[0], rhT[1], false);
+        const lfT = frontFootTarget(Math.PI * 1.05, 6, 4);
+        const rfT = frontFootTarget(Math.PI * 1.38, -2, 0);
+        const lhT = hindFootTarget(0.05, -6, 0);
+        const rhT = hindFootTarget(0.38, 8, 3);
+
+        const lfIK = solveLimb(shoulderCore[0], shoulderCore[1], 36 * scale, 40 * scale, lfT[0], lfT[1], true);
+        const rfIK = solveLimb(chestPoint[0] - 4 * scale, chestPoint[1] + 2 * scale, 36 * scale, 40 * scale, rfT[0], rfT[1], true);
+        const lhIK = solveLimb(hipCore[0], hipCore[1], 38 * scale, 42 * scale, lhT[0], lhT[1], false);
+        const rhIK = solveLimb(stifleAnchor[0] - 8 * scale, stifleAnchor[1] - 6 * scale, 38 * scale, 42 * scale, rhT[0], rhT[1], false);
 
         // Emit subtle hoof sparks & impact ripple rings when any foot grazes ground
         [lfT, rfT, lhT, rhT].forEach(function (ft) {
-          if (ft[2] < -0.92 && sparks.length < 28 && !reduceMotion && Math.random() < 0.45) {
+          if (ft[2] < -0.88 && sparks.length < 28 && !reduceMotion && Math.random() < 0.45) {
             sparks.push({
               x: ft[0],
               y: groundY - 2,
@@ -3268,124 +3315,258 @@ self.onmessage = async (ev) => {
           }
         });
 
-        // Triangle mesh definition [A, B, C] + edge graph matching logo aesthetic
-        const tris = [
-          // Barrel & pelvis truss
-          [croup, loin, pelvis],
-          [pelvis, loin, flank],
-          [loin, ribCenter, flank],
-          [loin, withers, ribCenter],
-          [withers, chest, ribCenter],
-          [ribCenter, chest, sternum],
-          [ribCenter, sternum, flank],
-          // Neck & Head
-          [withers, neckMid, chest],
-          [neckMid, crest, chest],
-          [neckMid, poll, crest],
-          [crest, poll, jaw],
-          [poll, earTip1, earTip2],
-          [poll, noseBridge, jaw],
-          [noseBridge, muzzle, jaw],
-          // Legs (upper + lower anatomical triangles for wireframe volume)
-          [chest, [lfIK[0], lfIK[1]], sternum],
-          [[lfIK[0], lfIK[1]], [lfIK[2], lfIK[3]], [lfIK[0] - 7 * scale, lfIK[1] + 5 * scale]],
-          [chest, [rfIK[0], rfIK[1]], sternum],
-          [[rfIK[0], rfIK[1]], [rfIK[2], rfIK[3]], [rfIK[0] - 6 * scale, rfIK[1] + 5 * scale]],
-          [croup, [lhIK[0], lhIK[1]], pelvis],
-          [[lhIK[0], lhIK[1]], [lhIK[2], lhIK[3]], [lhIK[0] + 7 * scale, lhIK[1] + 4 * scale]],
-          [croup, [rhIK[0], rhIK[1]], pelvis],
-          [[rhIK[0], rhIK[1]], [rhIK[2], rhIK[3]], [rhIK[0] + 6 * scale, rhIK[1] + 4 * scale]]
+        function buildLegGeometry(rootFront, rootBack, jointX, jointY, fetX, fetY, isFront) {
+          const jdx = fetX - jointX;
+          const jdy = fetY - jointY;
+          const jLen = Math.max(0.001, Math.hypot(jdx, jdy));
+          // Unit normal perpendicular to cannon bone
+          const nx = -jdy / jLen;
+          const ny = jdx / jLen;
+          const dirSign = isFront ? 1 : -1;
+
+          const kneeW = (isFront ? 5.2 : 6.4) * scale;
+          const fetW = 3.1 * scale;
+          const midFront = [jointX + dirSign * nx * kneeW, jointY + dirSign * ny * kneeW];
+          const midBack = [jointX - dirSign * nx * kneeW * 0.7, jointY - dirSign * ny * kneeW * 0.7];
+          const fetFront = [fetX + nx * fetW, fetY + ny * fetW];
+          const fetBack = [fetX - nx * fetW, fetY - ny * fetW];
+
+          // Angled faceted geometric hoof matching EigenGraph icon
+          const tx = jdx / jLen;
+          const ty = jdy / jLen;
+          const hoofToe = [fetX + (isFront ? -8.5 : -6.5) * scale + tx * 9.5 * scale, fetY + 10.5 * scale];
+          const hoofHeel = [fetX + (isFront ? 5.0 : 4.2) * scale + tx * 6.5 * scale, fetY + 7.0 * scale];
+          const hoofCoronet = [fetX + nx * 2.0 * scale + tx * 4.5 * scale, fetY + 4.5 * scale];
+
+          const legTris = [
+            // Upper forearm / gaskin truss
+            [rootFront, rootBack, midFront],
+            [rootBack, midBack, midFront],
+            // Lower cannon truss
+            [midFront, midBack, fetFront],
+            [midBack, fetBack, fetFront],
+            // Pastern & Faceted Hoof Block
+            [fetFront, fetBack, hoofCoronet],
+            [fetBack, hoofHeel, hoofCoronet],
+            [fetFront, hoofCoronet, hoofToe],
+            [hoofCoronet, hoofHeel, hoofToe]
+          ];
+          const legNodes = [midFront, midBack, fetFront, fetBack];
+          return { tris: legTris, nodes: legNodes };
+        }
+
+        const lfGeom = buildLegGeometry(shoulderCore, brisket, lfIK[0], lfIK[1], lfIK[2], lfIK[3], true);
+        const rfGeom = buildLegGeometry(chestPoint, brisket, rfIK[0], rfIK[1], rfIK[2], rfIK[3], true);
+        const lhGeom = buildLegGeometry(stifleAnchor, buttock, lhIK[0], lhIK[1], lhIK[2], lhIK[3], false);
+        const rhGeom = buildLegGeometry(hipLow, buttock, rhIK[0], rhIK[1], rhIK[2], rhIK[3], false);
+
+        // Dense Core + Head + Neck + Mane + Tail Delaunay Wireframe Mesh
+        const coreTris = [
+          // Hindquarters & Pelvis
+          [dock, croupTop, hipCore],
+          [dock, hipCore, buttock],
+          [buttock, hipCore, hipLow],
+          [hipLow, hipCore, stifleAnchor],
+          [croupTop, pelvisCore, hipCore],
+          [hipCore, pelvisCore, stifleAnchor],
+          [croupTop, loinBack, pelvisCore],
+          [stifleAnchor, pelvisCore, flankRear],
+          // Barrel & Ribcage Truss
+          [loinBack, backDip, ribRear],
+          [loinBack, ribRear, pelvisCore],
+          [pelvisCore, ribRear, flankRear],
+          [flankRear, ribRear, bellyMid],
+          [backDip, ribCenter, ribRear],
+          [ribRear, ribCenter, bellyMid],
+          [backDip, withers, ribCenter],
+          [ribCenter, heartCore, bellyMid],
+          [withers, ribFront, ribCenter],
+          [ribCenter, ribFront, heartCore],
+          // Forehand & Shoulder
+          [withers, chestUpper, ribFront],
+          [ribFront, shoulderCore, heartCore],
+          [chestUpper, shoulderCore, ribFront],
+          [heartCore, shoulderCore, brisket],
+          [bellyMid, heartCore, brisket],
+          [chestUpper, chestPoint, shoulderCore],
+          [shoulderCore, chestPoint, brisket],
+          // Neck 3-tier Truss
+          [withers, crestLower, chestUpper],
+          [crestLower, neckMidCore, chestUpper],
+          [chestUpper, neckMidCore, throatLower],
+          [crestLower, crestUpper, neckMidCore],
+          [neckMidCore, throatUpper, throatLower],
+          [crestUpper, throatUpper, neckMidCore],
+          // Poll, Cheek & Twin Pointed Ears
+          [crestUpper, poll, throatUpper],
+          [poll, cheek, throatUpper],
+          [poll, earBaseBack, earMid],
+          [earBaseBack, earBackTip, earMid],
+          [earMid, earFrontTip, earBaseFront],
+          [poll, earMid, forehead],
+          [earMid, earBaseFront, forehead],
+          // Sculpted Head & Faceted Muzzle
+          [poll, forehead, browNode],
+          [poll, browNode, cheek],
+          [cheek, browNode, jaw],
+          [cheek, jaw, throatUpper],
+          [forehead, nasalMid, browNode],
+          [browNode, nasalMid, jaw],
+          [jaw, nasalMid, mouthCorner],
+          [nasalMid, muzzleTop, mouthCorner],
+          [mouthCorner, muzzleTop, muzzleFront],
+          [mouthCorner, muzzleFront, muzzleChin],
+          // Swept 3-Lock Mane Ribbon
+          [earBaseBack, maneTips[0], maneMids[0]],
+          [earBaseBack, maneMids[0], poll],
+          [poll, maneMids[0], crestUpper],
+          [crestUpper, maneMids[0], maneMids[1]],
+          [maneMids[0], maneTips[0], maneMids[1]],
+          [maneMids[1], maneTips[1], maneMids[2]],
+          [crestUpper, maneMids[1], crestLower],
+          [crestLower, maneMids[1], maneMids[2]],
+          [crestLower, maneMids[2], withers],
+          [withers, maneMids[2], maneTips[2]],
+          // S-Curve Flowing Tail
+          [dock, tailUp1, tailLow1],
+          [dock, tailLow1, buttock],
+          [tailUp1, tailUp2, tailLow1],
+          [tailLow1, tailUp2, tailLow2],
+          [tailUp2, tailMid3, tailLow2],
+          [tailLow2, tailMid3, tailLow3],
+          [tailMid3, tailTip, tailLow3]
         ];
 
-        // Mane triangle ribbons
-        for (let m = 0; m + 3 < maneNodes.length; m += 2) {
-          tris.push([maneNodes[m], maneNodes[m + 1], maneNodes[m + 2]]);
-          tris.push([maneNodes[m + 1], maneNodes[m + 3], maneNodes[m + 2]]);
-        }
-        // Tail ribbons
-        for (let t = 0; t + 2 < tailNodes.length; t++) {
-          tris.push([tailNodes[t], tailNodes[t + 1], tailNodes[t + 2]]);
-        }
+        // Exact EigenGraph Icon Gradient: vermilion crest -> vivid crimson -> magenta -> deep royal violet hooves
+        const wireGrad = ctx.createLinearGradient(bodyCx + 20 * scale, bodyCy - 95 * scale, bodyCx - 20 * scale, groundY + 4 * scale);
+        wireGrad.addColorStop(0.0, "#ff2a14");
+        wireGrad.addColorStop(0.36, "#e1123a");
+        wireGrad.addColorStop(0.68, "#8b0e54");
+        wireGrad.addColorStop(1.0, "#460d5c");
 
-        // Gradient from top vermilion-orange (#ff5a1f) -> crimson (#d91b5c) -> violet hooves (#4a1563)
-        const wireGrad = ctx.createLinearGradient(cx, hipY - 90 * scale, cx, groundY);
-        wireGrad.addColorStop(0.0, "#ff5a1f");
-        wireGrad.addColorStop(0.45, "#e11d48");
-        wireGrad.addColorStop(0.78, "#9d174d");
-        wireGrad.addColorStop(1.0, "#5b21b6");
+        function drawMeshGroup(tris, alpha, lineW, withFill) {
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = wireGrad;
+          ctx.lineWidth = lineW;
+          if (withFill) {
+            ctx.fillStyle = "rgba(225, 18, 58, 0.045)";
+          }
+          for (let i = 0; i < tris.length; i++) {
+            const tri = tris[i];
+            ctx.beginPath();
+            ctx.moveTo(tri[0][0], tri[0][1]);
+            ctx.lineTo(tri[1][0], tri[1][1]);
+            ctx.lineTo(tri[2][0], tri[2][1]);
+            ctx.closePath();
+            if (withFill) ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
 
         ctx.save();
-        // Soft volumetric spotlight glow behind the galloping graph-horse
+        // Volumetric spotlight + soft road bounce shadow matching dark icon badge
         const spot = ctx.createRadialGradient(
-          cx + surge,
-          hipY - 28 * scale,
-          14 * scale,
-          cx + surge,
-          hipY - 28 * scale,
-          170 * scale
+          bodyCx,
+          bodyCy - 18 * scale,
+          16 * scale,
+          bodyCx,
+          bodyCy - 18 * scale,
+          168 * scale
         );
-        spot.addColorStop(0.0, "rgba(244, 63, 94, 0.20)");
-        spot.addColorStop(0.5, "rgba(244, 129, 32, 0.08)");
+        spot.addColorStop(0.0, "rgba(225, 18, 58, 0.20)");
+        spot.addColorStop(0.55, "rgba(255, 42, 20, 0.07)");
         spot.addColorStop(1.0, "rgba(0, 0, 0, 0)");
         ctx.fillStyle = spot;
-        ctx.fillRect(cx - 190 * scale, hipY - 200 * scale, 380 * scale, 300 * scale);
+        ctx.fillRect(bodyCx - 190 * scale, bodyCy - 190 * scale, 380 * scale, 290 * scale);
 
-        // Subtle under-horse motion reflection & contact shadow on road
-        const refGrad = ctx.createRadialGradient(cx + surge, groundY + 16, 4, cx + surge, groundY + 16, 98 * scale);
-        refGrad.addColorStop(0.0, "rgba(244, 63, 94, 0.22)");
+        const refGrad = ctx.createRadialGradient(bodyCx, groundY + 14, 4, bodyCx, groundY + 14, 102 * scale);
+        refGrad.addColorStop(0.0, "rgba(225, 18, 58, 0.20)");
         refGrad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
         ctx.fillStyle = refGrad;
         ctx.beginPath();
-        ctx.ellipse(cx + surge, groundY + 14, 98 * scale, 18 * scale, 0, 0, Math.PI * 2);
+        ctx.ellipse(bodyCx, groundY + 14, 102 * scale, 18 * scale, 0, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
         ctx.beginPath();
-        ctx.ellipse(cx + surge, groundY + 4, 88 * scale, 10 * scale, 0, 0, Math.PI * 2);
+        ctx.ellipse(bodyCx, groundY + 4, 90 * scale, 10 * scale, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Layered bloom glow + crisp wireframe strokes
-        ctx.lineJoin = "round";
-        ctx.fillStyle = "rgba(225, 29, 72, 0.09)";
-        ctx.strokeStyle = wireGrad;
-        ctx.lineWidth = Math.max(1.3, 1.75 * scale);
-        ctx.shadowColor = "rgba(244, 63, 94, 0.55)";
-        ctx.shadowBlur = 10 * scale;
-        for (let i = 0; i < tris.length; i++) {
-          const tri = tris[i];
-          ctx.beginPath();
-          ctx.moveTo(tri[0][0], tri[0][1]);
-          ctx.lineTo(tri[1][0], tri[1][1]);
-          ctx.lineTo(tri[2][0], tri[2][1]);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        }
+        // Subtle icon glow halo around mesh
+        ctx.shadowColor = "rgba(225, 18, 58, 0.52)";
+        ctx.shadowBlur = 11 * scale;
+
+        // 1. Far-side legs behind torso for 3D depth separation
+        drawMeshGroup(rfGeom.tris, 0.74, Math.max(1.3, 1.85 * scale), true);
+        drawMeshGroup(rhGeom.tris, 0.74, Math.max(1.3, 1.85 * scale), true);
+
+        // 2. Main Delaunay body, neck, head, mane & S-curve tail
+        drawMeshGroup(coreTris, 1.0, Math.max(1.4, 2.05 * scale), true);
+
+        // 3. Near-side legs in foreground
+        drawMeshGroup(lfGeom.tris, 1.0, Math.max(1.4, 2.05 * scale), true);
+        drawMeshGroup(lhGeom.tris, 1.0, Math.max(1.4, 2.05 * scale), true);
         ctx.shadowBlur = 0;
 
-        // Crisp hoof diamonds & luminous core vertices
-        const nodes = [
-          croup, loin, withers, pelvis, chest, sternum, flank, ribCenter,
-          neckMid, crest, poll, earTip1, noseBridge, muzzle, jaw,
-          [lfIK[0], lfIK[1]], [lfIK[2], lfIK[3]],
-          [rfIK[0], rfIK[1]], [rfIK[2], rfIK[3]],
-          [lhIK[0], lhIK[1]], [lhIK[2], lhIK[3]],
-          [rhIK[0], rhIK[1]], [rhIK[2], rhIK[3]]
-        ];
-        for (let m = 1; m < maneNodes.length; m += 2) nodes.push(maneNodes[m]);
-        for (let t = 1; t < tailNodes.length; t += 2) nodes.push(tailNodes[t]);
+        // 4. Crisp circular EigenGraph nodes at joints, mane tips & S-curve tail tip (skipping sharp ear/hoof points)
+        const primaryNodes = [
+          dock, croupTop, loinBack, backDip, withers, chestUpper, chestPoint, brisket,
+          bellyMid, flankRear, stifleAnchor, hipLow, buttock,
+          hipCore, pelvisCore, ribRear, ribCenter, ribFront, shoulderCore, heartCore,
+          crestLower, crestUpper, neckMidCore, throatLower, throatUpper,
+          poll, earBaseBack, earMid, earBaseFront, forehead, browNode, cheek, jaw,
+          nasalMid, mouthCorner, muzzleTop, muzzleFront, muzzleChin,
+          maneMids[0], maneMids[1], maneMids[2], maneTips[0], maneTips[1], maneTips[2],
+          tailUp1, tailLow1, tailUp2, tailLow2, tailMid3, tailLow3, tailTip
+        ]
+          .concat(lfGeom.nodes)
+          .concat(lhGeom.nodes);
 
-        ctx.fillStyle = wireGrad;
-        for (let i = 0; i < nodes.length; i++) {
-          const pt = nodes[i];
-          ctx.beginPath();
-          ctx.arc(pt[0], pt[1], 2.7 * scale, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = "rgba(255, 237, 213, 0.85)";
-          ctx.beginPath();
-          ctx.arc(pt[0], pt[1], 1.1 * scale, 0, Math.PI * 2);
-          ctx.fill();
+        const farNodes = rfGeom.nodes.concat(rhGeom.nodes);
+
+        function paintNodeList(pts, alpha, radius) {
+          ctx.save();
+          ctx.globalAlpha = alpha;
           ctx.fillStyle = wireGrad;
+          for (let i = 0; i < pts.length; i++) {
+            const pt = pts[i];
+            ctx.beginPath();
+            ctx.arc(pt[0], pt[1], radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "rgba(255, 236, 230, 0.72)";
+            ctx.beginPath();
+            ctx.arc(pt[0], pt[1], radius * 0.34, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = wireGrad;
+          }
+          ctx.restore();
+        }
+        paintNodeList(farNodes, 0.74, 2.5 * scale);
+        paintNodeList(primaryNodes, 1.0, 2.85 * scale);
+        // Prominent signature circular nodes at mane locks & tail tip
+        paintNodeList([maneTips[0], maneTips[1], maneTips[2], tailTip], 1.0, 3.65 * scale);
+
+        // 5. Subtle live graph signal pulses traveling along core anatomical edges
+        const pulseEdges = [
+          [dock, croupTop],
+          [pelvisCore, ribCenter],
+          [withers, crestUpper],
+          [crestUpper, browNode]
+        ];
+        for (let e = 0; e < pulseEdges.length; e++) {
+          const t = ((ph * 0.38 + e * 0.27) % 1 + 1) % 1;
+          const a = pulseEdges[e][0];
+          const b = pulseEdges[e][1];
+          const px = a[0] + (b[0] - a[0]) * t;
+          const py = a[1] + (b[1] - a[1]) * t;
+          ctx.fillStyle = "rgba(255, 240, 224, 0.88)";
+          ctx.beginPath();
+          ctx.arc(px, py, 2.1 * scale, 0, Math.PI * 2);
+          ctx.fill();
         }
 
         // Hoof impact ripple rings
