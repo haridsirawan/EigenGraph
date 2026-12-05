@@ -12980,3 +12980,146 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v0925_enhanced_loading_screen_and_minimize_icon_right_flush_alignment() {
+        use crate::views::universal_canvas::UniversalCanvasTool;
+
+        // 1. Verify upgraded splash screen markup, stepper, and updated canvas copy in index.html
+        let index_html = include_str!("../../../index.html");
+        for req in [
+            "eg-boot-steps",
+            "eg-boot-step",
+            "eg-hero-pills",
+            "eg-hero-logo-wrap",
+            "EigenThink 9B Local AI",
+            "32 deterministic solvers",
+            "S-100 to S-120",
+        ] {
+            assert!(
+                index_html.contains(req),
+                "index.html splash upgrade missing '{req}'"
+            );
+        }
+        assert!(
+            !index_html.contains("Autonomous AI Copilot"),
+            "legacy 'Autonomous AI Copilot' copy should be replaced in index.html FEATURES"
+        );
+
+        // 2. Ensure right-aligned header buttons no longer indent 7px from right edge
+        let ribbon_ui_src = include_str!("ribbon_ui.rs");
+        let island_ui_src = include_str!("island_ui.rs");
+        assert!(
+            !ribbon_ui_src.contains("ui.add_space(7.0);"),
+            "ribbon_ui.rs must not indent right-aligned Minimize/Close buttons by 7px"
+        );
+        assert!(
+            !island_ui_src.contains("ui.add_space(7.0);"),
+            "island_ui.rs must not indent compact Dynamic Island right utilities by 7px"
+        );
+
+        // 3. Verify Row A / Minimize flush right alignment with Toolbox tray & Composer across 1280/820/390px
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let members = Vec::new();
+        let ctx = egui::Context::default();
+        let theme = MacTheme::default();
+
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let cap_w = if win_w < 640.0 {
+                (win_w - 34.0).clamp(160.0, 402.0)
+            } else {
+                ((win_w * 0.78).clamp(540.0, 1260.0).min(win_w - 24.0) - 18.0).max(160.0)
+            };
+            let row_w = (cap_w - 14.0).max(160.0);
+
+            // (a) Layer-1 Categorized Ribbon Deck flush with Composer & Toolbox right edge
+            spatial.reset_manual_tools_to_orbit(&mut build, &mut canvas);
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut deck_right = 0.0_f32;
+                let mut comp_right = 0.0_f32;
+                ui.vertical(|ui| {
+                    ui.set_width(cap_w);
+                    ui.set_max_width(cap_w);
+                    let resp = ui.vertical(|ui| {
+                        let mut actions = SpatialHudActions::default();
+                        spatial.render_categorized_ribbon_deck(
+                            ui,
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &members,
+                            false,
+                            "",
+                            &mut actions,
+                            cap_w,
+                            win_w < 640.0,
+                        );
+                    });
+                    deck_right = resp.response.rect.right();
+                    let comp = egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                        .inner_margin(egui::Margin::same(6))
+                        .show(ui, |ui| {
+                            ui.set_width(row_w);
+                            ui.label("Composer");
+                        });
+                    comp_right = comp.response.rect.right();
+                });
+                assert!(
+                    (deck_right - comp_right).abs() <= 1.0,
+                    "Ribbon deck + Minimize right ({deck_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                );
+                assert!(ui.min_rect().right() <= win_w + 0.5);
+            });
+            out.textures_delta.clear();
+
+            // (b) Layer-2 Contextual Tool Deck (Line 2D) flush with Composer & Toolbox right edge
+            canvas.active_tool = UniversalCanvasTool::Line;
+            let raw_ctx = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out_ctx = ctx.run_ui(raw_ctx, |ui| {
+                let mut ctx_right = 0.0_f32;
+                let mut comp_right = 0.0_f32;
+                ui.vertical(|ui| {
+                    ui.set_width(cap_w);
+                    ui.set_max_width(cap_w);
+                    let resp = ui.vertical(|ui| {
+                        let mut actions = SpatialHudActions::default();
+                        spatial.render_contextual_tool_layer2_deck(
+                            ui,
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut actions,
+                            cap_w,
+                            "Line 2D",
+                            UniversalCanvasTool::Line.app_icon(),
+                        );
+                    });
+                    ctx_right = resp.response.rect.right();
+                    let comp = egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                        .inner_margin(egui::Margin::same(6))
+                        .show(ui, |ui| {
+                            ui.set_width(row_w);
+                            ui.label("Composer");
+                        });
+                    comp_right = comp.response.rect.right();
+                });
+                assert!(
+                    (ctx_right - comp_right).abs() <= 1.0,
+                    "Contextual Tool deck + Minimize right ({ctx_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                );
+                assert!(ui.min_rect().right() <= win_w + 0.5);
+            });
+            out_ctx.textures_delta.clear();
+        }
+    }

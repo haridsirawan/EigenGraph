@@ -56,6 +56,14 @@
         if (pctEl) pctEl.textContent = `${Math.round(Math.max(0, Math.min(100, currentPct)))}%`;
         if (stageEl) stageEl.textContent = currentStage;
         if (bytesEl) bytesEl.textContent = currentBytes;
+        const activeStep = currentPct >= 96 ? 3 : currentPct >= 88 ? 2 : currentPct >= 45 ? 1 : 0;
+        const steps = document.querySelectorAll(".eg-boot-step");
+        steps.forEach((el, idx) => {
+          const stepAttr = Number(el.getAttribute("data-step"));
+          const stepIdx = Number.isFinite(stepAttr) ? stepAttr : idx;
+          el.classList.toggle("is-done", stepIdx < activeStep);
+          el.classList.toggle("is-active", stepIdx === activeStep);
+        });
         if (gpuPill) {
           const hasGpu = typeof navigator !== "undefined" && Boolean(navigator.gpu);
           gpuPill.textContent = hasGpu ? "WebGPU Ready" : "WebGPU Required";
@@ -2492,16 +2500,15 @@ self.onmessage = async (ev) => {
     #loading_overlay {
       position: fixed;
       inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background:
-        radial-gradient(circle at 20% 20%, rgba(244, 129, 32, 0.16) 0%, transparent 45%),
-        radial-gradient(circle at 82% 80%, rgba(250, 173, 63, 0.12) 0%, transparent 48%),
-        linear-gradient(155deg, #0e0e10 0%, #121214 55%, #161618 100%);
+      display: block;
       z-index: 9999;
-      padding: 20px;
+      padding: 0;
       overflow: hidden;
+      background:
+        radial-gradient(ellipse 88% 58% at 50% 34%, rgba(217, 27, 92, 0.14), transparent 64%),
+        radial-gradient(circle at 20% 74%, rgba(244, 129, 32, 0.12), transparent 54%),
+        radial-gradient(circle at 82% 22%, rgba(56, 189, 248, 0.10), transparent 52%),
+        linear-gradient(180deg, #080a0f 0%, #0d1018 54%, #090b10 100%);
     }
 
     #loading_overlay::before {
@@ -2509,218 +2516,14 @@ self.onmessage = async (ev) => {
       position: absolute;
       inset: 0;
       background-image:
-        linear-gradient(rgba(64, 64, 65, 0.18) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(64, 64, 65, 0.18) 1px, transparent 1px);
-      background-size: 36px 36px;
-      mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.85) 20%, transparent 78%);
+        linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+        linear-gradient(rgba(244, 129, 32, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(244, 129, 32, 0.05) 1px, transparent 1px);
+      background-size: 36px 36px, 36px 36px, 180px 180px, 180px 180px;
+      mask-image: radial-gradient(ellipse at 50% 42%, rgba(0, 0, 0, 0.85) 18%, transparent 82%);
+      -webkit-mask-image: radial-gradient(ellipse at 50% 42%, rgba(0, 0, 0, 0.85) 18%, transparent 82%);
       pointer-events: none;
-    }
-
-    .eg-splash-card {
-      position: relative;
-      width: min(404px, calc(100vw - 32px));
-      padding: 30px 26px 24px;
-      border-radius: 22px;
-      background: rgba(24, 24, 27, 0.90);
-      border: 1px solid #404041;
-      box-shadow:
-        0 24px 64px rgba(0, 0, 0, 0.78),
-        inset 0 1px 0 rgba(250, 173, 63, 0.14);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      gap: 14px;
-    }
-
-    .eg-emblem-wrap {
-      position: relative;
-      width: 86px;
-      height: 86px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border-radius: 22px;
-      background: radial-gradient(circle at 30% 25%, rgba(244, 129, 32, 0.18), rgba(20, 20, 22, 0.94));
-      border: 1px solid rgba(244, 129, 32, 0.45);
-      box-shadow: 0 0 32px rgba(244, 129, 32, 0.22);
-    }
-
-    .eg-emblem-ring {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-    }
-
-    .eg-logo-mark {
-      position: relative;
-      width: 64px;
-      height: 64px;
-      object-fit: contain;
-      filter: drop-shadow(0 2px 10px rgba(244, 129, 32, 0.28));
-    }
-
-    .eg-orbit-ring {
-      transform-origin: 43px 43px;
-      animation: eg-orbit-spin 8s linear infinite;
-    }
-
-    @keyframes eg-orbit-spin {
-      to { transform: rotate(360deg); }
-    }
-
-    .eg-title {
-      font-size: 24px;
-      font-weight: 700;
-      letter-spacing: -0.025em;
-      color: #f4f4f5;
-      margin: 0;
-      line-height: 1.15;
-    }
-
-    .eg-subtitle {
-      font-size: 12.5px;
-      color: #a1a1aa;
-      margin: -6px 0 0;
-      letter-spacing: 0.01em;
-    }
-
-    .eg-badges {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 6px;
-    }
-
-    .eg-badge {
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      padding: 3px 9px;
-      border-radius: 999px;
-      color: #faad3f;
-      background: rgba(244, 129, 32, 0.12);
-      border: 1px solid rgba(244, 129, 32, 0.34);
-    }
-
-    .eg-progress-box {
-      width: 100%;
-      margin-top: 4px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .eg-progress-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      font-size: 12px;
-      color: #d4d4d8;
-    }
-
-    #eg_load_stage {
-      text-align: left;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    #eg_load_pct {
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      color: #f48120;
-      flex-shrink: 0;
-    }
-
-    .eg-bar-track {
-      position: relative;
-      width: 100%;
-      height: 7px;
-      border-radius: 999px;
-      background: rgba(64, 64, 65, 0.52);
-      overflow: hidden;
-    }
-
-    .eg-bar-fill {
-      position: relative;
-      height: 100%;
-      width: 4%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, #f48120 0%, #faad3f 100%);
-      box-shadow: 0 0 14px rgba(244, 129, 32, 0.55);
-      transition: width 160ms ease-out;
-    }
-
-    .eg-bar-fill::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
-      animation: eg-shimmer 1.4s ease-in-out infinite;
-    }
-
-    @keyframes eg-shimmer {
-      0% { transform: translateX(-100%); }
-      100% { transform: translateX(100%); }
-    }
-
-    .eg-progress-foot {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      font-size: 11px;
-      color: #a1a1aa;
-    }
-
-    #eg_load_bytes {
-      font-variant-numeric: tabular-nums;
-    }
-
-    .eg-gpu-pill {
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 999px;
-    }
-
-    .eg-gpu-pill.is-ok {
-      color: #faad3f;
-      background: rgba(244, 129, 32, 0.14);
-      border: 1px solid rgba(244, 129, 32, 0.34);
-    }
-
-    .eg-gpu-pill.is-warn {
-      color: #fbbf24;
-      background: rgba(245, 158, 11, 0.14);
-      border: 1px solid rgba(245, 158, 11, 0.30);
-    }
-
-    @media (max-width: 480px) {
-      .eg-splash-card {
-        padding: 24px 18px 20px;
-        border-radius: 18px;
-      }
-      .eg-title {
-        font-size: 21px;
-      }
-    }
-    /* Update v0.9.1.8 (8/10 -> v0.9.2): Galloping Wireframe Graph Horse Splash + Parallax Feature Billboards + Bottom Boot Dock */
-    #loading_overlay {
-      display: block !important;
-      padding: 0 !important;
-      background:
-        radial-gradient(ellipse 90% 60% at 50% 34%, rgba(217, 27, 92, 0.14), transparent 64%),
-        radial-gradient(circle at 22% 72%, rgba(244, 129, 32, 0.11), transparent 55%),
-        radial-gradient(circle at 80% 24%, rgba(109, 28, 110, 0.16), transparent 58%),
-        linear-gradient(180deg, #090b10 0%, #0f1219 52%, #0a0c11 100%) !important;
     }
 
     #eg_horse_stage {
@@ -2751,62 +2554,300 @@ self.onmessage = async (ev) => {
       flex-direction: column;
       align-items: center;
       text-align: center;
-      gap: 6px;
+      gap: 8px;
       margin-top: clamp(2px, 0.8vh, 10px);
     }
 
     .eg-hero-brand-row {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
+      gap: 11px;
+      padding: 6px 14px 6px 8px;
+      border-radius: 999px;
+      background: rgba(15, 19, 29, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow:
+        0 10px 28px rgba(0, 0, 0, 0.42),
+        inset 0 1px 0 rgba(255, 255, 255, 0.10);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+
+    .eg-hero-logo-wrap {
+      position: relative;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 30% 25%, rgba(244, 129, 32, 0.34), rgba(24, 24, 27, 0.96));
+      box-shadow: 0 0 18px rgba(244, 129, 32, 0.38);
+      padding: 2px;
     }
 
     .eg-hero-logo-dot {
-      width: 30px;
-      height: 30px;
+      width: 100%;
+      height: 100%;
       border-radius: 50%;
       background: #ffffff;
       padding: 2px;
-      box-shadow: 0 4px 16px rgba(244, 129, 32, 0.34);
       object-fit: cover;
     }
 
     .eg-hero-top .eg-title {
       margin: 0;
-      font-size: clamp(1.35rem, 2.7vw, 1.9rem);
+      font-size: clamp(1.25rem, 2.5vw, 1.75rem);
       font-weight: 800;
       letter-spacing: -0.025em;
-      background: linear-gradient(92deg, #ff7034 0%, #f43f5e 48%, #a855f7 100%);
+      line-height: 1.1;
+      background: linear-gradient(92deg, #ff8a3d 0%, #f43f5e 52%, #c084fc 100%);
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
     }
 
+    .eg-version-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #fdba74;
+      background: rgba(244, 129, 32, 0.14);
+      border: 1px solid rgba(244, 129, 32, 0.36);
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+
     .eg-hero-top .eg-subtitle {
       margin: 0;
-      font-size: clamp(0.70rem, 1.3vw, 0.82rem);
-      letter-spacing: 0.08em;
+      font-size: clamp(0.68rem, 1.25vw, 0.80rem);
+      letter-spacing: 0.09em;
       text-transform: uppercase;
       color: rgba(226, 232, 240, 0.78);
     }
 
-    .eg-boot-dock {
-      width: min(560px, calc(100vw - 28px));
-      background: rgba(13, 16, 23, 0.82);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 16px;
-      padding: 12px 16px 13px;
-      box-shadow:
-        0 18px 44px rgba(0, 0, 0, 0.52),
-        0 0 0 1px rgba(244, 129, 32, 0.09) inset;
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      pointer-events: auto;
+    .eg-hero-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
     }
 
-    .eg-boot-dock .eg-progress-box {
-      margin-top: 0;
+    .eg-hero-pill {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.62);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 999px;
+      padding: 3px 10px;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+
+    .eg-boot-dock {
+      width: min(580px, calc(100vw - 24px));
+      background: rgba(14, 17, 25, 0.80);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-top-color: rgba(255, 255, 255, 0.24);
+      border-radius: 18px;
+      padding: 13px 16px 14px;
+      box-shadow:
+        0 20px 52px rgba(0, 0, 0, 0.62),
+        0 0 0 1px rgba(244, 129, 32, 0.10) inset,
+        0 1px 0 rgba(255, 255, 255, 0.08) inset;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .eg-boot-steps {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .eg-boot-step {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 4px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: #71717a;
+      background: rgba(24, 24, 27, 0.72);
+      border: 1px solid rgba(63, 63, 70, 0.55);
+      transition: all 180ms ease;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .eg-boot-step::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #52525b;
+      flex-shrink: 0;
+    }
+
+    .eg-boot-step.is-active {
+      color: #fed7aa;
+      background: rgba(244, 129, 32, 0.16);
+      border-color: rgba(244, 129, 32, 0.52);
+      box-shadow: 0 0 14px rgba(244, 129, 32, 0.20);
+    }
+
+    .eg-boot-step.is-active::before {
+      background: #f48120;
+      box-shadow: 0 0 8px #f48120;
+    }
+
+    .eg-boot-step.is-done {
+      color: #86efac;
+      background: rgba(34, 197, 94, 0.12);
+      border-color: rgba(34, 197, 94, 0.40);
+    }
+
+    .eg-boot-step.is-done::before {
+      background: #22c55e;
+    }
+
+    .eg-progress-box {
       width: 100%;
+      margin-top: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .eg-progress-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: #e4e4e7;
+    }
+
+    #eg_load_stage {
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    #eg_load_pct {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #fb923c;
+      flex-shrink: 0;
+    }
+
+    .eg-bar-track {
+      position: relative;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: rgba(64, 64, 65, 0.48);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      overflow: hidden;
+    }
+
+    .eg-bar-fill {
+      position: relative;
+      height: 100%;
+      width: 4%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #f48120 0%, #fbbf24 55%, #f43f5e 100%);
+      box-shadow: 0 0 16px rgba(244, 129, 32, 0.62);
+      transition: width 160ms ease-out;
+    }
+
+    .eg-bar-fill::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+      animation: eg-shimmer 1.35s ease-in-out infinite;
+    }
+
+    @keyframes eg-shimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(100%); }
+    }
+
+    .eg-progress-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      color: #a1a1aa;
+    }
+
+    #eg_load_bytes {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .eg-gpu-pill {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 999px;
+    }
+
+    .eg-gpu-pill.is-ok {
+      color: #faad3f;
+      background: rgba(244, 129, 32, 0.14);
+      border: 1px solid rgba(244, 129, 32, 0.36);
+    }
+
+    .eg-gpu-pill.is-warn {
+      color: #fbbf24;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.32);
+    }
+
+    @media (max-width: 640px) {
+      .eg-splash-shell {
+        padding: 14px 12px 16px;
+      }
+      .eg-hero-brand-row {
+        gap: 8px;
+        padding: 5px 11px 5px 7px;
+      }
+      .eg-hero-logo-wrap {
+        width: 28px;
+        height: 28px;
+      }
+      .eg-hero-pills {
+        gap: 4px;
+      }
+      .eg-hero-pill {
+        font-size: 9.5px;
+        padding: 2px 8px;
+      }
+      .eg-boot-dock {
+        padding: 11px 12px 12px;
+        border-radius: 15px;
+      }
+      .eg-boot-steps {
+        gap: 4px;
+      }
+      .eg-boot-step {
+        font-size: 9px;
+        padding: 3px 4px;
+      }
     }
   </style>
 </head>
@@ -2818,13 +2859,27 @@ self.onmessage = async (ev) => {
     <div class="eg-splash-shell">
       <header class="eg-hero-top">
         <div class="eg-hero-brand-row">
-          <img src="/assets/favicon-circle.png?v=5" alt="EigenGraph" class="eg-hero-logo-dot" />
+          <span class="eg-hero-logo-wrap">
+            <img src="/assets/favicon-circle.png?v=5" alt="EigenGraph" class="eg-hero-logo-dot" />
+          </span>
           <h1 class="eg-title">EigenGraph</h1>
+          <span class="eg-version-pill">v0.9.2</span>
         </div>
         <p class="eg-subtitle">OpenBIM IFCX 5 &bull; Vector Earth WebGPU &bull; Eigen-Fusion</p>
+        <div class="eg-hero-pills" aria-hidden="true">
+          <span class="eg-hero-pill">IFCX 5 OpenBIM</span>
+          <span class="eg-hero-pill">WebGPU Earth</span>
+          <span class="eg-hero-pill">EigenThink 9B</span>
+        </div>
       </header>
 
       <div class="eg-boot-dock">
+        <div class="eg-boot-steps" aria-hidden="true">
+          <span class="eg-boot-step is-active" data-step="0">Fetch WASM</span>
+          <span class="eg-boot-step" data-step="1">Compile</span>
+          <span class="eg-boot-step" data-step="2">WebGPU</span>
+          <span class="eg-boot-step" data-step="3">Launch</span>
+        </div>
         <div class="eg-progress-box">
           <div class="eg-progress-head">
             <span id="eg_load_stage">Downloading WebAssembly engine...</span>
@@ -2852,13 +2907,13 @@ self.onmessage = async (ev) => {
       const FEATURES = [
         { tag: "IFCX 5", title: "Native OpenBIM ECS", desc: "Pure JSON entity graph & lossless cloud diff", accent: "#f48120" },
         { tag: "WEBGPU EARTH", title: "3D Vector Earth Engine", desc: "Hardware 24-bit RTC terrain & OSM building semantics", accent: "#38bdf8" },
-        { tag: "EIGENTHINK", title: "Autonomous AI Copilot", desc: "30 deterministic solvers & 3x3 Photo-to-BIM extraction", accent: "#f43f5e" },
+        { tag: "EIGENTHINK", title: "EigenThink 9B Local AI", desc: "32 deterministic solvers & 3x3 Photo-to-BIM synthesis", accent: "#f43f5e" },
         { tag: "EIGEN-FUSION", title: "Woodbury Redundancy", desc: "Iterative N-1 retrofit optimization & EigenGate check", accent: "#a855f7" },
         { tag: "LOD 400", title: "3D SNI 2847 Rebar Cages", desc: "Concrete X-Ray shell & volumetric stirrup detailing", accent: "#fb923c" },
         { tag: "6-DOF SEISMIC", title: "Live Earthquake Replay", desc: "Plastic hinge beacons & real-time drift fragility", accent: "#ec4899" },
         { tag: "AUTOPILOT", title: "4-Stage Auto Pipeline", desc: "Earth to LOD 400 to Eigen-Fusion to A3 Dossier", accent: "#22c55e" },
         { tag: "3D GIZMO", title: "Direct Manipulation", desc: "Snapped XYZ handles & click-on-bottleneck retrofit", accent: "#eab308" },
-        { tag: "SHEET S-119", title: "Pure-Vector A3 Dossiers", desc: "Zero-raster engineering proof register S-100 to S-119", accent: "#818cf8" }
+        { tag: "SHEET S-120", title: "Pure-Vector A3 Dossiers", desc: "Zero-raster engineering proof register S-100 to S-120", accent: "#818cf8" }
       ];
 
       const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2869,6 +2924,7 @@ self.onmessage = async (ev) => {
       let phase = 0;
       let worldDist = 0;
       const sparks = [];
+      const ripples = [];
 
       function resize() {
         dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -2906,37 +2962,78 @@ self.onmessage = async (ev) => {
       }
 
       function drawSkylineParallax(horizonY) {
-        const span = 180;
-        const scrollX = (worldDist * 0.14) % span;
+        // Subtle atmospheric datum stars & sky coordinate ticks
         ctx.save();
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.13)";
-        ctx.fillStyle = "rgba(18, 22, 34, 0.55)";
+        for (let s = 0; s < 18; s++) {
+          const sx = (((s * 173) - worldDist * 0.03) % width + width) % width;
+          const sy = 48 + ((s * 67) % Math.max(40, horizonY - 90));
+          ctx.fillStyle = s % 3 === 0 ? "rgba(250, 173, 63, 0.24)" : "rgba(148, 163, 184, 0.20)";
+          ctx.fillRect(sx, sy, 1.5, 1.5);
+        }
+
+        // Far hazy silhouette layer
+        const farSpan = 220;
+        const farScroll = (worldDist * 0.07) % farSpan;
+        ctx.fillStyle = "rgba(14, 18, 28, 0.55)";
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+        ctx.lineWidth = 1;
+        const farCount = Math.ceil(width / farSpan) + 3;
+        for (let i = -1; i < farCount; i++) {
+          const x = i * farSpan - farScroll;
+          const seed = ((i + Math.floor((worldDist * 0.07) / farSpan)) * 53) % 11;
+          const h = 58 + ((seed * 23) % 78);
+          ctx.fillRect(x + 18, horizonY - h, 78, h);
+          ctx.strokeRect(x + 18, horizonY - h, 78, h);
+        }
+
+        // Midground structural diagrid towers & cable-stayed spans
+        const span = 190;
+        const scrollX = (worldDist * 0.16) % span;
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.16)";
+        ctx.fillStyle = "rgba(18, 22, 34, 0.68)";
         ctx.lineWidth = 1;
         const count = Math.ceil(width / span) + 3;
         for (let i = -1; i < count; i++) {
           const x = i * span - scrollX;
-          const seed = ((i + Math.floor((worldDist * 0.14) / span)) * 37) % 10;
-          const h1 = 44 + ((seed * 17) % 62);
-          const h2 = 34 + ((seed * 29) % 74);
+          const seed = ((i + Math.floor((worldDist * 0.16) / span)) * 37) % 10;
+          const h1 = 44 + ((seed * 17) % 64);
+          const h2 = 34 + ((seed * 29) % 78);
           ctx.beginPath();
-          ctx.rect(x + 12, horizonY - h1, 52, h1);
-          ctx.rect(x + 74, horizonY - h2, 64, h2);
+          ctx.rect(x + 10, horizonY - h1, 52, h1);
+          ctx.rect(x + 74, horizonY - h2, 66, h2);
           ctx.fill();
           ctx.stroke();
-          // Structural truss diagonal inside skyline silhouette
+          // Structural diagrid truss inside skyline silhouette
           ctx.beginPath();
-          ctx.moveTo(x + 12, horizonY - h1);
-          ctx.lineTo(x + 64, horizonY);
+          ctx.moveTo(x + 10, horizonY - h1);
+          ctx.lineTo(x + 62, horizonY);
+          ctx.moveTo(x + 62, horizonY - h1);
+          ctx.lineTo(x + 10, horizonY);
           ctx.moveTo(x + 74, horizonY - h2 * 0.5);
-          ctx.lineTo(x + 138, horizonY - h2);
+          ctx.lineTo(x + 140, horizonY - h2);
+          if (seed % 3 === 0) {
+            const mastX = x + 107;
+            ctx.moveTo(mastX, horizonY - h2 - 22);
+            ctx.lineTo(mastX, horizonY - h2);
+            ctx.moveTo(mastX, horizonY - h2 - 22);
+            ctx.lineTo(x + 74, horizonY - h2);
+            ctx.moveTo(mastX, horizonY - h2 - 22);
+            ctx.lineTo(x + 140, horizonY - h2);
+          }
           ctx.stroke();
+          ctx.fillStyle = "rgba(244, 129, 32, 0.36)";
+          ctx.beginPath();
+          ctx.arc(x + 10, horizonY - h1, 1.6, 0, Math.PI * 2);
+          ctx.arc(x + 140, horizonY - h2, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "rgba(18, 22, 34, 0.68)";
         }
         ctx.restore();
       }
 
       function drawBillboards(horizonY, roadY) {
         const compact = width < 640;
-        const cardW = compact ? Math.min(256, width * 0.72) : Math.min(312, width * 0.28);
+        const cardW = compact ? Math.min(256, width * 0.72) : Math.min(316, width * 0.28);
         const cardH = compact ? 92 : 108;
         const spacing = cardW + (compact ? 115 : 155);
         const trackLen = FEATURES.length * spacing;
@@ -2956,8 +3053,8 @@ self.onmessage = async (ev) => {
           // Steel truss mast support anchoring billboard to highway berm
           const mastX1 = cx - cardW * 0.24;
           const mastX2 = cx + cardW * 0.24;
-          ctx.strokeStyle = "rgba(148, 163, 184, 0.34)";
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.32)";
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(mastX1, baseY);
           ctx.lineTo(mastX1, horizonY + 10);
@@ -2970,21 +3067,21 @@ self.onmessage = async (ev) => {
           ctx.stroke();
 
           // Soft overhead floodlight cone
-          const glow = ctx.createRadialGradient(cx, by + cardH * 0.5, 10, cx, by + cardH * 0.5, cardW * 0.7);
+          const glow = ctx.createRadialGradient(cx, by + cardH * 0.5, 10, cx, by + cardH * 0.5, cardW * 0.72);
           glow.addColorStop(0, "rgba(255, 255, 255, 0.06)");
           glow.addColorStop(1, "rgba(0, 0, 0, 0)");
           ctx.fillStyle = glow;
           ctx.fillRect(bx - 16, by - 16, cardW + 32, cardH + 40);
 
-          // Billboard glass frame
-          roundRectPath(ctx, bx, by, cardW, cardH, 12);
-          ctx.fillStyle = "rgba(16, 20, 30, 0.88)";
+          // Liquid Glass architectural telemetry card
+          roundRectPath(ctx, bx, by, cardW, cardH, 13);
+          ctx.fillStyle = "rgba(14, 18, 28, 0.84)";
           ctx.fill();
-          ctx.lineWidth = 1.3;
-          ctx.strokeStyle = f.accent + "88";
+          ctx.lineWidth = 1.15;
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
           ctx.stroke();
 
-          // Accent top trim + floodlamp brackets
+          // Subtle top specular highlight + accent bar
           ctx.fillStyle = f.accent;
           ctx.fillRect(bx + 14, by, cardW - 28, 2.5);
           ctx.fillStyle = "#e2e8f0";
@@ -3008,13 +3105,13 @@ self.onmessage = async (ev) => {
           ctx.font = "700 " + (compact ? 13 : 15) + "px Inter, system-ui, sans-serif";
           ctx.fillText(f.title, bx + 14, by + 51);
 
-          ctx.fillStyle = "rgba(203, 213, 225, 0.84)";
+          ctx.fillStyle = "rgba(203, 213, 225, 0.86)";
           ctx.font = "400 " + (compact ? 10.5 : 11.5) + "px Inter, system-ui, sans-serif";
           ctx.fillText(f.desc, bx + 14, by + 72, cardW - 28);
 
-          // Mini structural graph motif on bottom-right corner
-          ctx.strokeStyle = f.accent + "66";
-          ctx.lineWidth = 1;
+          // Mini structural graph motif with live pulsing node dot
+          ctx.strokeStyle = f.accent + "77";
+          ctx.lineWidth = 1.1;
           const gx = bx + cardW - 46;
           const gy = by + 16;
           ctx.beginPath();
@@ -3023,6 +3120,10 @@ self.onmessage = async (ev) => {
           ctx.lineTo(gx + 22, gy + 14);
           ctx.lineTo(gx + 32, gy + 2);
           ctx.stroke();
+          ctx.fillStyle = f.accent;
+          ctx.beginPath();
+          ctx.arc(gx + 32, gy + 2, 2.2, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
         }
       }
@@ -3151,7 +3252,7 @@ self.onmessage = async (ev) => {
         const lhIK = solveLimb(hipX, hipY, 44 * scale, 46 * scale, lhT[0], lhT[1], false);
         const rhIK = solveLimb(hipX - 6 * scale, hipY + 2 * scale, 44 * scale, 46 * scale, rhT[0], rhT[1], false);
 
-        // Emit subtle hoof sparks when any foot grazes ground
+        // Emit subtle hoof sparks & impact ripple rings when any foot grazes ground
         [lfT, rfT, lhT, rhT].forEach(function (ft) {
           if (ft[2] < -0.92 && sparks.length < 28 && !reduceMotion && Math.random() < 0.45) {
             sparks.push({
@@ -3161,6 +3262,9 @@ self.onmessage = async (ev) => {
               vy: -35 - Math.random() * 55,
               life: 0.35 + Math.random() * 0.25
             });
+            if (ripples.length < 8 && Math.random() < 0.35) {
+              ripples.push({ x: ft[0], y: groundY + 1, life: 0.42 });
+            }
           }
         });
 
@@ -3211,17 +3315,42 @@ self.onmessage = async (ev) => {
         wireGrad.addColorStop(1.0, "#5b21b6");
 
         ctx.save();
-        // Subtle under-horse motion shadow on road
-        ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+        // Soft volumetric spotlight glow behind the galloping graph-horse
+        const spot = ctx.createRadialGradient(
+          cx + surge,
+          hipY - 28 * scale,
+          14 * scale,
+          cx + surge,
+          hipY - 28 * scale,
+          170 * scale
+        );
+        spot.addColorStop(0.0, "rgba(244, 63, 94, 0.20)");
+        spot.addColorStop(0.5, "rgba(244, 129, 32, 0.08)");
+        spot.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = spot;
+        ctx.fillRect(cx - 190 * scale, hipY - 200 * scale, 380 * scale, 300 * scale);
+
+        // Subtle under-horse motion reflection & contact shadow on road
+        const refGrad = ctx.createRadialGradient(cx + surge, groundY + 16, 4, cx + surge, groundY + 16, 98 * scale);
+        refGrad.addColorStop(0.0, "rgba(244, 63, 94, 0.22)");
+        refGrad.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = refGrad;
+        ctx.beginPath();
+        ctx.ellipse(cx + surge, groundY + 14, 98 * scale, 18 * scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
         ctx.beginPath();
         ctx.ellipse(cx + surge, groundY + 4, 88 * scale, 10 * scale, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Translucent facet fill + crisp wireframe strokes
-        ctx.lineWidth = Math.max(1.3, 1.75 * scale);
+        // Layered bloom glow + crisp wireframe strokes
         ctx.lineJoin = "round";
+        ctx.fillStyle = "rgba(225, 29, 72, 0.09)";
         ctx.strokeStyle = wireGrad;
-        ctx.fillStyle = "rgba(225, 29, 72, 0.08)";
+        ctx.lineWidth = Math.max(1.3, 1.75 * scale);
+        ctx.shadowColor = "rgba(244, 63, 94, 0.55)";
+        ctx.shadowBlur = 10 * scale;
         for (let i = 0; i < tris.length; i++) {
           const tri = tris[i];
           ctx.beginPath();
@@ -3232,8 +3361,9 @@ self.onmessage = async (ev) => {
           ctx.fill();
           ctx.stroke();
         }
+        ctx.shadowBlur = 0;
 
-        // Crisp hoof diamonds & structural nodes
+        // Crisp hoof diamonds & luminous core vertices
         const nodes = [
           croup, loin, withers, pelvis, chest, sternum, flank, ribCenter,
           neckMid, crest, poll, earTip1, noseBridge, muzzle, jaw,
@@ -3249,8 +3379,30 @@ self.onmessage = async (ev) => {
         for (let i = 0; i < nodes.length; i++) {
           const pt = nodes[i];
           ctx.beginPath();
-          ctx.arc(pt[0], pt[1], 2.5 * scale, 0, Math.PI * 2);
+          ctx.arc(pt[0], pt[1], 2.7 * scale, 0, Math.PI * 2);
           ctx.fill();
+          ctx.fillStyle = "rgba(255, 237, 213, 0.85)";
+          ctx.beginPath();
+          ctx.arc(pt[0], pt[1], 1.1 * scale, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = wireGrad;
+        }
+
+        // Hoof impact ripple rings
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          rp.x -= 150 * dt;
+          rp.life -= dt;
+          if (rp.life <= 0) {
+            ripples.splice(i, 1);
+            continue;
+          }
+          const p = 1.0 - rp.life / 0.42;
+          ctx.strokeStyle = "rgba(244, 129, 32, " + (0.45 * (1 - p)) + ")";
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.ellipse(rp.x, rp.y, (8 + p * 26) * scale, (2 + p * 6) * scale, 0, 0, Math.PI * 2);
+          ctx.stroke();
         }
 
         // Draw hoof sparks

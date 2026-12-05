@@ -3355,7 +3355,6 @@ impl SpatialWorkspaceState {
                                         &mut actions,
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.add_space(7.0);
                                         ui.spacing_mut().item_spacing.x = 6.0;
                                         self.render_dynamic_island_row1_right(
                                             ui,

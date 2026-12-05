@@ -181,7 +181,6 @@ impl SpatialWorkspaceState {
                 true,
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(7.0);
                 if Self::glass_icon_button(
                     ui,
                     theme,
@@ -655,7 +654,6 @@ impl SpatialWorkspaceState {
                 true,
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(7.0);
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if Self::glass_icon_button(
                     ui,
@@ -1761,7 +1759,6 @@ impl SpatialWorkspaceState {
                     actions,
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_space(7.0);
                     ui.spacing_mut().item_spacing.x = 6.0;
                     self.render_ribbon_row_a_utilities(ui, theme, actions, true);
                 });
@@ -1771,7 +1768,7 @@ impl SpatialWorkspaceState {
                 ui.set_width(deck_w);
                 ui.set_max_width(deck_w);
                 ui.spacing_mut().item_spacing.x = 6.0;
-                let left_scroll_w = (deck_w - 102.0).max(80.0);
+                let left_scroll_w = (deck_w - 94.0).max(80.0);
                 ScrollArea::horizontal()
                     .id_salt("smart_ribbon_row_a")
                     .max_width(left_scroll_w)
@@ -1797,7 +1794,6 @@ impl SpatialWorkspaceState {
                         });
                     });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_space(7.0);
                     ui.spacing_mut().item_spacing.x = 6.0;
                     self.render_ribbon_row_a_utilities(ui, theme, actions, true);
                 });

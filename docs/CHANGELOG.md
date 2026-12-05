@@ -7,6 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.3 (5/10)]
+
+### Update 5/10 (`v0.9.2.5` -> `v0.9.3`) — Upgraded WebGPU Boot Splash Screen & Flush Right-Aligned Dynamic Island Minimize Button
+
+- **Upgraded Initial WebGPU Loading Screen (`index.html`)**:
+  - Added a 4-stage live boot progress stepper (`Fetch WASM`, `Compile`, `WebGPU`, `Launch`) wired dynamically to `applyBootDom()`, a Liquid Glass hero header badge with version pill and architecture capability chips (`IFCX 5 OpenBIM`, `WebGPU Earth`, `EigenThink 9B`), and refined frosted `.eg-boot-dock` chrome with responsive mobile layout rules.
+  - Elevated the interactive `#eg_horse_stage` splash canvas with two-layer parallax structural skylines (far silhouettes + diagrid towers & cable-stayed spans), volumetric radial horse spotlight + layered wireframe bloom glow, hoof impact ripple rings, Liquid Glass feature telemetry billboards, and updated `EIGENTHINK` (`EigenThink 9B Local AI` / `32 deterministic solvers`) + `SHEET S-120` copy.
+- **Flush Right-Aligned Minimize Icon (`src/views/spatial_workspace/ribbon_ui.rs`, `src/views/spatial_workspace/island_ui.rs`)**:
+  - Removed the legacy `7.0px` right-hand inset (`ui.add_space(7.0)`) on all Dynamic Island header rows (`render_categorized_ribbon_deck` desktop/mobile, `render_contextual_tool_layer2_deck`, `render_smart_layer2_header`, and Layer-0 compact resting capsule) so the `ChevronDown` minimize icon aligns flush (`<= 1.0px`) with both the Toolbox tray and Command Box right edges.
+
 ## [Unreleased — Next: v0.9.3 (4/10)]
 
 ### Update 4/10 (`v0.9.2.4` -> `v0.9.3`) — Live `EigenThink` Download Progress & Auto-Run (No `EigenAI Copilot` Fallback)
