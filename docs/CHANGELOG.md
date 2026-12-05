@@ -7,6 +7,15 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.3 (7/10)]
+
+### Update 7/10 (`v0.9.2.7` -> `v0.9.3`) — Fix Boot Footer Clipping & Icon-Digitized Articulated Wireframe Horse (`82` Vertices / `307` Edges)
+
+- **Fixed Clipped Text Below Loading Progress Bar (`index.html`)**:
+  - Enforced `box-sizing: border-box` on `#loading_overlay, #loading_overlay *` and `.eg-splash-shell`, set `#loading_overlay` height to `100dvh`, added `env(safe-area-inset-top)` / `env(safe-area-inset-bottom)` responsive padding, added `flex-shrink: 0` on `.eg-boot-dock` with `min-height: 20px` on `.eg-progress-foot`, and raised `roadY` (`height - 178`) so `#eg_load_bytes` and `#eg_gpu_pill` below the loading bar never clip on desktop or mobile screens.
+- **Icon-Digitized Articulated EigenGraph Horse (`index.html` -> `ICON_GRAPH_NODES`, `ICON_GRAPH_EDGES`)**:
+  - Replaced synthetic body geometry with an exact `82`-vertex, `307`-edge wireframe graph digitized directly from `assets/eigengraph-mark.png`, driven by hierarchical 2-bone rotary gallop leg articulation (`artFront` / `artHind`), flowing S-curve tail whip, 3-lock mane ripple, depth-dimmed far limbs (`0.72` alpha), sharp ear/hoof vertices paired with round joint/tip nodes, and the exact `#ff2414 -> #d9143f -> #9c1450 -> #511260` EigenGraph gradient.
+
 ## [Unreleased — Next: v0.9.3 (6/10)]
 
 ### Update 6/10 (`v0.9.2.6` -> `v0.9.3`) — Icon-Accurate Articulated EigenGraph Wireframe Horse Splash Animation

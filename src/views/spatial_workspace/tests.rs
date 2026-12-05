@@ -13123,3 +13123,25 @@ use crate::theme::MacTheme;
             out_ctx.textures_delta.clear();
         }
     }
+
+    #[test]
+    fn test_v0926_splash_footer_box_sizing_and_icon_digitized_horse() {
+        let index_html = include_str!("../../../index.html");
+        for req in [
+            "box-sizing: border-box",
+            "100dvh",
+            "safe-area-inset-bottom",
+            "height - 178",
+            "ICON_GRAPH_NODES",
+            "ICON_GRAPH_EDGES",
+            "artFront",
+            "artHind",
+            "#ff2414",
+            "#511260",
+        ] {
+            assert!(
+                index_html.contains(req),
+                "index.html Update 7/10 missing '{req}'"
+            );
+        }
+    }
