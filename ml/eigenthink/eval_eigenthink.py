@@ -64,14 +64,41 @@ def evaluate_self_test(eval_path: Path) -> None:
                     f"Expected tool {expected_tool!r}, got {calls!r}"
                 )
 
+    assert len(REGISTERED_TOOLS) == 32, f"Expected 32 registered tools, got {len(REGISTERED_TOOLS)}"
+    assert "batch_bim_commands" in ALLOWED_TOOLS
+    assert "run_what_if_branch" in ALLOWED_TOOLS
+
     # Also verify <think> stripping + trailing-comma JSON recovery parity with Rust
     sample = '<think>Checking column id 2</think><tool_call>{"name":"resize_column","arguments":{"column_id":2,"width_mm":500,"depth_mm":500,}}</tool_call>'
     prose, parsed = extract_tool_calls(sample)
     assert prose == "", f"Unexpected prose: {prose!r}"
     assert parsed[0]["name"] == "resize_column"
+
+    batch_sample = (
+        '<think>Creating two walls in one atomic batch.</think>'
+        '<tool_call>{"name":"batch_bim_commands","arguments":{"label":"Two walls","atomic":true,'
+        '"operations":[{"tool":"draw_bim_element","arguments":{"kind":"wall","start_m":[0,0],"end_m":[5,0]}},'
+        '{"tool":"draw_bim_element","arguments":{"kind":"wall","start_m":[5,0],"end_m":[5,4]}}]}}</tool_call>'
+    )
+    batch_prose, batch_parsed = extract_tool_calls(batch_sample)
+    assert batch_prose == "", f"Unexpected batch prose: {batch_prose!r}"
+    assert batch_parsed[0]["name"] == "batch_bim_commands"
+    assert len(batch_parsed[0]["arguments"]["operations"]) == 2
+
+    whatif_sample = (
+        '<think>Testing column upsize in what-if sandbox first.</think>'
+        '<tool_call>{"name":"run_what_if_branch","arguments":{"label":"Upsize Col 1","commit_if_improved":true,'
+        '"operations":[{"tool":"resize_column","arguments":{"column_id":1,"width_mm":550,"depth_mm":550}}]}}</tool_call>'
+    )
+    whatif_prose, whatif_parsed = extract_tool_calls(whatif_sample)
+    assert whatif_prose == "", f"Unexpected whatif prose: {whatif_prose!r}"
+    assert whatif_parsed[0]["name"] == "run_what_if_branch"
+    assert whatif_parsed[0]["arguments"]["commit_if_improved"] is True
+
     print(
         f"Self-test PASSED: {total} eval rows ({tool_rows} tool-call rows, "
-        f"{total - tool_rows} direct Q&A rows) + <think>/trailing-comma recovery verified."
+        f"{total - tool_rows} direct Q&A rows) covering all {len(REGISTERED_TOOLS)} tools + "
+        f"batch_bim_commands & run_what_if_branch verified."
     )
 
 

@@ -2,7 +2,7 @@
 
 This directory contains the end-to-end dataset generator, QLoRA fine-tuning script, deterministic tool-call evaluator, and MLC-LLM WebGPU build script for **EigenThink** (`Qwen/Qwen3.5-9B` quantized to `q4f16_1` and hosted on HuggingFace Hub at `https://huggingface.co/haridsirawan/EigenThink`).
 
-EigenGraph loads `EigenThink-Qwen3.5-9B-q4f16_1-MLC` automatically with zero user configuration and caches weights in browser IndexedDB for 100% local on-device WebGPU inference.
+EigenGraph loads prebuilt `Qwen3.5-9B-q4f16_1-MLC` automatically with zero user configuration and supports loading your fine-tuned `EigenThink-Qwen3.5-9B-q4f16_1-MLC` bundle from HuggingFace Hub via `/eigenthink weights finetuned` or `?eigenthink_model_url=https://huggingface.co/haridsirawan/EigenThink/resolve/main/` (with automatic prebuilt fallback if offline/404 and IndexedDB caching for 100% local on-device WebGPU inference).
 
 ---
 
@@ -11,7 +11,7 @@ EigenGraph loads `EigenThink-Qwen3.5-9B-q4f16_1-MLC` automatically with zero use
 If you do not have a local CUDA GPU, upload [`EigenThink_9B_Colab_QLoRA_MLC.ipynb`](EigenThink_9B_Colab_QLoRA_MLC.ipynb) directly to **Google Colab** (A100 40 GB recommended; L4 24 GB supported) or **Kaggle**:
 
 1. Set your `HF_TOKEN` secret in Colab (or sign in interactively when prompted).
-2. Run all cells to generate the 23-tool bilingual dataset, train & merge QLoRA on `Qwen/Qwen3.5-9B` (or set `SKIP_FINE_TUNING = True` to immediately compile the base model for smoke testing), compile `q4f16_1` WebGPU shards + `.wasm`, and upload directly to `https://huggingface.co/haridsirawan/EigenThink`.
+2. Run all cells to generate the 32-tool bilingual dataset, train & merge QLoRA on `Qwen/Qwen3.5-9B` (or set `SKIP_FINE_TUNING = True` to immediately compile the base model for smoke testing), compile `q4f16_1` WebGPU shards + `.wasm`, and upload directly to `https://huggingface.co/haridsirawan/EigenThink`.
 
 ---
 
@@ -30,9 +30,9 @@ pip install -r ml/eigenthink/requirements.txt
 
 ---
 
-## 2. Generate Bilingual GeoBIM / 23-Tool Dataset
+## 2. Generate Bilingual GeoBIM / 32-Tool Dataset
 
-Generates multi-turn supervised fine-tuning pairs (`train.jsonl` and `eval.jsonl`) covering all 23 deterministic Rust tools (`inspect_model`, `run_structural_audit`, `EigenGate`, `EigenFlow`, `IFCXQL`, `IFCX Stack`, `Variant Sets`, `Parametric Sweep`, MEP, Clash, Solar, Daylight, GIS, and CAD/VG layers) in English and Indonesian:
+Generates multi-turn supervised fine-tuning pairs (`train.jsonl` and `eval.jsonl`) covering all 32 deterministic Rust tools (`inspect_model`, `run_structural_audit`, `EigenGate`, `EigenFlow`, `Eigen-Fusion`, `batch_bim_commands`, `run_what_if_branch`, `IFCXQL`, `IFCX Stack`, `Variant Sets`, `Parametric Sweep`, MEP, Clash, Solar, Daylight, GIS, and CAD/VG layers) in English and Indonesian:
 
 ```bash
 python3 ml/eigenthink/generate_dataset.py \
@@ -59,7 +59,7 @@ python3 ml/eigenthink/train_eigenthink_9b_qlora.py \
 
 ## 4. Evaluate Deterministic Tool-Calling Accuracy
 
-Validate `<tool_call>` formatting, 23-tool allowlist compliance, JSON argument validity, and `<think>` block stripping:
+Validate `<tool_call>` formatting, 32-tool allowlist compliance, `batch_bim_commands`/`run_what_if_branch` envelopes, JSON argument validity, and `<think>` block stripping:
 
 ```bash
 python3 ml/eigenthink/eval_eigenthink.py \

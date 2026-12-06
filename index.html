@@ -1547,8 +1547,61 @@ self.onmessage = function (ev) {
         const baseSupported = typeof navigator !== "undefined" && Boolean(navigator.gpu) && typeof Worker !== "undefined";
         const EIGENTHINK_MODEL_ID = "Qwen3.5-9B-q4f16_1-MLC";
         const EIGENTHINK_F32_MODEL_ID = "Qwen3.5-9B-q4f32_1-MLC";
+        const EIGENTHINK_FINETUNED_MODEL_ID = "EigenThink-Qwen3.5-9B-q4f16_1-MLC";
+        const EIGENTHINK_FINETUNED_DEFAULT_HF_URL = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/";
+        const EIGENTHINK_FINETUNED_DEFAULT_WASM_URL = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm";
         const EIGENTHINK_HF_MODEL_URL = "";
         const EIGENTHINK_HF_WASM_LIB_URL = "";
+
+        function sanitizeHttpsUrl(raw, trailingSlash) {
+          const val = String(raw || "").trim();
+          if (!val || !val.startsWith("https://") || /\s/.test(val)) return "";
+          if (trailingSlash && !val.endsWith("/")) return val + "/";
+          return val;
+        }
+
+        function resolveSavedOrQueryWeights() {
+          try {
+            if (typeof window !== "undefined" && window.location && window.location.search) {
+              const qp = new URLSearchParams(window.location.search);
+              const qUrl = sanitizeHttpsUrl(qp.get("eigenthink_model_url"), true);
+              if (qUrl) {
+                const qLib = sanitizeHttpsUrl(qp.get("eigenthink_model_lib_url"), false);
+                const qId = String(qp.get("eigenthink_model_id") || "").trim() || EIGENTHINK_FINETUNED_MODEL_ID;
+                return { modelId: qId, modelUrl: qUrl, modelLibUrl: qLib };
+              }
+            }
+          } catch (_) {}
+          try {
+            if (typeof window !== "undefined" && window.EIGENTHINK_WEIGHTS_CONFIG) {
+              const cfg = window.EIGENTHINK_WEIGHTS_CONFIG;
+              const cUrl = sanitizeHttpsUrl(cfg.custom_model_url || cfg.model_url, true);
+              if (cUrl) {
+                const cLib = sanitizeHttpsUrl(cfg.custom_model_lib_url || cfg.model_lib_url, false);
+                const cId = String(cfg.model_id || "").trim() || EIGENTHINK_FINETUNED_MODEL_ID;
+                return { modelId: cId, modelUrl: cUrl, modelLibUrl: cLib };
+              }
+            }
+          } catch (_) {}
+          try {
+            const rawPrefs = window.localStorage.getItem(PREFS_KEY) || "";
+            if (rawPrefs) {
+              const prefs = JSON.parse(rawPrefs);
+              const pUrl = sanitizeHttpsUrl(prefs && prefs.custom_model_url, true);
+              if (pUrl) {
+                const pLib = sanitizeHttpsUrl(prefs && prefs.custom_model_lib_url, false);
+                const pId = String((prefs && prefs.model_id) || "").trim();
+                const resolvedId = (!pId || pId === EIGENTHINK_MODEL_ID) ? EIGENTHINK_FINETUNED_MODEL_ID : pId;
+                return { modelId: resolvedId, modelUrl: pUrl, modelLibUrl: pLib };
+              }
+            }
+          } catch (_) {}
+          return {
+            modelId: EIGENTHINK_MODEL_ID,
+            modelUrl: EIGENTHINK_HF_MODEL_URL,
+            modelLibUrl: EIGENTHINK_HF_WASM_LIB_URL
+          };
+        }
         let shaderF16Probed = false;
         let autoLoadScheduled = false;
         let state = {
@@ -1629,7 +1682,8 @@ self.onmessage = function (ev) {
             autoLoadScheduled = true;
             setTimeout(() => {
               if (state.supported && state.status === "idle" && !state.busy && !state.ready) {
-                startModelLoad(EIGENTHINK_MODEL_ID, "", "");
+                const w = resolveSavedOrQueryWeights();
+                startModelLoad(w.modelId, w.modelUrl, w.modelLibUrl);
               }
             }, 120);
           }
@@ -1669,11 +1723,19 @@ function buildEigenThinkConfig(webllm, targetId, targetUrl, targetLib) {
     model_list: baseList.slice()
   };
   if (targetUrl && targetUrl.length > 0) {
-    const matchedLib = baseList.find((m) => m && typeof m.model_id === "string" && m.model_id === targetId);
+    const exactMatch = baseList.find((m) => m && typeof m.model_id === "string" && m.model_id === targetId);
+    const wantsF32 = String(targetId || "").toLowerCase().includes("q4f32");
+    const compatId = wantsF32 ? "${EIGENTHINK_F32_MODEL_ID}" : "${EIGENTHINK_MODEL_ID}";
+    const compatMatch = baseList.find((m) => m && typeof m.model_id === "string" && m.model_id === compatId);
     const resolvedLib = (targetLib && targetLib.length > 0)
       ? targetLib
-      : (matchedLib && matchedLib.model_lib ? matchedLib.model_lib : "");
-    const entry = { model: targetUrl, model_id: targetId };
+      : ((exactMatch && exactMatch.model_lib) || (compatMatch && compatMatch.model_lib) || "");
+    const entry = {
+      model: targetUrl,
+      model_id: targetId,
+      vram_required_MB: (compatMatch && compatMatch.vram_required_MB) || 6144,
+      low_resource_required: false
+    };
     if (resolvedLib) entry.model_lib = resolvedLib;
     appConfig.model_list.unshift(entry);
   }
@@ -1689,7 +1751,7 @@ self.onmessage = async (ev) => {
       let targetId = String(msg.modelId || "${EIGENTHINK_MODEL_ID}").trim() || "${EIGENTHINK_MODEL_ID}";
       const targetUrl = String(msg.customModelUrl || "${EIGENTHINK_HF_MODEL_URL}").trim();
       const targetLib = String(msg.customModelLibUrl || "${EIGENTHINK_HF_WASM_LIB_URL}").trim();
-      const appConfig = buildEigenThinkConfig(webllm, targetId, targetUrl, targetLib);
+      let appConfig = buildEigenThinkConfig(webllm, targetId, targetUrl, targetLib);
       lastAppConfig = appConfig;
 
       if (engine && typeof engine.unload === "function") {
@@ -1708,7 +1770,37 @@ self.onmessage = async (ev) => {
         });
       } catch (firstErr) {
         const msgStr = String((firstErr && firstErr.message) || firstErr || "").toLowerCase();
-        if (targetId === "${EIGENTHINK_MODEL_ID}" && !targetUrl && (msgStr.includes("shader-f16") || msgStr.includes("f16"))) {
+        if (targetUrl && targetUrl.length > 0) {
+          targetId = (msgStr.includes("shader-f16") || msgStr.includes("f16"))
+            ? "${EIGENTHINK_F32_MODEL_ID}"
+            : "${EIGENTHINK_MODEL_ID}";
+          appConfig = buildEigenThinkConfig(webllm, targetId, "", "");
+          lastAppConfig = appConfig;
+          self.postMessage({
+            type: "progress",
+            progress: 0.04,
+            text: "Custom fine-tuned weights unavailable — falling back to prebuilt " + targetId + "..."
+          });
+          try {
+            engine = await webllm.CreateMLCEngine(targetId, {
+              appConfig,
+              chatOpts: { context_window_size: 8192 },
+              initProgressCallback: progressCb
+            });
+          } catch (secondErr) {
+            const secondStr = String((secondErr && secondErr.message) || secondErr || "").toLowerCase();
+            if (targetId === "${EIGENTHINK_MODEL_ID}" && (secondStr.includes("shader-f16") || secondStr.includes("f16"))) {
+              targetId = "${EIGENTHINK_F32_MODEL_ID}";
+              engine = await webllm.CreateMLCEngine(targetId, {
+                appConfig,
+                chatOpts: { context_window_size: 8192 },
+                initProgressCallback: progressCb
+              });
+            } else {
+              throw secondErr;
+            }
+          }
+        } else if (targetId === "${EIGENTHINK_MODEL_ID}" && (msgStr.includes("shader-f16") || msgStr.includes("f16"))) {
           targetId = "${EIGENTHINK_F32_MODEL_ID}";
           self.postMessage({ type: "progress", progress: 0.05, text: "GPU lacks shader-f16 — switching to Qwen3.5-9B-q4f32_1-MLC..." });
           engine = await webllm.CreateMLCEngine(targetId, {
@@ -1993,7 +2085,8 @@ self.onmessage = async (ev) => {
           ensureAutoLoad: () => {
             if (state.supported && state.status === "idle" && !state.busy && !state.ready) {
               autoLoadScheduled = true;
-              startModelLoad(EIGENTHINK_MODEL_ID, "", "");
+              const w = resolveSavedOrQueryWeights();
+              startModelLoad(w.modelId, w.modelUrl, w.modelLibUrl);
             }
           },
           unloadModel: () => {

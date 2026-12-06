@@ -2015,7 +2015,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/eigenthink",
         category: "AI",
-        description: "Open Settings EigenThink panel & inspect local WebGPU Qwen 3.5 9B status",
+        description: "Inspect EigenThink status or switch weights (`/eigenthink weights finetuned|reset|<url>`)",
         icon: AppIcon::Bot,
     },
     SlashCommandSpec {

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 9B).
 
-Covers all 29 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
+Covers all 32 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
 matching `src/core/agent_tools.rs` and `parse_webllm_geobim_tool_calls()` in `src/core/web_bridge.rs`.
 """
 

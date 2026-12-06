@@ -12,7 +12,8 @@ use crate::theme::MacTheme;
 use crate::views::{AiAssistantView, BuildView, UniversalCanvasState};
 
 impl SpatialWorkspaceState {
-    /// Renders the Smart Element Inspector directly INSIDE the unified Dynamic Island (zero detached pop-up windows).
+    /// Renders the Smart Element Inspector directly INSIDE the unified Dynamic Island
+    /// using the shared Layer-2 frosted tray frame (`theme.ribbon_tray_fill()`, flush to `cap_w`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_embedded_smart_inspector_in_island(
         &mut self,
@@ -20,6 +21,42 @@ impl SpatialWorkspaceState {
         theme: &MacTheme,
         target: SmartSelectionTarget,
         cap_w: f32,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        ai_assistant: &mut AiAssistantView,
+        members: &[StructuralMember],
+        projects: &[ProjectItem],
+        db_components: &mut Vec<DatabaseComponent>,
+    ) -> SpatialHudActions {
+        let deck_w = cap_w.max(165.0);
+        let iw = (deck_w - 17.6).max(145.0);
+        Self::layer2_frosted_tray_frame(theme)
+            .show(ui, |ui| {
+                self.render_embedded_smart_inspector_contents(
+                    ui,
+                    theme,
+                    target,
+                    iw,
+                    universal_canvas,
+                    build_view,
+                    ai_assistant,
+                    members,
+                    projects,
+                    db_components,
+                )
+            })
+            .inner
+    }
+
+    /// Frameless inner body of the Smart Element Inspector for embedding inside either
+    /// `render_embedded_smart_inspector_in_island` or the `Properties` split pane without double borders.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_embedded_smart_inspector_contents(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        target: SmartSelectionTarget,
+        inner_w: f32,
         universal_canvas: &mut UniversalCanvasState,
         build_view: &mut BuildView,
         ai_assistant: &mut AiAssistantView,
@@ -42,205 +79,179 @@ impl SpatialWorkspaceState {
         }
 
         let mut close_popup = false;
-        let iw = (cap_w - 22.0).max(160.0);
-        Frame::new()
-            .fill(theme.bg_card.gamma_multiply(0.45))
-            .corner_radius(CornerRadius::same(12))
-            .stroke(Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.35)))
-            .inner_margin(Margin::same(10))
-            .show(ui, |ui| {
-                ui.set_width(iw);
-                ui.set_max_width(iw);
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        let iw = inner_w.max(145.0);
+        ui.set_width(iw);
+        ui.set_max_width(iw);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
 
-                // Header bar with element identity, Pin toggle, and Close button
-                let (title, subtitle, elem_icon) =
-                    Self::describe_target(target, &build_view.bim_bus.project);
-                ui.horizontal(|ui| {
-                    icons::icon_label(
+        // Header bar with element identity, Pin toggle, and Close button (Layer-2 Liquid Glass chrome)
+        let (title, subtitle, elem_icon) =
+            Self::describe_target(target, &build_view.bim_bus.project);
+        ui.horizontal(|ui| {
+            ui.set_width(iw);
+            ui.set_max_width(iw);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            icons::icon_label(
+                ui,
+                elem_icon,
+                14.0,
+                theme.accent_blue,
+                &title,
+                12.0,
+                theme.text_primary,
+                true,
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if Self::glass_icon_button(
+                    ui,
+                    theme,
+                    AppIcon::Close,
+                    false,
+                    theme.text_secondary,
+                    "Close inspector (Esc)",
+                )
+                .clicked()
+                {
+                    close_popup = true;
+                }
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    Some(AppIcon::MapPin),
+                    if self.popup_pinned { "Pinned" } else { "Pin" },
+                    self.popup_pinned,
+                    theme.accent_blue,
+                    "Pin inspector open inside Dynamic Island across canvas clicks",
+                )
+                .clicked()
+                {
+                    self.popup_pinned = !self.popup_pinned;
+                }
+            });
+        });
+        ui.label(RichText::new(subtitle).size(10.2).color(theme.text_secondary));
+        ui.add_space(4.0);
+
+        // Context Tab Switcher (Props | Calc | 5D/6D | Ask AI) using Layer-2 Liquid Glass pills
+        if !matches!(
+            target,
+            SmartSelectionTarget::EarthSite { .. } | SmartSelectionTarget::SketchEntity(_)
+        ) {
+            ui.horizontal_wrapped(|ui| {
+                for tab in [
+                    SmartPopupTab::Properties,
+                    SmartPopupTab::Calculations,
+                    SmartPopupTab::Lifecycle5D6D,
+                    SmartPopupTab::AskAi,
+                ] {
+                    let active = self.popup_tab == tab;
+                    if Self::glass_pill_button(
                         ui,
-                        elem_icon,
-                        15.0,
+                        theme,
+                        None,
+                        tab.label(),
+                        active,
                         theme.accent_blue,
-                        &title,
-                        12.5,
-                        theme.text_primary,
-                        true,
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icons::icon_only_button(
-                            ui,
-                            AppIcon::Close,
-                            theme.text_secondary,
-                            Color32::TRANSPARENT,
-                            Stroke::NONE,
-                            CornerRadius::same(6),
-                            Vec2::splat(22.0),
-                            "Close inspector (Esc)",
-                        )
-                        .clicked()
-                        {
-                            close_popup = true;
-                        }
-                        let pin_bg = if self.popup_pinned {
-                            theme.accent_blue.gamma_multiply(0.22)
-                        } else {
-                            Color32::TRANSPARENT
-                        };
-                        if icons::icon_button(
-                            ui,
-                            AppIcon::MapPin,
-                            if self.popup_pinned { "Pinned" } else { "Pin" },
-                            10.0,
-                            if self.popup_pinned {
-                                theme.accent_blue
-                            } else {
-                                theme.text_muted
-                            },
-                            pin_bg,
-                            Stroke::NONE,
-                            CornerRadius::same(6),
-                            Vec2::new(0.0, 22.0),
-                        )
-                        .on_hover_text("Pin inspector open inside Dynamic Island across canvas clicks")
-                        .clicked()
-                        {
-                            self.popup_pinned = !self.popup_pinned;
-                        }
-                    });
-                });
-                ui.label(RichText::new(subtitle).size(10.5).color(theme.text_secondary));
-                ui.add_space(5.0);
+                        &format!("Switch Smart Inspector tab to {}", tab.label()),
+                    )
+                    .clicked()
+                    {
+                        self.popup_tab = tab;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+        }
 
-                // Context Tab Switcher (Properties | Calc | 5D/6D | Ask AI)
-                if !matches!(
-                    target,
-                    SmartSelectionTarget::EarthSite { .. } | SmartSelectionTarget::SketchEntity(_)
-                ) {
+        ui.separator();
+        ui.add_space(4.0);
+
+        let locked_bim_kind = match target {
+            SmartSelectionTarget::Column(_) => Some(BimElementKind::Column),
+            SmartSelectionTarget::Beam(_) => Some(BimElementKind::Run),
+            SmartSelectionTarget::Wall(_) => Some(BimElementKind::Wall),
+            SmartSelectionTarget::Slab(_) => Some(BimElementKind::Slab),
+            SmartSelectionTarget::Footing(_) => Some(BimElementKind::Footing),
+            _ => None,
+        };
+        let locked_cad_layer = match target {
+            SmartSelectionTarget::SketchEntity(eid) => universal_canvas
+                .entities
+                .iter()
+                .find(|e| e.id == eid)
+                .map(|e| e.layer_id.clone()),
+            _ => None,
+        };
+        let is_locked = locked_bim_kind
+            .is_some_and(|k| universal_canvas.visibility_graphics.bim.is_bim_kind_locked(k))
+            || locked_cad_layer
+                .as_deref()
+                .is_some_and(|lid| universal_canvas.visibility_graphics.is_cad_layer_locked(lid));
+        if is_locked {
+            Frame::new()
+                .fill(theme.accent_orange.gamma_multiply(0.16))
+                .corner_radius(CornerRadius::same(7))
+                .stroke(Stroke::new(1.0, theme.accent_orange.gamma_multiply(0.45)))
+                .inner_margin(Margin::symmetric(8, 4))
+                .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        for tab in [
-                            SmartPopupTab::Properties,
-                            SmartPopupTab::Calculations,
-                            SmartPopupTab::Lifecycle5D6D,
-                            SmartPopupTab::AskAi,
-                        ] {
-                            let active = self.popup_tab == tab;
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new(tab.label()).size(10.5).color(if active {
-                                            Color32::WHITE
-                                        } else {
-                                            theme.text_secondary
-                                        }),
-                                    )
-                                    .fill(if active {
-                                        theme.accent_blue
-                                    } else {
-                                        theme.bg_card
-                                    })
-                                    .corner_radius(CornerRadius::same(8))
-                                    .min_size(Vec2::new(56.0, 22.0)),
-                                )
-                                .clicked()
-                            {
-                                self.popup_tab = tab;
+                        icons::icon_label(
+                            ui,
+                            AppIcon::Lock,
+                            12.0,
+                            theme.accent_orange,
+                            "Locked Layer / Category — resize & delete disabled",
+                            9.5,
+                            theme.text_primary,
+                            true,
+                        );
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Unlock),
+                            "Unlock",
+                            false,
+                            theme.accent_orange,
+                            "Unlock this category / layer in Layers / VG",
+                        )
+                        .clicked()
+                        {
+                            if let Some(k) = locked_bim_kind {
+                                universal_canvas
+                                    .visibility_graphics
+                                    .bim
+                                    .set_bim_kind_locked(k, false);
+                            }
+                            if let Some(ref lid) = locked_cad_layer {
+                                universal_canvas
+                                    .visibility_graphics
+                                    .set_cad_layer_locked(lid, false);
                             }
                         }
                     });
-                    ui.add_space(5.0);
-                }
+                });
+            ui.add_space(4.0);
+        }
 
-                ui.separator();
-                ui.add_space(4.0);
-
-                let locked_bim_kind = match target {
-                    SmartSelectionTarget::Column(_) => Some(BimElementKind::Column),
-                    SmartSelectionTarget::Beam(_) => Some(BimElementKind::Run),
-                    SmartSelectionTarget::Wall(_) => Some(BimElementKind::Wall),
-                    SmartSelectionTarget::Slab(_) => Some(BimElementKind::Slab),
-                    SmartSelectionTarget::Footing(_) => Some(BimElementKind::Footing),
-                    _ => None,
-                };
-                let locked_cad_layer = match target {
-                    SmartSelectionTarget::SketchEntity(eid) => universal_canvas
-                        .entities
-                        .iter()
-                        .find(|e| e.id == eid)
-                        .map(|e| e.layer_id.clone()),
-                    _ => None,
-                };
-                let is_locked = locked_bim_kind
-                    .is_some_and(|k| universal_canvas.visibility_graphics.bim.is_bim_kind_locked(k))
-                    || locked_cad_layer
-                        .as_deref()
-                        .is_some_and(|lid| universal_canvas.visibility_graphics.is_cad_layer_locked(lid));
-                if is_locked {
-                    Frame::new()
-                        .fill(theme.accent_orange.gamma_multiply(0.16))
-                        .corner_radius(CornerRadius::same(7))
-                        .stroke(Stroke::new(1.0, theme.accent_orange.gamma_multiply(0.45)))
-                        .inner_margin(Margin::symmetric(8, 4))
-                        .show(ui, |ui| {
-                            ui.horizontal_wrapped(|ui| {
-                                icons::icon_label(
-                                    ui,
-                                    AppIcon::Lock,
-                                    12.0,
-                                    theme.accent_orange,
-                                    "Locked Layer / Category — resize & delete disabled",
-                                    9.5,
-                                    theme.text_primary,
-                                    true,
-                                );
-                                if Self::glass_pill_button(
-                                    ui,
-                                    theme,
-                                    Some(AppIcon::Unlock),
-                                    "Unlock",
-                                    false,
-                                    theme.accent_orange,
-                                    "Unlock this category / layer in Layers / VG",
-                                )
-                                .clicked()
-                                {
-                                    if let Some(k) = locked_bim_kind {
-                                        universal_canvas
-                                            .visibility_graphics
-                                            .bim
-                                            .set_bim_kind_locked(k, false);
-                                    }
-                                    if let Some(ref lid) = locked_cad_layer {
-                                        universal_canvas
-                                            .visibility_graphics
-                                            .set_cad_layer_locked(lid, false);
-                                    }
-                                }
-                            });
-                        });
-                    ui.add_space(4.0);
-                }
-
-                let lock_edits = is_locked
-                    && (self.popup_tab == SmartPopupTab::Properties
-                        || matches!(target, SmartSelectionTarget::SketchEntity(_)));
-                let body_actions = ui
-                    .add_enabled_ui(!lock_edits, |ui| {
-                        self.render_smart_popup_body(
-                            ui,
-                            theme,
-                            target,
-                            universal_canvas,
-                            build_view,
-                            ai_assistant,
-                            members,
-                            projects,
-                            db_components,
-                        )
-                    })
-                    .inner;
-                actions.merge(body_actions);
-            });
+        let lock_edits = is_locked
+            && (self.popup_tab == SmartPopupTab::Properties
+                || matches!(target, SmartSelectionTarget::SketchEntity(_)));
+        let body_actions = ui
+            .add_enabled_ui(!lock_edits, |ui| {
+                self.render_smart_popup_body(
+                    ui,
+                    theme,
+                    target,
+                    universal_canvas,
+                    build_view,
+                    ai_assistant,
+                    members,
+                    projects,
+                    db_components,
+                )
+            })
+            .inner;
+        actions.merge(body_actions);
 
         if close_popup {
             self.selected_target = None;
@@ -382,7 +393,8 @@ impl SpatialWorkspaceState {
         }
     }
 
-    /// Renders the interactive Earth Site Location inspector & build actions cleanly inside Dynamic Island.
+    /// Renders the interactive Earth Site Location inspector & build actions cleanly inside Dynamic Island
+    /// using the shared Layer-2 frosted tray frame flush to `panel_w`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_earth_site_inspector_strip(
         &mut self,
@@ -394,213 +406,239 @@ impl SpatialWorkspaceState {
         universal_canvas: &mut UniversalCanvasState,
         build_view: &mut BuildView,
     ) -> SpatialHudActions {
+        let deck_w = panel_w.max(165.0);
+        let sw = (deck_w - 17.6).max(145.0);
+        Self::layer2_frosted_tray_frame(theme)
+            .show(ui, |ui| {
+                self.render_earth_site_inspector_inner(
+                    ui,
+                    theme,
+                    lat,
+                    lon,
+                    sw,
+                    universal_canvas,
+                    build_view,
+                )
+            })
+            .inner
+    }
+
+    /// Frameless inner Earth Site Location inspector body for embedding inside `Properties`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_earth_site_inspector_inner(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        lat: f64,
+        lon: f64,
+        inner_w: f32,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+    ) -> SpatialHudActions {
         let mut actions = SpatialHudActions::default();
         let picked_site =
             compute_site_environmental_coupling(lat, lon, &universal_canvas.earth_world);
 
-        Frame::new()
-            .fill(Color32::TRANSPARENT)
-            .inner_margin(Margin::symmetric(2, 4))
-            .show(ui, |ui| {
-                let sw = (panel_w - 10.0).max(160.0);
-                ui.set_width(sw);
-                ui.set_max_width(sw);
-                ui.horizontal(|ui| {
-                    icons::icon_label(
-                        ui,
-                        AppIcon::Globe,
-                        13.0,
-                        theme.accent_blue,
-                        format!("Earth Site Location ({lat:.4}°, {lon:.4}°)"),
-                        11.0,
-                        theme.text_primary,
-                        true,
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icons::icon_only_button(
-                            ui,
-                            AppIcon::Close,
-                            theme.text_secondary,
-                            Color32::TRANSPARENT,
-                            Stroke::NONE,
-                            CornerRadius::same(6),
-                            Vec2::splat(18.0),
-                            "Dismiss Earth Site Location",
-                        )
-                        .clicked()
-                        {
-                            self.selected_target = None;
-                            universal_canvas.last_picked_earth_lat_lon = None;
-                        }
-                    });
-                });
-                ui.add_space(3.0);
-                ui.horizontal_wrapped(|ui| {
-                    icons::pill_badge(
-                        ui,
-                        AppIcon::MapPin,
-                        format!("Elev {:+.1} m", picked_site.elevation_m),
-                        theme.accent_blue,
-                    );
-                    icons::pill_badge(
-                        ui,
-                        AppIcon::Bolt,
-                        format!(
-                            "Ss {:.2}g / S1 {:.2}g",
-                            picked_site.seismic_pga_ss_g, picked_site.seismic_pga_s1_g
-                        ),
-                        theme.accent_orange,
-                    );
-                    icons::pill_badge(
-                        ui,
-                        AppIcon::Globe,
-                        format!("Wind {:.1} m/s", picked_site.design_wind_ms),
-                        theme.accent_blue,
-                    );
-                    icons::pill_badge(
-                        ui,
-                        AppIcon::AlertTriangle,
-                        format!("Flood {:.0}%", picked_site.flood_risk_index * 100.0),
-                        if picked_site.flood_risk_index > 0.55 {
-                            theme.accent_red
-                        } else {
-                            theme.accent_green
-                        },
-                    );
-                    ui.label(
-                        RichText::new(&picked_site.recommended_soil_class)
-                            .size(9.8)
-                            .color(theme.text_secondary),
-                    );
-                });
-                ui.label(
-                    RichText::new(picked_site.foundation_advisory)
-                        .size(9.6)
-                        .color(theme.text_muted),
-                );
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    if icons::icon_button(
-                        ui,
-                        AppIcon::MapPin,
-                        "Anchor Site Here",
-                        9.8,
-                        Color32::WHITE,
-                        theme.accent_blue,
-                        Stroke::NONE,
-                        CornerRadius::same(7),
-                        Vec2::new(0.0, 22.0),
-                    )
-                    .clicked()
-                    {
-                        universal_canvas.ground_origin_lat_lon = (lat, lon);
-                        universal_canvas.ground_origin_anchored = true;
-                        universal_canvas
-                            .earth_world
-                            .start_fly_to(&universal_canvas.world_map, lat, lon, 16.5, "Anchored Site");
-                        self.push_trace(format!("Site anchored @ {lat:.3}°, {lon:.3}°"), true);
-                    }
-                    if icons::icon_button(
-                        ui,
-                        AppIcon::Column,
-                        "Build Here (Earth 3D)",
-                        9.8,
-                        Color32::WHITE,
-                        theme.accent_green,
-                        Stroke::NONE,
-                        CornerRadius::same(7),
-                        Vec2::new(0.0, 22.0),
-                    )
-                    .clicked()
-                    {
-                        universal_canvas.ground_origin_lat_lon = (lat, lon);
-                        universal_canvas.ground_origin_anchored = true;
-                        let _ = SpatialManualTool::Column.apply(self, universal_canvas, build_view);
-                        actions.anchor_and_build_site = Some((lat, lon));
-                        self.push_trace(format!("Anchored & Ready on Earth 3D @ {lat:.3}°, {lon:.3}°"), true);
-                    }
-                    if icons::icon_button(
-                        ui,
-                        AppIcon::Grid,
-                        "Build 3x2 Portal",
-                        9.8,
-                        Color32::WHITE,
-                        theme.accent_orange,
-                        Stroke::NONE,
-                        CornerRadius::same(7),
-                        Vec2::new(0.0, 22.0),
-                    )
-                    .clicked()
-                    {
-                        universal_canvas.ground_origin_lat_lon = (lat, lon);
-                        universal_canvas.ground_origin_anchored = true;
-                        if let Ok(msg) = build_view
-                            .bim_bus
-                            .execute_natural_language("portal 3x2 @6m 2floors")
-                        {
-                            self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
-                            universal_canvas.globe_mode = true;
-                            universal_canvas.earth_world.camera.tilt_deg = 42.0;
-                            universal_canvas.earth_world.start_fly_to(
-                                &universal_canvas.world_map,
-                                lat,
-                                lon,
-                                18.2,
-                                "Earth 3D Portal",
-                            );
-                            actions.sync_fem_and_earth = true;
-                            actions.fit_camera = true;
-                            self.push_trace(msg, true);
-                        }
-                    }
-                    if !build_view.bim_bus.project.is_empty()
-                        && icons::icon_button(
-                            ui,
-                            AppIcon::ZoomFit,
-                            "Focus Building",
-                            9.8,
-                            Color32::WHITE,
-                            theme.accent_blue,
-                            Stroke::NONE,
-                            CornerRadius::same(7),
-                            Vec2::new(0.0, 22.0),
-                        )
-                        .clicked()
-                    {
-                        universal_canvas.earth_world.camera.tilt_deg = 42.0;
-                        universal_canvas.earth_world.start_fly_to(
-                            &universal_canvas.world_map,
-                            universal_canvas.ground_origin_lat_lon.0,
-                            universal_canvas.ground_origin_lat_lon.1,
-                            18.2,
-                            "Site Focus",
-                        );
-                        actions.fit_camera = true;
-                        self.push_trace("Focused Earth 3D Building Site", true);
-                    }
-                    if icons::icon_button(
-                        ui,
-                        AppIcon::Bolt,
-                        "Sync Site Seismic",
-                        9.8,
-                        theme.accent_orange,
-                        theme.bg_card,
-                        Stroke::new(0.9, theme.accent_orange.gamma_multiply(0.45)),
-                        CornerRadius::same(7),
-                        Vec2::new(0.0, 22.0),
-                    )
-                    .clicked()
-                    {
-                        universal_canvas.ground_origin_lat_lon = (lat, lon);
-                        universal_canvas.ground_origin_anchored = true;
-                        actions.apply_site_seismic = true;
-                        self.push_trace(
-                            format!("Synced Earth Site Ss={:.2}g, Wind={:.0} m/s", picked_site.seismic_pga_ss_g, picked_site.design_wind_ms),
-                            true,
-                        );
-                    }
-                });
+        let sw = inner_w.max(145.0);
+        ui.set_width(sw);
+        ui.set_max_width(sw);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.horizontal(|ui| {
+            ui.set_width(sw);
+            ui.set_max_width(sw);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            icons::icon_label(
+                ui,
+                AppIcon::Globe,
+                13.0,
+                theme.accent_blue,
+                format!("Earth Site Location ({lat:.4}°, {lon:.4}°)"),
+                11.0,
+                theme.text_primary,
+                true,
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if Self::glass_icon_button(
+                    ui,
+                    theme,
+                    AppIcon::Close,
+                    false,
+                    theme.text_secondary,
+                    "Dismiss Earth Site Location",
+                )
+                .clicked()
+                {
+                    self.selected_target = None;
+                    universal_canvas.last_picked_earth_lat_lon = None;
+                }
             });
+        });
+        ui.add_space(3.0);
+        ui.horizontal_wrapped(|ui| {
+            icons::pill_badge(
+                ui,
+                AppIcon::MapPin,
+                format!("Elev {:+.1} m", picked_site.elevation_m),
+                theme.accent_blue,
+            );
+            icons::pill_badge(
+                ui,
+                AppIcon::Bolt,
+                format!(
+                    "Ss {:.2}g / S1 {:.2}g",
+                    picked_site.seismic_pga_ss_g, picked_site.seismic_pga_s1_g
+                ),
+                theme.accent_orange,
+            );
+            icons::pill_badge(
+                ui,
+                AppIcon::Globe,
+                format!("Wind {:.1} m/s", picked_site.design_wind_ms),
+                theme.accent_blue,
+            );
+            icons::pill_badge(
+                ui,
+                AppIcon::AlertTriangle,
+                format!("Flood {:.0}%", picked_site.flood_risk_index * 100.0),
+                if picked_site.flood_risk_index > 0.55 {
+                    theme.accent_red
+                } else {
+                    theme.accent_green
+                },
+            );
+            ui.label(
+                RichText::new(&picked_site.recommended_soil_class)
+                    .size(9.8)
+                    .color(theme.text_secondary),
+            );
+        });
+        ui.label(
+            RichText::new(picked_site.foundation_advisory)
+                .size(9.6)
+                .color(theme.text_muted),
+        );
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            if icons::icon_button(
+                ui,
+                AppIcon::MapPin,
+                "Anchor Site Here",
+                9.8,
+                Color32::WHITE,
+                theme.accent_blue,
+                Stroke::NONE,
+                CornerRadius::same(7),
+                Vec2::new(0.0, 22.0),
+            )
+            .clicked()
+            {
+                universal_canvas.ground_origin_lat_lon = (lat, lon);
+                universal_canvas.ground_origin_anchored = true;
+                universal_canvas
+                    .earth_world
+                    .start_fly_to(&universal_canvas.world_map, lat, lon, 16.5, "Anchored Site");
+                self.push_trace(format!("Site anchored @ {lat:.3}°, {lon:.3}°"), true);
+            }
+            if icons::icon_button(
+                ui,
+                AppIcon::Column,
+                "Build Here (Earth 3D)",
+                9.8,
+                Color32::WHITE,
+                theme.accent_green,
+                Stroke::NONE,
+                CornerRadius::same(7),
+                Vec2::new(0.0, 22.0),
+            )
+            .clicked()
+            {
+                universal_canvas.ground_origin_lat_lon = (lat, lon);
+                universal_canvas.ground_origin_anchored = true;
+                let _ = SpatialManualTool::Column.apply(self, universal_canvas, build_view);
+                actions.anchor_and_build_site = Some((lat, lon));
+                self.push_trace(format!("Anchored & Ready on Earth 3D @ {lat:.3}°, {lon:.3}°"), true);
+            }
+            if icons::icon_button(
+                ui,
+                AppIcon::Grid,
+                "Build 3x2 Portal",
+                9.8,
+                Color32::WHITE,
+                theme.accent_orange,
+                Stroke::NONE,
+                CornerRadius::same(7),
+                Vec2::new(0.0, 22.0),
+            )
+            .clicked()
+            {
+                universal_canvas.ground_origin_lat_lon = (lat, lon);
+                universal_canvas.ground_origin_anchored = true;
+                if let Ok(msg) = build_view
+                    .bim_bus
+                    .execute_natural_language("portal 3x2 @6m 2floors")
+                {
+                    self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                    universal_canvas.globe_mode = true;
+                    universal_canvas.earth_world.camera.tilt_deg = 42.0;
+                    universal_canvas.earth_world.start_fly_to(
+                        &universal_canvas.world_map,
+                        lat,
+                        lon,
+                        18.2,
+                        "Earth 3D Portal",
+                    );
+                    actions.sync_fem_and_earth = true;
+                    actions.fit_camera = true;
+                    self.push_trace(msg, true);
+                }
+            }
+            if !build_view.bim_bus.project.is_empty()
+                && icons::icon_button(
+                    ui,
+                    AppIcon::ZoomFit,
+                    "Focus Building",
+                    9.8,
+                    Color32::WHITE,
+                    theme.accent_blue,
+                    Stroke::NONE,
+                    CornerRadius::same(7),
+                    Vec2::new(0.0, 22.0),
+                )
+                .clicked()
+            {
+                universal_canvas.earth_world.camera.tilt_deg = 42.0;
+                universal_canvas.earth_world.start_fly_to(
+                    &universal_canvas.world_map,
+                    universal_canvas.ground_origin_lat_lon.0,
+                    universal_canvas.ground_origin_lat_lon.1,
+                    18.2,
+                    "Site Focus",
+                );
+                actions.fit_camera = true;
+                self.push_trace("Focused Earth 3D Building Site", true);
+            }
+            if icons::icon_button(
+                ui,
+                AppIcon::Bolt,
+                "Sync Site Seismic",
+                9.8,
+                theme.accent_orange,
+                theme.bg_card,
+                Stroke::new(0.9, theme.accent_orange.gamma_multiply(0.45)),
+                CornerRadius::same(7),
+                Vec2::new(0.0, 22.0),
+            )
+            .clicked()
+            {
+                universal_canvas.ground_origin_lat_lon = (lat, lon);
+                universal_canvas.ground_origin_anchored = true;
+                actions.apply_site_seismic = true;
+                self.push_trace(
+                    format!("Synced Earth Site Ss={:.2}g, Wind={:.0} m/s", picked_site.seismic_pga_ss_g, picked_site.design_wind_ms),
+                    true,
+                );
+            }
+        });
         actions
     }
 

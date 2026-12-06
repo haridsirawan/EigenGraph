@@ -3559,23 +3559,161 @@ impl SpatialWorkspaceState {
                     }
                 }
                 "/eigenthink" | "/webllm" => {
-                    let snap = crate::core::web_bridge::webllm_state_snapshot();
-                    self.webllm_user_overrode_model = false;
-                    self.agent_model = AgentModelChoice::WebLlmLocal;
-                    if snap.supported && snap.status == "idle" && !snap.busy && !snap.ready {
-                        self.webllm_autoload_triggered = true;
-                        crate::core::web_bridge::webllm_load_eigenthink();
+                    let mut tokens = arg.split_whitespace();
+                    let subcmd = tokens.next().map(|s| s.to_ascii_lowercase());
+                    match subcmd.as_deref() {
+                        Some("weights") => {
+                            let weight_arg = tokens.next();
+                            let wasm_arg = tokens.next();
+                            match weight_arg {
+                                Some(w) if w.eq_ignore_ascii_case("finetuned") => {
+                                    let mut prefs = crate::core::web_bridge::webllm_load_prefs();
+                                    prefs.model_id = crate::core::web_bridge::EIGENTHINK_FINETUNED_MODEL_ID.to_string();
+                                    prefs.custom_model_url = crate::core::web_bridge::EIGENTHINK_FINETUNED_DEFAULT_HF_URL.to_string();
+                                    prefs.custom_model_lib_url = crate::core::web_bridge::EIGENTHINK_FINETUNED_DEFAULT_WASM_URL.to_string();
+                                    crate::core::web_bridge::webllm_save_prefs(&prefs);
+                                    self.webllm_user_overrode_model = false;
+                                    self.webllm_autoload_triggered = true;
+                                    self.agent_model = AgentModelChoice::WebLlmLocal;
+                                    self.webllm_model_id = prefs.model_id.clone();
+                                    self.webllm_custom_model_url = prefs.custom_model_url.clone();
+                                    self.webllm_custom_model_lib_url = prefs.custom_model_lib_url.clone();
+                                    crate::core::web_bridge::webllm_load_model(
+                                        &prefs.model_id,
+                                        &prefs.custom_model_url,
+                                        &prefs.custom_model_lib_url,
+                                    );
+                                    self.push_trace(
+                                        format!(
+                                            "EigenThink weights -> fine-tuned HF ({}) — loading with prebuilt fallback",
+                                            prefs.model_id
+                                        ),
+                                        true,
+                                    );
+                                }
+                                Some(w) if w.eq_ignore_ascii_case("reset") => {
+                                    let mut prefs = crate::core::web_bridge::webllm_load_prefs();
+                                    prefs.model_id = crate::core::web_bridge::EIGENTHINK_MODEL_ID.to_string();
+                                    prefs.custom_model_url.clear();
+                                    prefs.custom_model_lib_url.clear();
+                                    crate::core::web_bridge::webllm_save_prefs(&prefs);
+                                    self.webllm_user_overrode_model = false;
+                                    self.webllm_autoload_triggered = true;
+                                    self.agent_model = AgentModelChoice::WebLlmLocal;
+                                    self.webllm_model_id = prefs.model_id.clone();
+                                    self.webllm_custom_model_url.clear();
+                                    self.webllm_custom_model_lib_url.clear();
+                                    crate::core::web_bridge::webllm_load_model(&prefs.model_id, "", "");
+                                    self.push_trace(
+                                        format!(
+                                            "EigenThink weights reset -> prebuilt {}",
+                                            prefs.model_id
+                                        ),
+                                        true,
+                                    );
+                                }
+                                Some(raw_url) => {
+                                    match crate::core::web_bridge::normalize_eigenthink_https_url(raw_url, true) {
+                                        Ok(model_url) => {
+                                            let lib_res = match wasm_arg {
+                                                Some(raw_lib) => crate::core::web_bridge::normalize_eigenthink_https_url(raw_lib, false),
+                                                None => Ok(String::new()),
+                                            };
+                                            match lib_res {
+                                                Ok(model_lib_url) => {
+                                                    let mut prefs = crate::core::web_bridge::webllm_load_prefs();
+                                                    prefs.model_id = crate::core::web_bridge::EIGENTHINK_FINETUNED_MODEL_ID.to_string();
+                                                    prefs.custom_model_url = model_url;
+                                                    prefs.custom_model_lib_url = model_lib_url;
+                                                    crate::core::web_bridge::webllm_save_prefs(&prefs);
+                                                    self.webllm_user_overrode_model = false;
+                                                    self.webllm_autoload_triggered = true;
+                                                    self.agent_model = AgentModelChoice::WebLlmLocal;
+                                                    self.webllm_model_id = prefs.model_id.clone();
+                                                    self.webllm_custom_model_url = prefs.custom_model_url.clone();
+                                                    self.webllm_custom_model_lib_url = prefs.custom_model_lib_url.clone();
+                                                    crate::core::web_bridge::webllm_load_model(
+                                                        &prefs.model_id,
+                                                        &prefs.custom_model_url,
+                                                        &prefs.custom_model_lib_url,
+                                                    );
+                                                    self.push_trace(
+                                                        format!(
+                                                            "EigenThink custom HTTPS weights -> {}",
+                                                            prefs.custom_model_url
+                                                        ),
+                                                        true,
+                                                    );
+                                                }
+                                                Err(e) => {
+                                                    self.push_trace(format!("EigenThink WASM URL rejected: {e}"), false);
+                                                }
+                                            }
+                                        }
+                                        Err(e) => {
+                                            self.push_trace(format!("EigenThink weight URL rejected: {e}"), false);
+                                        }
+                                    }
+                                }
+                                None => {
+                                    let target = crate::core::web_bridge::resolve_eigenthink_weight_target(
+                                        &crate::core::web_bridge::webllm_load_prefs(),
+                                    );
+                                    let src = if target.is_finetuned_custom {
+                                        target.model_url.as_str()
+                                    } else {
+                                        "@mlc-ai/web-llm prebuilt"
+                                    };
+                                    self.push_trace(
+                                        format!(
+                                            "EigenThink Weights: {} ({}) — use `finetuned | <https_url> | reset`",
+                                            target.model_id, src
+                                        ),
+                                        true,
+                                    );
+                                }
+                            }
+                        }
+                        Some("status") => {
+                            let snap = crate::core::web_bridge::webllm_state_snapshot();
+                            let target = crate::core::web_bridge::resolve_eigenthink_weight_target(
+                                &crate::core::web_bridge::webllm_load_prefs(),
+                            );
+                            self.push_trace(
+                                format!(
+                                    "EigenThink [{}] status={} cached={} src={}",
+                                    target.model_id,
+                                    snap.status,
+                                    snap.cached_in_indexeddb,
+                                    if target.is_finetuned_custom {
+                                        target.model_url.as_str()
+                                    } else {
+                                        "prebuilt"
+                                    }
+                                ),
+                                true,
+                            );
+                        }
+                        _ => {
+                            let snap = crate::core::web_bridge::webllm_state_snapshot();
+                            self.webllm_user_overrode_model = false;
+                            self.agent_model = AgentModelChoice::WebLlmLocal;
+                            if snap.supported && snap.status == "idle" && !snap.busy && !snap.ready {
+                                self.webllm_autoload_triggered = true;
+                                crate::core::web_bridge::webllm_load_eigenthink();
+                            }
+                            actions.open_settings = true;
+                            self.push_trace(
+                                format!(
+                                    "EigenThink ({}) status: {} — {}",
+                                    crate::core::web_bridge::EIGENTHINK_MODEL_ID,
+                                    snap.status,
+                                    snap.progress_text
+                                ),
+                                true,
+                            );
+                        }
                     }
-                    actions.open_settings = true;
-                    self.push_trace(
-                        format!(
-                            "EigenThink ({}) status: {} — {}",
-                            crate::core::web_bridge::EIGENTHINK_MODEL_ID,
-                            snap.status,
-                            snap.progress_text
-                        ),
-                        true,
-                    );
                 }
                 "/webllm-load" => {
                     self.webllm_user_overrode_model = false;

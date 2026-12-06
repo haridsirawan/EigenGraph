@@ -453,6 +453,21 @@ impl SpatialWorkspaceState {
         }
     }
 
+    /// Shared vertical Layer-2 frosted tray frame matching `render_ribbon_tray_frame`
+    /// (`theme.ribbon_tray_fill()`, 10px radius, 0.8px subtle border, flush to `cap_w`).
+    pub(super) fn layer2_frosted_tray_frame(theme: &MacTheme) -> Frame {
+        Frame::new()
+            .fill(theme.ribbon_tray_fill())
+            .corner_radius(CornerRadius::same(10))
+            .stroke(Stroke::new(0.8, theme.border_subtle.gamma_multiply(0.7)))
+            .inner_margin(Margin {
+                left: 8,
+                right: 8,
+                top: 6,
+                bottom: 6,
+            })
+    }
+
     /// Shared frosted Ribbon Tray container used identically across Layer 1 Main Ribbon,
     /// Layer 2 `View Modes`, and Layer 2 Contextual Active Tool decks so every tray edge stays flush with `cap_w`.
     pub(super) fn render_ribbon_tray_frame(

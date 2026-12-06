@@ -9479,17 +9479,8 @@ impl SpatialWorkspaceState {
         is_mobile: bool,
     ) {
         let deck_w = cap_w.max(165.0);
-        let bw = (deck_w - 17.6).max(160.0);
-        Frame::new()
-            .fill(theme.ribbon_tray_fill())
-            .corner_radius(CornerRadius::same(10))
-            .stroke(Stroke::new(0.8, theme.border_subtle.gamma_multiply(0.7)))
-            .inner_margin(Margin {
-                left: 8,
-                right: 8,
-                top: 6,
-                bottom: 6,
-            })
+        let bw = (deck_w - 17.6).max(145.0);
+        Self::layer2_frosted_tray_frame(theme)
             .show(ui, |ui| {
                 ui.set_width(bw);
                 ui.set_max_width(bw);
@@ -11423,7 +11414,8 @@ impl SpatialWorkspaceState {
         }
     }
 
-    /// Standalone `Properties` Drawer inside Dynamic Island (Row A quick pill or `/properties`).
+    /// Standalone `Properties` Drawer inside Dynamic Island (Row A quick pill or `/properties`),
+    /// sharing the identical Layer-2 frosted tray frame (`theme.ribbon_tray_fill()`, flush to `cap_w`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_properties_drawer(
         &mut self,
@@ -11438,23 +11430,23 @@ impl SpatialWorkspaceState {
         actions: &mut SpatialHudActions,
         cap_w: f32,
     ) {
-        let pw = (cap_w - 18.0).max(160.0);
-        Frame::new()
-            .fill(theme.bg_card.gamma_multiply(0.32))
-            .corner_radius(CornerRadius::same(12))
-            .stroke(Stroke::new(1.0, theme.accent_green.gamma_multiply(0.34)))
-            .inner_margin(Margin::same(8))
+        let deck_w = cap_w.max(165.0);
+        let pw = (deck_w - 17.6).max(145.0);
+        Self::layer2_frosted_tray_frame(theme)
             .show(ui, |ui| {
                 ui.set_width(pw);
                 ui.set_max_width(pw);
                 ui.horizontal(|ui| {
+                    ui.set_width(pw);
+                    ui.set_max_width(pw);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                     icons::icon_label(
                         ui,
                         AppIcon::SlidersPanel,
                         13.0,
-                        theme.accent_green,
+                        theme.accent_blue,
                         "Live Properties",
-                        11.2,
+                        11.0,
                         theme.text_primary,
                         true,
                     );
@@ -11472,14 +11464,12 @@ impl SpatialWorkspaceState {
                         self.open_project_browser_drawer(self.project_browser_tab);
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if icons::icon_only_button(
+                        if Self::glass_icon_button(
                             ui,
+                            theme,
                             AppIcon::Close,
+                            false,
                             theme.text_secondary,
-                            Color32::TRANSPARENT,
-                            Stroke::NONE,
-                            CornerRadius::same(6),
-                            Vec2::splat(18.0),
                             "Close Properties",
                         )
                         .clicked()
@@ -11499,7 +11489,7 @@ impl SpatialWorkspaceState {
                     projects,
                     db_components,
                     actions,
-                    pw - 8.0,
+                    pw,
                 );
             });
     }
@@ -11518,25 +11508,26 @@ impl SpatialWorkspaceState {
         actions: &mut SpatialHudActions,
         pane_w: f32,
     ) {
+        let inner_w = pane_w.max(145.0);
         if let Some(target) = self.selected_target {
             if let SmartSelectionTarget::EarthSite { lat, lon } = target {
-                let site_actions = self.render_earth_site_inspector_strip(
+                let site_actions = self.render_earth_site_inspector_inner(
                     ui,
                     theme,
                     lat,
                     lon,
-                    pane_w,
+                    inner_w,
                     universal_canvas,
                     build_view,
                 );
                 actions.merge(site_actions);
                 ui.separator();
             } else {
-                let smart_actions = self.render_embedded_smart_inspector_in_island(
+                let smart_actions = self.render_embedded_smart_inspector_contents(
                     ui,
                     theme,
                     target,
-                    pane_w,
+                    inner_w,
                     universal_canvas,
                     build_view,
                     ai_assistant,
@@ -11549,19 +11540,20 @@ impl SpatialWorkspaceState {
             }
         }
 
-        ui.set_width(pane_w);
-        ui.set_max_width(pane_w);
+        ui.set_width(inner_w);
+        ui.set_max_width(inner_w);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
         ui.label(
             RichText::new("Project & Active View Properties (Click any 3D element or Model Tree item to edit)")
                 .size(9.4)
                 .strong()
-                .color(theme.accent_green),
+                .color(theme.accent_blue),
         );
         ui.horizontal(|ui| {
             ui.label(RichText::new("Project:").size(9.0).color(theme.text_muted));
             ui.add(
                 egui::TextEdit::singleline(&mut build_view.bim_bus.project.project_name)
-                    .desired_width((pane_w - 90.0).max(120.0)),
+                    .desired_width((inner_w - 86.0).clamp(90.0, inner_w.max(90.0))),
             );
         });
         let (_, _, story_lbl, lvl_cnt) = self.active_base_and_top_levels(&build_view.bim_bus.project);

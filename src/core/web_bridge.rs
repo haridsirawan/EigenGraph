@@ -1697,6 +1697,96 @@ pub const EIGENTHINK_HF_MODEL_URL: &str = "";
 pub const EIGENTHINK_HF_WASM_LIB_URL: &str = "";
 /// Hardware/storage summary shown in Settings for the single built-in EigenThink model.
 pub const EIGENTHINK_VRAM_HINT: &str = "~6.0 GB VRAM • Prebuilt MLC WebGPU • IndexedDB Cached";
+/// Canonical fine-tuned EigenThink Qwen 3.5 9B MLC WebGPU model identifier produced by `ml/eigenthink/build_mlc_webgpu_9b.sh`.
+pub const EIGENTHINK_FINETUNED_MODEL_ID: &str = "EigenThink-Qwen3.5-9B-q4f16_1-MLC";
+/// Canonical HuggingFace Hub repository hosting fine-tuned EigenThink MLC WebGPU shards.
+pub const EIGENTHINK_FINETUNED_HF_REPO: &str = "haridsirawan/EigenThink";
+/// Default HuggingFace Hub resolve URL for fine-tuned EigenThink MLC WebGPU weights.
+pub const EIGENTHINK_FINETUNED_DEFAULT_HF_URL: &str =
+    "https://huggingface.co/haridsirawan/EigenThink/resolve/main/";
+/// Default WebGPU `.wasm` shader library URL for fine-tuned EigenThink MLC weights.
+pub const EIGENTHINK_FINETUNED_DEFAULT_WASM_URL: &str =
+    "https://huggingface.co/haridsirawan/EigenThink/resolve/main/EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm";
+
+/// Resolved WebGPU weight target for EigenThink (either prebuilt catalog or validated custom fine-tuned HTTPS bundle).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EigenThinkWeightTarget {
+    pub model_id: String,
+    pub model_url: String,
+    pub model_lib_url: String,
+    pub is_finetuned_custom: bool,
+}
+
+/// Validates and normalizes an HTTPS URL for fine-tuned EigenThink weights or WebGPU `.wasm` libraries.
+pub fn normalize_eigenthink_https_url(
+    raw: &str,
+    ensure_trailing_slash: bool,
+) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(String::new());
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("Weight URL cannot contain whitespace or control characters.".to_string());
+    }
+    if !trimmed.starts_with("https://") {
+        return Err("Weight URL must use the https:// scheme.".to_string());
+    }
+    let after_scheme = &trimmed["https://".len()..];
+    if after_scheme.is_empty() || after_scheme.starts_with('/') {
+        return Err("Weight URL must include a valid HTTPS host.".to_string());
+    }
+    if ensure_trailing_slash && !trimmed.ends_with('/') {
+        Ok(format!("{trimmed}/"))
+    } else {
+        Ok(trimmed.to_string())
+    }
+}
+
+/// Resolves the active EigenThink WebGPU weight source from saved `WebLlmConfigPrefs`,
+/// preserving validated custom fine-tuned HTTPS weights or falling back cleanly to prebuilt Qwen 3.5 9B.
+pub fn resolve_eigenthink_weight_target(prefs: &WebLlmConfigPrefs) -> EigenThinkWeightTarget {
+    let raw_url = prefs.custom_model_url.trim();
+    if !raw_url.is_empty() {
+        if let Ok(model_url) = normalize_eigenthink_https_url(raw_url, true) {
+            let model_lib_url = normalize_eigenthink_https_url(&prefs.custom_model_lib_url, false)
+                .unwrap_or_default();
+            let raw_id = prefs.model_id.trim();
+            let model_id = if raw_id.is_empty() || raw_id == EIGENTHINK_MODEL_ID {
+                EIGENTHINK_FINETUNED_MODEL_ID.to_string()
+            } else {
+                raw_id.to_string()
+            };
+            return EigenThinkWeightTarget {
+                model_id,
+                model_url,
+                model_lib_url,
+                is_finetuned_custom: true,
+            };
+        }
+    }
+
+    if let Ok(default_hf_url) = normalize_eigenthink_https_url(EIGENTHINK_HF_MODEL_URL, true) {
+        if !default_hf_url.is_empty() {
+            let default_lib_url =
+                normalize_eigenthink_https_url(EIGENTHINK_HF_WASM_LIB_URL, false)
+                    .unwrap_or_default();
+            return EigenThinkWeightTarget {
+                model_id: EIGENTHINK_FINETUNED_MODEL_ID.to_string(),
+                model_url: default_hf_url,
+                model_lib_url: default_lib_url,
+                is_finetuned_custom: true,
+            };
+        }
+    }
+
+    EigenThinkWeightTarget {
+        model_id: EIGENTHINK_MODEL_ID.to_string(),
+        model_url: String::new(),
+        model_lib_url: String::new(),
+        is_finetuned_custom: false,
+    }
+}
 
 /// Curated local WebGPU WebLLM model metadata (locked to single built-in EigenThink Qwen 3.5 9B).
 #[derive(Debug, Clone, Copy)]
@@ -1851,13 +1941,10 @@ pub fn webllm_load_model(model_id: &str, custom_model_url: &str, custom_model_li
     }
 }
 
-/// Zero-config loader for the built-in EigenThink Qwen 3.5 9B model hosted on HuggingFace Hub.
+/// Zero-config loader for EigenThink Qwen 3.5 9B (respects saved fine-tuned HTTPS weights or prebuilt catalog).
 pub fn webllm_load_eigenthink() {
-    webllm_load_model(
-        EIGENTHINK_MODEL_ID,
-        EIGENTHINK_HF_MODEL_URL,
-        EIGENTHINK_HF_WASM_LIB_URL,
-    );
+    let target = resolve_eigenthink_weight_target(&webllm_load_prefs());
+    webllm_load_model(&target.model_id, &target.model_url, &target.model_lib_url);
 }
 
 /// Interrupts an active streaming WebGPU generation inside the WebLLM worker.
@@ -1927,7 +2014,8 @@ pub fn webllm_save_prefs(prefs: &WebLlmConfigPrefs) {
     }
 }
 
-/// Restores device-local WebLLM preferences, normalizing to built-in zero-config EigenThink 9B.
+/// Restores device-local WebLLM preferences, preserving validated custom fine-tuned HTTPS weights
+/// or normalizing to built-in zero-config EigenThink 9B.
 pub fn webllm_load_prefs() -> WebLlmConfigPrefs {
     #[cfg(target_arch = "wasm32")]
     let mut prefs = {
@@ -1943,9 +2031,10 @@ pub fn webllm_load_prefs() -> WebLlmConfigPrefs {
         let path = native_webllm_prefs_path();
         webllm_load_prefs_at(&path)
     };
-    prefs.model_id = EIGENTHINK_MODEL_ID.to_string();
-    prefs.custom_model_url.clear();
-    prefs.custom_model_lib_url.clear();
+    let resolved = resolve_eigenthink_weight_target(&prefs);
+    prefs.model_id = resolved.model_id;
+    prefs.custom_model_url = resolved.model_url;
+    prefs.custom_model_lib_url = resolved.model_lib_url;
     prefs
 }
 

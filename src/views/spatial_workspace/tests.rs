@@ -13145,3 +13145,309 @@ use crate::theme::MacTheme;
             );
         }
     }
+
+    #[test]
+    fn test_v0929_layer2_smart_inspector_properties_and_eigenthink_finetuned_weights() {
+        use crate::core::web_bridge::{
+            EIGENTHINK_FINETUNED_DEFAULT_HF_URL, EIGENTHINK_FINETUNED_DEFAULT_WASM_URL,
+            EIGENTHINK_FINETUNED_MODEL_ID, EIGENTHINK_MODEL_ID, WebLlmChatReply,
+            WebLlmConfigPrefs, normalize_eigenthink_https_url,
+            resolve_eigenthink_weight_target,
+        };
+        use crate::core::{BimCommandBus, BimProject};
+        use crate::views::universal_canvas::UniversalCanvasState;
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        let vault_projects = Vec::new();
+
+        let col_id = build.bim_bus.project.columns[0].id;
+
+        // 1. Layer-2 Frosted Tray Alignment & Zero-Overflow for Smart Inspector, Earth Site, and Properties
+        let ctx = egui::Context::default();
+        let theme = MacTheme::default();
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let cap_w = (win_w - 34.0).min(980.0);
+            let row_w = (cap_w - 14.0).max(160.0);
+            let is_mobile = win_w < 640.0;
+
+            // (a) Standalone Smart Inspector for a 3D Column
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out_insp = ctx.run_ui(raw, |ui| {
+                let mut insp_right = 0.0_f32;
+                let mut comp_right = 0.0_f32;
+                ui.vertical(|ui| {
+                    ui.set_width(cap_w);
+                    ui.set_max_width(cap_w);
+                    let resp = ui.vertical(|ui| {
+                        let _ = spatial.render_embedded_smart_inspector_in_island(
+                            ui,
+                            &theme,
+                            SmartSelectionTarget::Column(col_id),
+                            cap_w,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                    insp_right = resp.response.rect.right();
+                    let comp = egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                        .inner_margin(egui::Margin::same(6))
+                        .show(ui, |ui| {
+                            ui.set_width(row_w);
+                            ui.label("Composer");
+                        });
+                    comp_right = comp.response.rect.right();
+                });
+                assert!(
+                    (insp_right - comp_right).abs() <= 1.0,
+                    "Smart Inspector Layer-2 right ({insp_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                );
+                assert!(ui.min_rect().right() <= win_w + 0.5);
+            });
+            out_insp.textures_delta.clear();
+
+            // (b) Standalone Earth Site Inspector
+            let raw_site = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out_site = ctx.run_ui(raw_site, |ui| {
+                let mut site_right = 0.0_f32;
+                let mut comp_right = 0.0_f32;
+                ui.vertical(|ui| {
+                    ui.set_width(cap_w);
+                    ui.set_max_width(cap_w);
+                    let resp = ui.vertical(|ui| {
+                        let _ = spatial.render_earth_site_inspector_strip(
+                            ui,
+                            &theme,
+                            -6.2088,
+                            106.8456,
+                            cap_w,
+                            &mut canvas,
+                            &mut build,
+                        );
+                    });
+                    site_right = resp.response.rect.right();
+                    let comp = egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                        .inner_margin(egui::Margin::same(6))
+                        .show(ui, |ui| {
+                            ui.set_width(row_w);
+                            ui.label("Composer");
+                        });
+                    comp_right = comp.response.rect.right();
+                });
+                assert!(
+                    (site_right - comp_right).abs() <= 1.0,
+                    "Earth Site Layer-2 right ({site_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                );
+                assert!(ui.min_rect().right() <= win_w + 0.5);
+            });
+            out_site.textures_delta.clear();
+
+            // (c) Standalone Properties Drawer (with & without selected Column)
+            for selected in [None, Some(SmartSelectionTarget::Column(col_id))] {
+                spatial.selected_target = selected;
+                let raw_prop = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out_prop = ctx.run_ui(raw_prop, |ui| {
+                    let mut prop_right = 0.0_f32;
+                    let mut comp_right = 0.0_f32;
+                    ui.vertical(|ui| {
+                        ui.set_width(cap_w);
+                        ui.set_max_width(cap_w);
+                        let resp = ui.vertical(|ui| {
+                            let mut actions = SpatialHudActions::default();
+                            spatial.render_properties_drawer(
+                                ui,
+                                &theme,
+                                &mut canvas,
+                                &mut build,
+                                &mut ai,
+                                &members,
+                                &projects,
+                                &mut db_components,
+                                &mut actions,
+                                cap_w,
+                            );
+                        });
+                        prop_right = resp.response.rect.right();
+                        let comp = egui::Frame::new()
+                            .stroke(egui::Stroke::new(1.0, egui::Color32::TRANSPARENT))
+                            .inner_margin(egui::Margin::same(6))
+                            .show(ui, |ui| {
+                                ui.set_width(row_w);
+                                ui.label("Composer");
+                            });
+                        comp_right = comp.response.rect.right();
+                    });
+                    assert!(
+                        (prop_right - comp_right).abs() <= 1.0,
+                        "Properties Layer-2 right ({prop_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px (sel={:?})",
+                        selected.is_some()
+                    );
+                    assert!(ui.min_rect().right() <= win_w + 0.5);
+                });
+                out_prop.textures_delta.clear();
+            }
+
+            // (d) Split Project Browser + Properties on Desktop (1280px) with selected Column
+            if !is_mobile && win_w >= 1200.0 {
+                spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+                spatial.project_browser_split_properties = true;
+                let raw_split = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out_split = ctx.run_ui(raw_split, |ui| {
+                    let mut actions = SpatialHudActions::default();
+                    spatial.render_project_browser_drawer(
+                        ui,
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                        &vault_projects,
+                        &mut actions,
+                        cap_w,
+                        false,
+                    );
+                    assert!(ui.min_rect().right() <= win_w + 0.5);
+                });
+                out_split.textures_delta.clear();
+            }
+        }
+        spatial.selected_target = None;
+
+        // 2. Fine-Tuned EigenThink 9B Weight Resolution, Validation & Slash Commands
+        let default_target = resolve_eigenthink_weight_target(&WebLlmConfigPrefs::default());
+        assert_eq!(default_target.model_id, EIGENTHINK_MODEL_ID);
+        assert!(!default_target.is_finetuned_custom);
+
+        assert!(normalize_eigenthink_https_url("http://example.com/model", true).is_err());
+        assert!(normalize_eigenthink_https_url("javascript:alert(1)", true).is_err());
+        assert_eq!(
+            normalize_eigenthink_https_url("https://huggingface.co/haridsirawan/EigenThink/resolve/main", true).unwrap(),
+            EIGENTHINK_FINETUNED_DEFAULT_HF_URL
+        );
+        assert_eq!(
+            normalize_eigenthink_https_url(EIGENTHINK_FINETUNED_DEFAULT_WASM_URL, false).unwrap(),
+            EIGENTHINK_FINETUNED_DEFAULT_WASM_URL
+        );
+
+        let custom_target = resolve_eigenthink_weight_target(&WebLlmConfigPrefs {
+            model_id: EIGENTHINK_MODEL_ID.to_string(),
+            custom_model_url: "https://huggingface.co/haridsirawan/EigenThink/resolve/main".to_string(),
+            custom_model_lib_url: EIGENTHINK_FINETUNED_DEFAULT_WASM_URL.to_string(),
+            use_json_tool_router: true,
+        });
+        assert!(custom_target.is_finetuned_custom);
+        assert_eq!(custom_target.model_id, EIGENTHINK_FINETUNED_MODEL_ID);
+        assert_eq!(custom_target.model_url, EIGENTHINK_FINETUNED_DEFAULT_HF_URL);
+        assert_eq!(custom_target.model_lib_url, EIGENTHINK_FINETUNED_DEFAULT_WASM_URL);
+
+        let _ = spatial.execute_spatial_input(
+            "/eigenthink weights finetuned",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(spatial.webllm_model_id, EIGENTHINK_FINETUNED_MODEL_ID);
+        assert_eq!(spatial.webllm_custom_model_url, EIGENTHINK_FINETUNED_DEFAULT_HF_URL);
+        assert_eq!(spatial.webllm_custom_model_lib_url, EIGENTHINK_FINETUNED_DEFAULT_WASM_URL);
+
+        let _ = spatial.execute_spatial_input(
+            "/eigenthink weights reset",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(spatial.webllm_model_id, EIGENTHINK_MODEL_ID);
+        assert!(spatial.webllm_custom_model_url.is_empty());
+        assert!(spatial.webllm_custom_model_lib_url.is_empty());
+
+        let html = include_str!("../../../index.html");
+        for req in [
+            "EIGENTHINK_FINETUNED_MODEL_ID",
+            "resolveSavedOrQueryWeights",
+            "Custom fine-tuned weights unavailable",
+            "vram_required_MB",
+        ] {
+            assert!(html.contains(req), "index.html missing '{req}'");
+        }
+
+        // 3. End-to-End EigenThink Tool Execution of batch_bim_commands & run_what_if_branch
+        let initial_walls = build.bim_bus.project.walls.len();
+        let initial_undo = build.bim_bus.undo_stack.len();
+        spatial.webllm_tool_loop_depth = SpatialWorkspaceState::WEBLLM_MAX_TOOL_LOOP_DEPTH;
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 201,
+                model: EIGENTHINK_FINETUNED_MODEL_ID.to_string(),
+                ok: true,
+                text: "<think>Creating two perimeter walls and auditing the frame.</think><tool_call>{\"name\":\"batch_bim_commands\",\"arguments\":{\"label\":\"Two walls + audit\",\"atomic\":true,\"operations\":[{\"tool\":\"draw_bim_element\",\"arguments\":{\"kind\":\"wall\",\"start_m\":[0,0],\"end_m\":[5,0]}},{\"tool\":\"draw_bim_element\",\"arguments\":{\"kind\":\"wall\",\"start_m\":[5,0],\"end_m\":[5,4]}},{\"tool\":\"run_structural_audit\",\"arguments\":{}}]}}</tool_call>".to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        assert_eq!(build.bim_bus.project.walls.len(), initial_walls + 2);
+        assert_eq!(
+            build.bim_bus.undo_stack.len(),
+            initial_undo + 1,
+            "EigenThink batch_bim_commands turn must collapse into 1 atomic Undo snapshot"
+        );
+        assert!(
+            ai.chat_history.last().unwrap().message.contains("batch_bim_commands"),
+            "Expected batch_bim_commands summary in EigenThink chat history"
+        );
+
+        let undo_after_batch = build.bim_bus.undo_stack.len();
+        spatial.webllm_tool_loop_depth = SpatialWorkspaceState::WEBLLM_MAX_TOOL_LOOP_DEPTH;
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 202,
+                model: EIGENTHINK_FINETUNED_MODEL_ID.to_string(),
+                ok: true,
+                text: "<think>Testing column upsize via what-if branch before committing.</think><tool_call>{\"name\":\"run_what_if_branch\",\"arguments\":{\"label\":\"Upsize Col 1\",\"commit_if_improved\":true,\"operations\":[{\"tool\":\"resize_column\",\"arguments\":{\"column_id\":1,\"width_mm\":600,\"depth_mm\":600}}]}}</tool_call>".to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        let whatif_msg = &ai.chat_history.last().unwrap().message;
+        assert!(
+            whatif_msg.contains("run_what_if_branch") && !whatif_msg.contains("FAILED"),
+            "Expected successful run_what_if_branch summary in EigenThink reply, got: {whatif_msg}"
+        );
+        assert!(build.bim_bus.undo_stack.len() >= undo_after_batch);
+    }

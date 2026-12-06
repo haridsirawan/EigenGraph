@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.3 (8/10)]
+## [Unreleased — Next: v0.9.3 (9/10)]
+
+### Update 9/10 (`v0.9.2.9` -> `v0.9.3`) — Unified Layer-2 Smart Inspector / Properties Tray & Fine-Tuned `EigenThink 9B` Weight Pipeline
+
+- **Unified Layer-2 Frosted Chrome for `Properties`, `Smart Inspector` & `Earth Site Inspector` (`src/views/spatial_workspace/ribbon_ui.rs`, `smart_popup.rs`, `drawers.rs`)**:
+  - Added shared `SpatialWorkspaceState::layer2_frosted_tray_frame` helper (`theme.ribbon_tray_fill()`, `10px` radius, `0.8px` subtle border, flush `cap_w - 17.6` width math) matching `View Modes`, `Project Browser`, and `Contextual Tool Deck`.
+  - Refactored `render_embedded_smart_inspector_in_island`, `render_earth_site_inspector_strip`, and `render_properties_drawer` to share this identical Layer-2 Liquid Glass frosted tray and `glass_pill_button` / `glass_icon_button` tab/action chrome, eliminating double outer borders inside Split `Project Browser + Properties` and ensuring zero overflow across `1280px`, `820px`, and `390px` viewports.
+- **Fine-Tuned `EigenThink 9B` Weight Pipeline & Automatic Prebuilt Fallback (`src/core/web_bridge.rs`, `index.html`, `src/views/spatial_workspace/commands.rs`)**:
+  - Added canonical fine-tuned MLC constants (`EIGENTHINK_FINETUNED_MODEL_ID`, `EIGENTHINK_FINETUNED_DEFAULT_HF_URL`, `EIGENTHINK_FINETUNED_DEFAULT_WASM_URL`), HTTPS URL sanitization (`normalize_eigenthink_https_url`), and `resolve_eigenthink_weight_target` in Rust alongside `resolveSavedOrQueryWeights()`, prebuilt Qwen 3.5 `model_lib` inheritance, and automatic fallback to prebuilt `Qwen3.5-9B-q4f16_1-MLC` / `q4f32_1-MLC` in `index.html`.
+  - Added `/eigenthink weights finetuned | <https_url> [wasm_url] | reset` and `/eigenthink status` slash commands while preserving zero-config default startup.
+- **32-Tool `ml/eigenthink` Training Sync & Compositional Verification (`ml/eigenthink/`, `src/views/spatial_workspace/tests.rs`)**:
+  - Synced `EigenThink_9B_Colab_QLoRA_MLC.ipynb`, `generate_dataset.py`, `eval_eigenthink.py`, and `ml/eigenthink/README.md` to all 32 tools including `batch_bim_commands` and `run_what_if_branch`.
+  - Added `test_v0929_layer2_smart_inspector_properties_and_eigenthink_finetuned_weights` verifying Layer-2 alignment/zero-overflow, fine-tuned weight URL validation/commands, and end-to-end `handle_webllm_reply` execution of `batch_bim_commands` and `run_what_if_branch`.
 
 ### Update 8/10 (`v0.9.2.8` -> `v0.9.3`) — Pure-WGSL Cook-Torrance GGX PBR Materials, Soft Sun-Projected BIM Shadows & Aerial Perspective
 
