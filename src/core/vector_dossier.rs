@@ -7019,7 +7019,7 @@ pub fn build_rebar_bbs_dossier_svg(
     let _ = writeln!(
         svg,
         r##"<rect x="32" y="998" width="1536" height="94" rx="6" fill="#fff7ed" stroke="#f97316" stroke-width="1.2"/>
-<text x="48" y="1028" font-size="12.0" font-weight="bold" fill="#9a3412">EIGENGRAPH v0.9.2 SNI 2847 BAR BENDING SCHEDULE — {:.1} KG STEEL ACROSS {} MEMBERS ({:.1} KG/M3)</text>
+<text x="48" y="1028" font-size="12.0" font-weight="bold" fill="#9a3412">EIGENGRAPH v0.9.3 SNI 2847 BAR BENDING SCHEDULE — {:.1} KG STEEL ACROSS {} MEMBERS ({:.1} KG/M3)</text>
 <text x="48" y="1054" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
 <text x="48" y="1076" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
 </svg>"##,
@@ -7219,7 +7219,7 @@ pub fn build_master_dossier_index_svg(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131" style="background:#ffffff;font-family:'Segoe UI',Arial,sans-serif;">
 <rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
 <rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#0284c7" stroke-width="1.0"/>
-<text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH v0.9.2 MASTER ENGINEERING DOSSIER DRAWING INDEX (SHEET S-000) — {}</text>
+<text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH v0.9.3 MASTER ENGINEERING DOSSIER DRAWING INDEX (SHEET S-000) — {}</text>
 <text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-120 REGISTER • 100% PURE VECTOR</text>
 <rect x="32" y="56" width="1536" height="36" rx="4" fill="#0f172a"/>
 <text x="48" y="79" font-size="10.2" font-weight="bold" font-family="monospace" fill="#ffffff">SHEET    ENGINEERING DELIVERABLE / STUDIO                     GOVERNING CODE                KEY TELEMETRY                              STATUS</text>"##,
@@ -7259,7 +7259,7 @@ pub fn build_master_dossier_index_svg(
     let _ = writeln!(
         svg,
         r##"<rect x="32" y="974" width="1536" height="122" rx="6" fill="#f0f9ff" stroke="#38bdf8" stroke-width="1.2"/>
-<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.9.2 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-120)</text>
+<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.9.3 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-120)</text>
 <text x="48" y="1032" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
 <text x="48" y="1058" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
 <text x="48" y="1082" font-size="9.0" font-family="monospace" fill="#0369a1">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Legacy STEP IFC • Zero Raster Pixels</text>

@@ -1,8 +1,8 @@
 # EigenGraph IFCX Earth — 100% Pure-Rust • 100% Vector • 100% IFCX (IFC 5) Living Earth Structural Simulator
 
-> **Status**: Complete Roadmap Implemented — **`v0.6.4` – `v0.9.2` Delivered**  
+> **Status**: Complete Roadmap Implemented — **`v0.6.4` – `v0.9.3` Delivered**  
 > **Core Architectural Mandate**: **100% Pure Rust • 100% Vector • 100% Pure WebGPU (`wgpu` + WGSL) • 100% IFCX (buildingSMART IFC 5 JSON ECS) • 0% Legacy STEP IFC (`IFC2x3`/`IFC4`/`IFC4.3`) • 0% WebGL • 0% External Raster**  
-> **Current Platform**: EigenGraph `v0.9.2` (*Cities: Skylines II × IFCX* Living Earth World-Building with Real-World Earth DEM/OSM v2 Semantics + Always-On 100% Pure WebGPU + Architectural LOD 400 + 3D SNI 2847 Rebar Cages & Concrete X-Ray + Interactive 3D XYZ Gizmo & View Modes Switcher + Auto-Boot `EigenThink` (`Qwen3.5-9B` WebGPU) 30-Tool Autopilot & Unified **Eigen-Fusion** Cockpit + Master Dossier `S-000` [`S-100`–`S-120`])  
+> **Current Platform**: EigenGraph `v0.9.3` (*Cities: Skylines II × IFCX* Living Earth World-Building with Cook-Torrance GGX PBR + Soft Sun-Projected BIM/City Shadows + Unified Layer-2 Dynamic Island HUD + Icon-Digitized Galloping Horse Splash + `EigenThink 9B` 32-Tool Agentic Orchestrator & Fine-Tuned Weights Pipeline + Master Dossier `S-000` [`S-100`–`S-120`])  
 > **UI Contract Alignment**: Strictly preserves the Single Unified Dynamically Widening Liquid Glass Dynamic Island (zero detached pop-ups) and Edge-to-Edge 3D Earth Viewport defined in [`docs/UI_ARCHITECTURE.md`](UI_ARCHITECTURE.md).
 
 ---
@@ -314,3 +314,12 @@ Strictly aligned with EigenGraph's sequential semantic versioning rule (`AGENTS.
   - Enabled auto-downloading & auto-enabling `EigenThink` (`Qwen3.5-9B`) + permanent Pure WebGPU (`ALWAYS_ON_PURE_WEBGPU = true`), upgraded buildings to Architectural LOD 400 (`material_kind = 34.0 / 35.0`: Fresnel reflective glazing, pitched roofs, awnings, overhangs, balconies), set vivid daylight Earth startup theme (`VectorEarthTheme::CityDaylight`), restored white circular browser favicon (`?v=5`), and hydrated Real-World Earth v2 (`OsmBuildingSemantics`, auto-hazard coupling, 1-click `Replace OSM -> LOD 400 + Grade`).
 - **3D `Eigen-Fusion`, Tool #30 Autopilot, 3D XYZ Gizmo, SNI 2847 Rebar Cages + Concrete X-Ray & Galloping Horse Splash (`v0.9.1.5`–`v0.9.2`)**:
   - Added 3D `Eigen-Fusion` lens (`kind = 36.0`), Archival Sheet `S-119`, 30-Tool `/autopilot` pipeline, interactive 3D Selection/Hover halo & XYZ Translation Gizmo (`kind = 37.0`) with click-on-bottleneck retrofit, 3D SNI 2847 Rebar Cages (`kind = 38.0`) & Concrete X-Ray Mode (`/rebar-3d`, `/xray-concrete`), SNI 2847 BBS audit & Archival Sheet `S-120` (`S-000` Register `S-100`–`S-120`), galloping wireframe graph-horse splash with parallax feature billboards in `index.html`, pixel-aligned Dynamic Island Toolbox/Minimize/Execute Command bar, and Multi-Mode View Switcher beside Redo.
+
+### Phase 93 (`v0.9.3`) — Pure-WGSL Cook-Torrance GGX PBR & Soft Shadows, Unified Layer-2 Dynamic Island HUD, Icon-Digitized Boot Splash & 32-Tool `EigenThink 9B` Agentic Orchestrator *(Implemented)*
+- **Pure-WGSL Visual Realism (`v0.9.2.8`–`v0.9.3`)**:
+  - Added analytical Cook-Torrance GGX PBR lighting, sky/ground IBL, ACES filmic rolloff, height-aware Mie aerial perspective (`EARTH_WGSL`), and real-time soft sun-projected umbra/penumbra ground contact shadows (`material_kind = 39.0`) via `build_rtc_bim_ground_shadows_mesh` and `bim_shadows` GPU slot.
+- **Unified Layer-2 Dynamic Island Chrome & Icon-Digitized Boot Splash (`v0.9.2.3`–`v0.9.2.9`)**:
+  - Consolidated `View Modes`, `Project Browser`, `Properties`, `Smart Inspector`, `Earth Site Inspector`, and Contextual Active Tool Decks (`Line`, `Rectangle`, `Circle`, `Column`, `Beam`, `Wall`, `Footing`, `Slab`, `Door`, `Window`, `Road`, `Bridge`, `Zone`, `Measure`, `Terraform`) into shared `layer2_frosted_tray_frame` + `render_ribbon_tray_frame` chrome with flush right-aligned Minimize button.
+  - Upgraded the WebGPU boot splash (`index.html`) with 4-stage telemetry stepper, responsive `100dvh`/`box-sizing: border-box` footer layout, live `EigenThink` download progress + auto-run (no `EigenAI Copilot` fallback), and `82`-vertex / `307`-edge icon-digitized galloping EigenGraph horse.
+- **Goal-Driven 32-Tool `EigenThink 9B` Orchestrator & Fine-Tuned Weights (`v0.9.2.1`–`v0.9.3`)**:
+  - Expanded registered deterministic tools (`30 -> 32`) with atomic `batch_bim_commands` and sandbox `run_what_if_branch`, multi-step self-repair & KV compaction (`ml/eigenthink/`), and fine-tuned HuggingFace MLC weight resolution (`/eigenthink weights finetuned`, `?eigenthink_model_url=...`, prebuilt fallback).

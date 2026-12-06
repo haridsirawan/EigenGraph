@@ -7,7 +7,13 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.3 (9/10)]
+## [0.9.3] - 2026-12-06
+
+### Update 10/10 (`v0.9.3` Milestone Release) — Full 420+ Unit Test Verification, WebAssembly Release Build & Cloudflare Workers Deployment
+
+- **Milestone `v0.9.3` Release Bump & Provenance (`Cargo.toml`, `index.html`, `sw.js`, `src/core/vector_dossier.rs`, `src/views/settings.rs`, `docs/IFCX Earth.md`, `src/views/spatial_workspace/tests.rs`)**:
+  - Bumped crate, WebGPU boot splash badge, PWA Service Worker cache (`eigengraph-pwa-v0.9.3-cf1`), pure-vector SVG dossier stamps (`S-000` / `S-120`), `Settings -> About EigenGraph` (`ENGINEERING_MATH_CATALOG`), and `docs/IFCX Earth.md` (`Phase 93`) to `0.9.3`.
+  - Added `test_v0930_milestone_release_version_bump_and_capabilities` and verified the full native unit test suite (`cargo test --lib`) plus `wasm32-unknown-unknown` debug/release compilation prior to Cloudflare Workers deployment on `eigengraph.net`.
 
 ### Update 9/10 (`v0.9.2.9` -> `v0.9.3`) — Unified Layer-2 Smart Inspector / Properties Tray & Fine-Tuned `EigenThink 9B` Weight Pipeline
 
@@ -31,8 +37,6 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
   - Added `build_rtc_bim_ground_shadows_mesh` emitting feathered umbra (`phase = 1.0`) and penumbra (`phase = 0.0`) shadow polygons (`material_kind = 39.0`) projected dynamically from active `BimProject` slabs, walls, and columns according to `uniforms.sun_dir_site`, wired into a dedicated `bim_shadows` GPU mesh slot.
   - Updated `build_rtc_city_ambience_mesh` city tower ground shadows to route through the new `material_kind = 39.0` cool sky-tinted night-attenuated shadow shader.
 
-## [Unreleased — Next: v0.9.3 (7/10)]
-
 ### Update 7/10 (`v0.9.2.7` -> `v0.9.3`) — Fix Boot Footer Clipping & Icon-Digitized Articulated Wireframe Horse (`82` Vertices / `307` Edges)
 
 - **Fixed Clipped Text Below Loading Progress Bar (`index.html`)**:
@@ -40,15 +44,11 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 - **Icon-Digitized Articulated EigenGraph Horse (`index.html` -> `ICON_GRAPH_NODES`, `ICON_GRAPH_EDGES`)**:
   - Replaced synthetic body geometry with an exact `82`-vertex, `307`-edge wireframe graph digitized directly from `assets/eigengraph-mark.png`, driven by hierarchical 2-bone rotary gallop leg articulation (`artFront` / `artHind`), flowing S-curve tail whip, 3-lock mane ripple, depth-dimmed far limbs (`0.72` alpha), sharp ear/hoof vertices paired with round joint/tip nodes, and the exact `#ff2414 -> #d9143f -> #9c1450 -> #511260` EigenGraph gradient.
 
-## [Unreleased — Next: v0.9.3 (6/10)]
-
 ### Update 6/10 (`v0.9.2.6` -> `v0.9.3`) — Icon-Accurate Articulated EigenGraph Wireframe Horse Splash Animation
 
 - **High-Fidelity EigenGraph Graph-Horse Animation (`index.html` -> `#eg_horse_stage` / `drawGraphHorse`)**:
   - Upgraded the loading splash silhouette to match `assets/eigengraph-mark.png` & `assets/icon.png` with an upward-leaping ~18° posture, dense multi-tier Delaunay torso/ribcage/shoulder/pelvis truss, sculpted head with twin pointed ears and beveled polygonal muzzle, swept 3-lock flowing mane with bold tip nodes, S-curve triangulated tail, 3-segment tapered double-rail legs (`buildLegGeometry`) with depth-dimmed far limbs, and faceted angular polygonal hooves.
   - Applied the signature EigenGraph vertical gradient (`#ff2a14` vermilion crest → `#e1123a` crimson → `#8b0e54` magenta → `#460d5c` deep violet hooves), glowing joint nodes, and live graph signal pulses traveling along core anatomical edges.
-
-## [Unreleased — Next: v0.9.3 (5/10)]
 
 ### Update 5/10 (`v0.9.2.5` -> `v0.9.3`) — Upgraded WebGPU Boot Splash Screen & Flush Right-Aligned Dynamic Island Minimize Button
 
@@ -57,8 +57,6 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
   - Elevated the interactive `#eg_horse_stage` splash canvas with two-layer parallax structural skylines (far silhouettes + diagrid towers & cable-stayed spans), volumetric radial horse spotlight + layered wireframe bloom glow, hoof impact ripple rings, Liquid Glass feature telemetry billboards, and updated `EIGENTHINK` (`EigenThink 9B Local AI` / `32 deterministic solvers`) + `SHEET S-120` copy.
 - **Flush Right-Aligned Minimize Icon (`src/views/spatial_workspace/ribbon_ui.rs`, `src/views/spatial_workspace/island_ui.rs`)**:
   - Removed the legacy `7.0px` right-hand inset (`ui.add_space(7.0)`) on all Dynamic Island header rows (`render_categorized_ribbon_deck` desktop/mobile, `render_contextual_tool_layer2_deck`, `render_smart_layer2_header`, and Layer-0 compact resting capsule) so the `ChevronDown` minimize icon aligns flush (`<= 1.0px`) with both the Toolbox tray and Command Box right edges.
-
-## [Unreleased — Next: v0.9.3 (4/10)]
 
 ### Update 4/10 (`v0.9.2.4` -> `v0.9.3`) — Live `EigenThink` Download Progress & Auto-Run (No `EigenAI Copilot` Fallback)
 
@@ -69,8 +67,6 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
   - Added `render_eigenthink_download_card` showing real-time download/WebGPU shader compilation progress (`%` bar + WebLLM phase text) both inside the Chat Drawer and compactly above the Composer bar while `EigenThink` is downloading, with `Cancel` for queued prompts and `Retry Download` on transient errors (hiding automatically once `EigenThink` is ready).
   - Updated `wasm32` frame loop scheduling in `src/app.rs` so progress bars animate smoothly throughout model initialization.
 
-## [Unreleased — Next: v0.9.3 (3/10)]
-
 ### Update 3/10 (`v0.9.2.3` -> `v0.9.3`) — Unified Dynamic Island Layer-2 Navigation (`View Modes`, `Project Browser` & Contextual Active Tool Decks)
 
 - **Unified Layer-2 `View Modes` & `Project Browser` Chrome**:
@@ -79,8 +75,6 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 - **Contextual Active Tool Layer-2 Deck (`Line`, `Rectangle`, `Circle`, `Column`, `Beam`, `Wall`, `Footing`, `Slab`, `Door`, `Window`, `Road`, `Bridge`, `Zone`, `Measure`, `Terraform`)**:
   - Whenever an authoring, measurement, or terrain sculpting tool becomes active, Dynamic Island swaps the Layer-1 Toolbox for a dedicated contextual Layer-2 tool deck (`render_contextual_tool_layer2_deck`) featuring `[← Back]`, active tool context badge, `[Done]` exit control, and grouped contextual trays (`Draw Mode` / `Author Tool`, `Parameters`, `Layer & Style`, `Story & Level`, `Actions`) instead of cramped inline bottom strips.
   - Added `SpatialWorkspaceState::active_contextual_tool_info` (`spatial_workspace/mod.rs`) and `render_ribbon_tray_frame` (`ribbon_ui.rs`), wired cleanly into `render_dynamic_island_with_host` (`island_ui.rs`).
-
-## [Unreleased — Next: v0.9.3 (2/10)]
 
 ### Update 2/10 (`v0.9.2.2` -> `v0.9.3`) — Goal-Driven `EigenThink 9B` Agentic Orchestrator, Self-Repair, KV Compaction & Compositional Primitives (`30 -> 32` Tools)
 - **Compositional & Sandbox Agent Tools (`src/core/agent_tools.rs`, `src/core/mod.rs`)**:

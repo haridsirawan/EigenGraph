@@ -291,6 +291,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Fuses EigenGraph (IFCX SHA-256 + Real-World Earth v2 DEM/OSM semantics + Multi-Mode View Switcher) -> EigenGate (SVD + N-1/N-2 gatekeeper) -> EigenFlow (selective P1->P2 cascade & ADRS) -> EigenThink (auto-boot Qwen3.5-9B WebGPU 30-tool synthesis, /autopilot 4-stage pipeline, LOD 400 + 3D SNI 2847 Rebar Cages & Concrete X-Ray WGSL shaders, 3D XYZ direct-manip gizmo, 3x3 Photo-to-BIM, and archival Sheets S-119 & S-120).",
         math_logic: "Gatekeeper Savings: compute_savings_pct = (1 - k_escalated / N_total) * 100\nClosed-Loop Retrofit: argmax_i (Delta_ARI_i / Delta_m_i) -> UserDelta .ifcx + Atomic Rollback Guard\nRebar & Autopilot: SNI 2847 rho% Audit -> S-120 BBS | Earth -> LOD 400 -> Eigen-Fusion -> S-119/S-000",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v0.9.3 Release",
+        title: "Cook-Torrance GGX PBR, Soft Sun Shadows, Unified Layer-2 HUD & EigenThink 9B (32 Tools)",
+        modules_and_codes: "webgpu_earth/mod.rs, mesh_builders.rs, spatial_workspace/, core/web_bridge.rs • Pure WGSL + MLC WebGPU",
+        capabilities: "Delivers pure-WGSL Cook-Torrance GGX PBR lighting, sky/ground IBL, Mie aerial perspective, and real-time soft sun-projected BIM/city ground contact shadows (material_kind = 39.0); unified Layer-2 frosted glass Dynamic Island chrome across View Modes, Project Browser, Properties, Smart Inspector, and Contextual Tool Decks; icon-digitized galloping horse boot splash; and fine-tuned EigenThink 9B weight pipeline with 32 compositional tools (batch_bim_commands, run_what_if_branch).",
+        math_logic: "GGX Microfacet PBR: D_GGX * G_Smith * Fresnel_Schlick / (4*(N·V)*(N·L)) + ACES filmic tone mapping\nSun-Projected Shadows: umbra/penumbra feather along sun_dir_site -> material_kind = 39.0\nCompositional AI: batch_bim_commands (1-turn Undo collapse) + run_what_if_branch sandbox + HTTPS weight fallback",
+    },
 ];
 
 impl SettingsView {
@@ -1496,7 +1504,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 22);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 23);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -1560,7 +1568,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.2");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.3");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

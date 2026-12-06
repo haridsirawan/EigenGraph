@@ -10927,7 +10927,7 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0910_eigen_fusion_cockpit_ui_and_v091_release_readiness() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.2");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.3");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -12411,7 +12411,7 @@ use crate::theme::MacTheme;
     fn test_v0920_milestone_release_view_mode_switcher_and_version_bump() {
         use crate::views::universal_canvas::UniversalCanvasState;
 
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.2");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.3");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -13450,4 +13450,14 @@ use crate::theme::MacTheme;
             "Expected successful run_what_if_branch summary in EigenThink reply, got: {whatif_msg}"
         );
         assert!(build.bim_bus.undo_stack.len() >= undo_after_batch);
+    }
+
+    #[test]
+    fn test_v0930_milestone_release_version_bump_and_capabilities() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.3");
+        assert!(include_str!("../../../index.html").contains("v0.9.3"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v0.9.3-cf1"));
+        assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
+            .iter()
+            .any(|s| s.title.contains("Cook-Torrance") || s.capabilities.contains("Cook-Torrance")));
     }
