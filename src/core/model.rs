@@ -504,6 +504,99 @@ impl LoadCombination {
     }
 }
 
+/// Interactive SNI 1727:2020 / ASCE 7-22 LRFD Load Combination Preset for 3D Force Diagrams.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum LoadCombinationPreset {
+    #[default]
+    EnvelopeMax,
+    Lc1_14D,
+    Lc2_12D16L,
+    Lc3_12D10W10L,
+    Lc4_12D10E10L,
+    Lc5_09D10W,
+    Lc6_09D10E,
+}
+
+impl LoadCombinationPreset {
+    pub const ALL: &'static [Self] = &[
+        Self::EnvelopeMax,
+        Self::Lc1_14D,
+        Self::Lc2_12D16L,
+        Self::Lc3_12D10W10L,
+        Self::Lc4_12D10E10L,
+        Self::Lc5_09D10W,
+        Self::Lc6_09D10E,
+    ];
+
+    pub const INDIVIDUAL: &'static [Self] = &[
+        Self::Lc1_14D,
+        Self::Lc2_12D16L,
+        Self::Lc3_12D10W10L,
+        Self::Lc4_12D10E10L,
+        Self::Lc5_09D10W,
+        Self::Lc6_09D10E,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::EnvelopeMax => "Envelope (Max)",
+            Self::Lc1_14D => "LC1: 1.4D",
+            Self::Lc2_12D16L => "LC2: 1.2D + 1.6L",
+            Self::Lc3_12D10W10L => "LC3: 1.2D + 1.0W + 1.0L",
+            Self::Lc4_12D10E10L => "LC4: 1.2D + 1.0E + 1.0L",
+            Self::Lc5_09D10W => "LC5: 0.9D + 1.0W",
+            Self::Lc6_09D10E => "LC6: 0.9D + 1.0E",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::EnvelopeMax => "ENV",
+            Self::Lc1_14D => "1.4D",
+            Self::Lc2_12D16L => "1.2D+1.6L",
+            Self::Lc3_12D10W10L => "1.2D+W+L",
+            Self::Lc4_12D10E10L => "1.2D+E+L",
+            Self::Lc5_09D10W => "0.9D+W",
+            Self::Lc6_09D10E => "0.9D+E",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let idx = Self::ALL.iter().position(|&c| c == self).unwrap_or(0);
+        Self::ALL[(idx + 1) % Self::ALL.len()]
+    }
+
+    pub fn from_arg(arg: &str) -> Option<Self> {
+        let low = arg.trim().to_ascii_lowercase();
+        match low.as_str() {
+            "env" | "envelope" | "max" => Some(Self::EnvelopeMax),
+            "lc1" | "1" | "1.4d" | "dead" => Some(Self::Lc1_14D),
+            "lc2" | "2" | "1.2d+1.6l" | "gravity" => Some(Self::Lc2_12D16L),
+            "lc3" | "3" | "wind" | "1.2d+w" | "1.2d+1.0w+1.0l" => Some(Self::Lc3_12D10W10L),
+            "lc4" | "4" | "seismic" | "eq" | "1.2d+e" | "1.2d+1.0e+1.0l" => {
+                Some(Self::Lc4_12D10E10L)
+            }
+            "lc5" | "5" | "0.9d+w" | "0.9d+1.0w" => Some(Self::Lc5_09D10W),
+            "lc6" | "6" | "0.9d+e" | "0.9d+1.0e" => Some(Self::Lc6_09D10E),
+            _ => None,
+        }
+    }
+
+    /// Returns `(gravity_factor, lateral_factor)` assuming nominal `fy` splits `70% Dead / 30% Live`
+    /// and nominal `(fx, fz)` represents design lateral seismic/wind demand.
+    pub fn gravity_and_lateral_factors(self) -> (f64, f64) {
+        match self {
+            Self::EnvelopeMax => (1.32, 1.00),
+            Self::Lc1_14D => (1.4 * 0.70, 0.0),
+            Self::Lc2_12D16L => (1.2 * 0.70 + 1.6 * 0.30, 0.0),
+            Self::Lc3_12D10W10L => (1.2 * 0.70 + 1.0 * 0.30, 0.85),
+            Self::Lc4_12D10E10L => (1.2 * 0.70 + 1.0 * 0.30, 1.00),
+            Self::Lc5_09D10W => (0.9 * 0.70, 0.85),
+            Self::Lc6_09D10E => (0.9 * 0.70, 1.00),
+        }
+    }
+}
+
 /// A 3D Structural Member (Element) connecting two Nodes
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Element3D {

@@ -13461,3 +13461,126 @@ use crate::theme::MacTheme;
             .iter()
             .any(|s| s.title.contains("Cook-Torrance") || s.capabilities.contains("Cook-Torrance")));
     }
+
+    #[test]
+    fn test_v0931_3d_force_diagrams_load_combos_and_slash_commands() {
+        use crate::core::{ForceDiagramKind, LoadCombinationPreset};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let _ = spatial.execute_spatial_input(
+            "/bmd",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.force_diagram_mode, ForceDiagramKind::BendingMoment);
+        let snap = canvas
+            .cached_force_diagram_snapshot
+            .as_ref()
+            .expect("/bmd should solve and cache force diagram snapshot");
+        assert!(!snap.members.is_empty());
+        assert!(snap.peak_moment_knm > 0.0);
+
+        let _ = spatial.execute_spatial_input(
+            "/combo lc4",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.force_diagram_combo, LoadCombinationPreset::Lc4_12D10E10L);
+        assert_eq!(
+            canvas
+                .cached_force_diagram_snapshot
+                .as_ref()
+                .unwrap()
+                .combination,
+            LoadCombinationPreset::Lc4_12D10E10L
+        );
+
+        let _ = spatial.execute_spatial_input(
+            "/sfd 1.5",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.force_diagram_mode, ForceDiagramKind::ShearForce);
+        assert!((canvas.force_diagram_scale - 1.5).abs() < 1e-4);
+
+        let _ = spatial.execute_spatial_input(
+            "/afd",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.force_diagram_mode, ForceDiagramKind::AxialForce);
+
+        let _ = spatial.execute_spatial_input(
+            "/reactions",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.force_diagram_mode, ForceDiagramKind::SupportReactions);
+        assert!(
+            !canvas
+                .cached_force_diagram_snapshot
+                .as_ref()
+                .unwrap()
+                .reactions
+                .is_empty(),
+            "/reactions should compute nodal support reaction vectors"
+        );
+
+        let _ = spatial.execute_spatial_input(
+            "/combo env",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.force_diagram_combo, LoadCombinationPreset::EnvelopeMax);
+
+        let _ = spatial.execute_spatial_input(
+            "/reactions off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.force_diagram_mode, ForceDiagramKind::Off);
+
+        // Verify lens synchronization & ribbon responsiveness
+        spatial.apply_lens_to_views(SpatialLens::BendingMoment, &mut build, &mut canvas);
+        assert_eq!(canvas.force_diagram_mode, ForceDiagramKind::BendingMoment);
+        spatial.apply_lens_to_views(SpatialLens::Clean, &mut build, &mut canvas);
+        assert_eq!(canvas.force_diagram_mode, ForceDiagramKind::Off);
+    }

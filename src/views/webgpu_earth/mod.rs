@@ -678,6 +678,14 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
         col = filmic_aces_soft(col + win_glow * (glass_mask * lit_on * night_strength * 0.82));
+    } else if (kind >= 39.5) {
+        // Update v0.9.3.1 (1/10 -> v0.9.4): 3D WebGPU Structural Force Diagrams (BMD/SFD/AFD & Reactions)
+        let edge_hi = smoothstep(0.55, 0.98, phase);
+        let ndotv = max(abs(dot(n, v)), 0.18);
+        let rim = pow(1.0 - ndotv, 1.35) * 0.30;
+        let pulse = 0.92 + 0.08 * sin(u_time * 2.4 + f_in.world_pos.z * 1.4);
+        col = f_in.color.rgb * mix(pulse + rim * 0.6, 1.18, edge_hi);
+        out_alpha = clamp(mix(f_in.color.a, 0.95, edge_hi), 0.25, 0.96);
     } else if (kind >= 38.5) {
         // Update v0.9.3 (8/10): Soft Sun-Projected Umbra/Penumbra Ground Contact Shadows
         let penumbra = smoothstep(0.0, 1.0, clamp(phase, 0.0, 1.0));
@@ -1238,6 +1246,7 @@ pub struct WebGpuEarthResources {
     water_surface: GpuMeshSlot,
     city_ambience: GpuMeshSlot,
     bim_shadows: GpuMeshSlot,
+    force_diagrams: GpuMeshSlot,
     hazard_compute: GpuHazardParticlePipeline,
 }
 
@@ -1468,6 +1477,7 @@ impl WebGpuEarthResources {
             water_surface: GpuMeshSlot::default(),
             city_ambience: GpuMeshSlot::default(),
             bim_shadows: GpuMeshSlot::default(),
+            force_diagrams: GpuMeshSlot::default(),
             bim: GpuMeshSlot::default(),
             rebar_cages: GpuMeshSlot::default(),
             concrete_xray_mode: false,
@@ -1616,6 +1626,7 @@ impl WebGpuEarthResources {
             || self.water_surface.index_count > 0
             || self.city_ambience.index_count > 0
             || self.bim_shadows.index_count > 0
+            || self.force_diagrams.index_count > 0
             || self.bim.index_count > 0
             || self.rebar_cages.index_count > 0
             || self.hinges.index_count > 0
@@ -1699,6 +1710,7 @@ impl WebGpuEarthResources {
             if self.concrete_xray_mode {
                 self.bim.draw(&mut pass);
             }
+            self.force_diagrams.draw(&mut pass);
             self.hinges.draw(&mut pass);
             self.subsurface.draw(&mut pass);
             self.risk_heatmap.draw(&mut pass);
@@ -1748,6 +1760,7 @@ struct WebGpuEarthPaintCallback {
     pending_site: Option<(u64, GpuMeshPayload)>,
     pending_bim: Option<(u64, GpuMeshPayload)>,
     pending_bim_shadows: Option<(u64, GpuMeshPayload)>,
+    pending_force_diagrams: Option<(u64, GpuMeshPayload)>,
     pending_rebar_cages: Option<(u64, GpuMeshPayload)>,
     concrete_xray_mode: bool,
     pending_hazard: Option<(u64, GpuMeshPayload)>,
@@ -1819,6 +1832,12 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
             if res.bim_shadows.revision_uploaded != rev {
                 res.bim_shadows
                     .upload(device, queue, "bim_shadows_mesh", rev, mesh);
+            }
+        }
+        if let Some((rev, ref mesh)) = self.pending_force_diagrams {
+            if res.force_diagrams.revision_uploaded != rev {
+                res.force_diagrams
+                    .upload(device, queue, "force_diagrams_mesh", rev, mesh);
             }
         }
         if let Some((rev, ref mesh)) = self.pending_rebar_cages {
@@ -2107,6 +2126,7 @@ pub struct WebGpuEarthState {
     cached_site_hash: u64,
     cached_bim_hash: u64,
     cached_bim_shadows_hash: u64,
+    cached_force_diagrams_hash: u64,
     cached_rebar_cages_hash: u64,
     cached_hazard_hash: u64,
     cached_subsurface_hash: u64,
@@ -2144,6 +2164,7 @@ pub struct WebGpuEarthState {
     pub last_site_tris: usize,
     pub last_bim_tris: usize,
     pub last_bim_shadows_tris: usize,
+    pub last_force_diagrams_tris: usize,
     pub last_rebar_cages_tris: usize,
     pub last_hazard_tris: usize,
     pub last_subsurface_tris: usize,
@@ -2180,6 +2201,9 @@ pub struct WebGpuEarthState {
     pub last_compute_particles: u32,
     pub active_eigen_fusion_overlay: Option<crate::core::eigen_fusion::EigenFusionReport>,
     pub active_direct_manip: Option<DirectManipOverlayState>,
+    pub active_force_diagram_snapshot: Option<crate::core::StructuralForceDiagramSnapshot>,
+    pub force_diagram_mode: crate::core::ForceDiagramKind,
+    pub force_diagram_scale: f32,
     pub rebar_3d_visible: bool,
     pub concrete_xray_mode: bool,
     pub bim_visibility: crate::views::universal_canvas::BimCategoryVisibility,
@@ -2200,6 +2224,7 @@ impl Default for WebGpuEarthState {
             cached_site_hash: 0,
             cached_bim_hash: 0,
             cached_bim_shadows_hash: 0,
+            cached_force_diagrams_hash: 0,
             cached_rebar_cages_hash: 0,
             cached_hazard_hash: 0,
             cached_subsurface_hash: 0,
@@ -2237,6 +2262,7 @@ impl Default for WebGpuEarthState {
             last_site_tris: 0,
             last_bim_tris: 0,
             last_bim_shadows_tris: 0,
+            last_force_diagrams_tris: 0,
             last_rebar_cages_tris: 0,
             last_hazard_tris: 0,
             last_subsurface_tris: 0,
@@ -2273,6 +2299,9 @@ impl Default for WebGpuEarthState {
             last_compute_particles: 0,
             active_eigen_fusion_overlay: None,
             active_direct_manip: None,
+            active_force_diagram_snapshot: None,
+            force_diagram_mode: crate::core::ForceDiagramKind::Off,
+            force_diagram_scale: 1.0,
             rebar_3d_visible: false,
             concrete_xray_mode: false,
             bim_visibility: crate::views::universal_canvas::BimCategoryVisibility::default(),
@@ -2749,6 +2778,49 @@ impl WebGpuEarthState {
             } else {
                 None
             }
+        } else {
+            None
+        };
+
+        let pending_force_diagrams = if render_site_pass && self.force_diagram_mode.is_active() {
+            if let Some(ref snap) = self.active_force_diagram_snapshot {
+                let heading_deg = active_bim.as_ref().map_or(0.0, |b| b.heading_deg);
+                let mut rev: u64 = ((self.force_diagram_mode as u64) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                    ^ ((snap.combination as u64) + 1).wrapping_mul(0xbf58_476d_1ce4_e5b9)
+                    ^ (self.force_diagram_scale.to_bits() as u64).rotate_left(13)
+                    ^ (heading_deg.to_bits().rotate_left(7))
+                    ^ ((snap.members.len() as u64) << 16)
+                    ^ ((snap.reactions.len() as u64) << 32)
+                    ^ snap.peak_moment_knm.to_bits()
+                    ^ snap.peak_shear_kn.to_bits().rotate_left(19)
+                    ^ snap.peak_axial_kn.to_bits().rotate_left(37);
+                if rev == 0 {
+                    rev = 1;
+                }
+                if rev != self.cached_force_diagrams_hash {
+                    let mesh = build_rtc_force_diagram_mesh(&ForceDiagramGpuInput {
+                        snapshot: snap,
+                        mode: self.force_diagram_mode,
+                        scale: self.force_diagram_scale,
+                        heading_deg,
+                    });
+                    self.last_force_diagrams_tris = mesh.indices.len() / 3;
+                    self.cached_force_diagrams_hash = rev;
+                    Some((rev, mesh))
+                } else {
+                    None
+                }
+            } else if self.cached_force_diagrams_hash != 0 {
+                self.cached_force_diagrams_hash = 0;
+                self.last_force_diagrams_tris = 0;
+                Some((0, GpuMeshPayload::default()))
+            } else {
+                None
+            }
+        } else if self.cached_force_diagrams_hash != 0 {
+            self.cached_force_diagrams_hash = 0;
+            self.last_force_diagrams_tris = 0;
+            Some((0, GpuMeshPayload::default()))
         } else {
             None
         };
@@ -3904,6 +3976,7 @@ impl WebGpuEarthState {
                 pending_site,
                 pending_bim,
                 pending_bim_shadows,
+                pending_force_diagrams,
                 pending_rebar_cages,
                 concrete_xray_mode: self.concrete_xray_mode,
                 pending_hazard,

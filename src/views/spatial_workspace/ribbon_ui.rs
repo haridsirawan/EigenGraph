@@ -582,6 +582,27 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::ChartLine,
+                        universal_canvas.force_diagram_mode.short_label(),
+                        universal_canvas.force_diagram_mode.is_active(),
+                        theme.accent_blue,
+                        &format!(
+                            "Cycle 3D WebGPU Force Diagrams (Current: {} | Combo: {})",
+                            universal_canvas.force_diagram_mode.label(),
+                            universal_canvas.force_diagram_combo.label()
+                        ),
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.force_diagram_mode =
+                            universal_canvas.force_diagram_mode.next();
+                        if universal_canvas.force_diagram_mode.is_active() {
+                            universal_canvas.ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::Target,
                         "Fit Model",
                         false,
@@ -3123,6 +3144,113 @@ impl SpatialWorkspaceState {
                     .clicked()
                     {
                         self.active_overlay_pillar = Some(NavigationPillar::AnalysisSimulation);
+                    }
+                });
+
+                Self::ribbon_group(ui, theme, "Force Diagrams", |ui| {
+                    use crate::core::ForceDiagramKind;
+                    for (kind, icon, lbl, tip) in [
+                        (
+                            ForceDiagramKind::BendingMoment,
+                            AppIcon::ChartLine,
+                            "BMD",
+                            "Toggle 3D WebGPU Bending Moment Diagram (/bmd)",
+                        ),
+                        (
+                            ForceDiagramKind::ShearForce,
+                            AppIcon::ChartBar,
+                            "SFD",
+                            "Toggle 3D WebGPU Shear Force Diagram (/sfd)",
+                        ),
+                        (
+                            ForceDiagramKind::AxialForce,
+                            AppIcon::Column,
+                            "AFD",
+                            "Toggle 3D WebGPU Axial Force Diagram (/afd)",
+                        ),
+                        (
+                            ForceDiagramKind::SupportReactions,
+                            AppIcon::Target,
+                            "React",
+                            "Toggle 3D WebGPU Support Reaction Vectors (/reactions)",
+                        ),
+                    ] {
+                        let active = universal_canvas.force_diagram_mode == kind;
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            icon,
+                            lbl,
+                            active,
+                            theme.accent_blue,
+                            tip,
+                        )
+                        .clicked()
+                        {
+                            universal_canvas.force_diagram_mode = if active {
+                                ForceDiagramKind::Off
+                            } else {
+                                kind
+                            };
+                            if universal_canvas.force_diagram_mode.is_active() {
+                                universal_canvas
+                                    .ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                            }
+                        }
+                    }
+                    let combo_tip = if let Some(ref snap) =
+                        universal_canvas.cached_force_diagram_snapshot
+                    {
+                        format!(
+                            "Cycle LRFD Load Combination ({}) — Peak M: {:.1} kN·m | V: {:.1} kN | N: {:.1} kN (/combo)",
+                            universal_canvas.force_diagram_combo.label(),
+                            snap.peak_moment_knm,
+                            snap.peak_shear_kn,
+                            snap.peak_axial_kn
+                        )
+                    } else {
+                        format!(
+                            "Cycle SNI 1727 / ASCE 7 LRFD Load Combination ({}) (/combo)",
+                            universal_canvas.force_diagram_combo.label()
+                        )
+                    };
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Layers,
+                        universal_canvas.force_diagram_combo.short_label(),
+                        universal_canvas.force_diagram_mode.is_active(),
+                        theme.accent_orange,
+                        &combo_tip,
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.force_diagram_combo =
+                            universal_canvas.force_diagram_combo.next();
+                        universal_canvas.ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                    }
+                    let scale_lbl = format!("{:.1}x", universal_canvas.force_diagram_scale);
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::SlidersPanel,
+                        &scale_lbl,
+                        (universal_canvas.force_diagram_scale - 1.0).abs() > 0.05,
+                        theme.accent_blue,
+                        "Cycle 3D force diagram amplitude scale (0.5x / 1.0x / 1.5x / 2.0x)",
+                    )
+                    .clicked()
+                    {
+                        let s = universal_canvas.force_diagram_scale;
+                        universal_canvas.force_diagram_scale = if s < 0.75 {
+                            1.0
+                        } else if s < 1.25 {
+                            1.5
+                        } else if s < 1.75 {
+                            2.0
+                        } else {
+                            0.5
+                        };
                     }
                 });
 

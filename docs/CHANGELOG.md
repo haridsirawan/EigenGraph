@@ -7,6 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.4 (1/10)]
+
+### Update 1/10 (`v0.9.3.1` -> `v0.9.4`) — 3D WebGPU Structural Force Diagrams (`BMD` / `SFD` / `AFD` & Support Reactions) & SNI 1727 / ASCE 7 Load Combination Switcher
+
+- **Core Solver Load Combinations, Internal Force Sampling & Support Reaction Equilibrium (`src/core/model.rs`, `src/core/solver.rs`, `src/core/mod.rs`)**:
+  - Added [`LoadCombinationPreset`](src/core/model.rs) (`EnvelopeMax`, `Lc1_14D`, `Lc2_12D16L`, `Lc3_12D10W10L`, `Lc4_12D10E10L`, `Lc5_09D10W`, `Lc6_09D10E`) with gravity/lateral load scaling factors and CLI/slash-command parsing.
+  - Added [`ForceDiagramKind`](src/core/solver.rs), [`MemberForceDiagram`](src/core/solver.rs), [`SupportReactionVector`](src/core/solver.rs), [`StructuralForceDiagramSnapshot`](src/core/solver.rs), and [`FemSolver::solve_force_diagrams_for_combination`](src/core/solver.rs) computing signed bending moment profiles (including multi-member horizontal beam midspan parabolic sag), signed shear, axial forces, and exact nodal support reactions (`R = K * u - F`) for individual combinations or governing `EnvelopeMax`.
+- **3D Pure WebGPU Force Diagram Ribbons & Reaction Vectors (`src/views/webgpu_earth/mesh_builders.rs`, `src/views/webgpu_earth/mod.rs`)**:
+  - Added [`ForceDiagramGpuInput`](src/views/webgpu_earth/mesh_builders.rs) and [`build_rtc_force_diagram_mesh`](src/views/webgpu_earth/mesh_builders.rs) emitting `material_kind = 40.0` double-sided translucent force ribbons with crisp outer boundary stems (sky-cyan positive / coral-orange negative) and 3D pyramid bearing/uplift/base-shear reaction arrows + support rings.
+  - Added analytical `kind >= 39.5` shading in `EARTH_WGSL::fs_main` and wired the hash-cached `force_diagrams` GPU mesh slot in `WebGpuEarthResources` and `WebGpuEarthState::schedule_paint_pass`.
+- **Dynamic Island Ribbon, Layer-2 View Modes & Slash Commands (`src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{types.rs, ribbon_ui.rs, commands.rs}`)**:
+  - Added `ensure_force_diagram_snapshot` O(1) caching on `UniversalCanvasState`, the `"Force Diagrams"` group (`BMD`, `SFD`, `AFD`, `React`, LRFD combo cycle, amplitude scale cycle) in Modeling Ribbon, a quick force-diagram toggle in Layer-2 `View Modes`, `SpatialLens` synchronization, and `/bmd`, `/sfd`, `/afd`, `/reactions`, `/combo` slash commands.
+
 ## [0.9.3] - 2026-12-06
 
 ### Update 10/10 (`v0.9.3` Milestone Release) — Full 420+ Unit Test Verification, WebAssembly Release Build & Cloudflare Workers Deployment

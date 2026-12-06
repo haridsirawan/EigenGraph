@@ -2992,6 +2992,7 @@ impl SpatialWorkspaceState {
                 build_view.highlight_4d_erection = false;
                 universal_canvas.show_domain_overlay = false;
                 universal_canvas.earth_bim_author.active_lens = EarthBimLens::Clean;
+                universal_canvas.force_diagram_mode = crate::core::ForceDiagramKind::Off;
             }
             SpatialLens::DcrHeatmap => {
                 build_view.render_mode = Render3DMode::SolidShaded;
@@ -3011,16 +3012,22 @@ impl SpatialWorkspaceState {
                 build_view.render_mode = Render3DMode::AxialForceNFD;
                 build_view.highlight_4d_erection = false;
                 universal_canvas.earth_bim_author.active_lens = EarthBimLens::MomentStress;
+                universal_canvas.force_diagram_mode = crate::core::ForceDiagramKind::AxialForce;
+                universal_canvas.ensure_force_diagram_snapshot(&build_view.bim_bus.project);
             }
             SpatialLens::ShearForce => {
                 build_view.render_mode = Render3DMode::ShearForceSFD;
                 build_view.highlight_4d_erection = false;
                 universal_canvas.earth_bim_author.active_lens = EarthBimLens::MomentStress;
+                universal_canvas.force_diagram_mode = crate::core::ForceDiagramKind::ShearForce;
+                universal_canvas.ensure_force_diagram_snapshot(&build_view.bim_bus.project);
             }
             SpatialLens::BendingMoment => {
                 build_view.render_mode = Render3DMode::BendingMomentBMD;
                 build_view.highlight_4d_erection = false;
                 universal_canvas.earth_bim_author.active_lens = EarthBimLens::MomentStress;
+                universal_canvas.force_diagram_mode = crate::core::ForceDiagramKind::BendingMoment;
+                universal_canvas.ensure_force_diagram_snapshot(&build_view.bim_bus.project);
             }
             SpatialLens::DeformedShape => {
                 build_view.render_mode = Render3DMode::SolidShaded;
@@ -3973,6 +3980,124 @@ impl SpatialWorkspaceState {
                         ),
                         true,
                     );
+                }
+                "/bmd" | "/sfd" | "/afd" | "/reactions" => {
+                    use crate::core::ForceDiagramKind;
+                    let target_kind = match cmd.as_str() {
+                        "/bmd" => ForceDiagramKind::BendingMoment,
+                        "/sfd" => ForceDiagramKind::ShearForce,
+                        "/afd" => ForceDiagramKind::AxialForce,
+                        _ => ForceDiagramKind::SupportReactions,
+                    };
+                    let arg_trim = arg.trim().to_ascii_lowercase();
+                    if let Ok(scale_val) = arg_trim.parse::<f32>() {
+                        universal_canvas.force_diagram_scale = scale_val.clamp(0.25, 3.0);
+                        universal_canvas.force_diagram_mode = target_kind;
+                    } else {
+                        let enable = match arg_trim.as_str() {
+                            "on" => true,
+                            "off" => false,
+                            _ => universal_canvas.force_diagram_mode != target_kind,
+                        };
+                        universal_canvas.force_diagram_mode = if enable {
+                            target_kind
+                        } else {
+                            ForceDiagramKind::Off
+                        };
+                    }
+                    if universal_canvas.force_diagram_mode.is_active() {
+                        if let Some(snap) = universal_canvas
+                            .ensure_force_diagram_snapshot(&build_view.bim_bus.project)
+                            .cloned()
+                        {
+                            let telemetry = match target_kind {
+                                ForceDiagramKind::BendingMoment => format!(
+                                    "M_max = {:.1} kN·m ({} members)",
+                                    snap.peak_moment_knm,
+                                    snap.members.len()
+                                ),
+                                ForceDiagramKind::ShearForce => format!(
+                                    "V_max = {:.1} kN ({} members)",
+                                    snap.peak_shear_kn,
+                                    snap.members.len()
+                                ),
+                                ForceDiagramKind::AxialForce => format!(
+                                    "N_max = {:.1} kN ({} members)",
+                                    snap.peak_axial_kn,
+                                    snap.members.len()
+                                ),
+                                ForceDiagramKind::SupportReactions => format!(
+                                    "ΣRy = {:.1} kN, Base Shear = {:.1} kN ({} supports)",
+                                    snap.total_vertical_reaction_kn,
+                                    snap.total_base_shear_kn,
+                                    snap.reactions.len()
+                                ),
+                                ForceDiagramKind::Off => String::new(),
+                            };
+                            self.push_trace(
+                                format!(
+                                    "3D WebGPU {} ON [{}] — {} (Scale {:.1}x)",
+                                    target_kind.label(),
+                                    snap.combination_label,
+                                    telemetry,
+                                    universal_canvas.force_diagram_scale
+                                ),
+                                true,
+                            );
+                        } else {
+                            self.push_trace(
+                                format!(
+                                    "3D WebGPU {} ON (waiting for structural frame elements)",
+                                    target_kind.label()
+                                ),
+                                true,
+                            );
+                        }
+                    } else {
+                        self.push_trace(
+                            format!("3D WebGPU {} OFF", target_kind.label()),
+                            true,
+                        );
+                    }
+                }
+                "/combo" => {
+                    if arg.trim().is_empty() {
+                        universal_canvas.force_diagram_combo =
+                            universal_canvas.force_diagram_combo.next();
+                    } else if let Some(parsed) = crate::core::LoadCombinationPreset::from_arg(&arg) {
+                        universal_canvas.force_diagram_combo = parsed;
+                    } else {
+                        self.push_trace(
+                            format!(
+                                "Unknown load combination '{}'. Try: env, lc1, lc2, lc3, lc4, lc5, lc6",
+                                arg.trim()
+                            ),
+                            false,
+                        );
+                        return actions;
+                    };
+                    let next_combo = universal_canvas.force_diagram_combo;
+                    if let Some(snap) = universal_canvas
+                        .ensure_force_diagram_snapshot(&build_view.bim_bus.project)
+                        .cloned()
+                    {
+                        self.push_trace(
+                            format!(
+                                "Load Combination -> {} | M_max {:.1} kN·m · V_max {:.1} kN · N_max {:.1} kN · ΣRy {:.1} kN",
+                                snap.combination_label,
+                                snap.peak_moment_knm,
+                                snap.peak_shear_kn,
+                                snap.peak_axial_kn,
+                                snap.total_vertical_reaction_kn
+                            ),
+                            true,
+                        );
+                    } else {
+                        self.push_trace(
+                            format!("Load Combination -> {}", next_combo.label()),
+                            true,
+                        );
+                    }
                 }
                 "/rebar-bbs" | "/s120" => {
                     if build_view.bim_bus.project.rebars.is_empty() {

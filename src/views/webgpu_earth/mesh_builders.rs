@@ -7214,5 +7214,405 @@ pub fn build_rtc_bim_ground_shadows_mesh(
     }
 }
 
+/// GPU input payload for Update `v0.9.3.1` (`1/10 -> v0.9.4`) 3D WebGPU Structural Force Diagrams
+/// (`BMD` / `SFD` / `AFD` ribbons and `SupportReactions` 3D vectors, `material_kind = 40.0`).
+#[derive(Debug, Clone)]
+pub struct ForceDiagramGpuInput<'a> {
+    pub snapshot: &'a crate::core::StructuralForceDiagramSnapshot,
+    pub mode: crate::core::ForceDiagramKind,
+    pub scale: f32,
+    pub heading_deg: f64,
+}
+
+/// Builds 3D Pure WebGPU structural force diagram ribbons (`BMD`/`SFD`/`AFD`) and 3D support
+/// reaction vectors (`material_kind = 40.0`) from `StructuralForceDiagramSnapshot`.
+pub fn build_rtc_force_diagram_mesh(input: &ForceDiagramGpuInput<'_>) -> GpuMeshPayload {
+    use crate::core::ForceDiagramKind;
+
+    if input.mode == ForceDiagramKind::Off {
+        return GpuMeshPayload::default();
+    }
+
+    let rad = input.heading_deg.to_radians();
+    let (sr, cr) = (rad.sin(), rad.cos());
+    let model_to_enu = |p: [f64; 3]| -> [f32; 3] {
+        let ex = p[0] * cr - p[2] * sr;
+        let ey = p[0] * sr + p[2] * cr;
+        [ex as f32, ey as f32, p[1] as f32]
+    };
+    let dir_to_enu = |d: [f64; 3]| -> [f32; 3] {
+        let ex = d[0] * cr - d[2] * sr;
+        let ey = d[0] * sr + d[2] * cr;
+        let dz = d[1];
+        let len = (ex * ex + ey * ey + dz * dz).sqrt().max(1e-6);
+        [(ex / len) as f32, (ey / len) as f32, (dz / len) as f32]
+    };
+
+    let scale = input.scale.clamp(0.25, 3.0);
+    let mut verts: Vec<GpuEarthVertex> = Vec::new();
+    let mut idxs: Vec<u32> = Vec::new();
+
+    let push_double_sided_quad =
+        |verts: &mut Vec<GpuEarthVertex>,
+         idxs: &mut Vec<u32>,
+         p0: [f32; 3],
+         p1: [f32; 3],
+         p2: [f32; 3],
+         p3: [f32; 3],
+         n: [f32; 3],
+         col: [f32; 4],
+         phase: f32| {
+            let base = verts.len() as u32;
+            for p in [p0, p1, p2, p3] {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: n,
+                    color: col,
+                    meta: [40.0, 0.0, 1.0, phase],
+                });
+            }
+            idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+            // Back face with inverted normal so ribbon reads clearly from all 360-degree camera angles.
+            let b2 = verts.len() as u32;
+            let n_inv = [-n[0], -n[1], -n[2]];
+            for p in [p0, p1, p2, p3] {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: n_inv,
+                    color: col,
+                    meta: [40.0, 0.0, 1.0, phase],
+                });
+            }
+            idxs.extend_from_slice(&[b2, b2 + 2, b2 + 1, b2, b2 + 3, b2 + 2]);
+        };
+
+    let push_prism_segment = |verts: &mut Vec<GpuEarthVertex>,
+                              idxs: &mut Vec<u32>,
+                              a: [f32; 3],
+                              b: [f32; 3],
+                              radius: f32,
+                              col: [f32; 4],
+                              phase: f32| {
+        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if len < 1e-5 {
+            return;
+        }
+        let u = [d[0] / len, d[1] / len, d[2] / len];
+        let up_ref = if u[2].abs() < 0.90 {
+            [0.0_f32, 0.0, 1.0]
+        } else {
+            [1.0_f32, 0.0, 0.0]
+        };
+        let mut s1 = [
+            u[1] * up_ref[2] - u[2] * up_ref[1],
+            u[2] * up_ref[0] - u[0] * up_ref[2],
+            u[0] * up_ref[1] - u[1] * up_ref[0],
+        ];
+        let s1_len = (s1[0] * s1[0] + s1[1] * s1[1] + s1[2] * s1[2]).sqrt().max(1e-6);
+        s1 = [s1[0] / s1_len, s1[1] / s1_len, s1[2] / s1_len];
+        let s2 = [
+            u[1] * s1[2] - u[2] * s1[1],
+            u[2] * s1[0] - u[0] * s1[2],
+            u[0] * s1[1] - u[1] * s1[0],
+        ];
+
+        let offsets = [
+            [s1[0] * radius, s1[1] * radius, s1[2] * radius],
+            [s2[0] * radius, s2[1] * radius, s2[2] * radius],
+            [-s1[0] * radius, -s1[1] * radius, -s1[2] * radius],
+            [-s2[0] * radius, -s2[1] * radius, -s2[2] * radius],
+        ];
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let o1 = offsets[i];
+            let o2 = offsets[j];
+            let a1 = [a[0] + o1[0], a[1] + o1[1], a[2] + o1[2]];
+            let a2 = [a[0] + o2[0], a[1] + o2[1], a[2] + o2[2]];
+            let b2 = [b[0] + o2[0], b[1] + o2[1], b[2] + o2[2]];
+            let b1 = [b[0] + o1[0], b[1] + o1[1], b[2] + o1[2]];
+            let n = [
+                (o1[0] + o2[0]) * 0.5 / radius.max(1e-4),
+                (o1[1] + o2[1]) * 0.5 / radius.max(1e-4),
+                (o1[2] + o2[2]) * 0.5 / radius.max(1e-4),
+            ];
+            let base = verts.len() as u32;
+            for p in [a1, a2, b2, b1] {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: n,
+                    color: col,
+                    meta: [40.0, 0.0, 1.0, phase],
+                });
+            }
+            idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    };
+
+    if input.mode == ForceDiagramKind::SupportReactions {
+        let max_res = input
+            .snapshot
+            .reactions
+            .iter()
+            .map(|r| r.resultant_n)
+            .fold(1.0_f64, f64::max)
+            .max(1e-3);
+        let max_arrow_m = (2.8 * scale).clamp(0.8, 5.5);
+
+        for r in &input.snapshot.reactions {
+            if r.resultant_n < 1e-3 {
+                continue;
+            }
+            let base = model_to_enu(r.pos_m);
+            let ry_frac = (r.force_n[1].abs() / max_res).clamp(0.0, 1.0) as f32;
+            if ry_frac > 0.02 {
+                let len_m = (0.75 + ry_frac * (max_arrow_m - 0.75)).max(0.55);
+                let is_up = r.force_n[1] >= 0.0;
+                let col = if is_up {
+                    [0.14, 0.90, 0.58, 0.90]
+                } else {
+                    [1.00, 0.30, 0.25, 0.92]
+                };
+                let tip = if is_up {
+                    [base[0], base[1], base[2] + 0.08]
+                } else {
+                    [base[0], base[1], base[2] + len_m]
+                };
+                let tail = if is_up {
+                    [base[0], base[1], base[2] + len_m]
+                } else {
+                    [base[0], base[1], base[2] + 0.08]
+                };
+                let head_base_z = if is_up { tip[2] + 0.36 } else { tip[2] - 0.36 };
+                let head_base = [base[0], base[1], head_base_z];
+                push_prism_segment(&mut verts, &mut idxs, tail, head_base, 0.07, col, 0.92);
+
+                let hw = 0.20_f32;
+                let corners = [
+                    [head_base[0] - hw, head_base[1] - hw, head_base_z],
+                    [head_base[0] + hw, head_base[1] - hw, head_base_z],
+                    [head_base[0] + hw, head_base[1] + hw, head_base_z],
+                    [head_base[0] - hw, head_base[1] + hw, head_base_z],
+                ];
+                for i in 0..4 {
+                    let j = (i + 1) % 4;
+                    let c0 = corners[i];
+                    let c1 = corners[j];
+                    let n_face = [0.0, 0.0, if is_up { -1.0 } else { 1.0 }];
+                    let vb = verts.len() as u32;
+                    for p in [c0, c1, tip] {
+                        verts.push(GpuEarthVertex {
+                            pos: p,
+                            normal: n_face,
+                            color: col,
+                            meta: [40.0, 0.0, 1.0, 0.98],
+                        });
+                    }
+                    idxs.extend_from_slice(&[vb, vb + 1, vb + 2]);
+                    let vb2 = verts.len() as u32;
+                    for p in [c0, tip, c1] {
+                        verts.push(GpuEarthVertex {
+                            pos: p,
+                            normal: [0.0, 0.0, -n_face[2]],
+                            color: col,
+                            meta: [40.0, 0.0, 1.0, 0.98],
+                        });
+                    }
+                    idxs.extend_from_slice(&[vb2, vb2 + 1, vb2 + 2]);
+                }
+            }
+
+            let shear_n = r.force_n[0].hypot(r.force_n[2]);
+            let shear_frac = (shear_n / max_res).clamp(0.0, 1.0) as f32;
+            if shear_frac > 0.03 {
+                let h_dir = dir_to_enu([r.force_n[0], 0.0, r.force_n[2]]);
+                let h_len = (0.65 + shear_frac * (max_arrow_m * 0.85 - 0.65)).max(0.45);
+                let tail = [base[0], base[1], base[2] + 0.16];
+                let tip = [
+                    tail[0] + h_dir[0] * h_len,
+                    tail[1] + h_dir[1] * h_len,
+                    tail[2],
+                ];
+                let h_col = [1.00, 0.68, 0.16, 0.92];
+                push_prism_segment(&mut verts, &mut idxs, tail, tip, 0.06, h_col, 0.95);
+            }
+
+            let ring_col = [0.22, 0.88, 0.72, 0.65];
+            let ring_r = 0.42_f32;
+            for seg in 0..8 {
+                let a0 = (seg as f32 / 8.0) * std::f32::consts::TAU;
+                let a1 = ((seg + 1) as f32 / 8.0) * std::f32::consts::TAU;
+                let p0 = [
+                    base[0] + a0.cos() * ring_r,
+                    base[1] + a0.sin() * ring_r,
+                    base[2] + 0.06,
+                ];
+                let p1 = [
+                    base[0] + a1.cos() * ring_r,
+                    base[1] + a1.sin() * ring_r,
+                    base[2] + 0.06,
+                ];
+                push_prism_segment(&mut verts, &mut idxs, p0, p1, 0.035, ring_col, 0.65);
+            }
+        }
+
+        return GpuMeshPayload {
+            vertices: verts,
+            indices: idxs,
+        };
+    }
+
+    let peak_val = match input.mode {
+        ForceDiagramKind::BendingMoment => input
+            .snapshot
+            .members
+            .iter()
+            .map(|m| m.max_abs_moment_nm)
+            .fold(1.0_f64, f64::max),
+        ForceDiagramKind::ShearForce => input
+            .snapshot
+            .members
+            .iter()
+            .map(|m| m.max_abs_shear_n)
+            .fold(1.0_f64, f64::max),
+        ForceDiagramKind::AxialForce => input
+            .snapshot
+            .members
+            .iter()
+            .map(|m| m.max_abs_axial_n)
+            .fold(1.0_f64, f64::max),
+        _ => 1.0,
+    }
+    .max(1e-3);
+
+    let max_amp_m = (1.65 * scale).clamp(0.4, 3.8);
+    let n_segs = 8usize;
+    let pos_fill = [0.18_f32, 0.76, 1.00, 0.62];
+    let neg_fill = [1.00_f32, 0.34, 0.22, 0.66];
+    let pos_edge = [0.48_f32, 0.90, 1.00, 0.96];
+    let neg_edge = [1.00_f32, 0.56, 0.32, 0.96];
+
+    for m in &input.snapshot.members {
+        let p_a = model_to_enu(m.start_pos_m);
+        let p_b = model_to_enu(m.end_pos_m);
+        let ax = dir_to_enu(m.diagram_axis_model);
+        let memb_dir = [p_b[0] - p_a[0], p_b[1] - p_a[1], p_b[2] - p_a[2]];
+        let memb_len = (memb_dir[0] * memb_dir[0]
+            + memb_dir[1] * memb_dir[1]
+            + memb_dir[2] * memb_dir[2])
+            .sqrt()
+            .max(1e-4);
+        let u_m = [
+            memb_dir[0] / memb_len,
+            memb_dir[1] / memb_len,
+            memb_dir[2] / memb_len,
+        ];
+        let mut rn = [
+            u_m[1] * ax[2] - u_m[2] * ax[1],
+            u_m[2] * ax[0] - u_m[0] * ax[2],
+            u_m[0] * ax[1] - u_m[1] * ax[0],
+        ];
+        let rn_len = (rn[0] * rn[0] + rn[1] * rn[1] + rn[2] * rn[2]).sqrt();
+        if rn_len > 1e-4 {
+            rn = [rn[0] / rn_len, rn[1] / rn_len, rn[2] / rn_len];
+        } else {
+            rn = [0.0, 0.0, 1.0];
+        }
+
+        let eval_val = |t: f64| -> f64 {
+            match input.mode {
+                ForceDiagramKind::BendingMoment => {
+                    let l0 = (1.0 - t) * (1.0 - 2.0 * t);
+                    let l1 = 4.0 * t * (1.0 - t);
+                    let l2 = t * (2.0 * t - 1.0);
+                    m.moment_start_nm * l0 + m.moment_mid_nm * l1 + m.moment_end_nm * l2
+                }
+                ForceDiagramKind::ShearForce => {
+                    m.shear_start_n * (1.0 - t) + m.shear_end_n * t
+                }
+                ForceDiagramKind::AxialForce => m.axial_n,
+                _ => 0.0,
+            }
+        };
+
+        let mut base_pts = Vec::with_capacity(n_segs + 1);
+        let mut top_pts = Vec::with_capacity(n_segs + 1);
+        let mut vals = Vec::with_capacity(n_segs + 1);
+
+        for i in 0..=n_segs {
+            let t = i as f64 / n_segs as f64;
+            let tf = t as f32;
+            let v = eval_val(t);
+            let amp = ((v / peak_val) as f32).clamp(-1.0, 1.0) * max_amp_m;
+            let bp = [
+                p_a[0] + (p_b[0] - p_a[0]) * tf,
+                p_a[1] + (p_b[1] - p_a[1]) * tf,
+                p_a[2] + (p_b[2] - p_a[2]) * tf,
+            ];
+            let tp = [
+                bp[0] + ax[0] * amp,
+                bp[1] + ax[1] * amp,
+                bp[2] + ax[2] * amp,
+            ];
+            base_pts.push(bp);
+            top_pts.push(tp);
+            vals.push(v);
+        }
+
+        for i in 0..n_segs {
+            let v_mid = 0.5 * (vals[i] + vals[i + 1]);
+            if v_mid.abs() / peak_val < 0.005 {
+                continue;
+            }
+            let (fill_col, edge_col) = if v_mid >= 0.0 {
+                (pos_fill, pos_edge)
+            } else {
+                (neg_fill, neg_edge)
+            };
+            push_double_sided_quad(
+                &mut verts,
+                &mut idxs,
+                base_pts[i],
+                base_pts[i + 1],
+                top_pts[i + 1],
+                top_pts[i],
+                rn,
+                fill_col,
+                0.35,
+            );
+            push_prism_segment(
+                &mut verts,
+                &mut idxs,
+                top_pts[i],
+                top_pts[i + 1],
+                0.032,
+                edge_col,
+                0.96,
+            );
+        }
+        if vals[0].abs() / peak_val >= 0.01 {
+            let ec = if vals[0] >= 0.0 { pos_edge } else { neg_edge };
+            push_prism_segment(&mut verts, &mut idxs, base_pts[0], top_pts[0], 0.028, ec, 0.94);
+        }
+        if vals[n_segs].abs() / peak_val >= 0.01 {
+            let ec = if vals[n_segs] >= 0.0 { pos_edge } else { neg_edge };
+            push_prism_segment(
+                &mut verts,
+                &mut idxs,
+                base_pts[n_segs],
+                top_pts[n_segs],
+                0.028,
+                ec,
+                0.94,
+            );
+        }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
 
 

@@ -2109,6 +2109,36 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Printer,
     },
     SlashCommandSpec {
+        cmd: "/bmd",
+        category: "Analysis",
+        description: "Toggle 3D WebGPU Bending Moment Diagram (BMD) ribbons [on|off|scale]",
+        icon: AppIcon::ChartLine,
+    },
+    SlashCommandSpec {
+        cmd: "/sfd",
+        category: "Analysis",
+        description: "Toggle 3D WebGPU Shear Force Diagram (SFD) ribbons [on|off|scale]",
+        icon: AppIcon::ChartBar,
+    },
+    SlashCommandSpec {
+        cmd: "/afd",
+        category: "Analysis",
+        description: "Toggle 3D WebGPU Axial Force Diagram (AFD) ribbons [on|off|scale]",
+        icon: AppIcon::Column,
+    },
+    SlashCommandSpec {
+        cmd: "/reactions",
+        category: "Analysis",
+        description: "Toggle 3D WebGPU Support Reaction Force Vectors [on|off|scale]",
+        icon: AppIcon::Target,
+    },
+    SlashCommandSpec {
+        cmd: "/combo",
+        category: "Analysis",
+        description: "Switch SNI 1727 / ASCE 7 LRFD load combination [env|lc1|lc2|lc3|lc4|lc5|lc6]",
+        icon: AppIcon::Layers,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",

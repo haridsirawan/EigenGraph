@@ -4084,3 +4084,120 @@ use crate::core::ifcx::IfcxDocument;
             "Update 8/10 PBR + BIM Shadow WGSL triggered validation error: {val_err:?}"
         );
     }
+
+    #[test]
+    fn test_v0931_force_diagram_mesh_and_wgsl_validation() {
+        use crate::core::{BimProject, FemSolver, ForceDiagramKind, LoadCombinationPreset};
+
+        let proj = BimProject::sample_bimcraft_building();
+        let fem = proj.to_structural_model();
+        let snap = FemSolver::solve_force_diagrams_for_combination(
+            &fem,
+            LoadCombinationPreset::Lc4_12D10E10L,
+        )
+        .expect("Sample BIM frame should solve force diagrams");
+
+        let off_mesh = build_rtc_force_diagram_mesh(&ForceDiagramGpuInput {
+            snapshot: &snap,
+            mode: ForceDiagramKind::Off,
+            scale: 1.0,
+            heading_deg: 0.0,
+        });
+        assert!(off_mesh.vertices.is_empty());
+
+        for mode in [
+            ForceDiagramKind::BendingMoment,
+            ForceDiagramKind::ShearForce,
+            ForceDiagramKind::AxialForce,
+            ForceDiagramKind::SupportReactions,
+        ] {
+            let mesh = build_rtc_force_diagram_mesh(&ForceDiagramGpuInput {
+                snapshot: &snap,
+                mode,
+                scale: 1.25,
+                heading_deg: 25.0,
+            });
+            assert!(
+                !mesh.vertices.is_empty() && !mesh.indices.is_empty(),
+                "Force diagram mode {:?} should emit 3D GPU mesh",
+                mode
+            );
+            assert!(mesh
+                .vertices
+                .iter()
+                .all(|v| (v.meta[0] - 40.0).abs() < 0.01 && v.pos.iter().all(|c| c.is_finite())));
+        }
+
+        // Also validate WGSL shader + force_diagrams GPU slot execution on real wgpu adapter if present
+        fn poll_fut<F: std::future::Future>(fut: F) -> F::Output {
+            let mut fut = std::pin::pin!(fut);
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(&waker);
+            loop {
+                if let std::task::Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
+                    return out;
+                }
+                std::thread::yield_now();
+            }
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = poll_fut(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        let Ok((device, queue)) =
+            poll_fut(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        else {
+            return;
+        };
+        let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut res = WebGpuEarthResources::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        let bmd_mesh = build_rtc_force_diagram_mesh(&ForceDiagramGpuInput {
+            snapshot: &snap,
+            mode: ForceDiagramKind::BendingMoment,
+            scale: 1.0,
+            heading_deg: 0.0,
+        });
+        res.force_diagrams
+            .upload(&device, &queue, "force_diagrams_v0931", 1, &bmd_mesh);
+        let mut cam = GlobeCamera::default();
+        cam.tilt_deg = 38.0;
+        let xf = GlobeScreenTransform::from_view(
+            Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(64.0, 64.0)),
+            -6.2088,
+            106.8456,
+            17.5,
+            &cam,
+        );
+        let uniforms = RtcCameraUniforms::from_globe_xform(
+            &xf,
+            VectorEarthTheme::CityDaylight,
+            &cam,
+            (-6.2088, 106.8456),
+            2.4,
+            true,
+        );
+        queue.write_buffer(
+            &res.planet_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_planet_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_pass_uniforms()),
+        );
+        res.ensure_targets(&device, 64, 64);
+
+        let mut encoder = device.create_command_encoder(&Default::default());
+        res.render_offscreen_passes(&mut encoder, true);
+        queue.submit([encoder.finish()]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let val_err = poll_fut(val_scope.pop());
+        assert!(
+            val_err.is_none(),
+            "Update 1/10 Force Diagrams WGSL triggered validation error: {val_err:?}"
+        );
+    }

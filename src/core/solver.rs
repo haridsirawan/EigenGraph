@@ -1,7 +1,8 @@
 //! solver.rs — Linear Elastic Finite Element Analysis (FEA) & Stiffness Assembly Engine.
 
 use crate::core::linalg::Matrix;
-use crate::core::model::{ElementType, LoadCombination, StructuralModel};
+use crate::core::model::{ElementType, LoadCombination, LoadCombinationPreset, StructuralModel};
+use serde::{Deserialize, Serialize};
 
 /// Governing LRFD Load Combination Envelope Result for a single structural member
 #[derive(Debug, Clone)]
@@ -509,6 +510,405 @@ impl FemSolver {
             member_envelopes,
         })
     }
+
+    /// Clones `model` and scales its nodal gravity (`fy`) and lateral (`fx, fz, moments`) loads
+    /// according to the selected SNI 1727:2020 / ASCE 7-22 LRFD load combination preset.
+    pub fn scale_model_for_combination(
+        model: &StructuralModel,
+        combo: LoadCombinationPreset,
+    ) -> StructuralModel {
+        let (grav_f, lat_f) = combo.gravity_and_lateral_factors();
+        let mut scaled = model.clone();
+        for ld in &mut scaled.loads {
+            ld.fy *= grav_f;
+            ld.fx *= lat_f;
+            ld.fz *= lat_f;
+            ld.mx *= lat_f;
+            ld.my *= lat_f;
+            ld.mz *= lat_f;
+        }
+        scaled
+    }
+
+    fn solve_single_combo_force_diagrams(
+        model: &StructuralModel,
+        combo: LoadCombinationPreset,
+    ) -> Result<StructuralForceDiagramSnapshot, String> {
+        let scaled = Self::scale_model_for_combination(model, combo);
+        let res = Self::solve(&scaled)?;
+
+        let n_nodes = scaled.nodes.len();
+        let mut node_idx_map = std::collections::HashMap::with_capacity(n_nodes);
+        for (idx, n) in scaled.nodes.iter().enumerate() {
+            node_idx_map.insert(n.id, idx);
+        }
+
+        // Reconstruct applied load vector F_global for exact reaction equilibrium R = K*u - F.
+        let mut f_global = vec![0.0_f64; n_nodes * 6];
+        for ld in &scaled.loads {
+            if let Some(&idx) = node_idx_map.get(&ld.node_id) {
+                f_global[idx * 6] += ld.fx;
+                f_global[idx * 6 + 1] += ld.fy;
+                f_global[idx * 6 + 2] += ld.fz;
+                f_global[idx * 6 + 3] += ld.mx;
+                f_global[idx * 6 + 4] += ld.my;
+                f_global[idx * 6 + 5] += ld.mz;
+            }
+        }
+
+        let mut u_flat = vec![0.0_f64; n_nodes * 6];
+        for (idx, disp) in res.nodal_displacements.iter().enumerate() {
+            let base = idx * 6;
+            for d in 0..6 {
+                u_flat[base + d] = disp[d];
+            }
+        }
+
+        let mut reactions = Vec::new();
+        let mut total_vertical_reaction_kn = 0.0_f64;
+        let mut sum_rx = 0.0_f64;
+        let mut sum_rz = 0.0_f64;
+        for (idx, node) in scaled.nodes.iter().enumerate() {
+            if node.fixity.is_free() && !node.has_springs() {
+                continue;
+            }
+            let base = idx * 6;
+            let mut r_dof = [0.0_f64; 6];
+            for d in 0..6 {
+                let is_restrained = match d {
+                    0 => node.fixity.ux,
+                    1 => node.fixity.uy,
+                    2 => node.fixity.uz,
+                    3 => node.fixity.rx,
+                    4 => node.fixity.ry,
+                    5 => node.fixity.rz,
+                    _ => false,
+                };
+                if is_restrained {
+                    let mut ku = 0.0_f64;
+                    for j in 0..(n_nodes * 6) {
+                        ku += res.global_k[(base + d, j)] * u_flat[j];
+                    }
+                    r_dof[d] = ku - f_global[base + d];
+                } else if node.spring_stiffness[d].is_finite() && node.spring_stiffness[d] > 0.0 {
+                    r_dof[d] = node.spring_stiffness[d] * u_flat[base + d];
+                }
+            }
+            let resultant_n = (r_dof[0] * r_dof[0] + r_dof[1] * r_dof[1] + r_dof[2] * r_dof[2]).sqrt();
+            total_vertical_reaction_kn += r_dof[1] * 0.001;
+            sum_rx += r_dof[0] * 0.001;
+            sum_rz += r_dof[2] * 0.001;
+            reactions.push(SupportReactionVector {
+                node_id: node.id,
+                pos_m: [node.x, node.y, node.z],
+                force_n: [r_dof[0], r_dof[1], r_dof[2]],
+                moment_nm: [r_dof[3], r_dof[4], r_dof[5]],
+                resultant_n,
+            });
+        }
+        let total_base_shear_kn = sum_rx.hypot(sum_rz);
+
+        // Count horizontal beams for distributed tributary midspan sag estimate in multi-member frames.
+        let horiz_beams: Vec<&crate::core::model::Element3D> = scaled
+            .elements
+            .iter()
+            .filter(|el| {
+                if el.element_type != ElementType::Frame3D {
+                    return false;
+                }
+                if let (Some(&i1), Some(&i2)) =
+                    (node_idx_map.get(&el.start_node), node_idx_map.get(&el.end_node))
+                {
+                    let n1 = &scaled.nodes[i1];
+                    let n2 = &scaled.nodes[i2];
+                    let l = n1.distance_to(n2).max(1e-6);
+                    (n2.y - n1.y).abs() < 0.25 * l
+                } else {
+                    false
+                }
+            })
+            .collect();
+        let n_horiz_beams = horiz_beams.len();
+        let total_grav_down_n: f64 = scaled
+            .loads
+            .iter()
+            .filter(|ld| ld.fy < 0.0)
+            .map(|ld| -ld.fy)
+            .sum();
+
+        let mut members = Vec::with_capacity(scaled.elements.len());
+        let mut peak_moment_nm = 0.0_f64;
+        let mut peak_shear_n = 0.0_f64;
+        let mut peak_axial_n = 0.0_f64;
+
+        for (elem_idx, elem) in scaled.elements.iter().enumerate() {
+            let n1_idx = node_idx_map[&elem.start_node];
+            let n2_idx = node_idx_map[&elem.end_node];
+            let n1 = &scaled.nodes[n1_idx];
+            let n2 = &scaled.nodes[n2_idx];
+            let l = n1.distance_to(n2).max(1e-6);
+            let cx = (n2.x - n1.x) / l;
+            let cy = (n2.y - n1.y) / l;
+            let cz = (n2.z - n1.z) / l;
+
+            let axial_n = res.member_axial_forces.get(elem_idx).copied().unwrap_or(0.0);
+            let is_horizontal = (n2.y - n1.y).abs() < 0.25 * l;
+
+            let (shear_start_n, shear_end_n, moment_start_nm, moment_mid_nm, moment_end_nm, axis) =
+                match elem.element_type {
+                    ElementType::Truss3D => {
+                        let r = Self::frame_rotation_3x3(cx, cy, cz);
+                        let ax = if is_horizontal {
+                            [0.0, 1.0, 0.0]
+                        } else {
+                            [r[1][0], r[1][1], r[1][2]]
+                        };
+                        (0.0, 0.0, 0.0, 0.0, 0.0, ax)
+                    }
+                    ElementType::Frame3D => {
+                        let u1 = &res.nodal_displacements[n1_idx];
+                        let u2 = &res.nodal_displacements[n2_idx];
+                        let e = elem.material.elastic_modulus;
+                        let iy = elem.section.iy;
+                        let iz = elem.section.iz;
+                        let r = Self::frame_rotation_3x3(cx, cy, cz);
+                        let du_g = [u2[0] - u1[0], u2[1] - u1[1], u2[2] - u1[2]];
+                        let delta_vy = r[1][0] * du_g[0] + r[1][1] * du_g[1] + r[1][2] * du_g[2];
+                        let delta_vz = r[2][0] * du_g[0] + r[2][1] * du_g[1] + r[2][2] * du_g[2];
+
+                        let theta1y = r[1][0] * u1[3] + r[1][1] * u1[4] + r[1][2] * u1[5];
+                        let theta2y = r[1][0] * u2[3] + r[1][1] * u2[4] + r[1][2] * u2[5];
+                        let theta1z = r[2][0] * u1[3] + r[2][1] * u1[4] + r[2][2] * u1[5];
+                        let theta2z = r[2][0] * u2[3] + r[2][1] * u2[4] + r[2][2] * u2[5];
+
+                        let mz1 = (2.0 * e * iz / l) * (2.0 * theta1z + theta2z - (3.0 * delta_vy / l));
+                        let mz2 = (2.0 * e * iz / l) * (theta1z + 2.0 * theta2z - (3.0 * delta_vy / l));
+                        let my1 = (2.0 * e * iy / l) * (2.0 * theta1y + theta2y + (3.0 * delta_vz / l));
+                        let my2 = (2.0 * e * iy / l) * (theta1y + 2.0 * theta2y + (3.0 * delta_vz / l));
+
+                        let max_mz = mz1.abs().max(mz2.abs());
+                        let max_my = my1.abs().max(my2.abs());
+                        let z_dom = max_mz >= max_my;
+
+                        let (m_start, m_end, vy) = if z_dom {
+                            (-mz1, mz2, (mz1 + mz2) / l)
+                        } else {
+                            (-my1, my2, (my1 + my2) / l)
+                        };
+                        let m_sag = if is_horizontal && n_horiz_beams >= 2 && total_grav_down_n > 1.0 {
+                            let w_trib = (total_grav_down_n / n_horiz_beams as f64) / l;
+                            0.55 * (w_trib * l * l / 8.0)
+                        } else {
+                            0.0
+                        };
+                        let m_mid = 0.5 * (m_start + m_end) + m_sag;
+                        let ax = if is_horizontal {
+                            [0.0, 1.0, 0.0]
+                        } else if z_dom {
+                            [r[1][0], r[1][1], r[1][2]]
+                        } else {
+                            [r[2][0], r[2][1], r[2][2]]
+                        };
+                        (vy, vy, m_start, m_mid, m_end, ax)
+                    }
+                };
+
+            let max_abs_axial_n = axial_n.abs();
+            let max_abs_shear_n = shear_start_n.abs().max(shear_end_n.abs());
+            let max_abs_moment_nm = moment_start_nm
+                .abs()
+                .max(moment_mid_nm.abs())
+                .max(moment_end_nm.abs());
+
+            peak_axial_n = peak_axial_n.max(max_abs_axial_n);
+            peak_shear_n = peak_shear_n.max(max_abs_shear_n);
+            peak_moment_nm = peak_moment_nm.max(max_abs_moment_nm);
+
+            members.push(MemberForceDiagram {
+                element_id: elem.id,
+                element_name: elem.name.clone(),
+                start_pos_m: [n1.x, n1.y, n1.z],
+                end_pos_m: [n2.x, n2.y, n2.z],
+                axial_n,
+                shear_start_n,
+                shear_end_n,
+                moment_start_nm,
+                moment_mid_nm,
+                moment_end_nm,
+                diagram_axis_model: axis,
+                max_abs_axial_n,
+                max_abs_shear_n,
+                max_abs_moment_nm,
+            });
+        }
+
+        Ok(StructuralForceDiagramSnapshot {
+            combination: combo,
+            combination_label: combo.label().to_string(),
+            members,
+            reactions,
+            peak_moment_knm: peak_moment_nm * 0.001,
+            peak_shear_kn: peak_shear_n * 0.001,
+            peak_axial_kn: peak_axial_n * 0.001,
+            total_vertical_reaction_kn,
+            total_base_shear_kn,
+        })
+    }
+
+    /// Computes member internal force diagrams (BMD / SFD / AFD) and nodal support reaction vectors
+    /// for a selected SNI 1727 / ASCE 7 load combination preset (or governing `EnvelopeMax`).
+    pub fn solve_force_diagrams_for_combination(
+        model: &StructuralModel,
+        combo: LoadCombinationPreset,
+    ) -> Result<StructuralForceDiagramSnapshot, String> {
+        if combo != LoadCombinationPreset::EnvelopeMax {
+            return Self::solve_single_combo_force_diagrams(model, combo);
+        }
+
+        let mut env_snap: Option<StructuralForceDiagramSnapshot> = None;
+        for &c in LoadCombinationPreset::INDIVIDUAL {
+            let cur = Self::solve_single_combo_force_diagrams(model, c)?;
+            if let Some(ref mut best) = env_snap {
+                best.peak_moment_knm = best.peak_moment_knm.max(cur.peak_moment_knm);
+                best.peak_shear_kn = best.peak_shear_kn.max(cur.peak_shear_kn);
+                best.peak_axial_kn = best.peak_axial_kn.max(cur.peak_axial_kn);
+                best.total_vertical_reaction_kn = best
+                    .total_vertical_reaction_kn
+                    .abs()
+                    .max(cur.total_vertical_reaction_kn.abs());
+                best.total_base_shear_kn = best.total_base_shear_kn.max(cur.total_base_shear_kn);
+
+                for (bm, cm) in best.members.iter_mut().zip(cur.members.iter()) {
+                    if cm.max_abs_axial_n > bm.max_abs_axial_n {
+                        bm.axial_n = cm.axial_n;
+                        bm.max_abs_axial_n = cm.max_abs_axial_n;
+                    }
+                    if cm.max_abs_shear_n > bm.max_abs_shear_n {
+                        bm.shear_start_n = cm.shear_start_n;
+                        bm.shear_end_n = cm.shear_end_n;
+                        bm.max_abs_shear_n = cm.max_abs_shear_n;
+                    }
+                    if cm.max_abs_moment_nm > bm.max_abs_moment_nm {
+                        bm.moment_start_nm = cm.moment_start_nm;
+                        bm.moment_mid_nm = cm.moment_mid_nm;
+                        bm.moment_end_nm = cm.moment_end_nm;
+                        bm.diagram_axis_model = cm.diagram_axis_model;
+                        bm.max_abs_moment_nm = cm.max_abs_moment_nm;
+                    }
+                }
+                for (br, cr) in best.reactions.iter_mut().zip(cur.reactions.iter()) {
+                    if cr.resultant_n > br.resultant_n {
+                        *br = cr.clone();
+                    }
+                }
+            } else {
+                env_snap = Some(cur);
+            }
+        }
+
+        let mut out = env_snap.ok_or_else(|| "No combinations evaluated".to_string())?;
+        out.combination = LoadCombinationPreset::EnvelopeMax;
+        out.combination_label = LoadCombinationPreset::EnvelopeMax.label().to_string();
+        Ok(out)
+    }
+}
+
+/// Interactive 3D WebGPU structural force diagram display kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum ForceDiagramKind {
+    #[default]
+    Off,
+    BendingMoment,
+    ShearForce,
+    AxialForce,
+    SupportReactions,
+}
+
+impl ForceDiagramKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::BendingMoment => "Bending Moment (BMD)",
+            Self::ShearForce => "Shear Force (SFD)",
+            Self::AxialForce => "Axial Force (AFD)",
+            Self::SupportReactions => "Support Reactions",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::BendingMoment => "BMD",
+            Self::ShearForce => "SFD",
+            Self::AxialForce => "AFD",
+            Self::SupportReactions => "React",
+        }
+    }
+
+    pub fn unit_label(self) -> &'static str {
+        match self {
+            Self::Off => "",
+            Self::BendingMoment => "kN·m",
+            Self::ShearForce | Self::AxialForce | Self::SupportReactions => "kN",
+        }
+    }
+
+    pub fn is_active(self) -> bool {
+        self != Self::Off
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Off => Self::BendingMoment,
+            Self::BendingMoment => Self::ShearForce,
+            Self::ShearForce => Self::AxialForce,
+            Self::AxialForce => Self::SupportReactions,
+            Self::SupportReactions => Self::Off,
+        }
+    }
+}
+
+/// Signed internal force diagram profile for a single 3D frame or truss member.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemberForceDiagram {
+    pub element_id: usize,
+    pub element_name: String,
+    pub start_pos_m: [f64; 3],
+    pub end_pos_m: [f64; 3],
+    pub axial_n: f64,
+    pub shear_start_n: f64,
+    pub shear_end_n: f64,
+    pub moment_start_nm: f64,
+    pub moment_mid_nm: f64,
+    pub moment_end_nm: f64,
+    pub diagram_axis_model: [f64; 3],
+    pub max_abs_axial_n: f64,
+    pub max_abs_shear_n: f64,
+    pub max_abs_moment_nm: f64,
+}
+
+/// Nodal support reaction force & moment vector in StructuralModel Y-up coordinates.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SupportReactionVector {
+    pub node_id: usize,
+    pub pos_m: [f64; 3],
+    pub force_n: [f64; 3],
+    pub moment_nm: [f64; 3],
+    pub resultant_n: f64,
+}
+
+/// Complete 3D force diagram & support reaction snapshot for a load combination.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StructuralForceDiagramSnapshot {
+    pub combination: LoadCombinationPreset,
+    pub combination_label: String,
+    pub members: Vec<MemberForceDiagram>,
+    pub reactions: Vec<SupportReactionVector>,
+    pub peak_moment_knm: f64,
+    pub peak_shear_kn: f64,
+    pub peak_axial_kn: f64,
+    pub total_vertical_reaction_kn: f64,
+    pub total_base_shear_kn: f64,
 }
 
 /// Result of Second-Order P-Delta & Elastic Stability Analysis
@@ -729,5 +1129,92 @@ mod tests {
             "Top vertical displacement mismatch: got {u_top_y}, expected {u_top_expected}"
         );
         assert!(u_top_y.abs() > fixed_res.nodal_displacements[1][1].abs());
+    }
+
+    #[test]
+    fn test_v0931_force_diagrams_reactions_and_load_combo_equilibrium() {
+        let mut model = StructuralModel::new("2-Story Portal Frame");
+        model.add_node(Node3D::new(0, 0.0, 0.0, 0.0).with_fixity(BoundaryFixity::fixed()));
+        model.add_node(Node3D::new(1, 6.0, 0.0, 0.0).with_fixity(BoundaryFixity::fixed()));
+        model.add_node(Node3D::new(2, 0.0, 3.5, 0.0));
+        model.add_node(Node3D::new(3, 6.0, 3.5, 0.0));
+        model.add_node(Node3D::new(4, 0.0, 7.0, 0.0));
+        model.add_node(Node3D::new(5, 6.0, 7.0, 0.0));
+
+        let col_sec = CrossSection::rectangular_rc("C400x400", 0.40, 0.40, 0.70);
+        let beam_sec = CrossSection::rectangular_rc("B300x500", 0.30, 0.50, 0.35);
+        let rc = Material::reinforced_concrete_fc30();
+
+        for (id, name, a, b, sec) in [
+            (1, "C1-L1", 0, 2, col_sec.clone()),
+            (2, "C2-L1", 1, 3, col_sec.clone()),
+            (3, "C1-L2", 2, 4, col_sec.clone()),
+            (4, "C2-L2", 3, 5, col_sec),
+            (5, "B1-L1", 2, 3, beam_sec.clone()),
+            (6, "B1-L2", 4, 5, beam_sec),
+        ] {
+            model.add_element(
+                Element3D::new(id, name, a, b)
+                    .with_type(ElementType::Frame3D)
+                    .with_section(sec)
+                    .with_material(rc.clone()),
+            );
+        }
+
+        // Nominal 100 kN downward per elevated node (400 kN total) + 30 kN lateral seismic
+        for nid in [2usize, 3, 4, 5] {
+            model.add_load(NodalLoad::new(nid, 30_000.0, -100_000.0, 0.0, 0.0, 0.0, 0.0));
+        }
+
+        let lc1 = FemSolver::solve_force_diagrams_for_combination(
+            &model,
+            LoadCombinationPreset::Lc1_14D,
+        )
+        .expect("LC1 solve should succeed");
+        let (grav_lc1, _) = LoadCombinationPreset::Lc1_14D.gravity_and_lateral_factors();
+        let expected_grav_kn = 400.0 * grav_lc1;
+        assert!(
+            (lc1.total_vertical_reaction_kn - expected_grav_kn).abs() / expected_grav_kn < 0.01,
+            "LC1 vertical equilibrium mismatch: got {:.2} kN, expected {:.2} kN",
+            lc1.total_vertical_reaction_kn,
+            expected_grav_kn
+        );
+        assert!(
+            lc1.total_base_shear_kn < 0.1,
+            "LC1 gravity-only combination should have near-zero base shear, got {:.3}",
+            lc1.total_base_shear_kn
+        );
+
+        let lc4 = FemSolver::solve_force_diagrams_for_combination(
+            &model,
+            LoadCombinationPreset::Lc4_12D10E10L,
+        )
+        .expect("LC4 solve should succeed");
+        let (grav_lc4, lat_lc4) = LoadCombinationPreset::Lc4_12D10E10L.gravity_and_lateral_factors();
+        let expected_grav_lc4_kn = 400.0 * grav_lc4;
+        let expected_shear_lc4_kn = 120.0 * lat_lc4;
+        assert!(
+            (lc4.total_vertical_reaction_kn - expected_grav_lc4_kn).abs() / expected_grav_lc4_kn
+                < 0.01
+        );
+        assert!(
+            (lc4.total_base_shear_kn - expected_shear_lc4_kn).abs() / expected_shear_lc4_kn < 0.01,
+            "LC4 base shear equilibrium mismatch: got {:.2} kN, expected {:.2} kN",
+            lc4.total_base_shear_kn,
+            expected_shear_lc4_kn
+        );
+        assert_eq!(lc4.reactions.len(), 2);
+        assert_eq!(lc4.members.len(), 6);
+        assert!(lc4.members[4].moment_mid_nm > 0.0, "Beam should show positive midspan sag");
+
+        let env = FemSolver::solve_force_diagrams_for_combination(
+            &model,
+            LoadCombinationPreset::EnvelopeMax,
+        )
+        .expect("EnvelopeMax solve should succeed");
+        assert!(env.peak_moment_knm + 1e-6 >= lc1.peak_moment_knm);
+        assert!(env.peak_moment_knm + 1e-6 >= lc4.peak_moment_knm);
+        assert!(env.peak_shear_kn + 1e-6 >= lc4.peak_shear_kn);
+        assert!(env.peak_axial_kn + 1e-6 >= lc1.peak_axial_kn);
     }
 }

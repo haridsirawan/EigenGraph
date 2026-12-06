@@ -77,12 +77,13 @@ pub mod eigen_pipeline;
 
 pub use linalg::{CsrMatrix, Matrix};
 pub use model::{
-    BoundaryFixity, CrossSection, Element3D, ElementType, LoadCaseType, LoadCombination, Material,
-    NodalLoad, Node3D, ShellElement4N, StructuralModel,
+    BoundaryFixity, CrossSection, Element3D, ElementType, LoadCaseType, LoadCombination,
+    LoadCombinationPreset, Material, NodalLoad, Node3D, ShellElement4N, StructuralModel,
 };
 pub use solver::{
-    AnalysisResult, EnvelopeAnalysisResult, FemSolver, MemberEnvelopeResult,
-    SecondOrderStabilityResult, SecondOrderStabilitySolver,
+    AnalysisResult, EnvelopeAnalysisResult, FemSolver, ForceDiagramKind, MemberEnvelopeResult,
+    MemberForceDiagram, SecondOrderStabilityResult, SecondOrderStabilitySolver,
+    StructuralForceDiagramSnapshot, SupportReactionVector,
 };
 pub use eigengate::{
     apply_eigengate_retrofit_to_bim, EigenGateEngine, EigenGateRetrofitCandidate,

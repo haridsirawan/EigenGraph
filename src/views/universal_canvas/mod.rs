@@ -99,6 +99,12 @@ pub struct UniversalCanvasState {
     // Update v0.9.1.8 (8/10 -> v0.9.2): 3D SNI 2847 Rebar Cages & Concrete X-Ray Mode
     pub rebar_3d_visible: bool,
     pub concrete_xray_mode: bool,
+    // Update v0.9.3.1 (1/10 -> v0.9.4): 3D WebGPU Structural Force Diagrams & Load Combinations
+    pub force_diagram_mode: crate::core::ForceDiagramKind,
+    pub force_diagram_combo: crate::core::LoadCombinationPreset,
+    pub force_diagram_scale: f32,
+    pub cached_force_diagram_snapshot: Option<crate::core::StructuralForceDiagramSnapshot>,
+    cached_force_diagram_key: (u64, crate::core::LoadCombinationPreset),
     // Phase 55: Direct BIM authoring & command emission straight onto Earth 3D
     pub earth_bim_author: EarthBimAuthorConfig,
     pub pending_earth_bim_commands: Vec<crate::core::BimCommand>,
@@ -382,6 +388,11 @@ impl Default for UniversalCanvasState {
             gizmo_snap_step_mm: 250.0,
             rebar_3d_visible: false,
             concrete_xray_mode: false,
+            force_diagram_mode: crate::core::ForceDiagramKind::Off,
+            force_diagram_combo: crate::core::LoadCombinationPreset::EnvelopeMax,
+            force_diagram_scale: 1.0,
+            cached_force_diagram_snapshot: None,
+            cached_force_diagram_key: (0, crate::core::LoadCombinationPreset::EnvelopeMax),
             earth_bim_author: EarthBimAuthorConfig::default(),
             pending_earth_bim_commands: Vec::new(),
             world_index: crate::core::gis::WorldSpatialIndex::default(),
@@ -572,7 +583,46 @@ impl UniversalCanvasState {
         self.urban_utilities_overlay_visible = false;
         self.rebar_3d_visible = false;
         self.concrete_xray_mode = false;
+        self.force_diagram_mode = crate::core::ForceDiagramKind::Off;
+        self.cached_force_diagram_snapshot = None;
         self.section_box.enabled = false;
+    }
+
+    /// Computes or returns the O(1)-cached 3D structural force diagram snapshot (`BMD`/`SFD`/`AFD`
+    /// and nodal support reactions) for the active `force_diagram_combo`.
+    pub fn ensure_force_diagram_snapshot(
+        &mut self,
+        bim_project: &BimProject,
+    ) -> Option<&crate::core::StructuralForceDiagramSnapshot> {
+        let rev = bim_project.content_revision_hash();
+        let key = (rev, self.force_diagram_combo);
+        if self.cached_force_diagram_key == key && self.cached_force_diagram_snapshot.is_some() {
+            return self.cached_force_diagram_snapshot.as_ref();
+        }
+        let fem_owned;
+        let fem_ref = if let Some(ref cached) = self.earth_fem_cache.cached_fem_model {
+            if self.earth_fem_cache.bim_revision_hash == rev && !cached.elements.is_empty() {
+                cached
+            } else {
+                fem_owned = bim_project.to_structural_model();
+                &fem_owned
+            }
+        } else {
+            fem_owned = bim_project.to_structural_model();
+            &fem_owned
+        };
+        if fem_ref.elements.is_empty() {
+            self.cached_force_diagram_snapshot = None;
+            return None;
+        }
+        if let Ok(snap) = crate::core::FemSolver::solve_force_diagrams_for_combination(
+            fem_ref,
+            self.force_diagram_combo,
+        ) {
+            self.cached_force_diagram_snapshot = Some(snap);
+            self.cached_force_diagram_key = key;
+        }
+        self.cached_force_diagram_snapshot.as_ref()
     }
     /// Initializes native Pure WebGPU (`wgpu` + WGSL) 3D Vector Earth pipelines from `egui_wgpu::RenderState`.
     pub fn init_webgpu_earth(&mut self, render_state: &egui_wgpu::RenderState) {
@@ -4708,6 +4758,11 @@ impl UniversalCanvasState {
                     self.refresh_district_hazard(bim_project);
                 }
             }
+            let force_diagram_snap = if self.force_diagram_mode.is_active() {
+                self.ensure_force_diagram_snapshot(bim_project).cloned()
+            } else {
+                None
+            };
             let active_bldg_h_m = bim_project
                 .levels
                 .iter()
@@ -5214,6 +5269,9 @@ impl UniversalCanvasState {
             };
             self.webgpu_earth.rebar_3d_visible = self.rebar_3d_visible;
             self.webgpu_earth.concrete_xray_mode = self.concrete_xray_mode;
+            self.webgpu_earth.force_diagram_mode = self.force_diagram_mode;
+            self.webgpu_earth.force_diagram_scale = self.force_diagram_scale;
+            self.webgpu_earth.active_force_diagram_snapshot = force_diagram_snap;
             let gpu_globe_active = self.webgpu_earth.schedule_paint_pass(
                 ui,
                 &painter,
