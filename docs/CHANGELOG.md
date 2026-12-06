@@ -7,6 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.3 (8/10)]
+
+### Update 8/10 (`v0.9.2.8` -> `v0.9.3`) — Pure-WGSL Cook-Torrance GGX PBR Materials, Soft Sun-Projected BIM Shadows & Aerial Perspective
+
+- **Cook-Torrance GGX PBR Lighting, Sky/Ground IBL & Filmic Highlight Rolloff (`src/views/webgpu_earth/mod.rs` -> `EARTH_WGSL`)**:
+  - Added analytical pure-WGSL PBR functions (`fresnel_schlick`, `distribution_ggx`, `geometry_schlick_ggx`, `geometry_smith`, `eval_sky_ibl`, `eval_pbr_surface`, and `filmic_aces_soft`) with zero external game engines or raster textures.
+  - Upgraded material classes: architectural walls/buildings (`kind = 2.0`) with stucco micro-grain, ground-contact AO, and GGX sky-reflected glazing; structural concrete columns/beams/slabs & coated steel (`kind = 3.0`) with concrete formwork lift seams (`1.2 m`), micro-aggregate texture, and saturation-aware concrete/steel roughness/metallic; high-metalness ribbed rebar (`kind = 38.0`); standing-seam metallic trims/roofs (`kind = 35.0`); and Fresnel reflective glass (`kind = 34.0`).
+  - Upgraded atmospheric fog to height-aware aerial perspective with subtle Mie sun forward-scattering toward the horizon.
+- **Real-Time Soft Sun-Projected Ground Contact Shadows (`src/views/webgpu_earth/mesh_builders.rs`, `mod.rs`)**:
+  - Added `build_rtc_bim_ground_shadows_mesh` emitting feathered umbra (`phase = 1.0`) and penumbra (`phase = 0.0`) shadow polygons (`material_kind = 39.0`) projected dynamically from active `BimProject` slabs, walls, and columns according to `uniforms.sun_dir_site`, wired into a dedicated `bim_shadows` GPU mesh slot.
+  - Updated `build_rtc_city_ambience_mesh` city tower ground shadows to route through the new `material_kind = 39.0` cool sky-tinted night-attenuated shadow shader.
+
 ## [Unreleased — Next: v0.9.3 (7/10)]
 
 ### Update 7/10 (`v0.9.2.7` -> `v0.9.3`) — Fix Boot Footer Clipping & Icon-Digitized Articulated Wireframe Horse (`82` Vertices / `307` Edges)

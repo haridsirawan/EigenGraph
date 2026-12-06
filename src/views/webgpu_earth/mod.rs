@@ -458,6 +458,95 @@ struct EarthPassUniforms {
 @group(0) @binding(0)
 var<uniform> u: EarthPassUniforms;
 
+fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
+    let x = clamp(1.0 - cos_theta, 0.0, 1.0);
+    let x2 = x * x;
+    return f0 + (vec3<f32>(1.0) - f0) * (x2 * x2 * x);
+}
+
+fn distribution_ggx(ndoth: f32, roughness: f32) -> f32 {
+    let a = roughness * roughness;
+    let a2 = a * a;
+    let d = ndoth * ndoth * (a2 - 1.0) + 1.0;
+    return a2 / max(3.14159265 * d * d, 1e-5);
+}
+
+fn geometry_schlick_ggx(ndotx: f32, roughness: f32) -> f32 {
+    let r = roughness + 1.0;
+    let k = (r * r) * 0.125;
+    return ndotx / max(ndotx * (1.0 - k) + k, 1e-5);
+}
+
+fn geometry_smith(ndotv: f32, ndotl: f32, roughness: f32) -> f32 {
+    return geometry_schlick_ggx(ndotv, roughness) * geometry_schlick_ggx(ndotl, roughness);
+}
+
+fn eval_sky_ibl(
+    dir: vec3<f32>,
+    atmo: vec3<f32>,
+    sun_dir: vec3<f32>,
+    sun_tint: vec3<f32>,
+    night: f32,
+    gold: f32,
+) -> vec3<f32> {
+    let up_mix = clamp(dir.z * 0.5 + 0.5, 0.0, 1.0);
+    let zenith = mix(vec3<f32>(0.24, 0.44, 0.72), atmo * 1.15, 0.42);
+    let horizon = mix(atmo * 1.25, vec3<f32>(0.92, 0.62, 0.40), gold * 0.52);
+    let ground_bounce = mix(vec3<f32>(0.22, 0.24, 0.26), vec3<f32>(0.08, 0.10, 0.14), night);
+    var sky = mix(horizon, zenith, smoothstep(0.45, 0.96, up_mix));
+    sky = mix(ground_bounce, sky, smoothstep(0.25, 0.58, up_mix));
+    let sun_lobe = pow(max(dot(dir, sun_dir), 0.0), 8.0) * (1.0 - night * 0.82);
+    sky += sun_tint * (sun_lobe * 0.28);
+    return sky * mix(1.0, 0.26, night);
+}
+
+fn eval_pbr_surface(
+    albedo: vec3<f32>,
+    n: vec3<f32>,
+    v: vec3<f32>,
+    l: vec3<f32>,
+    roughness: f32,
+    metallic: f32,
+    ao: f32,
+    sun_tint: vec3<f32>,
+    atmo: vec3<f32>,
+    night: f32,
+    gold: f32,
+    u_lit: f32,
+) -> vec3<f32> {
+    let ndotv = max(abs(dot(n, v)), 0.02);
+    let ndotl = max(dot(n, l), 0.0);
+    let hv = l + v;
+    let h = select(n, normalize(hv), dot(hv, hv) > 1e-6);
+    let ndoth = max(dot(n, h), 0.0);
+    let hdotv = max(dot(h, v), 0.0);
+
+    let r = clamp(roughness, 0.05, 0.98);
+    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+    let F = fresnel_schlick(hdotv, f0);
+    let NDF = distribution_ggx(ndoth, r);
+    let G = geometry_smith(ndotv, max(ndotl, 0.001), r);
+    let spec_brdf = (NDF * G * F) / max(4.0 * ndotv * max(ndotl, 0.001), 0.001);
+    let k_d = (vec3<f32>(1.0) - F) * (1.0 - metallic);
+
+    let sun_rad = sun_tint * (1.58 * (1.0 - night * 0.84));
+    let direct = (k_d * albedo * 0.31830988 + spec_brdf * (1.0 - r * 0.22)) * sun_rad * ndotl;
+
+    let irrad = eval_sky_ibl(n, atmo, l, sun_tint, night, gold);
+    let env_refl = eval_sky_ibl(reflect(-v, n), atmo, l, sun_tint, night, gold);
+    let fresnel_env = fresnel_schlick(ndotv, f0);
+    let ambient = k_d * albedo * irrad * 0.78 + fresnel_env * env_refl * mix(0.72, 0.14, r);
+
+    let lit_col = (direct + ambient) * ao;
+    return mix(albedo * ao * 0.90, lit_col, u_lit);
+}
+
+fn filmic_aces_soft(c: vec3<f32>) -> vec3<f32> {
+    let x = max(c, vec3<f32>(0.0));
+    let mapped = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+    return mix(x, clamp(mapped, vec3<f32>(0.0), vec3<f32>(1.0)), 0.58);
+}
+
 struct VertexIn {
     @location(0) pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
@@ -550,25 +639,68 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let cloud = smoothstep(0.42, 0.88, cloud_raw) * (1.0 - u_night * 0.75) * 0.32;
         col = mix(col + sun_tint * spec, vec3<f32>(0.96, 0.98, 1.0), cloud) + u_atmo * (fresnel * 0.62);
     } else if (kind > 1.5 && kind < 2.5) {
+        // Update v0.9.3 (8/10): Architectural Walls & Urban Buildings with Stucco/Precast Micro-Grain, Ground AO & PBR Glazing
+        let px = f_in.world_pos.x;
+        let py = f_in.world_pos.y;
+        let wall_grain = 0.96 + 0.04 * sin(px * 13.0 + py * 11.0) * cos(height_m * 7.5);
+        let contact_ao = mix(0.68, 1.0, smoothstep(0.0, 1.8, height_m));
+        let wall_albedo = f_in.color.rgb * wall_grain;
+        let wall_pbr = eval_pbr_surface(
+            wall_albedo,
+            n,
+            v,
+            l,
+            0.80,
+            0.03,
+            ao * contact_ao,
+            sun_tint,
+            u_atmo,
+            u_night,
+            u_gold,
+            u_lit,
+        );
+
         let is_wall = 1.0 - step(0.85, abs(n.z));
         let story_v = fract(height_m / 3.4);
         let mullion_u = fract(phase / 2.6);
         let win_band = step(0.24, story_v) * step(story_v, 0.76) * step(0.18, mullion_u) * step(mullion_u, 0.82);
         let glass_mask = is_wall * win_band * step(1.5, height_m);
-        let day_glass = mix(col * 0.72, u_atmo * 0.95, 0.38);
-        col = mix(col, day_glass, glass_mask * (1.0 - u_night) * 0.55);
+        let hv = l + v;
+        let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
+        let ndotv = max(abs(dot(n, v)), 0.05);
+        let fresnel_g = fresnel_schlick(ndotv, vec3<f32>(0.04));
+        let sky_refl = eval_sky_ibl(reflect(-v, n), u_atmo, l, sun_tint, u_night, u_gold);
+        let spec_g = distribution_ggx(max(dot(n, h), 0.0), 0.08) * max(ndotl, 0.0) * 0.22;
+        let day_glass = mix(wall_pbr * 0.42, sky_refl, 0.42 + fresnel_g.r * 0.50) + sun_tint * spec_g;
+        col = mix(wall_pbr, day_glass, glass_mask);
         let lit_hash = fract(sin(floor(height_m / 3.4) * 12.9898 + floor(phase / 2.6) * 78.233) * 43758.5453);
         let lit_on = step(0.38, lit_hash);
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
-        col += win_glow * (glass_mask * lit_on * night_strength * 0.82);
+        col = filmic_aces_soft(col + win_glow * (glass_mask * lit_on * night_strength * 0.82));
+    } else if (kind >= 38.5) {
+        // Update v0.9.3 (8/10): Soft Sun-Projected Umbra/Penumbra Ground Contact Shadows
+        let penumbra = smoothstep(0.0, 1.0, clamp(phase, 0.0, 1.0));
+        col = vec3<f32>(0.04, 0.07, 0.14);
+        out_alpha = f_in.color.a * penumbra * (1.0 - u_night * 0.86) * mix(0.25, 1.0, u_lit);
     } else if (kind >= 37.5) {
-        // Update v0.9.1.8 (8/10 -> v0.9.2): 3D SNI 2847 Rebar Cages & Ribbed Metallic Specular Steel
-        let hv = l + v;
-        let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
-        let spec = pow(max(dot(n, h), 0.0), 40.0) * max(ndotl, 0.0) * 0.52;
+        // Update v0.9.1.8 + v0.9.3 GGX PBR: 3D SNI 2847 Rebar Cages & Ribbed Metallic Specular Steel
         let rib = 0.88 + 0.12 * sin((f_in.world_pos.x + f_in.world_pos.y + f_in.world_pos.z) * 48.0);
-        col = f_in.color.rgb * (0.48 + 0.62 * max(ndotl, 0.0)) * rib + sun_tint * spec;
+        let pbr = eval_pbr_surface(
+            f_in.color.rgb * rib,
+            n,
+            v,
+            l,
+            0.26,
+            0.88,
+            ao,
+            sun_tint,
+            u_atmo,
+            u_night,
+            u_gold,
+            u_lit,
+        );
+        col = filmic_aces_soft(pbr);
         out_alpha = 1.0;
     } else if (kind >= 36.5) {
         // Update v0.9.1.7 (7/10 -> v0.9.2): 3D Selection/Hover Halo & Interactive XYZ Translation Gizmo
@@ -590,26 +722,40 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         col = f_in.color.rgb * (pulse + rim);
         out_alpha = f_in.color.a;
     } else if (kind >= 34.5) {
-        // Update v0.9.1.3 (3/10 -> v0.9.2): Architectural LOD 400 Metal Trim, Mullions, Doors, Railings & Pitched Roofs
-        let hv = l + v;
-        let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
-        let spec = pow(max(dot(n, h), 0.0), 28.0) * max(ndotl, 0.0) * 0.30;
+        // Update v0.9.1.3 + v0.9.3 GGX PBR: Architectural Metal Trim, Mullions, Doors, Railings & Standing-Seam Roofs
         let is_sloped_roof = step(0.20, abs(n.z)) * (1.0 - step(0.985, abs(n.z)));
-        let seam = 0.93 + 0.07 * sin((f_in.world_pos.x + f_in.world_pos.y) * 16.0);
-        col = col * mix(1.0, seam, is_sloped_roof) + sun_tint * spec;
+        let seam = 0.92 + 0.08 * sin((f_in.world_pos.x + f_in.world_pos.y) * 16.0);
+        let albedo = f_in.color.rgb * mix(1.0, seam, is_sloped_roof);
+        let pbr = eval_pbr_surface(
+            albedo,
+            n,
+            v,
+            l,
+            0.30,
+            0.72,
+            ao,
+            sun_tint,
+            u_atmo,
+            u_night,
+            u_gold,
+            u_lit,
+        );
+        col = filmic_aces_soft(pbr);
         out_alpha = f_in.color.a;
     } else if (kind >= 33.5) {
-        // Update v0.9.1.3 (3/10 -> v0.9.2): Architectural LOD 400 Fresnel Reflective Glazing & Glass Balustrades
+        // Update v0.9.1.3 + v0.9.3 GGX PBR: Physical Fresnel Reflective Glazing & Glass Balustrades
         let hv = l + v;
         let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
-        let ndotv = max(abs(dot(n, v)), 0.05);
-        let fresnel = pow(1.0 - ndotv, 2.4);
-        let spec = pow(max(dot(n, h), 0.0), 64.0) * max(ndotl, 0.0) * 0.65;
-        let sky_ref = mix(col * 0.85, u_atmo * 1.12, 0.35 + fresnel * 0.55);
+        let ndotv = max(abs(dot(n, v)), 0.04);
+        let fresnel = fresnel_schlick(ndotv, vec3<f32>(0.04));
+        let sky_refl = eval_sky_ibl(reflect(-v, n), u_atmo, l, sun_tint, u_night, u_gold);
+        let sun_spec = distribution_ggx(max(dot(n, h), 0.0), 0.06) * max(ndotl, 0.0) * 0.28;
+        let floor_band = 0.90 + 0.10 * smoothstep(0.05, 0.35, fract(height_m / 3.4));
+        let glass_base = mix(f_in.color.rgb * floor_band * 0.65, sky_refl, 0.38 + fresnel.r * 0.56);
         let night_strength = max(u_night, u_gold * 0.52);
-        let interior_glow = vec3<f32>(1.0, 0.84, 0.54) * (night_strength * 0.42);
-        col = sky_ref + sun_tint * spec + interior_glow;
-        out_alpha = clamp(f_in.color.a + fresnel * 0.28, 0.44, 0.92);
+        let interior_glow = vec3<f32>(1.0, 0.84, 0.54) * (night_strength * 0.44);
+        col = filmic_aces_soft(glass_base + sun_tint * sun_spec + interior_glow);
+        out_alpha = clamp(f_in.color.a + fresnel.r * 0.34, 0.42, 0.94);
     } else if (kind >= 32.5) {
         // Update v0.8.7.7 (7/10 -> v0.8.8): Pure Analytical WGSL Subsurface Urban Utilities & Underground X-Ray (0% raster)
         let speed = 2.6 + clamp(height_m, 0.0, 1.0) * 2.4;
@@ -864,6 +1010,34 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
     } else if (kind >= 3.5 && kind < 4.5) {
         let bed = 0.88 + 0.12 * sin(f_in.world_pos.z * 7.5 + sin(f_in.world_pos.x * 0.45 + f_in.world_pos.y * 0.35) * 1.4);
         col *= bed;
+    } else if (kind >= 2.5 && kind < 3.5) {
+        // Update v0.9.3 (8/10): Structural Concrete Columns/Beams/Slabs & Coated Steel Members via Cook-Torrance GGX PBR
+        let px = f_in.world_pos.x;
+        let py = f_in.world_pos.y;
+        let aggregate = 0.97 + 0.03 * sin(px * 19.0 + py * 17.0) * cos(f_in.world_pos.z * 14.0);
+        let lift_p = fract(max(height_m, 0.0) / 1.2);
+        let lift_seam = mix(0.92, 1.0, smoothstep(0.0, 0.05, lift_p));
+        let contact_ao = mix(0.70, 1.0, smoothstep(0.0, 1.35, height_m));
+        let max_c = max(f_in.color.r, max(f_in.color.g, f_in.color.b));
+        let min_c = min(f_in.color.r, min(f_in.color.g, f_in.color.b));
+        let is_coated_steel = smoothstep(0.18, 0.42, max_c - min_c);
+        let rough = mix(0.78, 0.42, is_coated_steel);
+        let metal = mix(0.03, 0.32, is_coated_steel);
+        let pbr = eval_pbr_surface(
+            f_in.color.rgb * aggregate * lift_seam,
+            n,
+            v,
+            l,
+            rough,
+            metal,
+            ao * contact_ao,
+            sun_tint,
+            u_atmo,
+            u_night,
+            u_gold,
+            u_lit,
+        );
+        col = filmic_aces_soft(pbr);
     } else if (kind < 1.5) {
         let relief = 0.91 + 0.14 * sin(f_in.world_pos.x * 24.0) * cos(f_in.world_pos.z * 22.0);
         let cloud_raw = sin(f_in.world_pos.x * 7.5 + f_in.world_pos.z * 5.2 + u_time * 0.04) * cos(f_in.world_pos.y * 9.0 - f_in.world_pos.x * 4.5);
@@ -873,8 +1047,11 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
     }
 
     if (u_fog_d > 0.0) {
-        let fog_f = 1.0 - exp(-f_in.cam_dist * u_fog_d);
-        col = mix(col, u_fog_c, clamp(fog_f, 0.0, 0.82));
+        let h_atten = exp(-clamp(f_in.world_pos.z * 0.008, 0.0, 1.6));
+        let fog_f = (1.0 - exp(-f_in.cam_dist * u_fog_d)) * mix(0.45, 1.0, h_atten);
+        let mie = pow(max(dot(-v, l), 0.0), 6.0) * (1.0 - u_night * 0.78);
+        let aerial_col = u_fog_c + sun_tint * (mie * 0.22);
+        col = mix(col, aerial_col, clamp(fog_f, 0.0, 0.84));
     }
 
     if (cut_rim > 0.001) {
@@ -1060,6 +1237,7 @@ pub struct WebGpuEarthResources {
     urban_utilities_xray: bool,
     water_surface: GpuMeshSlot,
     city_ambience: GpuMeshSlot,
+    bim_shadows: GpuMeshSlot,
     hazard_compute: GpuHazardParticlePipeline,
 }
 
@@ -1289,6 +1467,7 @@ impl WebGpuEarthResources {
             site: GpuMeshSlot::default(),
             water_surface: GpuMeshSlot::default(),
             city_ambience: GpuMeshSlot::default(),
+            bim_shadows: GpuMeshSlot::default(),
             bim: GpuMeshSlot::default(),
             rebar_cages: GpuMeshSlot::default(),
             concrete_xray_mode: false,
@@ -1436,6 +1615,7 @@ impl WebGpuEarthResources {
         let has_site = self.site.index_count > 0
             || self.water_surface.index_count > 0
             || self.city_ambience.index_count > 0
+            || self.bim_shadows.index_count > 0
             || self.bim.index_count > 0
             || self.rebar_cages.index_count > 0
             || self.hinges.index_count > 0
@@ -1515,6 +1695,7 @@ impl WebGpuEarthResources {
             self.water_surface.draw(&mut pass);
             self.city_ambience.draw(&mut pass);
             pass.set_bind_group(0, &self.site_bind_group, &[]);
+            self.bim_shadows.draw(&mut pass);
             if self.concrete_xray_mode {
                 self.bim.draw(&mut pass);
             }
@@ -1566,6 +1747,7 @@ struct WebGpuEarthPaintCallback {
     pending_planet: Option<(VectorEarthTheme, GpuMeshPayload)>,
     pending_site: Option<(u64, GpuMeshPayload)>,
     pending_bim: Option<(u64, GpuMeshPayload)>,
+    pending_bim_shadows: Option<(u64, GpuMeshPayload)>,
     pending_rebar_cages: Option<(u64, GpuMeshPayload)>,
     concrete_xray_mode: bool,
     pending_hazard: Option<(u64, GpuMeshPayload)>,
@@ -1631,6 +1813,12 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
         if let Some((rev, ref mesh)) = self.pending_bim {
             if res.bim.revision_uploaded != rev {
                 res.bim.upload(device, queue, "bim_mesh", rev, mesh);
+            }
+        }
+        if let Some((rev, ref mesh)) = self.pending_bim_shadows {
+            if res.bim_shadows.revision_uploaded != rev {
+                res.bim_shadows
+                    .upload(device, queue, "bim_shadows_mesh", rev, mesh);
             }
         }
         if let Some((rev, ref mesh)) = self.pending_rebar_cages {
@@ -1918,6 +2106,7 @@ pub struct WebGpuEarthState {
     cached_planet_theme: Option<VectorEarthTheme>,
     cached_site_hash: u64,
     cached_bim_hash: u64,
+    cached_bim_shadows_hash: u64,
     cached_rebar_cages_hash: u64,
     cached_hazard_hash: u64,
     cached_subsurface_hash: u64,
@@ -1954,6 +2143,7 @@ pub struct WebGpuEarthState {
     pub last_planet_tris: usize,
     pub last_site_tris: usize,
     pub last_bim_tris: usize,
+    pub last_bim_shadows_tris: usize,
     pub last_rebar_cages_tris: usize,
     pub last_hazard_tris: usize,
     pub last_subsurface_tris: usize,
@@ -2009,6 +2199,7 @@ impl Default for WebGpuEarthState {
             cached_planet_theme: None,
             cached_site_hash: 0,
             cached_bim_hash: 0,
+            cached_bim_shadows_hash: 0,
             cached_rebar_cages_hash: 0,
             cached_hazard_hash: 0,
             cached_subsurface_hash: 0,
@@ -2045,6 +2236,7 @@ impl Default for WebGpuEarthState {
             last_planet_tris: 0,
             last_site_tris: 0,
             last_bim_tris: 0,
+            last_bim_shadows_tris: 0,
             last_rebar_cages_tris: 0,
             last_hazard_tris: 0,
             last_subsurface_tris: 0,
@@ -2522,6 +2714,35 @@ impl WebGpuEarthState {
                     self.last_bim_tris = mesh.indices.len() / 3;
                     self.cached_bim_hash = rev;
                     Some((rev, mesh))
+                } else {
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let pending_bim_shadows = if render_site_pass {
+            if let Some(ref bim_in) = active_bim {
+                let qx = (uniforms.sun_dir_site[0] * 100.0).round() as i64 as u64;
+                let qy = (uniforms.sun_dir_site[1] * 100.0).round() as i64 as u64;
+                let qz = (uniforms.sun_dir_site[2] * 100.0).round() as i64 as u64;
+                let sh_rev = Self::compute_active_bim_hash(bim_in)
+                    ^ qx.wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                    ^ qy.wrapping_mul(0xbf58_476d_1ce4_e5b9)
+                    ^ qz.wrapping_mul(0x94d0_49bb_1331_11eb);
+                if sh_rev != self.cached_bim_shadows_hash {
+                    let mesh = build_rtc_bim_ground_shadows_mesh(
+                        bim_in.project,
+                        bim_in.heading_deg,
+                        uniforms.sun_dir_site,
+                        0.0,
+                    );
+                    self.last_bim_shadows_tris = mesh.indices.len() / 3;
+                    self.cached_bim_shadows_hash = sh_rev;
+                    Some((sh_rev, mesh))
                 } else {
                     None
                 }
@@ -3682,6 +3903,7 @@ impl WebGpuEarthState {
                 pending_planet,
                 pending_site,
                 pending_bim,
+                pending_bim_shadows,
                 pending_rebar_cages,
                 concrete_xray_mode: self.concrete_xray_mode,
                 pending_hazard,

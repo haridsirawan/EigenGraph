@@ -3896,3 +3896,191 @@ use crate::core::ifcx::IfcxDocument;
         );
         let _ = BimProject::default();
     }
+
+    #[test]
+    fn test_v0928_webgpu_pbr_ggx_materials_soft_bim_shadows_and_aerial_perspective() {
+        // 1. Verify EARTH_WGSL exposes pure-WGSL GGX PBR, sky IBL, soft shadow & Mie aerial perspective functions
+        for token in [
+            "fresnel_schlick",
+            "distribution_ggx",
+            "geometry_smith",
+            "eval_sky_ibl",
+            "eval_pbr_surface",
+            "filmic_aces_soft",
+            "kind >= 38.5",
+            "kind >= 2.5 && kind < 3.5",
+            "aerial_col",
+        ] {
+            assert!(
+                EARTH_WGSL.contains(token),
+                "EARTH_WGSL missing Update 8/10 PBR/shadow token '{token}'"
+            );
+        }
+
+        // 2. Verify soft sun-projected BIM ground shadows emit umbra & penumbra triangles and track sun azimuth
+        let proj = BimProject::sample_bimcraft_building();
+        let night_empty = build_rtc_bim_ground_shadows_mesh(&proj, 0.0, [0.5, 0.2, 0.01], 0.0);
+        assert!(
+            night_empty.vertices.is_empty(),
+            "Below-horizon sun must not emit cast shadows"
+        );
+
+        let east_sun = build_rtc_bim_ground_shadows_mesh(&proj, 0.0, [0.70, 0.25, 0.66], 0.0);
+        let west_sun = build_rtc_bim_ground_shadows_mesh(&proj, 0.0, [-0.70, 0.25, 0.66], 0.0);
+        assert!(!east_sun.indices.is_empty());
+        assert!(
+            east_sun
+                .vertices
+                .iter()
+                .all(|v| (v.meta[0] - 39.0).abs() < 0.05),
+            "BIM shadows must carry material_kind = 39.0"
+        );
+        assert!(
+            east_sun.vertices.iter().any(|v| v.meta[3] > 0.9),
+            "BIM shadows must include inner umbra vertices (phase=1.0)"
+        );
+        assert!(
+            east_sun.vertices.iter().any(|v| v.meta[3] < 0.1),
+            "BIM shadows must include outer feathered penumbra vertices (phase=0.0)"
+        );
+        let mean_x = |m: &GpuMeshPayload| -> f32 {
+            m.vertices.iter().map(|v| v.pos[0]).sum::<f32>() / m.vertices.len().max(1) as f32
+        };
+        assert!(
+            mean_x(&east_sun) < mean_x(&west_sun) - 1.0,
+            "Shadow centroid must shift West when sun moves East ({:.2} vs {:.2})",
+            mean_x(&east_sun),
+            mean_x(&west_sun)
+        );
+
+        // 3. Verify city tower shadows also route through material_kind = 39.0
+        let tin = TinSurfaceMesh::generate_from_dem_preset(
+            DemTerrainPreset::ArchipelagoBayAndVolcano,
+            680.0,
+            680.0,
+            46,
+            46,
+            1.0,
+        );
+        let mut city = IfcxCityScene::default();
+        city.active_zone_density = crate::core::gis::ZoneDensityTier::HighDensity;
+        city.add_curved_road_with_auto_bridge(
+            [65.0, -5.0],
+            Some([20.0, 55.0]),
+            [-45.0, 95.0],
+            crate::core::gis::IfcxRoadKind::Arterial,
+            false,
+            0.0,
+            Some(&tin),
+            0.0,
+        )
+        .unwrap();
+        let _ = city.auto_zone_parcels_along_roads(Some(&tin), 0.0, 28.0, 24.0);
+        let amb = build_rtc_city_ambience_mesh(&CityAmbienceGpuInput {
+            city: &city,
+            tin: Some(&tin),
+            sea_level_m: 0.0,
+            sun_dir_site: [0.55, 0.35, 0.72],
+            time_secs: 1.0,
+            visible: true,
+        });
+        assert!(
+            amb.vertices
+                .iter()
+                .any(|v| (v.meta[0] - 39.0).abs() < 0.05),
+            "City ambience shadows must emit material_kind = 39.0"
+        );
+
+        // 4. Headless WGPU shader compilation & render validation when GPU adapter exists
+        fn poll_fut<F: std::future::Future>(fut: F) -> F::Output {
+            let mut fut = std::pin::pin!(fut);
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(&waker);
+            loop {
+                if let std::task::Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
+                    return out;
+                }
+                std::thread::yield_now();
+            }
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = poll_fut(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        let Ok((device, queue)) =
+            poll_fut(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        else {
+            return;
+        };
+
+        let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut res = WebGpuEarthResources::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        let bim_mesh = build_rtc_active_bim_fem_mesh(&ActiveBimGpuInput {
+            project: &proj,
+            members: &[],
+            lens: EarthBimLens::Clean,
+            heading_deg: 0.0,
+            deform_scale: 1.0,
+            modal_phase_sin: 0.0,
+            active_modal_mode: 0,
+            n1_removed_bim: None,
+            cascade_failed_bim: &[],
+            cascade_step_progress: 0.0,
+            diff_overlay_active: false,
+            diff_added_bim: &[],
+            diff_modified_bim: &[],
+            diff_deleted_ghosts: &[],
+            erection_day_limit: 999,
+            replay_story_elevs_m: &[],
+            replay_story_disp_xyz_m: &[],
+            replay_ground_shake_xyz_m: [0.0; 3],
+            replay_hinge_states: &[],
+            shm_story_retention: &[],
+            subsurface_pile_depth_m: 8.0,
+        });
+        res.bim.upload(&device, &queue, "bim_v0928", 1, &bim_mesh);
+        res.bim_shadows
+            .upload(&device, &queue, "bim_shadows_v0928", 1, &east_sun);
+
+        let mut cam = GlobeCamera::default();
+        cam.tilt_deg = 38.0;
+        let xf = GlobeScreenTransform::from_view(
+            Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(64.0, 64.0)),
+            -6.2088,
+            106.8456,
+            17.5,
+            &cam,
+        );
+        let uniforms = RtcCameraUniforms::from_globe_xform(
+            &xf,
+            VectorEarthTheme::CoastalBlueprint,
+            &cam,
+            (-6.2088, 106.8456),
+            2.4,
+            true,
+        );
+        queue.write_buffer(
+            &res.planet_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_planet_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_pass_uniforms()),
+        );
+        res.ensure_targets(&device, 64, 64);
+
+        let mut encoder = device.create_command_encoder(&Default::default());
+        res.render_offscreen_passes(&mut encoder, true);
+        queue.submit([encoder.finish()]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let val_err = poll_fut(val_scope.pop());
+        assert!(
+            val_err.is_none(),
+            "Update 8/10 PBR + BIM Shadow WGSL triggered validation error: {val_err:?}"
+        );
+    }

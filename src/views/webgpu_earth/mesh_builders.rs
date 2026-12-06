@@ -6212,7 +6212,7 @@ pub fn build_rtc_city_ambience_mesh(input: &CityAmbienceGpuInput<'_>) -> GpuMesh
     let mut verts = Vec::with_capacity(shadows.len() * 4 + vehicles.len() * 48);
     let mut idxs = Vec::with_capacity(shadows.len() * 6 + vehicles.len() * 72);
 
-    // 1. Dynamic sun-azimuth cast shadows beneath zoned towers
+    // 1. Dynamic sun-azimuth cast shadows beneath zoned towers (uses WGSL material_kind = 39.0)
     let sh_col = [0.04_f32, 0.07, 0.14, 0.36];
     for sh in &shadows {
         let base = verts.len() as u32;
@@ -6221,7 +6221,7 @@ pub fn build_rtc_city_ambience_mesh(input: &CityAmbienceGpuInput<'_>) -> GpuMesh
                 pos: c,
                 normal: [0.0, 0.0, 1.0],
                 color: sh_col,
-                meta: [3.0, 0.0, 1.0, 0.0],
+                meta: [39.0, 0.0, 1.0, 0.85],
             });
         }
         idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -7033,6 +7033,179 @@ pub fn build_rtc_rebar_cage_mesh(input: &RebarCageGpuInput<'_>) -> GpuMeshPayloa
                 phase,
             );
         }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
+/// Builds soft feathered umbra + penumbra sun-projected ground contact shadows (`material_kind = 39.0`)
+/// for the active `BimProject` (slabs, walls, and columns) relative to `sun_dir_site` and `ground_z_m`.
+pub fn build_rtc_bim_ground_shadows_mesh(
+    project: &BimProject,
+    heading_deg: f64,
+    sun_dir_site: [f32; 3],
+    ground_z_m: f32,
+) -> GpuMeshPayload {
+    let sun_z = sun_dir_site[2];
+    if sun_z <= 0.035 || project.is_empty() {
+        return GpuMeshPayload::default();
+    }
+    let rad = heading_deg.to_radians();
+    let (sr, cr) = (rad.sin(), rad.cos());
+    let rot_xy = |x: f64, y: f64| -> [f64; 2] { [x * cr - y * sr, x * sr + y * cr] };
+
+    let raw_dx = -sun_dir_site[0] / sun_z;
+    let raw_dy = -sun_dir_site[1] / sun_z;
+    let raw_len = raw_dx.hypot(raw_dy);
+    let clamp_scale = if raw_len > 2.6 { 2.6 / raw_len } else { 1.0 };
+    let dir_x = (raw_dx * clamp_scale) as f64;
+    let dir_y = (raw_dy * clamp_scale) as f64;
+
+    let z_shadow = ground_z_m + 0.035;
+    let umbra_col = [0.04_f32, 0.07, 0.14, 0.36];
+    let penumbra_col = [0.04_f32, 0.07, 0.14, 0.28];
+
+    let mut verts = Vec::with_capacity(
+        project.slabs.len() * 16 + project.walls.len() * 16 + project.columns.len() * 16,
+    );
+    let mut idxs = Vec::with_capacity(
+        project.slabs.len() * 24 + project.walls.len() * 24 + project.columns.len() * 24,
+    );
+
+    let level_elev = |lvl_id: usize| -> f64 {
+        project
+            .levels
+            .iter()
+            .find(|l| l.id == lvl_id)
+            .map(|l| l.elevation_mm * 0.001)
+            .unwrap_or(0.0)
+    };
+
+    let mut push_feathered_quad = |corners: [[f64; 2]; 4], feather_m: f64, alpha_scale: f32| {
+        let cx = 0.25 * (corners[0][0] + corners[1][0] + corners[2][0] + corners[3][0]);
+        let cy = 0.25 * (corners[0][1] + corners[1][1] + corners[2][1] + corners[3][1]);
+
+        let base = verts.len() as u32;
+        let u_col = [umbra_col[0], umbra_col[1], umbra_col[2], umbra_col[3] * alpha_scale];
+        let p_col = [
+            penumbra_col[0],
+            penumbra_col[1],
+            penumbra_col[2],
+            penumbra_col[3] * alpha_scale,
+        ];
+
+        for c in corners {
+            verts.push(GpuEarthVertex {
+                pos: [c[0] as f32, c[1] as f32, z_shadow],
+                normal: [0.0, 0.0, 1.0],
+                color: u_col,
+                meta: [39.0, 0.0, 1.0, 1.0],
+            });
+        }
+        idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+
+        for c in corners {
+            let vx = c[0] - cx;
+            let vy = c[1] - cy;
+            let vlen = vx.hypot(vy).max(0.05);
+            let ox = c[0] + (vx / vlen) * feather_m;
+            let oy = c[1] + (vy / vlen) * feather_m;
+            verts.push(GpuEarthVertex {
+                pos: [ox as f32, oy as f32, z_shadow - 0.004],
+                normal: [0.0, 0.0, 1.0],
+                color: p_col,
+                meta: [39.0, 0.0, 1.0, 0.0],
+            });
+        }
+        let ob = base + 4;
+        for edge in 0..4u32 {
+            let next = (edge + 1) % 4;
+            idxs.extend_from_slice(&[
+                base + edge,
+                ob + edge,
+                ob + next,
+                base + edge,
+                ob + next,
+                base + next,
+            ]);
+        }
+    };
+
+    for s in &project.slabs {
+        let elev_m = level_elev(s.level_id) - ground_z_m as f64;
+        let h_proj = elev_m.max(0.15);
+        let sx = h_proj * dir_x;
+        let sy = h_proj * dir_y;
+        let feather = (0.45 + h_proj * 0.04).clamp(0.45, 1.35);
+
+        let mut min_x = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        if !s.boundary.is_empty() {
+            for pt in &s.boundary {
+                let wx = pt.0 * 0.001;
+                let wy = pt.1 * 0.001;
+                min_x = min_x.min(wx);
+                max_x = max_x.max(wx);
+                min_y = min_y.min(wy);
+                max_y = max_y.max(wy);
+            }
+        }
+        if !min_x.is_finite() {
+            continue;
+        }
+        let q = [
+            rot_xy(min_x + sx, min_y + sy),
+            rot_xy(max_x + sx, min_y + sy),
+            rot_xy(max_x + sx, max_y + sy),
+            rot_xy(min_x + sx, max_y + sy),
+        ];
+        push_feathered_quad(q, feather, if s.is_roof { 1.0 } else { 0.80 });
+    }
+
+    for w in &project.walls {
+        let base_z = level_elev(w.base_level_id);
+        let top_z = w
+            .top_level_id
+            .map(level_elev)
+            .unwrap_or(base_z + w.unconnected_height_mm * 0.001);
+        let z0 = (base_z - ground_z_m as f64).max(0.0);
+        let z1 = (top_z - ground_z_m as f64).max(z0 + 0.5);
+        let ax0 = w.start.0 * 0.001 + z0 * dir_x;
+        let ay0 = w.start.1 * 0.001 + z0 * dir_y;
+        let bx0 = w.end.0 * 0.001 + z0 * dir_x;
+        let by0 = w.end.1 * 0.001 + z0 * dir_y;
+        let ax1 = w.start.0 * 0.001 + z1 * dir_x;
+        let ay1 = w.start.1 * 0.001 + z1 * dir_y;
+        let bx1 = w.end.0 * 0.001 + z1 * dir_x;
+        let by1 = w.end.1 * 0.001 + z1 * dir_y;
+        let q = [
+            rot_xy(ax0, ay0),
+            rot_xy(bx0, by0),
+            rot_xy(bx1, by1),
+            rot_xy(ax1, ay1),
+        ];
+        let feather = (0.35 + z1 * 0.035).clamp(0.35, 1.15);
+        push_feathered_quad(q, feather, 0.78);
+    }
+
+    for c in &project.columns {
+        let z0 = (level_elev(c.base_level_id) - ground_z_m as f64).max(0.0);
+        let z1 = (level_elev(c.top_level_id) - ground_z_m as f64).max(z0 + 0.4);
+        let cx = c.pos.0 * 0.001;
+        let cy = c.pos.1 * 0.001;
+        let hw = (c.width_mm * 0.0005).max(0.18);
+        let q = [
+            rot_xy(cx - hw + z0 * dir_x, cy - hw + z0 * dir_y),
+            rot_xy(cx + hw + z0 * dir_x, cy - hw + z0 * dir_y),
+            rot_xy(cx + hw + z1 * dir_x, cy + hw + z1 * dir_y),
+            rot_xy(cx - hw + z1 * dir_x, cy + hw + z1 * dir_y),
+        ];
+        push_feathered_quad(q, 0.42, 0.65);
     }
 
     GpuMeshPayload {
