@@ -3569,7 +3569,10 @@ impl WebGpuEarthState {
             if let (Some(ref bim_in), Some(ref dm_in)) =
                 (active_bim.as_ref(), self.active_direct_manip.as_ref())
             {
-                if dm_in.selected.is_some() || dm_in.hovered.is_some() {
+                if dm_in.selected.is_some()
+                    || !dm_in.extra_selected.is_empty()
+                    || dm_in.hovered.is_some()
+                {
                     let mut rev: u64 = 0x517C_C1B7_2722_0A95;
                     let hash_pair = |r: &mut u64, pair: Option<(crate::core::BimElementKind, usize)>| {
                         *r = r.wrapping_mul(131);
@@ -3579,6 +3582,12 @@ impl WebGpuEarthState {
                     };
                     hash_pair(&mut rev, dm_in.selected);
                     hash_pair(&mut rev, dm_in.hovered);
+                    rev = rev
+                        .wrapping_mul(131)
+                        .wrapping_add(dm_in.extra_selected.len() as u64);
+                    for &(ek, eid) in &dm_in.extra_selected {
+                        hash_pair(&mut rev, Some((ek, eid)));
+                    }
                     rev = rev
                         .wrapping_mul(131)
                         .wrapping_add(dm_in.active_axis as u64 + 1)
@@ -3643,6 +3652,7 @@ impl WebGpuEarthState {
                         let mesh = build_rtc_direct_manip_mesh(&DirectManipGpuInput {
                             project: bim_in.project,
                             selected: dm_in.selected,
+                            extra_selected: &dm_in.extra_selected,
                             hovered: dm_in.hovered,
                             active_axis: dm_in.active_axis,
                             drag_preview_delta_mm: dm_in.drag_preview_delta_mm,

@@ -2139,6 +2139,36 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {
+        cmd: "/select",
+        category: "Modeling",
+        description: "Select multiple 3D BIM elements [all|columns|beams|walls|footings|slabs|clear]",
+        icon: AppIcon::SelectArrow,
+    },
+    SlashCommandSpec {
+        cmd: "/copy",
+        category: "Modeling",
+        description: "Copy selected BIM elements by XY offset in mm (/copy <dx_mm> [dy_mm])",
+        icon: AppIcon::Layers,
+    },
+    SlashCommandSpec {
+        cmd: "/move",
+        category: "Modeling",
+        description: "Move selected BIM elements by XY offset in mm (/move <dx_mm> [dy_mm])",
+        icon: AppIcon::Target,
+    },
+    SlashCommandSpec {
+        cmd: "/array",
+        category: "Modeling",
+        description: "Parametric grid/story array (/array <nx> <dx_mm> [ny] [dy_mm] [stories])",
+        icon: AppIcon::Grid,
+    },
+    SlashCommandSpec {
+        cmd: "/delete-selected",
+        category: "Modeling",
+        description: "Delete all currently selected 3D BIM elements (1-turn atomic Undo)",
+        icon: AppIcon::Trash,
+    },
+    SlashCommandSpec {
         cmd: "/tools",
         category: "AI",
         description: "List registered headless tools or toggle native Gemini function calling (`on`/`off`)",

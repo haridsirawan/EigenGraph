@@ -748,6 +748,25 @@ pub enum BimCommand {
         element_id: usize,
         delta: P2,
     },
+    MoveElementsBatch {
+        targets: Vec<(BimElementKind, usize)>,
+        delta: P2,
+    },
+    CopyElementsOffset {
+        targets: Vec<(BimElementKind, usize)>,
+        delta: P2,
+    },
+    ArrayElements {
+        targets: Vec<(BimElementKind, usize)>,
+        count_x: usize,
+        spacing_x_mm: f64,
+        count_y: usize,
+        spacing_y_mm: f64,
+        story_copies: usize,
+    },
+    DeleteElementsBatch {
+        targets: Vec<(BimElementKind, usize)>,
+    },
     RotateElement {
         element_id: usize,
         angle_deg: f64,
@@ -1294,6 +1313,132 @@ impl BimProject {
             .find(|l| l.id == level_id)
             .map(|l| l.elevation_mm)
             .unwrap_or(0.0)
+    }
+
+    /// Returns the level ID located `story_offset` stories above `base_level_id`, creating
+    /// sequential `+3500 mm` upper levels when needed.
+    pub fn level_id_at_story_offset(&mut self, base_level_id: usize, story_offset: usize) -> usize {
+        if story_offset == 0 {
+            return base_level_id;
+        }
+        let mut sorted: Vec<(usize, f64)> =
+            self.levels.iter().map(|l| (l.id, l.elevation_mm)).collect();
+        sorted.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        let start_idx = sorted
+            .iter()
+            .position(|&(id, _)| id == base_level_id)
+            .unwrap_or(0);
+        let target_idx = start_idx + story_offset;
+        if let Some(&(id, _)) = sorted.get(target_idx) {
+            return id;
+        }
+        let mut top_elev = sorted.last().map(|x| x.1).unwrap_or(0.0);
+        let mut last_id = sorted.last().map(|x| x.0).unwrap_or(base_level_id);
+        let needed = target_idx + 1 - sorted.len();
+        for _ in 0..needed {
+            top_elev += 3500.0;
+            let nid = self.alloc_id();
+            let story_num = self.levels.len() + 1;
+            self.levels.push(BimLevel {
+                id: nid,
+                name: format!("Level {story_num} (+{:.2}m)", top_elev * 0.001),
+                elevation_mm: top_elev,
+            });
+            last_id = nid;
+        }
+        last_id
+    }
+
+    /// Clones a BIM element by `(kind, id)` with an XY plan offset and optional story shift,
+    /// allocating a unique ID and returning the created `(BimElementKind, new_id)`.
+    pub fn clone_element_with_offset(
+        &mut self,
+        kind: BimElementKind,
+        id: usize,
+        delta: P2,
+        story_offset: usize,
+        suffix: &str,
+    ) -> Option<(BimElementKind, usize)> {
+        match kind {
+            BimElementKind::Column => {
+                let mut col = self.columns.iter().find(|c| c.id == id)?.clone();
+                let new_id = self.alloc_id();
+                col.id = new_id;
+                col.name = format!("{}{}", col.name, suffix);
+                col.pos = col.pos + delta;
+                if story_offset > 0 {
+                    col.base_level_id = self.level_id_at_story_offset(col.base_level_id, story_offset);
+                    col.top_level_id = self.level_id_at_story_offset(col.top_level_id, story_offset);
+                }
+                self.columns.push(col);
+                Some((BimElementKind::Column, new_id))
+            }
+            BimElementKind::Run => {
+                let mut run = self.runs.iter().find(|r| r.id == id)?.clone();
+                let new_id = self.alloc_id();
+                run.id = new_id;
+                run.name = format!("{}{}", run.name, suffix);
+                run.start = run.start + delta;
+                run.end = run.end + delta;
+                if story_offset > 0 {
+                    run.level_id = self.level_id_at_story_offset(run.level_id, story_offset);
+                }
+                self.runs.push(run);
+                Some((BimElementKind::Run, new_id))
+            }
+            BimElementKind::Wall => {
+                let mut wall = self.walls.iter().find(|w| w.id == id)?.clone();
+                let new_id = self.alloc_id();
+                wall.id = new_id;
+                wall.name = format!("{}{}", wall.name, suffix);
+                wall.start = wall.start + delta;
+                wall.end = wall.end + delta;
+                for op in &mut wall.openings {
+                    op.id = self.alloc_id();
+                }
+                if story_offset > 0 {
+                    wall.base_level_id =
+                        self.level_id_at_story_offset(wall.base_level_id, story_offset);
+                    if let Some(top_id) = wall.top_level_id {
+                        wall.top_level_id =
+                            Some(self.level_id_at_story_offset(top_id, story_offset));
+                    }
+                }
+                self.walls.push(wall);
+                Some((BimElementKind::Wall, new_id))
+            }
+            BimElementKind::Footing => {
+                let mut ftg = self.footings.iter().find(|f| f.id == id)?.clone();
+                let new_id = self.alloc_id();
+                ftg.id = new_id;
+                ftg.name = format!("{}{}", ftg.name, suffix);
+                ftg.pos = ftg.pos + delta;
+                if story_offset > 0 {
+                    ftg.level_id = self.level_id_at_story_offset(ftg.level_id, story_offset);
+                }
+                self.footings.push(ftg);
+                Some((BimElementKind::Footing, new_id))
+            }
+            BimElementKind::Slab => {
+                let mut slab = self.slabs.iter().find(|s| s.id == id)?.clone();
+                let new_id = self.alloc_id();
+                slab.id = new_id;
+                slab.name = format!("{}{}", slab.name, suffix);
+                for p in &mut slab.boundary {
+                    *p = *p + delta;
+                }
+                for lp in &mut slab.openings {
+                    for p in lp {
+                        *p = *p + delta;
+                    }
+                }
+                if story_offset > 0 {
+                    slab.level_id = self.level_id_at_story_offset(slab.level_id, story_offset);
+                }
+                self.slabs.push(slab);
+                Some((BimElementKind::Slab, new_id))
+            }
+        }
     }
 
     /// Uses the Planar Half-Edge Arrangement (`geom::faces` & `geom::region_in`) to automatically
@@ -4501,6 +4646,237 @@ impl BimCommandBus {
                     self.project.rooms.len()
                 ))
             }
+            BimCommand::MoveElementsBatch { targets, delta } => {
+                let mut unique: Vec<(BimElementKind, usize)> = Vec::new();
+                for t in targets {
+                    if !unique.contains(&t) {
+                        unique.push(t);
+                    }
+                }
+                let mut moved = 0usize;
+                let mut wall_levels: Vec<usize> = Vec::new();
+                for (kind, id) in unique {
+                    match kind {
+                        BimElementKind::Wall => {
+                            if let Some(w) = self.project.walls.iter_mut().find(|w| w.id == id) {
+                                w.start = w.start + delta;
+                                w.end = w.end + delta;
+                                if !wall_levels.contains(&w.base_level_id) {
+                                    wall_levels.push(w.base_level_id);
+                                }
+                                moved += 1;
+                            }
+                        }
+                        BimElementKind::Column => {
+                            if let Some(c) = self.project.columns.iter_mut().find(|c| c.id == id) {
+                                c.pos = c.pos + delta;
+                                moved += 1;
+                            }
+                        }
+                        BimElementKind::Run => {
+                            if let Some(r) = self.project.runs.iter_mut().find(|r| r.id == id) {
+                                r.start = r.start + delta;
+                                r.end = r.end + delta;
+                                moved += 1;
+                            }
+                        }
+                        BimElementKind::Footing => {
+                            if let Some(f) = self.project.footings.iter_mut().find(|f| f.id == id) {
+                                f.pos = f.pos + delta;
+                                moved += 1;
+                            }
+                        }
+                        BimElementKind::Slab => {
+                            if let Some(s) = self.project.slabs.iter_mut().find(|s| s.id == id) {
+                                for p in &mut s.boundary {
+                                    *p = *p + delta;
+                                }
+                                for lp in &mut s.openings {
+                                    for p in lp {
+                                        *p = *p + delta;
+                                    }
+                                }
+                                moved += 1;
+                            }
+                        }
+                    }
+                }
+                if moved == 0 {
+                    return Err("No matching BIM elements found to move".to_string());
+                }
+                for lvl in wall_levels {
+                    self.project.detect_rooms_on_level(lvl);
+                }
+                Ok(format!(
+                    "Moved {moved} BIM elements by ({:.0}, {:.0}) mm",
+                    delta.0, delta.1
+                ))
+            }
+            BimCommand::CopyElementsOffset { targets, delta } => {
+                let mut unique: Vec<(BimElementKind, usize)> = Vec::new();
+                for t in targets {
+                    if !unique.contains(&t) {
+                        unique.push(t);
+                    }
+                }
+                let mut copied = 0usize;
+                let mut wall_levels: Vec<usize> = Vec::new();
+                for (kind, id) in unique {
+                    if let Some((ckind, cid)) =
+                        self.project
+                            .clone_element_with_offset(kind, id, delta, 0, "-Copy")
+                    {
+                        copied += 1;
+                        if ckind == BimElementKind::Wall {
+                            if let Some(w) = self.project.walls.iter().find(|w| w.id == cid) {
+                                if !wall_levels.contains(&w.base_level_id) {
+                                    wall_levels.push(w.base_level_id);
+                                }
+                            }
+                        }
+                    }
+                }
+                if copied == 0 {
+                    return Err("No matching BIM elements found to copy".to_string());
+                }
+                for lvl in wall_levels {
+                    self.project.detect_rooms_on_level(lvl);
+                }
+                Ok(format!(
+                    "Copied {copied} BIM elements by ({:.0}, {:.0}) mm",
+                    delta.0, delta.1
+                ))
+            }
+            BimCommand::ArrayElements {
+                targets,
+                count_x,
+                spacing_x_mm,
+                count_y,
+                spacing_y_mm,
+                story_copies,
+            } => {
+                let mut unique: Vec<(BimElementKind, usize)> = Vec::new();
+                for t in targets {
+                    if !unique.contains(&t) {
+                        unique.push(t);
+                    }
+                }
+                if unique.is_empty() {
+                    return Err("No BIM elements selected for parametric array".to_string());
+                }
+                let nx = count_x.clamp(1, 20);
+                let ny = count_y.clamp(1, 20);
+                let stories = story_copies.clamp(0, 12);
+                let mut created = 0usize;
+                let mut wall_levels: Vec<usize> = Vec::new();
+                'array_loop: for is in 0..=stories {
+                    for iy in 0..ny {
+                        for ix in 0..nx {
+                            if ix == 0 && iy == 0 && is == 0 {
+                                continue;
+                            }
+                            let delta = P2(ix as f64 * spacing_x_mm, iy as f64 * spacing_y_mm);
+                            let suffix = if stories > 0 && is > 0 && nx == 1 && ny == 1 {
+                                format!("-L+{is}")
+                            } else if stories > 0 && is > 0 {
+                                format!("-A{}_{}_L{is}", ix + 1, iy + 1)
+                            } else {
+                                format!("-A{}_{}", ix + 1, iy + 1)
+                            };
+                            for &(kind, id) in &unique {
+                                if created >= 400 {
+                                    break 'array_loop;
+                                }
+                                if let Some((ckind, cid)) = self
+                                    .project
+                                    .clone_element_with_offset(kind, id, delta, is, &suffix)
+                                {
+                                    created += 1;
+                                    if ckind == BimElementKind::Wall {
+                                        if let Some(w) =
+                                            self.project.walls.iter().find(|w| w.id == cid)
+                                        {
+                                            if !wall_levels.contains(&w.base_level_id) {
+                                                wall_levels.push(w.base_level_id);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if created == 0 {
+                    return Err("Parametric array produced 0 new elements (increase count or stories)".to_string());
+                }
+                for lvl in wall_levels {
+                    self.project.detect_rooms_on_level(lvl);
+                }
+                Ok(format!(
+                    "Created {created} arrayed BIM elements ({nx}x{ny} grid, +{stories} stories)"
+                ))
+            }
+            BimCommand::DeleteElementsBatch { targets } => {
+                let mut unique: Vec<(BimElementKind, usize)> = Vec::new();
+                for t in targets {
+                    if !unique.contains(&t) {
+                        unique.push(t);
+                    }
+                }
+                let mut deleted = 0usize;
+                let mut removed_ids: Vec<usize> = Vec::new();
+                let mut wall_levels: Vec<usize> = Vec::new();
+                for (kind, id) in unique {
+                    let hit = match kind {
+                        BimElementKind::Wall => {
+                            let before = self.project.walls.len();
+                            for w in self.project.walls.iter().filter(|w| w.id == id) {
+                                if !wall_levels.contains(&w.base_level_id) {
+                                    wall_levels.push(w.base_level_id);
+                                }
+                            }
+                            self.project.walls.retain(|w| w.id != id);
+                            self.project.walls.len() < before
+                        }
+                        BimElementKind::Column => {
+                            let before = self.project.columns.len();
+                            self.project.columns.retain(|c| c.id != id);
+                            self.project.columns.len() < before
+                        }
+                        BimElementKind::Run => {
+                            let before = self.project.runs.len();
+                            self.project.runs.retain(|r| r.id != id);
+                            self.project.runs.len() < before
+                        }
+                        BimElementKind::Footing => {
+                            let before = self.project.footings.len();
+                            self.project.footings.retain(|f| f.id != id);
+                            self.project.footings.len() < before
+                        }
+                        BimElementKind::Slab => {
+                            let before = self.project.slabs.len();
+                            self.project.slabs.retain(|s| s.id != id);
+                            self.project.slabs.len() < before
+                        }
+                    };
+                    if hit {
+                        deleted += 1;
+                        removed_ids.push(id);
+                    }
+                }
+                if deleted == 0 {
+                    return Err("No matching BIM elements found to delete".to_string());
+                }
+                self.project
+                    .rebars
+                    .retain(|rb| !removed_ids.contains(&rb.host_id));
+                for lvl in wall_levels {
+                    self.project.detect_rooms_on_level(lvl);
+                }
+                Ok(format!(
+                    "Deleted {deleted} BIM elements and hosted openings/rebars"
+                ))
+            }
         }
     }
 
@@ -6518,5 +6894,82 @@ mod tests {
         bus.undo().expect("Undo should revert AI auto-repair changes");
         assert_eq!(bus.project.runs.len(), before_runs);
         assert!((bus.project.columns[0].width_mm - before_col_w).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_v0933_batch_move_copy_array_delete_atomic_undo() {
+        let mut bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let init_cols = bus.project.columns.len();
+        let init_runs = bus.project.runs.len();
+        let init_levels = bus.project.levels.len();
+        let c0_id = bus.project.columns[0].id;
+        let c0_pos = bus.project.columns[0].pos;
+        let r0_id = bus.project.runs[0].id;
+        let r0_start = bus.project.runs[0].start;
+
+        let targets = vec![
+            (BimElementKind::Column, c0_id),
+            (BimElementKind::Run, r0_id),
+        ];
+
+        // 1. Atomic MoveElementsBatch + Undo
+        let msg_move = bus
+            .execute(BimCommand::MoveElementsBatch {
+                targets: targets.clone(),
+                delta: P2(1000.0, -500.0),
+            })
+            .expect("Batch move should succeed");
+        assert!(msg_move.contains("Moved 2 BIM elements"));
+        assert!((bus.project.columns[0].pos.0 - (c0_pos.0 + 1000.0)).abs() < 1e-6);
+        assert!((bus.project.runs[0].start.1 - (r0_start.1 - 500.0)).abs() < 1e-6);
+        bus.undo().expect("Undo batch move should succeed");
+        assert!((bus.project.columns[0].pos.0 - c0_pos.0).abs() < 1e-6);
+        assert!((bus.project.runs[0].start.1 - r0_start.1).abs() < 1e-6);
+
+        // 2. Atomic CopyElementsOffset + Undo
+        let msg_copy = bus
+            .execute(BimCommand::CopyElementsOffset {
+                targets: targets.clone(),
+                delta: P2(3500.0, 0.0),
+            })
+            .expect("Copy elements offset should succeed");
+        assert!(msg_copy.contains("Copied 2 BIM elements"));
+        assert_eq!(bus.project.columns.len(), init_cols + 1);
+        assert_eq!(bus.project.runs.len(), init_runs + 1);
+        bus.undo().expect("Undo copy should succeed");
+        assert_eq!(bus.project.columns.len(), init_cols);
+        assert_eq!(bus.project.runs.len(), init_runs);
+
+        // 3. Parametric 3x2 Grid + 1-Story Array + Atomic Undo
+        // Total grid-story slots = 3 * 2 * (1 + 1) = 12, minus 1 origin slot = 11 new copies * 2 targets = 22 elements
+        let msg_arr = bus
+            .execute(BimCommand::ArrayElements {
+                targets: targets.clone(),
+                count_x: 3,
+                spacing_x_mm: 4000.0,
+                count_y: 2,
+                spacing_y_mm: 4000.0,
+                story_copies: 1,
+            })
+            .expect("Parametric array should succeed");
+        assert!(msg_arr.contains("Created 22 arrayed BIM elements"));
+        assert_eq!(bus.project.columns.len(), init_cols + 11);
+        assert_eq!(bus.project.runs.len(), init_runs + 11);
+        assert!(bus.project.levels.len() >= init_levels);
+        bus.undo().expect("Undo parametric array should revert all 22 elements atomically");
+        assert_eq!(bus.project.columns.len(), init_cols);
+        assert_eq!(bus.project.runs.len(), init_runs);
+        assert_eq!(bus.project.levels.len(), init_levels);
+
+        // 4. Atomic DeleteElementsBatch + Undo
+        let msg_del = bus
+            .execute(BimCommand::DeleteElementsBatch { targets })
+            .expect("Batch delete should succeed");
+        assert!(msg_del.contains("Deleted 2 BIM elements"));
+        assert_eq!(bus.project.columns.len(), init_cols - 1);
+        assert_eq!(bus.project.runs.len(), init_runs - 1);
+        bus.undo().expect("Undo batch delete should restore both elements");
+        assert_eq!(bus.project.columns.len(), init_cols);
+        assert_eq!(bus.project.runs.len(), init_runs);
     }
 }

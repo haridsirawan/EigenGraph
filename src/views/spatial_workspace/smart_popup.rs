@@ -2327,7 +2327,35 @@ impl SpatialWorkspaceState {
                     }
                 });
                 ui.add_space(4.0);
+                let multi_cnt = universal_canvas.selected_bim_elements.len();
+                if multi_cnt > 1 {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(format!("{multi_cnt} Selected (Batch)"))
+                                .size(9.6)
+                                .strong()
+                                .color(theme.accent_orange),
+                        );
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Clear").size(9.0).color(theme.text_secondary),
+                                )
+                                .fill(theme.bg_card)
+                                .stroke(Stroke::new(0.8, theme.border_subtle))
+                                .corner_radius(CornerRadius::same(5))
+                                .min_size(Vec2::new(40.0, 19.0)),
+                            )
+                            .clicked()
+                        {
+                            universal_canvas.clear_bim_selection();
+                            self.selected_target = None;
+                        }
+                    });
+                    ui.add_space(3.0);
+                }
                 let step_mm = universal_canvas.gizmo_snap_step_mm.clamp(50.0, 2000.0);
+                let batch_targets = universal_canvas.active_bim_selection_list();
                 ui.horizontal_wrapped(|ui| {
                     for (lbl, dx, dy) in [
                         ("-X", -step_mm, 0.0),
@@ -2347,10 +2375,130 @@ impl SpatialWorkspaceState {
                             )
                             .clicked()
                         {
-                            if let Ok(msg) = build_view.bim_bus.execute(BimCommand::MoveElement {
-                                element_id,
-                                delta: crate::core::P2(dx, dy),
+                            let cmd = if batch_targets.len() > 1 {
+                                BimCommand::MoveElementsBatch {
+                                    targets: batch_targets.clone(),
+                                    delta: crate::core::P2(dx, dy),
+                                }
+                            } else {
+                                BimCommand::MoveElement {
+                                    element_id,
+                                    delta: crate::core::P2(dx, dy),
+                                }
+                            };
+                            if let Ok(msg) = build_view.bim_bus.execute(cmd) {
+                                actions.sync_fem_and_earth = true;
+                                self.push_trace(msg, true);
+                            }
+                        }
+                    }
+                    if !batch_targets.is_empty() {
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("+Copy")
+                                        .size(9.2)
+                                        .strong()
+                                        .color(theme.accent_blue),
+                                )
+                                .fill(theme.bg_card)
+                                .stroke(Stroke::new(0.9, theme.accent_blue.gamma_multiply(0.55)))
+                                .corner_radius(CornerRadius::same(5))
+                                .min_size(Vec2::new(46.0, 21.0)),
+                            )
+                            .on_hover_text("Copy selected elements +4m along X (1-turn Undo)")
+                            .clicked()
+                        {
+                            if let Ok(msg) = build_view.bim_bus.execute(
+                                BimCommand::CopyElementsOffset {
+                                    targets: batch_targets.clone(),
+                                    delta: crate::core::P2((step_mm * 4.0).max(2000.0), 0.0),
+                                },
+                            ) {
+                                actions.sync_fem_and_earth = true;
+                                self.push_trace(msg, true);
+                            }
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Array 3x1")
+                                        .size(9.2)
+                                        .strong()
+                                        .color(theme.accent_green),
+                                )
+                                .fill(theme.bg_card)
+                                .stroke(Stroke::new(0.9, theme.accent_green.gamma_multiply(0.55)))
+                                .corner_radius(CornerRadius::same(5))
+                                .min_size(Vec2::new(56.0, 21.0)),
+                            )
+                            .on_hover_text("Parametric linear array 3x1 at 4000mm X spacing")
+                            .clicked()
+                        {
+                            if let Ok(msg) = build_view.bim_bus.execute(BimCommand::ArrayElements {
+                                targets: batch_targets.clone(),
+                                count_x: 3,
+                                spacing_x_mm: 4000.0,
+                                count_y: 1,
+                                spacing_y_mm: 0.0,
+                                story_copies: 0,
                             }) {
+                                actions.sync_fem_and_earth = true;
+                                self.push_trace(msg, true);
+                            }
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("Copy Up")
+                                        .size(9.2)
+                                        .strong()
+                                        .color(theme.accent_orange),
+                                )
+                                .fill(theme.bg_card)
+                                .stroke(Stroke::new(0.9, theme.accent_orange.gamma_multiply(0.55)))
+                                .corner_radius(CornerRadius::same(5))
+                                .min_size(Vec2::new(52.0, 21.0)),
+                            )
+                            .on_hover_text("Duplicate selected elements to next upper story (+3.5m)")
+                            .clicked()
+                        {
+                            if let Ok(msg) = build_view.bim_bus.execute(BimCommand::ArrayElements {
+                                targets: batch_targets.clone(),
+                                count_x: 1,
+                                spacing_x_mm: 0.0,
+                                count_y: 1,
+                                spacing_y_mm: 0.0,
+                                story_copies: 1,
+                            }) {
+                                actions.sync_fem_and_earth = true;
+                                self.push_trace(msg, true);
+                            }
+                        }
+                        if batch_targets.len() > 1
+                            && ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(format!("Del ({})", batch_targets.len()))
+                                            .size(9.2)
+                                            .strong()
+                                            .color(theme.accent_red),
+                                    )
+                                    .fill(theme.bg_card)
+                                    .stroke(Stroke::new(0.9, theme.accent_red.gamma_multiply(0.55)))
+                                    .corner_radius(CornerRadius::same(5))
+                                    .min_size(Vec2::new(48.0, 21.0)),
+                                )
+                                .on_hover_text("Delete all selected BIM elements (1-turn Undo)")
+                                .clicked()
+                        {
+                            if let Ok(msg) = build_view.bim_bus.execute(
+                                BimCommand::DeleteElementsBatch {
+                                    targets: batch_targets,
+                                },
+                            ) {
+                                universal_canvas.clear_bim_selection();
+                                self.selected_target = None;
                                 actions.sync_fem_and_earth = true;
                                 self.push_trace(msg, true);
                             }

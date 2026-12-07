@@ -987,16 +987,20 @@ impl UniversalCanvasState {
                     }
                 }
             }
-            if response.drag_started_by(egui::PointerButton::Primary)
-                && self.globe_mode
-                && self.gizmo_enabled
-            {
+            if response.drag_started_by(egui::PointerButton::Primary) && self.globe_mode {
                 if let Some(pos) = response.interact_pointer_pos() {
-                    let hit = self.hit_test_3d_gizmo_axis(pos, rect, bim_project);
+                    let hit = if self.gizmo_enabled {
+                        self.hit_test_3d_gizmo_axis(pos, rect, bim_project)
+                    } else {
+                        crate::views::webgpu_earth::GizmoAxis::None
+                    };
                     if hit != crate::views::webgpu_earth::GizmoAxis::None {
                         self.gizmo_active_axis = hit;
                         self.gizmo_drag_start_screen = Some(pos);
                         self.gizmo_drag_delta_mm = [0.0; 3];
+                    } else if shift_held || self.box_select_mode {
+                        self.marquee_start_screen = Some(pos);
+                        self.marquee_current_screen = Some(pos);
                     }
                 }
             }
@@ -1014,6 +1018,12 @@ impl UniversalCanvasState {
                             bim_project,
                         );
                     }
+                } else if self.marquee_start_screen.is_some() {
+                    if let Some(cur_pos) =
+                        response.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos())
+                    {
+                        self.marquee_current_screen = Some(cur_pos);
+                    }
                 } else {
                     let delta = response.drag_delta();
                     if self.globe_mode {
@@ -1029,11 +1039,34 @@ impl UniversalCanvasState {
                 self.gizmo_active_axis = crate::views::webgpu_earth::GizmoAxis::None;
                 self.gizmo_drag_start_screen = None;
                 self.gizmo_drag_delta_mm = [0.0; 3];
+            } else if response.drag_stopped_by(egui::PointerButton::Primary)
+                && self.marquee_start_screen.is_some()
+            {
+                if let (Some(a), Some(b)) = (
+                    self.marquee_start_screen.take(),
+                    self.marquee_current_screen.take(),
+                ) {
+                    let sel_rect = Rect::from_two_pos(a, b);
+                    if sel_rect.width() >= 6.0 && sel_rect.height() >= 6.0 {
+                        let additive = shift_held && !self.box_select_mode;
+                        let _ = self.select_bim_elements_in_screen_rect(
+                            sel_rect,
+                            rect,
+                            bim_project,
+                            additive,
+                        );
+                        self.spatial_pick_seq = self.spatial_pick_seq.wrapping_add(1);
+                    }
+                    self.box_select_mode = false;
+                }
             } else if response.clicked_by(egui::PointerButton::Primary) {
                 if let Some(pos) = response.interact_pointer_pos() {
                     if let Some((kind, id)) = self.pick_bim_element_at_screen(pos, rect, bim_project) {
-                        self.last_picked_bim_element = Some((kind, id));
-                        self.highlighted_bim_element = Some((kind, id));
+                        if shift_held {
+                            self.toggle_bim_selection((kind, id));
+                        } else {
+                            self.set_single_bim_selection(Some((kind, id)));
+                        }
                         self.last_picked_earth_lat_lon = None;
                         self.set_single_selection(None);
                         self.spatial_pick_seq = self.spatial_pick_seq.wrapping_add(1);
@@ -1043,8 +1076,9 @@ impl UniversalCanvasState {
                             .find_nearest_entity_idx(w, hit_radius_mm)
                             .and_then(|i| self.entities.get(i).map(|e| e.id));
                         self.set_single_selection(picked);
-                        self.last_picked_bim_element = None;
-                        self.highlighted_bim_element = None;
+                        if !shift_held {
+                            self.clear_bim_selection();
+                        }
                         if picked.is_none() {
                             if let Some(outcome) = self.pick_world_building_or_cluster_at_screen(pos, rect) {
                                 match outcome {

@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.4 (2/10)]
+## [Unreleased — Next: v0.9.4 (3/10)]
+
+### Update 3/10 (`v0.9.3.3` -> `v0.9.4`) — Multi-Element 3D Selection (`Shift+Click` / Marquee Box-Select), Atomic Batch Move/Copy/Delete & Parametric Array
+
+- **Atomic Batch & Parametric Array `BimCommand`s (`src/core/bim.rs`)**:
+  - Added `MoveElementsBatch`, `CopyElementsOffset`, `ArrayElements` (linear, 2D grid, and multi-story `+3500 mm` replication with auto-level creation and 400-element safety cap), and `DeleteElementsBatch` executing inside 1-turn atomic Undo snapshots.
+- **Multi-Selection WebGPU Halos, `Shift+Click`, Marquee Box-Select & Batch Gizmo (`src/views/webgpu_earth/{mesh_builders.rs, mod.rs}`, `src/views/universal_canvas/{mod.rs, interaction.rs}`)**:
+  - Extended `DirectManipOverlayState` / `DirectManipGpuInput` and `build_rtc_direct_manip_mesh` to render amber-gold halos and synchronized drag-ghost previews across all multi-selected BIM elements.
+  - Added `Shift+Click` additive/toggle picking, `Shift+Drag` & `"Box Sel"` marquee rectangle selection (`select_bim_elements_in_screen_rect`), category filtering (`select_bim_elements_by_filter`), multi-selection canvas badge count, and batch gizmo commit (`MoveElementsBatch`).
+- **Dynamic Island Controls, SmartPopup Batch Actions & Slash Commands (`src/views/spatial_workspace/{smart_popup.rs, ribbon_ui.rs, mod.rs, types.rs, commands.rs}`)**:
+  - Added `"Box Sel"` tile in Modeling Ribbon (`Esc` cancellation), batch status & `+Copy` / `Array 3x1` / `Copy Up` / `Del (N)` controls in `render_3d_gizmo_nudge_controls`, and `/select`, `/copy`, `/move`, `/array`, `/delete-selected` slash commands.
 
 ### Update 2/10 (`v0.9.3.2` -> `v0.9.4`) — Hardware WebGPU Depth Shadow Mapping (2048×2048 `Depth32Float` + 9-Tap PCF Soft Self-Shadows)
 

@@ -90,6 +90,11 @@ pub struct UniversalCanvasState {
     pub spatial_pick_seq: u64,
     // Update v0.9.1.7 (7/10 -> v0.9.2): Interactive 3D Direct Manipulation, Halo & XYZ Gizmo
     pub hovered_bim_element: Option<(crate::core::BimElementKind, usize)>,
+    // Update v0.9.3.3 (3/10 -> v0.9.4): Multi-Element 3D Selection & Marquee Box-Select
+    pub selected_bim_elements: Vec<(crate::core::BimElementKind, usize)>,
+    pub box_select_mode: bool,
+    pub marquee_start_screen: Option<Pos2>,
+    pub marquee_current_screen: Option<Pos2>,
     pub gizmo_enabled: bool,
     pub gizmo_active_axis: crate::views::webgpu_earth::GizmoAxis,
     pub gizmo_hovered_axis: crate::views::webgpu_earth::GizmoAxis,
@@ -382,6 +387,10 @@ impl Default for UniversalCanvasState {
             highlighted_bim_element: None,
             spatial_pick_seq: 0,
             hovered_bim_element: None,
+            selected_bim_elements: Vec::new(),
+            box_select_mode: false,
+            marquee_start_screen: None,
+            marquee_current_screen: None,
             gizmo_enabled: true,
             gizmo_active_axis: crate::views::webgpu_earth::GizmoAxis::None,
             gizmo_hovered_axis: crate::views::webgpu_earth::GizmoAxis::None,
@@ -588,6 +597,10 @@ impl UniversalCanvasState {
         self.concrete_xray_mode = false;
         self.force_diagram_mode = crate::core::ForceDiagramKind::Off;
         self.cached_force_diagram_snapshot = None;
+        self.selected_bim_elements.clear();
+        self.box_select_mode = false;
+        self.marquee_start_screen = None;
+        self.marquee_current_screen = None;
         self.section_box.enabled = false;
     }
 
@@ -1289,6 +1302,202 @@ impl UniversalCanvasState {
         }
     }
 
+    /// Sets a single primary BIM selection (replacing any prior multi-selection).
+    pub fn set_single_bim_selection(&mut self, item: Option<(crate::core::BimElementKind, usize)>) {
+        self.highlighted_bim_element = item;
+        self.last_picked_bim_element = item;
+        self.selected_bim_elements.clear();
+        if let Some(pair) = item {
+            self.selected_bim_elements.push(pair);
+        }
+    }
+
+    /// Toggles an element in or out of the active multi-selection (`Shift+Click` behavior).
+    pub fn toggle_bim_selection(&mut self, item: (crate::core::BimElementKind, usize)) {
+        if let Some(pos) = self.selected_bim_elements.iter().position(|&x| x == item) {
+            self.selected_bim_elements.remove(pos);
+        } else {
+            self.selected_bim_elements.push(item);
+        }
+        let primary = self.selected_bim_elements.last().copied();
+        self.highlighted_bim_element = primary;
+        self.last_picked_bim_element = primary;
+    }
+
+    /// Clears all selected 3D BIM elements.
+    pub fn clear_bim_selection(&mut self) {
+        self.selected_bim_elements.clear();
+        self.highlighted_bim_element = None;
+        self.last_picked_bim_element = None;
+    }
+
+    /// Returns all currently selected BIM elements (including fallback to `highlighted_bim_element`).
+    pub fn active_bim_selection_list(&self) -> Vec<(crate::core::BimElementKind, usize)> {
+        if !self.selected_bim_elements.is_empty() {
+            self.selected_bim_elements.clone()
+        } else {
+            self.highlighted_bim_element.into_iter().collect()
+        }
+    }
+
+    /// Selects all visible BIM elements whose projected 3D/plan anchors lie inside `sel_rect`.
+    pub fn select_bim_elements_in_screen_rect(
+        &mut self,
+        sel_rect: Rect,
+        canvas_rect: Rect,
+        bim_project: &BimProject,
+        additive: bool,
+    ) -> usize {
+        use crate::core::BimElementKind;
+
+        if !additive {
+            self.selected_bim_elements.clear();
+        }
+        let lift_scale = if self.world_map.zoom_level < 14.5 {
+            8.0
+        } else {
+            1.0
+        };
+        let isolate = self.earth_bim_author.isolate_active_story;
+        let active_lvl_id = self.earth_bim_author.base_level_id.max(1);
+        let active_top_id = self.earth_bim_author.top_level_id.max(active_lvl_id);
+
+        let project_pt = |x_mm: f64, y_mm: f64, z_m: f64| -> Option<Pos2> {
+            if self.globe_mode && self.ground_origin_anchored {
+                self.last_globe_xform
+                    .as_ref()
+                    .and_then(|xf| self.project_active_bim_mm(xf, x_mm, y_mm, z_m, lift_scale))
+            } else {
+                Some(self.world_to_screen(canvas_rect, [x_mm, y_mm]))
+            }
+        };
+
+        let mut picked_in_rect: Vec<(BimElementKind, usize)> = Vec::new();
+        let mut push_if_inside = |kind: BimElementKind, id: usize, x_mm: f64, y_mm: f64, z_m: f64| {
+            if !self.visibility_graphics.bim.is_bim_kind_visible(kind) {
+                return;
+            }
+            if let Some(sp) = project_pt(x_mm, y_mm, z_m) {
+                if sel_rect.contains(sp) && !picked_in_rect.contains(&(kind, id)) {
+                    picked_in_rect.push((kind, id));
+                }
+            }
+        };
+
+        for c in &bim_project.columns {
+            if isolate && c.base_level_id != active_lvl_id && c.top_level_id != active_lvl_id {
+                continue;
+            }
+            let z_mid = 0.5
+                * (bim_project.level_elevation(c.base_level_id)
+                    + bim_project.level_elevation(c.top_level_id))
+                * 0.001;
+            push_if_inside(BimElementKind::Column, c.id, c.pos.0, c.pos.1, z_mid);
+        }
+        for r in &bim_project.runs {
+            if isolate && r.level_id != active_lvl_id && r.level_id != active_top_id {
+                continue;
+            }
+            let z_m = bim_project.level_elevation(r.level_id) * 0.001;
+            let mx = 0.5 * (r.start.0 + r.end.0);
+            let my = 0.5 * (r.start.1 + r.end.1);
+            push_if_inside(BimElementKind::Run, r.id, mx, my, z_m);
+        }
+        for w in &bim_project.walls {
+            if isolate && w.base_level_id != active_lvl_id {
+                continue;
+            }
+            let z0 = bim_project.level_elevation(w.base_level_id) * 0.001;
+            let z1 = w
+                .top_level_id
+                .map(|tid| bim_project.level_elevation(tid) * 0.001)
+                .unwrap_or(z0 + w.unconnected_height_mm * 0.001);
+            let mx = 0.5 * (w.start.0 + w.end.0);
+            let my = 0.5 * (w.start.1 + w.end.1);
+            push_if_inside(BimElementKind::Wall, w.id, mx, my, 0.5 * (z0 + z1));
+        }
+        for f in &bim_project.footings {
+            if isolate && active_lvl_id > 1 && f.level_id != active_lvl_id {
+                continue;
+            }
+            let z_m = bim_project.level_elevation(f.level_id) * 0.001;
+            push_if_inside(BimElementKind::Footing, f.id, f.pos.0, f.pos.1, z_m);
+        }
+        for s in &bim_project.slabs {
+            if isolate && s.level_id != active_lvl_id && s.level_id != active_top_id {
+                continue;
+            }
+            if !s.boundary.is_empty() {
+                let n = s.boundary.len() as f64;
+                let cx = s.boundary.iter().map(|p| p.0).sum::<f64>() / n;
+                let cy = s.boundary.iter().map(|p| p.1).sum::<f64>() / n;
+                let z_m = bim_project.level_elevation(s.level_id) * 0.001;
+                push_if_inside(BimElementKind::Slab, s.id, cx, cy, z_m);
+            }
+        }
+
+        for pair in picked_in_rect {
+            if !self.selected_bim_elements.contains(&pair) {
+                self.selected_bim_elements.push(pair);
+            }
+        }
+
+        let primary = self.selected_bim_elements.last().copied();
+        self.highlighted_bim_element = primary;
+        self.last_picked_bim_element = primary;
+        let cnt = self.selected_bim_elements.len();
+        if cnt > 0 {
+            self.status_message = Some(format!("Box-selected {cnt} BIM elements"));
+        }
+        cnt
+    }
+
+    /// Selects BIM elements programmatically by category filter (`all`, `columns`, `beams`, `walls`, `footings`, `slabs`, `clear`).
+    pub fn select_bim_elements_by_filter(
+        &mut self,
+        filter: &str,
+        bim_project: &BimProject,
+    ) -> usize {
+        use crate::core::BimElementKind;
+
+        let low = filter.trim().to_ascii_lowercase();
+        if matches!(low.as_str(), "clear" | "none" | "off") {
+            self.clear_bim_selection();
+            return 0;
+        }
+        self.selected_bim_elements.clear();
+        let all = matches!(low.as_str(), "all" | "*");
+        if all || matches!(low.as_str(), "col" | "cols" | "column" | "columns") {
+            for c in &bim_project.columns {
+                self.selected_bim_elements.push((BimElementKind::Column, c.id));
+            }
+        }
+        if all || matches!(low.as_str(), "beam" | "beams" | "run" | "runs") {
+            for r in &bim_project.runs {
+                self.selected_bim_elements.push((BimElementKind::Run, r.id));
+            }
+        }
+        if all || matches!(low.as_str(), "wall" | "walls") {
+            for w in &bim_project.walls {
+                self.selected_bim_elements.push((BimElementKind::Wall, w.id));
+            }
+        }
+        if all || matches!(low.as_str(), "footing" | "footings") {
+            for f in &bim_project.footings {
+                self.selected_bim_elements.push((BimElementKind::Footing, f.id));
+            }
+        }
+        if all || matches!(low.as_str(), "slab" | "slabs" | "roof" | "roofs") {
+            for s in &bim_project.slabs {
+                self.selected_bim_elements.push((BimElementKind::Slab, s.id));
+            }
+        }
+        let primary = self.selected_bim_elements.last().copied();
+        self.highlighted_bim_element = primary;
+        self.last_picked_bim_element = primary;
+        self.selected_bim_elements.len()
+    }
+
     /// Commits any snapped 3D gizmo drag delta into undoable [`BimCommand`] operations.
     pub fn commit_gizmo_drag_to_bim_commands(&mut self, bim_project: &BimProject) -> Option<String> {
         let Some((kind, id)) = self.highlighted_bim_element else {
@@ -1297,8 +1506,26 @@ impl UniversalCanvasState {
         if self.visibility_graphics.bim.is_bim_kind_locked(kind) {
             return None;
         }
+        let targets: Vec<(crate::core::BimElementKind, usize)> = self
+            .active_bim_selection_list()
+            .into_iter()
+            .filter(|&(k, _)| !self.visibility_graphics.bim.is_bim_kind_locked(k))
+            .collect();
         let [dx, dy, dz] = self.gizmo_drag_delta_mm;
         if dx.abs() >= 1.0 || dy.abs() >= 1.0 {
+            if targets.len() > 1 {
+                let n = targets.len();
+                self.pending_earth_bim_commands
+                    .push(crate::core::BimCommand::MoveElementsBatch {
+                        targets,
+                        delta: crate::core::P2(dx, dy),
+                    });
+                let msg = format!(
+                    "3D Gizmo moved {n} selected BIM elements by ({dx:+.0}, {dy:+.0}) mm"
+                );
+                self.status_message = Some(msg.clone());
+                return Some(msg);
+            }
             self.pending_earth_bim_commands
                 .push(crate::core::BimCommand::MoveElement {
                     element_id: id,
@@ -1437,6 +1664,9 @@ impl UniversalCanvasState {
             return;
         }
         let locked = self.visibility_graphics.bim.is_bim_kind_locked(kind);
+        if self.selected_bim_elements.len() > 1 {
+            badge.push_str(&format!(" • {} Selected", self.selected_bim_elements.len()));
+        }
         if locked {
             badge.push_str(" · LOCKED");
         }
@@ -5254,10 +5484,13 @@ impl UniversalCanvasState {
                 self.gizmo_hovered_axis
             };
             self.webgpu_earth.active_direct_manip = if self.globe_mode
-                && (self.highlighted_bim_element.is_some() || self.hovered_bim_element.is_some())
+                && (self.highlighted_bim_element.is_some()
+                    || !self.selected_bim_elements.is_empty()
+                    || self.hovered_bim_element.is_some())
             {
                 Some(crate::views::webgpu_earth::DirectManipOverlayState {
                     selected: self.highlighted_bim_element,
+                    extra_selected: self.selected_bim_elements.clone(),
                     hovered: self.hovered_bim_element,
                     active_axis,
                     drag_preview_delta_mm: self.gizmo_drag_delta_mm,
@@ -5517,6 +5750,24 @@ impl UniversalCanvasState {
         }
         if let Some(ref xform) = active_globe_xform {
             self.paint_selected_element_badge_overlay(&painter, xform, bim_project);
+        }
+        if let (Some(a), Some(b)) = (self.marquee_start_screen, self.marquee_current_screen) {
+            let sel_rect = Rect::from_two_pos(a, b);
+            let mcol = Color32::from_rgb(56, 189, 248);
+            painter.rect(
+                sel_rect,
+                CornerRadius::same(3),
+                Color32::from_rgba_unmultiplied(56, 189, 248, 36),
+                Stroke::new(1.5, mcol),
+                egui::StrokeKind::Inside,
+            );
+            painter.text(
+                sel_rect.min + egui::vec2(6.0, 4.0),
+                egui::Align2::LEFT_TOP,
+                "Box Select",
+                egui::FontId::proportional(10.0),
+                mcol,
+            );
         }
         self.paint_entities(&painter, rect, theme, active_pillar, &world_to_screen);
         self.paint_live_preview(&painter, rect, theme, &world_to_screen);

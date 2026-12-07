@@ -11945,6 +11945,7 @@ use crate::theme::MacTheme;
         let mesh = build_rtc_direct_manip_mesh(&DirectManipGpuInput {
             project: &bus.project,
             selected: Some((BimElementKind::Column, col_id)),
+            extra_selected: &[],
             hovered: Some((BimElementKind::Column, col2_id)),
             active_axis: GizmoAxis::AxisX,
             drag_preview_delta_mm: [500.0, 0.0, 0.0],
@@ -13633,4 +13634,116 @@ use crate::theme::MacTheme;
             &mut db_components,
         );
         assert!(!canvas.hardware_shadows_enabled);
+    }
+
+    #[test]
+    fn test_v0933_multi_select_copy_move_array_delete_slash_commands() {
+        use crate::core::BimElementKind;
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let init_cols = build.bim_bus.project.columns.len();
+        let col0_id = build.bim_bus.project.columns[0].id;
+        let col1_id = build.bim_bus.project.columns[1].id;
+        let col0_x = build.bim_bus.project.columns[0].pos.0;
+
+        // 1. Shift+Click toggle behavior
+        canvas.set_single_bim_selection(Some((BimElementKind::Column, col0_id)));
+        assert_eq!(canvas.selected_bim_elements.len(), 1);
+        canvas.toggle_bim_selection((BimElementKind::Column, col1_id));
+        assert_eq!(canvas.selected_bim_elements.len(), 2);
+        canvas.toggle_bim_selection((BimElementKind::Column, col0_id));
+        assert_eq!(canvas.selected_bim_elements, vec![(BimElementKind::Column, col1_id)]);
+
+        // 2. /select columns + /move + /copy + /array + /delete-selected + /select clear
+        let _ = spatial.execute_spatial_input(
+            "/select columns",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.selected_bim_elements.len(), init_cols);
+
+        let _ = spatial.execute_spatial_input(
+            "/move 500 0",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((build.bim_bus.project.columns[0].pos.0 - (col0_x + 500.0)).abs() < 1e-6);
+
+        let _ = spatial.execute_spatial_input(
+            "/copy 3000 0",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(build.bim_bus.project.columns.len(), init_cols * 2);
+
+        // Select just the first column and create a 2x1 grid + 1 story array -> +3 columns
+        canvas.set_single_bim_selection(Some((BimElementKind::Column, col0_id)));
+        let _ = spatial.execute_spatial_input(
+            "/array 2 4000 1 0 1",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(build.bim_bus.project.columns.len(), init_cols * 2 + 3);
+
+        // Delete selected column
+        let before_del = build.bim_bus.project.columns.len();
+        let _ = spatial.execute_spatial_input(
+            "/delete-selected",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(build.bim_bus.project.columns.len(), before_del - 1);
+        assert!(canvas.selected_bim_elements.is_empty());
+
+        // Select all & clear
+        let _ = spatial.execute_spatial_input(
+            "/select all",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.selected_bim_elements.is_empty());
+        let _ = spatial.execute_spatial_input(
+            "/select clear",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.selected_bim_elements.is_empty());
     }

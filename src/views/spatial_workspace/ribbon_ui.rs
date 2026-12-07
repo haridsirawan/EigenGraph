@@ -2966,6 +2966,19 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::RectShape,
+                        "Box Sel",
+                        universal_canvas.box_select_mode,
+                        theme.accent_blue,
+                        "Toggle 3D Marquee Box-Select (or hold Shift+Drag / Shift+Click to multi-select)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.box_select_mode = !universal_canvas.box_select_mode;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::Building,
                         "Massing",
                         self.massing_drawer_open || universal_canvas.massing_overlay_visible,

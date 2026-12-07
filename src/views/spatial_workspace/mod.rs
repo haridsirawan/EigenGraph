@@ -1895,6 +1895,9 @@ impl SpatialWorkspaceState {
         universal_canvas.placing_hover_lat_lon = None;
         universal_canvas.active_tool = UniversalCanvasTool::SelectPan;
         universal_canvas.measure_active = false;
+        universal_canvas.box_select_mode = false;
+        universal_canvas.marquee_start_screen = None;
+        universal_canvas.marquee_current_screen = None;
         universal_canvas.set_terrain_sculpt_brush(None);
         self.contextual_tool_layer_active = false;
         self.push_trace("Returned to Earth 3D Orbit / Select", true);

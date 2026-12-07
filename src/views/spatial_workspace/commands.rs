@@ -4108,6 +4108,120 @@ impl SpatialWorkspaceState {
                         );
                     }
                 }
+                "/select" => {
+                    let filter = if arg.trim().is_empty() {
+                        if universal_canvas.selected_bim_elements.is_empty() {
+                            "all"
+                        } else {
+                            "clear"
+                        }
+                    } else {
+                        arg.trim()
+                    };
+                    let cnt = universal_canvas
+                        .select_bim_elements_by_filter(filter, &build_view.bim_bus.project);
+                    if cnt == 0 {
+                        self.selected_target = None;
+                        self.push_trace("Cleared 3D BIM multi-selection".to_string(), true);
+                    } else {
+                        self.push_trace(
+                            format!("Selected {cnt} 3D BIM elements (filter: {filter})"),
+                            true,
+                        );
+                    }
+                }
+                "/copy" | "/move" => {
+                    let is_copy = cmd == "/copy";
+                    let targets = universal_canvas.active_bim_selection_list();
+                    if targets.is_empty() {
+                        self.push_trace(
+                            "No BIM elements selected. Click, Shift+Click, Box-Select, or run /select first.",
+                            false,
+                        );
+                        return actions;
+                    }
+                    let nums: Vec<f64> = arg
+                        .split(|c: char| c.is_whitespace() || c == ',')
+                        .filter_map(|t| t.trim().parse::<f64>().ok())
+                        .collect();
+                    let dx = nums.first().copied().unwrap_or(if is_copy { 4000.0 } else { 500.0 });
+                    let dy = nums.get(1).copied().unwrap_or(0.0);
+                    let bim_cmd = if is_copy {
+                        crate::core::BimCommand::CopyElementsOffset {
+                            targets,
+                            delta: crate::core::P2(dx, dy),
+                        }
+                    } else {
+                        crate::core::BimCommand::MoveElementsBatch {
+                            targets,
+                            delta: crate::core::P2(dx, dy),
+                        }
+                    };
+                    match build_view.bim_bus.execute(bim_cmd) {
+                        Ok(msg) => {
+                            actions.sync_fem_and_earth = true;
+                            self.push_trace(msg, true);
+                        }
+                        Err(err) => {
+                            self.push_trace(err, false);
+                        }
+                    }
+                }
+                "/array" => {
+                    let targets = universal_canvas.active_bim_selection_list();
+                    if targets.is_empty() {
+                        self.push_trace(
+                            "No BIM elements selected for /array. Select elements or run /select first.",
+                            false,
+                        );
+                        return actions;
+                    }
+                    let nums: Vec<f64> = arg
+                        .split(|c: char| c.is_whitespace() || c == ',')
+                        .filter_map(|t| t.trim().parse::<f64>().ok())
+                        .collect();
+                    let count_x = nums.first().copied().unwrap_or(3.0).max(1.0) as usize;
+                    let spacing_x_mm = nums.get(1).copied().unwrap_or(4000.0);
+                    let count_y = nums.get(2).copied().unwrap_or(1.0).max(1.0) as usize;
+                    let spacing_y_mm = nums.get(3).copied().unwrap_or(0.0);
+                    let story_copies = nums.get(4).copied().unwrap_or(0.0).max(0.0) as usize;
+                    match build_view.bim_bus.execute(crate::core::BimCommand::ArrayElements {
+                        targets,
+                        count_x,
+                        spacing_x_mm,
+                        count_y,
+                        spacing_y_mm,
+                        story_copies,
+                    }) {
+                        Ok(msg) => {
+                            actions.sync_fem_and_earth = true;
+                            self.push_trace(msg, true);
+                        }
+                        Err(err) => {
+                            self.push_trace(err, false);
+                        }
+                    }
+                }
+                "/delete-selected" => {
+                    let targets = universal_canvas.active_bim_selection_list();
+                    if targets.is_empty() {
+                        self.push_trace("No BIM elements selected to delete.", false);
+                        return actions;
+                    }
+                    match build_view.bim_bus.execute(
+                        crate::core::BimCommand::DeleteElementsBatch { targets },
+                    ) {
+                        Ok(msg) => {
+                            universal_canvas.clear_bim_selection();
+                            self.selected_target = None;
+                            actions.sync_fem_and_earth = true;
+                            self.push_trace(msg, true);
+                        }
+                        Err(err) => {
+                            self.push_trace(err, false);
+                        }
+                    }
+                }
                 "/rebar-bbs" | "/s120" => {
                     if build_view.bim_bus.project.rebars.is_empty() {
                         let _ = build_view.bim_bus.execute(

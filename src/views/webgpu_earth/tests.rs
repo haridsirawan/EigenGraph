@@ -4356,3 +4356,48 @@ use crate::core::ifcx::IfcxDocument;
             "Update 2/10 Hardware Shadow Mapping WGSL triggered validation error: {val_err:?}"
         );
     }
+
+    #[test]
+    fn test_v0933_multi_selection_direct_manip_halos() {
+        use crate::core::{BimElementKind, BimProject};
+
+        let proj = BimProject::sample_bimcraft_building();
+        let c0 = proj.columns[0].id;
+        let c1 = proj.columns[1].id;
+        let r0 = proj.runs[0].id;
+
+        let single = build_rtc_direct_manip_mesh(&DirectManipGpuInput {
+            project: &proj,
+            selected: Some((BimElementKind::Column, c0)),
+            extra_selected: &[],
+            hovered: None,
+            active_axis: GizmoAxis::None,
+            drag_preview_delta_mm: [0.0; 3],
+            heading_deg: 0.0,
+            show_gizmo: true,
+        });
+        let multi = build_rtc_direct_manip_mesh(&DirectManipGpuInput {
+            project: &proj,
+            selected: Some((BimElementKind::Column, c0)),
+            extra_selected: &[
+                (BimElementKind::Column, c0),
+                (BimElementKind::Column, c1),
+                (BimElementKind::Run, r0),
+            ],
+            hovered: None,
+            active_axis: GizmoAxis::AxisX,
+            drag_preview_delta_mm: [1000.0, 0.0, 0.0],
+            heading_deg: 15.0,
+            show_gizmo: true,
+        });
+
+        assert!(
+            multi.vertices.len() > single.vertices.len(),
+            "Multi-selection + drag preview must emit extra halo & ghost vertices ({} > {})",
+            multi.vertices.len(),
+            single.vertices.len()
+        );
+        assert!(multi.vertices.iter().all(|v| {
+            (v.meta[0] - 37.0).abs() < 0.01 && v.pos.iter().all(|c| c.is_finite())
+        }));
+    }

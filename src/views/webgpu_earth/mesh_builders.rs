@@ -6512,9 +6512,10 @@ impl GizmoAxis {
 }
 
 /// Synchronized 3D hover/selection halo & gizmo overlay state passed from `UniversalCanvasState`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct DirectManipOverlayState {
     pub selected: Option<(crate::core::BimElementKind, usize)>,
+    pub extra_selected: Vec<(crate::core::BimElementKind, usize)>,
     pub hovered: Option<(crate::core::BimElementKind, usize)>,
     pub active_axis: GizmoAxis,
     pub drag_preview_delta_mm: [f64; 3],
@@ -6525,6 +6526,7 @@ pub struct DirectManipOverlayState {
 pub struct DirectManipGpuInput<'a> {
     pub project: &'a BimProject,
     pub selected: Option<(crate::core::BimElementKind, usize)>,
+    pub extra_selected: &'a [(crate::core::BimElementKind, usize)],
     pub hovered: Option<(crate::core::BimElementKind, usize)>,
     pub active_axis: GizmoAxis,
     pub drag_preview_delta_mm: [f64; 3],
@@ -6554,7 +6556,11 @@ pub fn build_rtc_direct_manip_mesh(input: &DirectManipGpuInput<'_>) -> GpuMeshPa
     use crate::core::BimElementKind;
 
     let proj = input.project;
-    if proj.is_empty() || (input.selected.is_none() && input.hovered.is_none()) {
+    if proj.is_empty()
+        || (input.selected.is_none()
+            && input.extra_selected.is_empty()
+            && input.hovered.is_none())
+    {
         return GpuMeshPayload::default();
     }
 
@@ -6695,7 +6701,7 @@ pub fn build_rtc_direct_manip_mesh(input: &DirectManipGpuInput<'_>) -> GpuMeshPa
 
     // 1. Hover Halo (Sky Cyan) when hovering an unselected element
     if let Some((hkind, hid)) = input.hovered {
-        if input.selected != Some((hkind, hid)) {
+        if input.selected != Some((hkind, hid)) && !input.extra_selected.contains(&(hkind, hid)) {
             let _ = emit_halo(
                 hkind,
                 hid,
@@ -6703,6 +6709,37 @@ pub fn build_rtc_direct_manip_mesh(input: &DirectManipGpuInput<'_>) -> GpuMeshPa
                 [0.0, 0.0, 0.0],
                 [0.22, 0.74, 0.97, 0.34],
                 0.25,
+            );
+        }
+    }
+
+    // 1b. Extra Multi-Selected Halos + Live Drag Ghost Previews (Amber Gold)
+    let d_m_preview = [
+        input.drag_preview_delta_mm[0] * 0.001,
+        input.drag_preview_delta_mm[1] * 0.001,
+        input.drag_preview_delta_mm[2] * 0.001,
+    ];
+    let has_drag_preview = d_m_preview[0].abs() + d_m_preview[1].abs() + d_m_preview[2].abs() > 0.01;
+    for &(ekind, eid) in input.extra_selected {
+        if input.selected == Some((ekind, eid)) {
+            continue;
+        }
+        let _ = emit_halo(
+            ekind,
+            eid,
+            0.055,
+            [0.0, 0.0, 0.0],
+            [0.98, 0.62, 0.16, 0.44],
+            0.25,
+        );
+        if has_drag_preview {
+            let _ = emit_halo(
+                ekind,
+                eid,
+                0.055,
+                d_m_preview,
+                [0.98, 0.72, 0.24, 0.34],
+                0.60,
             );
         }
     }
