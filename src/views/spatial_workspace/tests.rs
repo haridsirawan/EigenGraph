@@ -13584,3 +13584,53 @@ use crate::theme::MacTheme;
         spatial.apply_lens_to_views(SpatialLens::Clean, &mut build, &mut canvas);
         assert_eq!(canvas.force_diagram_mode, ForceDiagramKind::Off);
     }
+
+    #[test]
+    fn test_v0932_hardware_shadows_slash_command_and_default_state() {
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        assert!(
+            canvas.hardware_shadows_enabled,
+            "Hardware 2048px PCF depth shadows must default to enabled"
+        );
+        assert!(canvas.webgpu_earth.hardware_shadows_enabled);
+
+        let _ = spatial.execute_spatial_input(
+            "/shadows off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.hardware_shadows_enabled);
+
+        let _ = spatial.execute_spatial_input(
+            "/shadows on",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.hardware_shadows_enabled);
+
+        let _ = spatial.execute_spatial_input(
+            "/shadows",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.hardware_shadows_enabled);
+    }

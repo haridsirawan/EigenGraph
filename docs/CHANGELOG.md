@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.4 (1/10)]
+## [Unreleased — Next: v0.9.4 (2/10)]
+
+### Update 2/10 (`v0.9.3.2` -> `v0.9.4`) — Hardware WebGPU Depth Shadow Mapping (2048×2048 `Depth32Float` + 9-Tap PCF Soft Self-Shadows)
+
+- **Dedicated `Depth32Float` Sun Shadow Pass & Texel-Snapped Orthographic Projection (`src/views/webgpu_earth/mod.rs`)**:
+  - Added `SHADOW_MAP_SIZE = 2048`, `build_sun_shadow_ortho_mvp` (texel-snapped ENU light-space orthographic projection preventing shadow shimmer during camera orbit), `SHADOW_DEPTH_WGSL`, `ShadowPassUniforms`, and `eigengraph_earth_shadow_pass` rendering `site`, `rebar_cages`, and opaque `bim` casters prior to the main site pass.
+  - Tightly frames active `BimProject` extents (`36.0..=140.0 m`) in `WebGpuEarthState::schedule_paint_pass` via `RtcCameraUniforms::with_hardware_shadows`.
+- **9-Tap Uniform-Flow PCF Sampling & PBR Direct-Light Coupling (`src/views/webgpu_earth/mod.rs`)**:
+  - Extended `EarthPassUniforms` and `uniform_bgl` with `light_vp`, `shadow_params`, `shadow_map` (`texture_depth_2d`), and `shadow_sampler` (`sampler_comparison`), plus uniform-control-flow-safe `sample_shadow_pcf` (3×3 9-tap PCF with slope-aware normal bias and frustum edge fade) hoisted ahead of section-box `discard`.
+  - Attenuated direct solar irradiance & specular highlights across walls, concrete/steel, roofs, rebar cages, glazing, biome terrain, and site roads while keeping sky/ground IBL ambient intact and softening ground contact shadow AO (`kind >= 38.5`).
+- **Dynamic Island `View Modes` Toggle & `/shadows` Command (`src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{types.rs, ribbon_ui.rs, commands.rs}`)**:
+  - Added `hardware_shadows_enabled` (default `true`), `"Shadows"` tile in Layer-2 `View Modes`, and `/shadows [on|off]` slash command with unit & `wgpu` validation tests.
 
 ### Update 1/10 (`v0.9.3.1` -> `v0.9.4`) — 3D WebGPU Structural Force Diagrams (`BMD` / `SFD` / `AFD` & Support Reactions) & SNI 1727 / ASCE 7 Load Combination Switcher
 

@@ -603,6 +603,20 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::Sun,
+                        "Shadows",
+                        universal_canvas.hardware_shadows_enabled,
+                        theme.accent_orange,
+                        "Toggle Hardware WebGPU 2048px PCF Soft Self-Shadows (/shadows)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.hardware_shadows_enabled =
+                            !universal_canvas.hardware_shadows_enabled;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::Target,
                         "Fit Model",
                         false,

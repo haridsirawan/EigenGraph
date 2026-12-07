@@ -4201,3 +4201,158 @@ use crate::core::ifcx::IfcxDocument;
             "Update 1/10 Force Diagrams WGSL triggered validation error: {val_err:?}"
         );
     }
+
+    #[test]
+    fn test_v0932_hardware_shadow_map_ortho_matrix_and_pcf_wgsl_validation() {
+        use crate::core::bim::BimProject;
+
+        // 1. Verify orthographic shadow matrix projection & depth ordering
+        let sun = [0.55_f32, 0.35, 0.75];
+        let center = [2.0_f32, -1.5, 8.0];
+        let light_vp = build_sun_shadow_ortho_mvp(sun, center, 64.0);
+        assert!(light_vp.iter().all(|v| v.is_finite()));
+
+        let proj_light = |p: [f32; 3]| -> [f32; 3] {
+            let cx = light_vp[0] * p[0] + light_vp[4] * p[1] + light_vp[8] * p[2] + light_vp[12];
+            let cy = light_vp[1] * p[0] + light_vp[5] * p[1] + light_vp[9] * p[2] + light_vp[13];
+            let cz = light_vp[2] * p[0] + light_vp[6] * p[1] + light_vp[10] * p[2] + light_vp[14];
+            let cw = light_vp[3] * p[0] + light_vp[7] * p[1] + light_vp[11] * p[2] + light_vp[15];
+            [cx / cw, cy / cw, cz / cw]
+        };
+
+        let c_ndc = proj_light(center);
+        assert!(c_ndc[0].abs() < 0.05 && c_ndc[1].abs() < 0.05);
+        assert!(
+            c_ndc[2] > 0.05 && c_ndc[2] < 0.95,
+            "Center depth should lie strictly inside [0, 1], got {}",
+            c_ndc[2]
+        );
+
+        let closer_to_sun = [center[0] + sun[0] * 12.0, center[1] + sun[1] * 12.0, center[2] + sun[2] * 12.0];
+        let behind_occluder = [center[0] - sun[0] * 12.0, center[1] - sun[1] * 12.0, center[2] - sun[2] * 12.0];
+        let z_front = proj_light(closer_to_sun)[2];
+        let z_back = proj_light(behind_occluder)[2];
+        assert!(
+            z_front < c_ndc[2] && c_ndc[2] < z_back,
+            "Points closer to sun must have smaller WebGPU NDC depth ({z_front} < {} < {z_back})",
+            c_ndc[2]
+        );
+
+        // 2. Verify WGSL shader contains hardware shadow map + 9-tap PCF declarations
+        for req in [
+            "shadow_map",
+            "shadow_sampler",
+            "textureSampleCompare",
+            "sample_shadow_pcf",
+            "light_vp",
+            "shadow_params",
+        ] {
+            assert!(
+                EARTH_WGSL.contains(req),
+                "EARTH_WGSL missing hardware shadow symbol '{req}'"
+            );
+        }
+        assert!(SHADOW_DEPTH_WGSL.contains("vs_shadow"));
+
+        // 3. Validate Depth32Float shadow pass + PCF comparison sampling on real wgpu adapter if present
+        fn poll_fut<F: std::future::Future>(fut: F) -> F::Output {
+            let mut fut = std::pin::pin!(fut);
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(&waker);
+            loop {
+                if let std::task::Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
+                    return out;
+                }
+                std::thread::yield_now();
+            }
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = poll_fut(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        let Ok((device, queue)) =
+            poll_fut(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        else {
+            return;
+        };
+
+        let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut res = WebGpuEarthResources::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        let proj = BimProject::sample_bimcraft_building();
+        let bim_mesh = build_rtc_active_bim_fem_mesh(&ActiveBimGpuInput {
+            project: &proj,
+            members: &[],
+            lens: EarthBimLens::Clean,
+            heading_deg: 0.0,
+            deform_scale: 1.0,
+            modal_phase_sin: 0.0,
+            active_modal_mode: 0,
+            n1_removed_bim: None,
+            cascade_failed_bim: &[],
+            cascade_step_progress: 0.0,
+            diff_overlay_active: false,
+            diff_added_bim: &[],
+            diff_modified_bim: &[],
+            diff_deleted_ghosts: &[],
+            erection_day_limit: 999,
+            replay_story_elevs_m: &[],
+            replay_story_disp_xyz_m: &[],
+            replay_ground_shake_xyz_m: [0.0; 3],
+            replay_hinge_states: &[],
+            shm_story_retention: &[],
+            subsurface_pile_depth_m: 8.0,
+        });
+        res.bim.upload(&device, &queue, "bim_v0932", 1, &bim_mesh);
+
+        let mut cam = GlobeCamera::default();
+        cam.tilt_deg = 40.0;
+        let xf = GlobeScreenTransform::from_view(
+            Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(64.0, 64.0)),
+            -6.2088,
+            106.8456,
+            17.5,
+            &cam,
+        );
+        let uniforms = RtcCameraUniforms::from_globe_xform(
+            &xf,
+            VectorEarthTheme::CityDaylight,
+            &cam,
+            (-6.2088, 106.8456),
+            2.4,
+            true,
+        )
+        .with_hardware_shadows(true, [0.0, 0.0, 6.0], 48.0);
+
+        queue.write_buffer(
+            &res.planet_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_planet_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.shadow_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_shadow_pass_uniforms()),
+        );
+        res.ensure_targets(&device, 64, 64);
+
+        for enabled in [true, false] {
+            res.hardware_shadows_enabled = enabled;
+            let mut encoder = device.create_command_encoder(&Default::default());
+            res.render_offscreen_passes(&mut encoder, true);
+            queue.submit([encoder.finish()]);
+        }
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let val_err = poll_fut(val_scope.pop());
+        assert!(
+            val_err.is_none(),
+            "Update 2/10 Hardware Shadow Mapping WGSL triggered validation error: {val_err:?}"
+        );
+    }

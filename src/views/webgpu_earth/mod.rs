@@ -51,6 +51,93 @@ pub struct GpuMeshPayload {
     pub indices: Vec<u32>,
 }
 
+pub const SHADOW_MAP_SIZE: u32 = 2048;
+
+const IDENTITY_4X4: [f32; 16] = [
+    1.0, 0.0, 0.0, 0.0,
+    0.0, 1.0, 0.0, 0.0,
+    0.0, 0.0, 1.0, 0.0,
+    0.0, 0.0, 0.0, 1.0,
+];
+
+/// Builds a texel-snapped column-major orthographic light view-projection matrix (`z_ndc in [0, 1]`)
+/// in local RTC ENU meters for 2048x2048 hardware depth shadow mapping.
+pub fn build_sun_shadow_ortho_mvp(
+    sun_dir_site: [f32; 3],
+    center_enu: [f32; 3],
+    half_extent_m: f32,
+) -> [f32; 16] {
+    let dot3 = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross3 = |a: [f32; 3], b: [f32; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let norm3 = |v: [f32; 3], fallback: [f32; 3]| {
+        let l2 = dot3(v, v);
+        if l2 > 1e-8 {
+            let inv = 1.0 / l2.sqrt();
+            [v[0] * inv, v[1] * inv, v[2] * inv]
+        } else {
+            fallback
+        }
+    };
+
+    let mut l = norm3(sun_dir_site, [0.45, 0.35, 0.82]);
+    if l[2] < 0.06 {
+        l = norm3([l[0], l[1], 0.06], [0.45, 0.35, 0.82]);
+    }
+    let fwd = [-l[0], -l[1], -l[2]];
+    let up_ref = if fwd[2].abs() < 0.96 {
+        [0.0_f32, 0.0, 1.0]
+    } else {
+        [0.0_f32, 1.0, 0.0]
+    };
+    let right = norm3(cross3(fwd, up_ref), [1.0, 0.0, 0.0]);
+    let up = norm3(cross3(right, fwd), [0.0, 1.0, 0.0]);
+
+    let he = half_extent_m.clamp(30.0, 180.0);
+    let texel_size = (2.0 * he) / (SHADOW_MAP_SIZE as f32);
+    let cx = (dot3(center_enu, right) / texel_size).round() * texel_size;
+    let cy = (dot3(center_enu, up) / texel_size).round() * texel_size;
+    let cz = dot3(center_enu, fwd);
+    let snapped_center = [
+        right[0] * cx + up[0] * cy + fwd[0] * cz,
+        right[1] * cx + up[1] * cy + fwd[1] * cz,
+        right[2] * cx + up[2] * cy + fwd[2] * cz,
+    ];
+
+    let z_near = 1.0_f32;
+    let z_far = he * 5.2;
+    let dz = (z_far - z_near).max(1.0);
+    let eye = [
+        snapped_center[0] + l[0] * (he * 2.5),
+        snapped_center[1] + l[1] * (he * 2.5),
+        snapped_center[2] + l[2] * (he * 2.5),
+    ];
+
+    [
+        right[0] / he,
+        up[0] / he,
+        fwd[0] / dz,
+        0.0,
+        right[1] / he,
+        up[1] / he,
+        fwd[1] / dz,
+        0.0,
+        right[2] / he,
+        up[2] / he,
+        fwd[2] / dz,
+        0.0,
+        -dot3(eye, right) / he,
+        -dot3(eye, up) / he,
+        (-dot3(eye, fwd) - z_near) / dz,
+        1.0,
+    ]
+}
+
 /// Double-precision-derived (`f64 -> f32` RTC) per-frame WebGPU camera & atmospheric uniforms (`NDC z in [0, 1]`).
 #[derive(Debug, Clone, Copy)]
 pub struct RtcCameraUniforms {
@@ -74,6 +161,10 @@ pub struct RtcCameraUniforms {
     pub section_clip_min_enu: [f32; 3],
     pub section_clip_max_enu: [f32; 3],
     pub section_cut_rim_m: f32,
+    pub shadow_light_vp: [f32; 16],
+    pub shadow_enabled: bool,
+    pub shadow_center_enu: [f32; 3],
+    pub shadow_half_extent_m: f32,
 }
 
 impl RtcCameraUniforms {
@@ -268,6 +359,10 @@ impl RtcCameraUniforms {
             section_clip_min_enu: [-30.0, -30.0, -10.0],
             section_clip_max_enu: [30.0, 30.0, 24.0],
             section_cut_rim_m: 0.14,
+            shadow_light_vp: build_sun_shadow_ortho_mvp(sun_dir_site, [0.0, 0.0, 10.0], 64.0),
+            shadow_enabled: true,
+            shadow_center_enu: [0.0, 0.0, 10.0],
+            shadow_half_extent_m: 64.0,
         }
     }
 
@@ -281,6 +376,24 @@ impl RtcCameraUniforms {
         self.section_clip_terrain = section.clip_terrain_and_city;
         self.section_clip_min_enu = lo;
         self.section_clip_max_enu = hi;
+        self
+    }
+
+    /// Configures 2048x2048 hardware depth shadow mapping bounds around the active site/BIM focus.
+    pub fn with_hardware_shadows(
+        mut self,
+        enabled: bool,
+        center_enu: [f32; 3],
+        half_extent_m: f32,
+    ) -> Self {
+        self.shadow_enabled = enabled;
+        self.shadow_center_enu = center_enu;
+        self.shadow_half_extent_m = half_extent_m.clamp(30.0, 180.0);
+        self.shadow_light_vp = build_sun_shadow_ortho_mvp(
+            self.sun_dir_site,
+            center_enu,
+            self.shadow_half_extent_m,
+        );
         self
     }
 
@@ -334,10 +447,21 @@ impl RtcCameraUniforms {
             golden_pad: [self.golden_mix, 0.0, 0.0, 0.0],
             clip_min_and_mode: [0.0; 4],
             clip_max_and_band: [0.0; 4],
+            light_vp: IDENTITY_4X4,
+            shadow_params: [0.0, 0.0, 0.0, 1.0 / (SHADOW_MAP_SIZE as f32)],
         }
     }
 
     fn to_site_pass_uniforms(&self) -> EarthPassUniforms {
+        let sun_elev_fade =
+            ((self.sun_dir_site[2] - 0.06) / 0.14).clamp(0.0, 1.0) * (1.0 - self.night_mix * 0.85);
+        let shadow_active = if self.shadow_enabled && self.enable_lighting > 0.5 && sun_elev_fade > 0.01
+        {
+            sun_elev_fade
+        } else {
+            0.0
+        };
+        let normal_bias_m = (self.shadow_half_extent_m / 64.0 * 0.11).clamp(0.06, 0.24);
         EarthPassUniforms {
             mvp: self.site_mvp,
             sun_and_lit: [
@@ -377,6 +501,19 @@ impl RtcCameraUniforms {
                 self.section_clip_max_enu[2],
                 self.section_cut_rim_m,
             ],
+            light_vp: self.shadow_light_vp,
+            shadow_params: [
+                shadow_active,
+                0.72,
+                normal_bias_m,
+                1.0 / (SHADOW_MAP_SIZE as f32),
+            ],
+        }
+    }
+
+    fn to_shadow_pass_uniforms(&self) -> ShadowPassUniforms {
+        ShadowPassUniforms {
+            light_vp: self.shadow_light_vp,
         }
     }
 
@@ -386,6 +523,12 @@ impl RtcCameraUniforms {
         u.clip_max_and_band = [0.0; 4];
         u
     }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct ShadowPassUniforms {
+    light_vp: [f32; 16],
 }
 
 fn project_mvp_to_screen(m: &[f32; 16], p: [f32; 3], rect: Rect, min_w: f32) -> Option<(Pos2, f32)> {
@@ -419,6 +562,8 @@ struct EarthPassUniforms {
     golden_pad: [f32; 4],
     clip_min_and_mode: [f32; 4],
     clip_max_and_band: [f32; 4],
+    light_vp: [f32; 16],
+    shadow_params: [f32; 4],
 }
 
 fn struct_as_u8_slice<T: Copy>(val: &T) -> &[u8] {
@@ -443,6 +588,24 @@ fn indices_as_u8_slice(indices: &[u32]) -> &[u8] {
     }
 }
 
+const SHADOW_DEPTH_WGSL: &str = r#"
+struct ShadowPassUniforms {
+    light_vp: mat4x4<f32>,
+};
+
+@group(0) @binding(0)
+var<uniform> su: ShadowPassUniforms;
+
+struct ShadowVertexIn {
+    @location(0) pos: vec3<f32>,
+};
+
+@vertex
+fn vs_shadow(v_in: ShadowVertexIn) -> @builtin(position) vec4<f32> {
+    return su.light_vp * vec4<f32>(v_in.pos, 1.0);
+}
+"#;
+
 const EARTH_WGSL: &str = r#"
 struct EarthPassUniforms {
     mvp: mat4x4<f32>,
@@ -453,10 +616,16 @@ struct EarthPassUniforms {
     golden_pad: vec4<f32>,
     clip_min_and_mode: vec4<f32>,
     clip_max_and_band: vec4<f32>,
+    light_vp: mat4x4<f32>,
+    shadow_params: vec4<f32>,
 };
 
 @group(0) @binding(0)
 var<uniform> u: EarthPassUniforms;
+@group(0) @binding(1)
+var shadow_map: texture_depth_2d;
+@group(0) @binding(2)
+var shadow_sampler: sampler_comparison;
 
 fn fresnel_schlick(cos_theta: f32, f0: vec3<f32>) -> vec3<f32> {
     let x = clamp(1.0 - cos_theta, 0.0, 1.0);
@@ -513,6 +682,7 @@ fn eval_pbr_surface(
     night: f32,
     gold: f32,
     u_lit: f32,
+    shadow_vis: f32,
 ) -> vec3<f32> {
     let ndotv = max(abs(dot(n, v)), 0.02);
     let ndotl = max(dot(n, l), 0.0);
@@ -530,7 +700,7 @@ fn eval_pbr_surface(
     let k_d = (vec3<f32>(1.0) - F) * (1.0 - metallic);
 
     let sun_rad = sun_tint * (1.58 * (1.0 - night * 0.84));
-    let direct = (k_d * albedo * 0.31830988 + spec_brdf * (1.0 - r * 0.22)) * sun_rad * ndotl;
+    let direct = (k_d * albedo * 0.31830988 + spec_brdf * (1.0 - r * 0.22)) * sun_rad * ndotl * shadow_vis;
 
     let irrad = eval_sky_ibl(n, atmo, l, sun_tint, night, gold);
     let env_refl = eval_sky_ibl(reflect(-v, n), atmo, l, sun_tint, night, gold);
@@ -539,6 +709,35 @@ fn eval_pbr_surface(
 
     let lit_col = (direct + ambient) * ao;
     return mix(albedo * ao * 0.90, lit_col, u_lit);
+}
+
+fn sample_shadow_pcf(world_pos: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
+    let ndotl_s = max(dot(n, l), 0.0);
+    let bias_n = u.shadow_params.z * (1.25 - 0.75 * ndotl_s);
+    let p_b = world_pos + n * bias_n;
+    let lp = u.light_vp * vec4<f32>(p_b, 1.0);
+    let ndc = lp.xyz / max(lp.w, 1e-5);
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    let z_ref = clamp(ndc.z - 0.00045, 0.0, 1.0);
+    let in_bounds = uv.x > 0.002 && uv.x < 0.998 && uv.y > 0.002 && uv.y < 0.998 && ndc.z > 0.0 && ndc.z < 0.999;
+    let texel = u.shadow_params.w * 1.35;
+    var sum = 0.0;
+    for (var ix: i32 = -1; ix <= 1; ix = ix + 1) {
+        for (var iy: i32 = -1; iy <= 1; iy = iy + 1) {
+            let tap_uv = clamp(
+                uv + vec2<f32>(f32(ix) * texel, f32(iy) * texel),
+                vec2<f32>(0.001),
+                vec2<f32>(0.999),
+            );
+            sum += textureSampleCompare(shadow_map, shadow_sampler, tap_uv, z_ref);
+        }
+    }
+    let pcf_avg = sum * (1.0 / 9.0);
+    let edge_x = smoothstep(0.0, 0.06, min(uv.x, 1.0 - uv.x));
+    let edge_y = smoothstep(0.0, 0.06, min(uv.y, 1.0 - uv.y));
+    let edge_fade = edge_x * edge_y;
+    let shadow_weight = u.shadow_params.x * u.shadow_params.y * edge_fade;
+    return select(1.0, mix(1.0, pcf_avg, shadow_weight), in_bounds && u.shadow_params.x > 0.001);
 }
 
 fn filmic_aces_soft(c: vec3<f32>) -> vec3<f32> {
@@ -578,6 +777,11 @@ fn vs_main(v_in: VertexIn) -> VertexOut {
 
 @fragment
 fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
+    var n = select(vec3<f32>(0.0, 0.0, 1.0), normalize(f_in.normal), dot(f_in.normal, f_in.normal) > 1e-8);
+    let sun_raw = u.sun_and_lit.xyz;
+    let l = select(vec3<f32>(0.0, 0.0, 1.0), normalize(sun_raw), dot(sun_raw, sun_raw) > 1e-8);
+    let shadow_vis = sample_shadow_pcf(f_in.world_pos, n, l);
+
     let clip_active = u.clip_min_and_mode.w;
     var cut_rim = 0.0;
     if (clip_active > 0.5) {
@@ -594,9 +798,6 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         cut_rim = 1.0 - smoothstep(0.0, band, d_edge);
     }
 
-    var n = select(vec3<f32>(0.0, 0.0, 1.0), normalize(f_in.normal), dot(f_in.normal, f_in.normal) > 1e-8);
-    let sun_raw = u.sun_and_lit.xyz;
-    let l = select(vec3<f32>(0.0, 0.0, 1.0), normalize(sun_raw), dot(sun_raw, sun_raw) > 1e-8);
     let view_raw = u.eye_and_fog_d.xyz - f_in.world_pos;
     let v = select(vec3<f32>(0.0, 0.0, 1.0), normalize(view_raw), dot(view_raw, view_raw) > 1e-8);
 
@@ -658,6 +859,7 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
             u_night,
             u_gold,
             u_lit,
+            shadow_vis,
         );
 
         let is_wall = 1.0 - step(0.85, abs(n.z));
@@ -670,7 +872,7 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let ndotv = max(abs(dot(n, v)), 0.05);
         let fresnel_g = fresnel_schlick(ndotv, vec3<f32>(0.04));
         let sky_refl = eval_sky_ibl(reflect(-v, n), u_atmo, l, sun_tint, u_night, u_gold);
-        let spec_g = distribution_ggx(max(dot(n, h), 0.0), 0.08) * max(ndotl, 0.0) * 0.22;
+        let spec_g = distribution_ggx(max(dot(n, h), 0.0), 0.08) * max(ndotl, 0.0) * 0.22 * shadow_vis;
         let day_glass = mix(wall_pbr * 0.42, sky_refl, 0.42 + fresnel_g.r * 0.50) + sun_tint * spec_g;
         col = mix(wall_pbr, day_glass, glass_mask);
         let lit_hash = fract(sin(floor(height_m / 3.4) * 12.9898 + floor(phase / 2.6) * 78.233) * 43758.5453);
@@ -687,10 +889,10 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         col = f_in.color.rgb * mix(pulse + rim * 0.6, 1.18, edge_hi);
         out_alpha = clamp(mix(f_in.color.a, 0.95, edge_hi), 0.25, 0.96);
     } else if (kind >= 38.5) {
-        // Update v0.9.3 (8/10): Soft Sun-Projected Umbra/Penumbra Ground Contact Shadows
+        // Update v0.9.3 (8/10) + v0.9.3.2 (2/10): Soft Sun-Projected Umbra/Penumbra Ground Contact AO
         let penumbra = smoothstep(0.0, 1.0, clamp(phase, 0.0, 1.0));
         col = vec3<f32>(0.04, 0.07, 0.14);
-        out_alpha = f_in.color.a * penumbra * (1.0 - u_night * 0.86) * mix(0.25, 1.0, u_lit);
+        out_alpha = f_in.color.a * penumbra * (1.0 - u_night * 0.86) * mix(0.25, 1.0, u_lit) * mix(1.0, 0.20, u.shadow_params.x);
     } else if (kind >= 37.5) {
         // Update v0.9.1.8 + v0.9.3 GGX PBR: 3D SNI 2847 Rebar Cages & Ribbed Metallic Specular Steel
         let rib = 0.88 + 0.12 * sin((f_in.world_pos.x + f_in.world_pos.y + f_in.world_pos.z) * 48.0);
@@ -707,6 +909,7 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
             u_night,
             u_gold,
             u_lit,
+            shadow_vis,
         );
         col = filmic_aces_soft(pbr);
         out_alpha = 1.0;
@@ -747,6 +950,7 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
             u_night,
             u_gold,
             u_lit,
+            shadow_vis,
         );
         col = filmic_aces_soft(pbr);
         out_alpha = f_in.color.a;
@@ -757,7 +961,7 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let ndotv = max(abs(dot(n, v)), 0.04);
         let fresnel = fresnel_schlick(ndotv, vec3<f32>(0.04));
         let sky_refl = eval_sky_ibl(reflect(-v, n), u_atmo, l, sun_tint, u_night, u_gold);
-        let sun_spec = distribution_ggx(max(dot(n, h), 0.0), 0.06) * max(ndotl, 0.0) * 0.28;
+        let sun_spec = distribution_ggx(max(dot(n, h), 0.0), 0.06) * max(ndotl, 0.0) * 0.28 * shadow_vis;
         let floor_band = 0.90 + 0.10 * smoothstep(0.05, 0.35, fract(height_m / 3.4));
         let glass_base = mix(f_in.color.rgb * floor_band * 0.65, sky_refl, 0.38 + fresnel.r * 0.56);
         let night_strength = max(u_night, u_gold * 0.52);
@@ -866,7 +1070,8 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         albedo = mix(albedo, albedo * 0.72, contour_line * 0.22);
 
         let rim_terr = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.6);
-        col = albedo * sun_tint * lit * hemi * ao + u_atmo * (rim_terr * 0.10);
+        let terr_shadow = mix(0.42, 1.0, shadow_vis);
+        col = albedo * sun_tint * lit * terr_shadow * hemi * ao + u_atmo * (rim_terr * 0.10);
     } else if (kind >= 26.5) {
         // Update v0.8.6.4 (4/10 -> v0.8.7): Pure Analytical WGSL Interior Daylight Autonomy & Lux Grid (0% raster)
         let lux_n = clamp(height_m, 0.0, 1.0);
@@ -1044,6 +1249,7 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
             u_night,
             u_gold,
             u_lit,
+            shadow_vis,
         );
         col = filmic_aces_soft(pbr);
     } else if (kind < 1.5) {
@@ -1051,7 +1257,8 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let cloud_raw = sin(f_in.world_pos.x * 7.5 + f_in.world_pos.z * 5.2 + u_time * 0.04) * cos(f_in.world_pos.y * 9.0 - f_in.world_pos.x * 4.5);
         let cloud = smoothstep(0.46, 0.90, cloud_raw) * (1.0 - u_night * 0.75) * 0.22;
         let fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.2);
-        col = mix(col * relief, vec3<f32>(0.96, 0.98, 1.0), cloud) + u_atmo * (fresnel * 0.24);
+        let ground_shadow = mix(0.42, 1.0, shadow_vis);
+        col = mix(col * relief * ground_shadow, vec3<f32>(0.96, 0.98, 1.0), cloud) + u_atmo * (fresnel * 0.24);
     }
 
     if (u_fog_d > 0.0) {
@@ -1247,6 +1454,13 @@ pub struct WebGpuEarthResources {
     city_ambience: GpuMeshSlot,
     bim_shadows: GpuMeshSlot,
     force_diagrams: GpuMeshSlot,
+    shadow_pipeline: wgpu::RenderPipeline,
+    _shadow_tex: wgpu::Texture,
+    shadow_view: wgpu::TextureView,
+    _shadow_sampler: wgpu::Sampler,
+    shadow_uniform_buf: wgpu::Buffer,
+    shadow_bind_group: wgpu::BindGroup,
+    hardware_shadows_enabled: bool,
     hazard_compute: GpuHazardParticlePipeline,
 }
 
@@ -1259,16 +1473,36 @@ impl WebGpuEarthResources {
 
         let uniform_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("eigengraph_earth_uniform_bgl"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: NonZeroU64::new(std::mem::size_of::<EarthPassUniforms>() as u64),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: NonZeroU64::new(
+                            std::mem::size_of::<EarthPassUniforms>() as u64
+                        ),
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
         });
 
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1348,6 +1582,115 @@ impl WebGpuEarthResources {
             false,
             wgpu::CompareFunction::Always,
         );
+
+        let shadow_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("eigengraph_earth_shadow_depth_wgsl"),
+            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(SHADOW_DEPTH_WGSL)),
+        });
+        let shadow_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("eigengraph_earth_shadow_bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: NonZeroU64::new(
+                        std::mem::size_of::<ShadowPassUniforms>() as u64
+                    ),
+                },
+                count: None,
+            }],
+        });
+        let shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("eigengraph_earth_shadow_pipeline_layout"),
+                bind_group_layouts: &[Some(&shadow_bgl)],
+                immediate_size: 0,
+            });
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("eigengraph_earth_shadow_depth"),
+            layout: Some(&shadow_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shadow_module,
+                entry_point: Some("vs_shadow"),
+                buffers: &[Some(vertex_layout.clone())],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: None,
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 1.8,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
+        });
+        let shadow_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("eigengraph_earth_shadow_depth_tex"),
+            size: wgpu::Extent3d {
+                width: SHADOW_MAP_SIZE,
+                height: SHADOW_MAP_SIZE,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let shadow_view = shadow_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("eigengraph_earth_shadow_pcf_sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let shadow_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("eigengraph_shadow_uniforms"),
+            size: std::mem::size_of::<ShadowPassUniforms>() as wgpu::BufferAddress,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: true,
+        });
+        {
+            let init_su = ShadowPassUniforms {
+                light_vp: build_sun_shadow_ortho_mvp([0.45, 0.35, 0.82], [0.0, 0.0, 10.0], 64.0),
+            };
+            if let Ok(mut view) = shadow_uniform_buf.slice(..).get_mapped_range_mut() {
+                view.copy_from_slice(struct_as_u8_slice(&init_su));
+            }
+        }
+        shadow_uniform_buf.unmap();
+        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("eigengraph_shadow_bg"),
+            layout: &shadow_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: shadow_uniform_buf.as_entire_binding(),
+            }],
+        });
 
         let composite_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("eigengraph_earth_composite_wgsl"),
@@ -1443,10 +1786,20 @@ impl WebGpuEarthResources {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
                 layout: &uniform_bgl,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: buf.as_entire_binding(),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&shadow_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                    },
+                ],
             })
         };
         let planet_bind_group = make_bg("eigengraph_planet_bg", &planet_uniform_buf);
@@ -1478,6 +1831,13 @@ impl WebGpuEarthResources {
             city_ambience: GpuMeshSlot::default(),
             bim_shadows: GpuMeshSlot::default(),
             force_diagrams: GpuMeshSlot::default(),
+            shadow_pipeline,
+            _shadow_tex: shadow_tex,
+            shadow_view,
+            _shadow_sampler: shadow_sampler,
+            shadow_uniform_buf,
+            shadow_bind_group,
+            hardware_shadows_enabled: true,
             bim: GpuMeshSlot::default(),
             rebar_cages: GpuMeshSlot::default(),
             concrete_xray_mode: false,
@@ -1661,6 +2021,34 @@ impl WebGpuEarthResources {
             || self.urban_utilities.index_count > 0
             || self.hazard_compute.active_vertex_count > 0;
         if render_site_pass && has_site {
+            // Pass 1.5: Hardware 2048x2048 Depth32Float Sun Shadow Map Pass
+            {
+                let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("eigengraph_earth_shadow_pass"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.shadow_view,
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    occlusion_query_set: None,
+                    timestamp_writes: None,
+                    multiview_mask: None,
+                });
+                if self.hardware_shadows_enabled {
+                    shadow_pass.set_pipeline(&self.shadow_pipeline);
+                    shadow_pass.set_bind_group(0, &self.shadow_bind_group, &[]);
+                    self.site.draw(&mut shadow_pass);
+                    self.rebar_cages.draw(&mut shadow_pass);
+                    if !self.concrete_xray_mode {
+                        self.bim.draw(&mut shadow_pass);
+                    }
+                }
+            }
+
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("eigengraph_earth_site_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -2043,6 +2431,8 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
         let pu = self.uniforms.to_planet_pass_uniforms();
         let su = self.uniforms.to_site_pass_uniforms();
         let su_unclipped = self.uniforms.to_site_unclipped_pass_uniforms();
+        let shadow_u = self.uniforms.to_shadow_pass_uniforms();
+        res.hardware_shadows_enabled = self.uniforms.shadow_enabled;
         res.split_terrain_clip =
             self.uniforms.section_clip_enabled && !self.uniforms.section_clip_terrain;
         queue.write_buffer(&res.planet_uniform_buf, 0, struct_as_u8_slice(&pu));
@@ -2052,6 +2442,7 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
             0,
             struct_as_u8_slice(&su_unclipped),
         );
+        queue.write_buffer(&res.shadow_uniform_buf, 0, struct_as_u8_slice(&shadow_u));
 
         let vp = egui::epaint::ViewportInPixels::from_points(
             &self.viewport_rect,
@@ -2204,6 +2595,7 @@ pub struct WebGpuEarthState {
     pub active_force_diagram_snapshot: Option<crate::core::StructuralForceDiagramSnapshot>,
     pub force_diagram_mode: crate::core::ForceDiagramKind,
     pub force_diagram_scale: f32,
+    pub hardware_shadows_enabled: bool,
     pub rebar_3d_visible: bool,
     pub concrete_xray_mode: bool,
     pub bim_visibility: crate::views::universal_canvas::BimCategoryVisibility,
@@ -2302,6 +2694,7 @@ impl Default for WebGpuEarthState {
             active_force_diagram_snapshot: None,
             force_diagram_mode: crate::core::ForceDiagramKind::Off,
             force_diagram_scale: 1.0,
+            hardware_shadows_enabled: true,
             rebar_3d_visible: false,
             concrete_xray_mode: false,
             bim_visibility: crate::views::universal_canvas::BimCategoryVisibility::default(),
@@ -2645,6 +3038,30 @@ impl WebGpuEarthState {
         };
         let render_site_pass = world_map.zoom_level >= 10.5;
         let time_secs = (ui.ctx().input(|i| i.time) % 3600.0) as f32;
+        let (shadow_center_enu, shadow_half_extent_m) = if let Some(ref bim_in) = active_bim {
+            let max_z_m = bim_in
+                .project
+                .levels
+                .iter()
+                .map(|l| l.elevation_mm as f32 * 0.001)
+                .fold(0.0_f32, f32::max);
+            if let Some((bmin, bmax)) = bim_in.project.plan_extents_mm() {
+                let cx_m = 0.5 * (bmin[0] + bmax[0]) * 0.001;
+                let cy_m = 0.5 * (bmin[1] + bmax[1]) * 0.001;
+                let rad = bim_in.heading_deg.to_radians();
+                let (sr, cr) = (rad.sin(), rad.cos());
+                let ex = (cx_m * cr - cy_m * sr) as f32;
+                let ey = (cx_m * sr + cy_m * cr) as f32;
+                let span_x = ((bmax[0] - bmin[0]) * 0.001) as f32;
+                let span_y = ((bmax[1] - bmin[1]) * 0.001) as f32;
+                let he = (span_x.hypot(span_y).max(max_z_m) * 0.85 + 22.0).clamp(36.0, 140.0);
+                ([ex, ey, max_z_m * 0.45], he)
+            } else {
+                ([0.0, 0.0, (max_z_m * 0.45).max(8.0)], 64.0)
+            }
+        } else {
+            ([0.0, 0.0, 10.0], 64.0)
+        };
         let uniforms = RtcCameraUniforms::from_globe_xform(
             &xform,
             theme,
@@ -2653,7 +3070,12 @@ impl WebGpuEarthState {
             time_secs,
             render_site_pass,
         )
-        .with_section_box(section_box);
+        .with_section_box(section_box)
+        .with_hardware_shadows(
+            self.hardware_shadows_enabled,
+            shadow_center_enu,
+            shadow_half_extent_m,
+        );
 
         let pal = theme.palette();
         painter.rect_filled(rect, egui::CornerRadius::same(10), pal.space_bg);

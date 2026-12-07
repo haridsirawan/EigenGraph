@@ -105,6 +105,8 @@ pub struct UniversalCanvasState {
     pub force_diagram_scale: f32,
     pub cached_force_diagram_snapshot: Option<crate::core::StructuralForceDiagramSnapshot>,
     cached_force_diagram_key: (u64, crate::core::LoadCombinationPreset),
+    // Update v0.9.3.2 (2/10 -> v0.9.4): Hardware 2048px Depth Shadow Mapping + 9-Tap PCF Self-Shadows
+    pub hardware_shadows_enabled: bool,
     // Phase 55: Direct BIM authoring & command emission straight onto Earth 3D
     pub earth_bim_author: EarthBimAuthorConfig,
     pub pending_earth_bim_commands: Vec<crate::core::BimCommand>,
@@ -393,6 +395,7 @@ impl Default for UniversalCanvasState {
             force_diagram_scale: 1.0,
             cached_force_diagram_snapshot: None,
             cached_force_diagram_key: (0, crate::core::LoadCombinationPreset::EnvelopeMax),
+            hardware_shadows_enabled: true,
             earth_bim_author: EarthBimAuthorConfig::default(),
             pending_earth_bim_commands: Vec::new(),
             world_index: crate::core::gis::WorldSpatialIndex::default(),
@@ -5271,6 +5274,7 @@ impl UniversalCanvasState {
             self.webgpu_earth.concrete_xray_mode = self.concrete_xray_mode;
             self.webgpu_earth.force_diagram_mode = self.force_diagram_mode;
             self.webgpu_earth.force_diagram_scale = self.force_diagram_scale;
+            self.webgpu_earth.hardware_shadows_enabled = self.hardware_shadows_enabled;
             self.webgpu_earth.active_force_diagram_snapshot = force_diagram_snap;
             let gpu_globe_active = self.webgpu_earth.schedule_paint_pass(
                 ui,

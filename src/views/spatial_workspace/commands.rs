@@ -3386,10 +3386,19 @@ impl SpatialWorkspaceState {
                     );
                 }
                 "/shadows" => {
-                    let next = !universal_canvas.city_scene.ambience.show_dynamic_shadows;
+                    let arg_low = arg.trim().to_ascii_lowercase();
+                    let next = match arg_low.as_str() {
+                        "on" | "1" | "true" => true,
+                        "off" | "0" | "false" => false,
+                        _ => !universal_canvas.hardware_shadows_enabled,
+                    };
+                    universal_canvas.hardware_shadows_enabled = next;
                     universal_canvas.city_scene.ambience.show_dynamic_shadows = next;
                     self.push_trace(
-                        format!("Dynamic Cast Shadows {}", if next { "enabled" } else { "hidden" }),
+                        format!(
+                            "Hardware WebGPU 2048px PCF Soft Self-Shadows & Cast Shadows {}",
+                            if next { "ON" } else { "OFF" }
+                        ),
                         true,
                     );
                 }
