@@ -13835,3 +13835,281 @@ use crate::theme::MacTheme;
         );
         assert!(!canvas.section_box.enabled);
     }
+
+    #[test]
+    fn test_v0935_layer2_studio_drawer_chrome_parity_and_eigenthink_tool_timeline() {
+        use crate::core::web_bridge::{
+            WebLlmChatReply, WebLlmEngineSnapshot, EIGENTHINK_MODEL_ID,
+        };
+        use crate::core::{BimCommandBus, BimProject};
+        use crate::views::universal_canvas::UniversalCanvasState;
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let ctx = egui::Context::default();
+        let theme = MacTheme::default();
+
+        // 1. Verify render_layer2_frosted_drawer_tray flush right-edge parity vs Composer across Desktop/Tablet/Mobile
+        for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+            let cap_w = (win_w - 34.0).min(980.0);
+            let row_w = (cap_w - 14.0).max(160.0);
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let mut tray_right = 0.0_f32;
+                let mut comp_right = 0.0_f32;
+                ui.vertical(|ui| {
+                    ui.set_width(cap_w);
+                    ui.set_max_width(cap_w);
+                    let tray_resp = ui.vertical(|ui| {
+                        SpatialWorkspaceState::render_layer2_frosted_drawer_tray(
+                            ui,
+                            &theme,
+                            cap_w,
+                            |ui, inner_w| {
+                                ui.label(format!("Studio Tray w={inner_w:.1}"));
+                            },
+                        );
+                    });
+                    tray_right = tray_resp.response.rect.right();
+                    let comp = Frame::new()
+                        .stroke(egui::Stroke::new(1.0, Color32::TRANSPARENT))
+                        .inner_margin(Margin::same(6))
+                        .show(ui, |ui| {
+                            ui.set_width(row_w);
+                            ui.label("Composer");
+                        });
+                    comp_right = comp.response.rect.right();
+                });
+                assert!(
+                    (tray_right - comp_right).abs() <= 1.0,
+                    "Layer-2 Studio Drawer tray right ({tray_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                );
+                assert!(ui.min_rect().right() <= win_w + 0.5);
+            });
+            out.textures_delta.clear();
+        }
+
+        // 2. Full HUD Studio Drawers zero-overflow verification across Desktop/Tablet/Mobile
+        spatial.zoning_drawer_open = true;
+        spatial.eigenflow_drawer_open = true;
+        spatial.ifcx_diff_drawer_open = true;
+        spatial.mep_drawer_open = true;
+        spatial.vault_drawer_open = true;
+        spatial.command_bar_expanded = true;
+        for win_w in [1280.0_f32, 820.0, 390.0] {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, 840.0))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = spatial.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+            });
+            out.textures_delta.clear();
+            for r in &spatial.hud_rects {
+                assert!(
+                    r.right() <= win_w + 1.0 && r.left() >= -1.0,
+                    "Studio Drawer HUD rect {r:?} overflowed viewport width {win_w}"
+                );
+            }
+        }
+        spatial.collapse_dynamic_island();
+
+        // 3. EigenThinkToolTimeline::format_args_preview sanitization & truncation
+        let args = serde_json::json!({
+            "kind": "column",
+            "width_mm": 450,
+            "image_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA",
+            "note": "Corner structural concrete column along grid A1-B2"
+        });
+        let preview = EigenThinkToolTimeline::format_args_preview(&args);
+        assert!(preview.contains("kind=column"));
+        assert!(preview.contains("width_mm=450"));
+        assert!(!preview.contains("data:image/png"));
+        assert!(preview.chars().count() <= 72);
+
+        // 4. Multi-turn handle_webllm_reply timeline instrumentation:
+        //    malformed JSON self-repair -> run_structural_audit -> draw_bim_element -> prose synthesis
+        spatial.eigenthink_tool_timeline = Some(EigenThinkToolTimeline::begin(
+            "Audit model & add concrete column at [2.0, 2.0]",
+            "EigenThink 9B",
+            false,
+            SpatialWorkspaceState::WEBLLM_MAX_TOOL_LOOP_DEPTH,
+        ));
+        spatial.eigenthink_timeline_card_visible = true;
+
+        let initial_elems = build.bim_bus.project.element_count();
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 1,
+                ok: true,
+                model: EIGENTHINK_MODEL_ID.to_string(),
+                text: "<tool_call>{\"name\":\"run_structural_audit\",broken_json</tool_call>".to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 2,
+                ok: true,
+                model: EIGENTHINK_MODEL_ID.to_string(),
+                text: "<tool_call>{\"name\":\"run_structural_audit\",\"arguments\":{}}</tool_call>\n<tool_call>{\"name\":\"draw_bim_element\",\"arguments\":{\"kind\":\"column\",\"pos_m\":[2.0,2.0],\"width_mm\":400,\"depth_mm\":400}}</tool_call>".to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 3,
+                ok: true,
+                model: EIGENTHINK_MODEL_ID.to_string(),
+                text: "Added 400x400 mm column at (2.0, 2.0) m and verified structural equilibrium."
+                    .to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+
+        assert!(build.bim_bus.project.element_count() > initial_elems);
+        let tl = spatial
+            .eigenthink_tool_timeline
+            .as_ref()
+            .expect("EigenThink timeline should be populated");
+        assert_eq!(tl.status, EigenThinkTimelineRunStatus::Completed);
+        assert_eq!(tl.self_repair_count, 1);
+        assert!(tl.any_bim_mutated);
+        assert_eq!(tl.last_model_elements, Some(build.bim_bus.project.element_count()));
+        assert_eq!(tl.steps.len(), 3);
+        assert_eq!(tl.steps[0].status, EigenThinkToolStepStatus::SelfRepaired);
+        assert_eq!(tl.steps[1].tool_name, "run_structural_audit");
+        assert_eq!(tl.steps[2].tool_name, "draw_bim_element");
+        assert!(tl.steps[2].mutated_bim);
+        let last_meta = spatial
+            .turn_metadata
+            .last()
+            .expect("Final reply should record turn metadata");
+        assert!(last_meta.trace_steps.iter().any(|s| s.contains("self_repair_json")));
+        assert!(last_meta.trace_steps.iter().any(|s| s.contains("draw_bim_element")));
+
+        // 5. Render render_eigenthink_tool_timeline_card in full & compact modes at 1280px/820px/390px
+        let snap = WebLlmEngineSnapshot {
+            supported: true,
+            status: "ready".to_string(),
+            ready: true,
+            ..Default::default()
+        };
+        for compact in [false, true] {
+            for (win_w, win_h) in [(1280.0_f32, 840.0_f32), (820.0, 900.0), (390.0, 844.0)] {
+                let cap_w = (win_w - 34.0).min(980.0);
+                let row_w = (cap_w - 14.0).max(160.0);
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let mut card_right = 0.0_f32;
+                    let mut comp_right = 0.0_f32;
+                    ui.vertical(|ui| {
+                        ui.set_width(cap_w);
+                        ui.set_max_width(cap_w);
+                        let resp = ui.vertical(|ui| {
+                            spatial.render_eigenthink_tool_timeline_card(
+                                ui,
+                                &theme,
+                                &snap,
+                                &mut build,
+                                cap_w,
+                                compact,
+                            );
+                        });
+                        card_right = resp.response.rect.right();
+                        let comp = Frame::new()
+                            .stroke(egui::Stroke::new(1.0, Color32::TRANSPARENT))
+                            .inner_margin(Margin::same(6))
+                            .show(ui, |ui| {
+                                ui.set_width(row_w);
+                                ui.label("Composer");
+                            });
+                        comp_right = comp.response.rect.right();
+                    });
+                    assert!(
+                        (card_right - comp_right).abs() <= 1.0,
+                        "EigenThink timeline card (compact={compact}) right ({card_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                    );
+                    assert!(ui.min_rect().right() <= win_w + 0.5);
+                });
+                out.textures_delta.clear();
+            }
+        }
+
+        // 6. Slash commands (/eigenthink timeline hide/show/clear) & start_new_conversation reset
+        let _ = spatial.execute_spatial_input(
+            "/eigenthink timeline hide",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!spatial.eigenthink_timeline_card_visible);
+
+        let _ = spatial.execute_spatial_input(
+            "/eigenthink timeline show",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(spatial.eigenthink_timeline_card_visible);
+
+        let _ = spatial.execute_spatial_input(
+            "/eigenthink timeline clear",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(spatial.eigenthink_tool_timeline.is_none());
+        assert!(!spatial.eigenthink_timeline_card_visible);
+
+        spatial.eigenthink_tool_timeline = Some(EigenThinkToolTimeline::begin(
+            "Reset check",
+            "EigenThink 9B",
+            false,
+            8,
+        ));
+        spatial.eigenthink_timeline_card_visible = true;
+        spatial.start_new_conversation(&mut ai);
+        assert!(spatial.eigenthink_tool_timeline.is_none());
+        assert!(!spatial.eigenthink_timeline_card_visible);
+    }

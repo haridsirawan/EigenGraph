@@ -307,6 +307,379 @@ impl SpatialWorkspaceState {
             });
     }
 
+    /// Renders a live Layer-2 frosted execution timeline card showing real-time `EigenThink`
+    /// tool-loop hops, self-repairs, arguments, results, streaming preview, and 1-click Undo/Stop.
+    pub(super) fn render_eigenthink_tool_timeline_card(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        webllm_snap: &crate::core::web_bridge::WebLlmEngineSnapshot,
+        build_view: &mut BuildView,
+        outer_w: f32,
+        compact: bool,
+    ) {
+        let Some(tl_snap) = self.eigenthink_tool_timeline.clone().or_else(|| {
+            self.webllm_inflight_req_id.map(|_| {
+                EigenThinkToolTimeline::begin(
+                    "",
+                    &self.active_model_display_label(),
+                    false,
+                    Self::WEBLLM_MAX_TOOL_LOOP_DEPTH,
+                )
+            })
+        }) else {
+            return;
+        };
+
+        let expanded = self.eigenthink_timeline_expanded;
+        let is_running = matches!(
+            tl_snap.status,
+            EigenThinkTimelineRunStatus::Queued | EigenThinkTimelineRunStatus::Thinking
+        ) || self.webllm_inflight_req_id.is_some()
+            || self.webllm_pending_prompt.is_some();
+        let can_undo = tl_snap.any_bim_mutated
+            && !is_running
+            && !build_view.bim_bus.undo_stack.is_empty();
+
+        let mut stop_clicked = false;
+        let mut undo_clicked = false;
+        let mut open_chat_clicked = false;
+        let mut toggle_expand = false;
+        let mut hide_clicked = false;
+
+        Self::render_layer2_frosted_drawer_tray(ui, theme, outer_w, |ui, inner_w| {
+            let (status_txt, status_col, status_icon) = match tl_snap.status {
+                EigenThinkTimelineRunStatus::Queued => (
+                    "QUEUED".to_string(),
+                    theme.accent_orange,
+                    AppIcon::Clock,
+                ),
+                EigenThinkTimelineRunStatus::Thinking => (
+                    format!(
+                        "THINKING • STEP {}/{}",
+                        tl_snap.loop_depth.max(1),
+                        tl_snap.max_loop_depth.max(1)
+                    ),
+                    theme.accent_blue,
+                    AppIcon::Sparkles,
+                ),
+                EigenThinkTimelineRunStatus::Completed => (
+                    format!("DONE • {} TOOLS", tl_snap.steps.len()),
+                    if tl_snap.failed_count() > 0 {
+                        theme.accent_orange
+                    } else {
+                        theme.accent_green
+                    },
+                    if tl_snap.failed_count() > 0 {
+                        AppIcon::AlertTriangle
+                    } else {
+                        AppIcon::CheckCircle
+                    },
+                ),
+                EigenThinkTimelineRunStatus::Cancelled => (
+                    "STOPPED".to_string(),
+                    theme.text_muted,
+                    AppIcon::Close,
+                ),
+                EigenThinkTimelineRunStatus::Error => (
+                    "ERROR".to_string(),
+                    theme.accent_red,
+                    AppIcon::AlertTriangle,
+                ),
+            };
+
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(inner_w);
+                ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
+                icons::icon_label(
+                    ui,
+                    AppIcon::Bolt,
+                    12.0,
+                    status_col,
+                    "EIGENTHINK TIMELINE",
+                    10.2,
+                    theme.text_primary,
+                    true,
+                );
+                icons::pill_badge(ui, status_icon, &status_txt, status_col);
+                if tl_snap.self_repair_count > 0 {
+                    icons::pill_badge(
+                        ui,
+                        AppIcon::Wrench,
+                        format!("REPAIR ×{}", tl_snap.self_repair_count),
+                        theme.accent_orange,
+                    );
+                }
+                if let (Some(elems), Some(rebar)) =
+                    (tl_snap.last_model_elements, tl_snap.last_rebar_kg.as_ref())
+                {
+                    icons::pill_badge(
+                        ui,
+                        AppIcon::Cube3D,
+                        format!("{elems} elems • {rebar} rebar"),
+                        theme.accent_blue,
+                    );
+                }
+                if is_running
+                    && Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Close),
+                        "Stop",
+                        false,
+                        theme.accent_red,
+                        "Stop in-flight EigenThink tool loop",
+                    )
+                    .clicked()
+                {
+                    stop_clicked = true;
+                }
+                if can_undo
+                    && Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Undo),
+                        "Undo Turn",
+                        false,
+                        theme.accent_orange,
+                        "Rollback BIM changes applied by this EigenThink turn",
+                    )
+                    .clicked()
+                {
+                    undo_clicked = true;
+                }
+                if compact
+                    && Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Bot),
+                        "Chat",
+                        false,
+                        theme.accent_blue,
+                        "Open full EigenThink Chat Drawer",
+                    )
+                    .clicked()
+                {
+                    open_chat_clicked = true;
+                }
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    None,
+                    if expanded { "Collapse" } else { "Details" },
+                    expanded,
+                    theme.accent_blue,
+                    "Toggle EigenThink tool-call steps",
+                )
+                .clicked()
+                {
+                    toggle_expand = true;
+                }
+                if !is_running
+                    && Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::Close,
+                        false,
+                        theme.text_muted,
+                        "Hide EigenThink tool timeline card",
+                    )
+                    .clicked()
+                {
+                    hide_clicked = true;
+                }
+            });
+
+            if matches!(
+                tl_snap.status,
+                EigenThinkTimelineRunStatus::Queued | EigenThinkTimelineRunStatus::Thinking
+            ) {
+                let frac = if tl_snap.status == EigenThinkTimelineRunStatus::Queued {
+                    0.12
+                } else {
+                    ((tl_snap.loop_depth as f32 + 0.5)
+                        / (tl_snap.max_loop_depth.max(1) as f32))
+                        .clamp(0.12, 0.96)
+                };
+                ui.add_space(4.0);
+                ui.add(
+                    egui::ProgressBar::new(frac)
+                        .desired_width((inner_w - 4.0).max(100.0)),
+                );
+            }
+
+            if !compact && expanded && !tl_snap.prompt_excerpt.is_empty() {
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("Prompt: {}", tl_snap.prompt_excerpt))
+                            .size(9.6)
+                            .color(theme.text_secondary),
+                    )
+                    .wrap(),
+                );
+            }
+
+            if expanded && !tl_snap.steps.is_empty() {
+                ui.add_space(4.0);
+                let total_steps = tl_snap.steps.len();
+                let start_idx = if compact && total_steps > 3 {
+                    total_steps - 3
+                } else {
+                    0
+                };
+                if start_idx > 0 {
+                    ui.label(
+                        RichText::new(format!("+{start_idx} earlier step(s) in Chat Drawer"))
+                            .size(9.0)
+                            .color(theme.text_muted),
+                    );
+                    ui.add_space(2.0);
+                }
+                let step_w = (inner_w - 18.0).max(110.0);
+                for (offset, step) in tl_snap.steps[start_idx..].iter().enumerate() {
+                    let step_num = start_idx + offset + 1;
+                    let (st_icon, st_col) = match step.status {
+                        EigenThinkToolStepStatus::Running => (AppIcon::Clock, theme.accent_blue),
+                        EigenThinkToolStepStatus::Succeeded => {
+                            (AppIcon::CheckCircle, theme.accent_green)
+                        }
+                        EigenThinkToolStepStatus::Failed => {
+                            (AppIcon::AlertTriangle, theme.accent_red)
+                        }
+                        EigenThinkToolStepStatus::SelfRepaired => {
+                            (AppIcon::Wrench, theme.accent_orange)
+                        }
+                    };
+                    theme
+                        .glass_subpill_frame(8, Margin::symmetric(8, 4))
+                        .show(ui, |ui| {
+                            ui.set_width(step_w);
+                            ui.set_max_width(step_w);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.set_max_width(step_w);
+                                ui.spacing_mut().item_spacing = Vec2::new(5.0, 2.0);
+                                let _ = icons::draw_icon(ui, st_icon, 11.0, st_col);
+                                ui.label(
+                                    RichText::new(format!("#{step_num} / D{}", step.depth))
+                                        .size(9.0)
+                                        .strong()
+                                        .color(theme.text_muted),
+                                );
+                                ui.label(
+                                    RichText::new(&step.tool_name)
+                                        .size(9.8)
+                                        .monospace()
+                                        .strong()
+                                        .color(theme.text_primary),
+                                );
+                                if step.mutated_bim {
+                                    icons::pill_badge(
+                                        ui,
+                                        AppIcon::Cube3D,
+                                        "BIM",
+                                        theme.accent_blue,
+                                    );
+                                }
+                                if !step.timestamp.trim().is_empty() {
+                                    ui.label(
+                                        RichText::new(&step.timestamp)
+                                            .size(8.8)
+                                            .color(theme.text_muted),
+                                    );
+                                }
+                            });
+                            if !step.args_preview.trim().is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&step.args_preview)
+                                            .size(9.0)
+                                            .monospace()
+                                            .color(theme.text_secondary),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                            if !step.summary.trim().is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&step.summary)
+                                            .size(9.4)
+                                            .color(theme.text_primary),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        });
+                    ui.add_space(3.0);
+                }
+            }
+
+            if self.webllm_inflight_req_id.is_some()
+                && !webllm_snap.streaming_text.trim().is_empty()
+            {
+                let (stream_vis, _) = crate::core::web_bridge::strip_qwen_think_blocks(
+                    &webllm_snap.streaming_text,
+                );
+                if !stream_vis.is_empty() {
+                    ui.add_space(3.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(stream_vis)
+                                .size(10.2)
+                                .color(theme.text_primary),
+                        )
+                        .wrap(),
+                    );
+                }
+            }
+
+            if tl_snap.status == EigenThinkTimelineRunStatus::Error {
+                if let Some(err) = tl_snap.error_detail.as_deref() {
+                    if !err.trim().is_empty() {
+                        ui.add_space(3.0);
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(err.trim())
+                                    .size(9.6)
+                                    .color(theme.accent_red),
+                            )
+                            .wrap(),
+                        );
+                    }
+                }
+            }
+        });
+
+        if stop_clicked {
+            if self.webllm_inflight_req_id.is_some() {
+                crate::core::web_bridge::webllm_interrupt_chat();
+            }
+            self.webllm_inflight_req_id = None;
+            self.webllm_pending_prompt = None;
+            self.webllm_pending_user_text = None;
+            if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                tl.status = EigenThinkTimelineRunStatus::Cancelled;
+            }
+            self.push_trace("Stopped EigenThink tool loop", false);
+        }
+        if undo_clicked && build_view.bim_bus.undo().is_some() {
+            if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                tl.any_bim_mutated = false;
+            }
+            self.push_trace("Undid last EigenThink BIM turn", true);
+        }
+        if open_chat_clicked {
+            self.command_bar_expanded = true;
+        }
+        if toggle_expand {
+            self.eigenthink_timeline_expanded = !self.eigenthink_timeline_expanded;
+        }
+        if hide_clicked {
+            self.eigenthink_timeline_card_visible = false;
+        }
+    }
+
     pub(super) fn render_dynamic_island_row1_left(
         &mut self,
         ui: &mut Ui,
@@ -1490,6 +1863,18 @@ impl SpatialWorkspaceState {
                 || self.shm_drawer_open
                 || self.evacuation_drawer_open
                 || self.collab_drawer_open
+                || self.field_qaqc_drawer_open
+                || self.eigenflow_drawer_open
+                || self.extreme_events_drawer_open
+                || self.isolation_drawer_open
+                || self.wind_drawer_open
+                || self.shear_wall_drawer_open
+                || self.connection_drawer_open
+                || self.prestress_drawer_open
+                || self.composite_drawer_open
+                || self.reliability_drawer_open
+                || self.foundation_drawer_open
+                || self.construction_lca_drawer_open
                 || self.zoning_drawer_open
                 || self.program_drawer_open
                 || self.massing_drawer_open
@@ -1498,6 +1883,8 @@ impl SpatialWorkspaceState {
                 || self.daylight_drawer_open
                 || self.mep_drawer_open
                 || self.clash_drawer_open
+                || self.utilities_drawer_open
+                || self.city_hub_drawer_open
                 || self.project_browser_drawer_open
                 || self.properties_drawer_open,
         );
@@ -1559,15 +1946,7 @@ impl SpatialWorkspaceState {
                         } else {
                             (vp.y * 0.58).clamp(210.0, 500.0)
                         };
-                        Frame::new()
-                            .fill(frame_theme.bg_card.gamma_multiply(0.45))
-                            .corner_radius(CornerRadius::same(12))
-                            .stroke(Stroke::new(1.0, frame_theme.accent_blue.gamma_multiply(0.38)))
-                            .inner_margin(Margin::same(8))
-                            .show(ui, |ui| {
-                                let pw = (cap_w - 18.0).max(160.0);
-                                ui.set_width(pw);
-                                ui.set_max_width(pw);
+                        Self::render_layer2_frosted_drawer_tray(ui, &frame_theme, cap_w, |ui, pw| {
                                 ui.horizontal(|ui| {
                                     if Self::glass_pill_button(
                                         ui,
@@ -1644,7 +2023,7 @@ impl SpatialWorkspaceState {
                                             render_fn(ui, host);
                                         }
                                     });
-                            });
+                        });
                         ui.add_space(6.0);
                         ui.separator();
                     }
@@ -1737,13 +2116,7 @@ impl SpatialWorkspaceState {
                         }
                     }
                     if self.history_popover_open {
-                        Frame::new()
-                            .fill(Color32::TRANSPARENT)
-                            .inner_margin(Margin::same(4))
-                            .show(ui, |ui| {
-                                let hw = (cap_w - 8.0).max(160.0);
-                                ui.set_width(hw);
-                                ui.set_max_width(hw);
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, hw| {
                                 ui.horizontal(|ui| {
                                     icons::icon_label(
                                         ui,
@@ -1833,13 +2206,7 @@ impl SpatialWorkspaceState {
                     }
 
                     if self.api_key_popover_open {
-                        Frame::new()
-                            .fill(Color32::TRANSPARENT)
-                            .inner_margin(Margin::same(4))
-                            .show(ui, |ui| {
-                                let kw = (cap_w - 8.0).max(160.0);
-                                ui.set_width(kw);
-                                ui.set_max_width(kw);
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, kw| {
                                 ui.horizontal(|ui| {
                                     icons::icon_label(
                                         ui,
@@ -1963,13 +2330,7 @@ impl SpatialWorkspaceState {
 
                     if self.ifcx_diff_drawer_open {
                         let diff_opt = universal_canvas.last_ifcx_visual_diff.clone();
-                        Frame::new()
-                            .fill(Color32::TRANSPARENT)
-                            .inner_margin(Margin::same(4))
-                            .show(ui, |ui| {
-                                let dw = (cap_w - 8.0).max(160.0);
-                                ui.set_width(dw);
-                                ui.set_max_width(dw);
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, dw| {
                                 ui.horizontal(|ui| {
                                     icons::icon_label(
                                         ui,
@@ -2181,13 +2542,7 @@ impl SpatialWorkspaceState {
 
                     if self.portfolio_drawer_open {
                         let pf_opt = universal_canvas.last_portfolio_retrofit_report.clone();
-                        Frame::new()
-                            .fill(Color32::TRANSPARENT)
-                            .inner_margin(Margin::same(4))
-                            .show(ui, |ui| {
-                                let dw = (cap_w - 8.0).max(160.0);
-                                ui.set_width(dw);
-                                ui.set_max_width(dw);
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, dw| {
                                 ui.horizontal(|ui| {
                                     icons::icon_label(
                                         ui,
@@ -2530,316 +2885,368 @@ impl SpatialWorkspaceState {
                     }
 
                     if self.ground_motion_drawer_open {
-                        self.render_ground_motion_replay_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            build_view,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_ground_motion_replay_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                build_view,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.shm_drawer_open {
-                        self.render_shm_digital_twin_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            build_view,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_shm_digital_twin_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                build_view,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.evacuation_drawer_open {
-                        self.render_evacuation_lifelines_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_evacuation_lifelines_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.collab_drawer_open {
-                        self.render_collab_and_risk_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_collab_and_risk_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.field_qaqc_drawer_open {
-                        self.render_field_qaqc_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_field_qaqc_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.eigenflow_drawer_open {
-                        self.render_eigenflow_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_eigenflow_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.extreme_events_drawer_open {
-                        self.render_extreme_events_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_extreme_events_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.isolation_drawer_open {
-                        self.render_isolation_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_isolation_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.wind_drawer_open {
-                        self.render_wind_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_wind_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.shear_wall_drawer_open {
-                        self.render_shear_wall_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_shear_wall_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.connection_drawer_open {
-                        self.render_connection_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_connection_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.prestress_drawer_open {
-                        self.render_prestress_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_prestress_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.composite_drawer_open {
-                        self.render_composite_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_composite_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.reliability_drawer_open {
-                        self.render_reliability_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_reliability_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.foundation_drawer_open {
-                        self.render_foundation_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_foundation_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.construction_lca_drawer_open {
-                        self.render_construction_lca_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_construction_lca_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.zoning_drawer_open {
-                        self.render_zoning_envelope_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_zoning_envelope_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.program_drawer_open {
-                        self.render_spatial_program_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_spatial_program_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.massing_drawer_open {
-                        self.render_massing_study_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_massing_study_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.design_agent_drawer_open {
-                        self.render_design_agent_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_design_agent_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.solar_drawer_open {
-                        self.render_solar_envelope_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_solar_envelope_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.daylight_drawer_open {
-                        self.render_daylight_interior_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_daylight_interior_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.mep_drawer_open {
-                        self.render_mep_systems_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_mep_systems_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.clash_drawer_open {
-                        self.render_clash_guardrail_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_clash_guardrail_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.utilities_drawer_open {
-                        self.render_urban_utilities_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_urban_utilities_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
                     if self.city_hub_drawer_open {
-                        self.render_city_hub_drawer(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            &mut actions,
-                            cap_w,
-                            is_mobile,
-                        );
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_city_hub_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
                         ui.separator();
                     }
 
@@ -2878,41 +3285,47 @@ impl SpatialWorkspaceState {
                     }
 
                     if self.vault_drawer_open || self.vault_path_popover_open {
-                        let vault_act = self.render_vault_workspace_bar(
-                            ui,
-                            theme,
-                            vault_projects,
-                            universal_canvas,
-                            cap_w,
-                        );
+                        let vault_act = Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_vault_workspace_bar(
+                                ui,
+                                theme,
+                                vault_projects,
+                                universal_canvas,
+                                tray_w,
+                            )
+                        });
                         actions.merge(vault_act);
                         ui.separator();
                     }
 
                     if slash_mode {
-                        let sub = self.render_slash_palette_box(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            build_view,
-                            ai_assistant,
-                            members,
-                            projects,
-                            db_components,
-                            (cap_w - 4.0).max(170.0),
-                            (vp.y * 0.30).clamp(140.0, 230.0),
-                            "antigravity_slash_palette_scroll",
-                        );
+                        let sub = Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_slash_palette_box(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                build_view,
+                                ai_assistant,
+                                members,
+                                projects,
+                                db_components,
+                                (tray_w - 4.0).max(140.0),
+                                (vp.y * 0.30).clamp(140.0, 230.0),
+                                "antigravity_slash_palette_scroll",
+                            )
+                        });
                         actions.merge(sub);
                         ui.separator();
                     } else if self.context_picker_open {
-                        let sub = self.render_context_picker_popover(
-                            ui,
-                            theme,
-                            &build_view.bim_bus.project,
-                            vault_projects,
-                            cap_w,
-                        );
+                        let sub = Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_context_picker_popover(
+                                ui,
+                                theme,
+                                &build_view.bim_bus.project,
+                                vault_projects,
+                                tray_w,
+                            )
+                        });
                         actions.merge(sub);
                         ui.separator();
                     }
@@ -2923,13 +3336,7 @@ impl SpatialWorkspaceState {
                         } else {
                             (vp.y * 0.30).clamp(120.0, 240.0)
                         };
-                        Frame::new()
-                            .fill(Color32::TRANSPARENT)
-                            .inner_margin(Margin::same(4))
-                            .show(ui, |ui| {
-                            let chat_w = (cap_w - 8.0).max(170.0);
-                            ui.set_width(chat_w);
-                            ui.set_max_width(chat_w);
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, chat_w| {
                             ui.horizontal(|ui| {
                                 icons::icon_label(
                                     ui,
@@ -3109,8 +3516,23 @@ impl SpatialWorkspaceState {
                                         ui.add_space(4.0);
                                     }
 
-                                    if self.gemini_inflight_req_id.is_some()
+                                    if (self.eigenthink_timeline_card_visible
+                                        && self.eigenthink_tool_timeline.is_some())
                                         || self.webllm_inflight_req_id.is_some()
+                                    {
+                                        self.render_eigenthink_tool_timeline_card(
+                                            ui,
+                                            theme,
+                                            &webllm_snap,
+                                            build_view,
+                                            (inner_w - 4.0).max(165.0),
+                                            false,
+                                        );
+                                        ui.add_space(4.0);
+                                    }
+
+                                    if self.gemini_inflight_req_id.is_some()
+                                        && self.webllm_inflight_req_id.is_none()
                                     {
                                         Frame::new()
                                             .fill(theme.accent_blue.gamma_multiply(0.12))
@@ -3134,36 +3556,11 @@ impl SpatialWorkspaceState {
                                                     );
                                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                                         if ui.small_button("Stop").clicked() {
-                                                            if self.webllm_inflight_req_id.is_some() {
-                                                                crate::core::web_bridge::webllm_interrupt_chat();
-                                                            }
                                                             self.gemini_inflight_req_id = None;
-                                                            self.webllm_inflight_req_id = None;
-                                                            self.webllm_pending_prompt = None;
-                                                            self.webllm_pending_user_text = None;
                                                             self.push_trace("Cancelled AI request", false);
                                                         }
                                                     });
                                                 });
-                                                if self.webllm_inflight_req_id.is_some()
-                                                    && !webllm_snap.streaming_text.trim().is_empty()
-                                                {
-                                                    let (stream_vis, _) =
-                                                        crate::core::web_bridge::strip_qwen_think_blocks(
-                                                            &webllm_snap.streaming_text,
-                                                        );
-                                                    if !stream_vis.is_empty() {
-                                                        ui.add_space(3.0);
-                                                        ui.add(
-                                                            egui::Label::new(
-                                                                RichText::new(stream_vis)
-                                                                    .size(10.8)
-                                                                    .color(theme.text_primary),
-                                                            )
-                                                            .wrap(),
-                                                        );
-                                                    }
-                                                }
                                             });
                                         ui.add_space(4.0);
                                     }
@@ -3420,7 +3817,7 @@ impl SpatialWorkspaceState {
                                 }
                             }
 
-                            if !self.command_bar_expanded && !slash_mode {
+                            if !has_embedded_panel && !self.command_bar_expanded && !slash_mode {
                                 let webllm_snap = crate::core::web_bridge::webllm_state_snapshot();
                                 if self.is_eigenthink_downloading_snapshot(&webllm_snap)
                                     || (webllm_snap.supported && webllm_snap.status == "error")
@@ -3433,6 +3830,30 @@ impl SpatialWorkspaceState {
                                         cap_w,
                                         true,
                                     );
+                                }
+                                if self.eigenthink_timeline_card_visible {
+                                    let show_compact_tl = self
+                                        .eigenthink_tool_timeline
+                                        .as_ref()
+                                        .is_some_and(|tl| {
+                                            matches!(
+                                                tl.status,
+                                                EigenThinkTimelineRunStatus::Queued
+                                                    | EigenThinkTimelineRunStatus::Thinking
+                                                    | EigenThinkTimelineRunStatus::Error
+                                            ) || !tl.steps.is_empty()
+                                        });
+                                    if show_compact_tl {
+                                        ui.add_space(4.0);
+                                        self.render_eigenthink_tool_timeline_card(
+                                            ui,
+                                            theme,
+                                            &webllm_snap,
+                                            build_view,
+                                            cap_w,
+                                            true,
+                                        );
+                                    }
                                 }
                             }
 
@@ -5997,20 +6418,11 @@ impl SpatialWorkspaceState {
         let Some(rep) = self.active_autonomous_pipeline.clone() else {
             return;
         };
-        let card_w = (cap_w - 14.0).max(160.0);
-        let inner_w = (card_w - 16.0).max(140.0);
         let mut close_card = false;
         let mut open_fusion_tab = false;
 
         ui.add_space(4.0);
-        Frame::new()
-            .fill(theme.ribbon_tray_fill())
-            .stroke(Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.45)))
-            .corner_radius(CornerRadius::same(11))
-            .inner_margin(Margin::symmetric(8, 7))
-            .show(ui, |ui| {
-                ui.set_width(inner_w);
-                ui.set_max_width(inner_w);
+        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, inner_w| {
 
                 // Header Row
                 ui.horizontal_wrapped(|ui| {

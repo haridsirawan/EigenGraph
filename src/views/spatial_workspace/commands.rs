@@ -2398,10 +2398,17 @@ impl SpatialWorkspaceState {
                         Ok(req_id) => {
                             self.webllm_inflight_req_id = Some(req_id);
                             self.webllm_pending_user_text = None;
+                            if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                                tl.status = EigenThinkTimelineRunStatus::Thinking;
+                            }
                             self.push_trace("EigenThink ready — running queued prompt...", true);
                         }
                         Err(err) => {
                             self.webllm_pending_user_text = None;
+                            if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                                tl.status = EigenThinkTimelineRunStatus::Error;
+                                tl.error_detail = Some(err.to_string());
+                            }
                             ai_assistant.chat_history.push(crate::models::ChatMessage {
                                 is_user: false,
                                 message: format!(
@@ -2424,6 +2431,10 @@ impl SpatialWorkspaceState {
                 } else {
                     "Download interrupted".to_string()
                 };
+                if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                    tl.status = EigenThinkTimelineRunStatus::Error;
+                    tl.error_detail = Some(detail.clone());
+                }
                 ai_assistant.chat_history.push(crate::models::ChatMessage {
                     is_user: false,
                     message: format!(
@@ -2548,6 +2559,10 @@ impl SpatialWorkspaceState {
             let err = reply
                 .error
                 .unwrap_or_else(|| "Unknown EigenThink WebGPU error".to_string());
+            if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                tl.status = EigenThinkTimelineRunStatus::Error;
+                tl.error_detail = Some(err.clone());
+            }
             ai_assistant.chat_history.push(crate::models::ChatMessage {
                 is_user: false,
                 message: format!(
@@ -2567,6 +2582,20 @@ impl SpatialWorkspaceState {
             && self.webllm_self_repair_attempts < 2
             && self.webllm_tool_loop_depth < Self::WEBLLM_MAX_TOOL_LOOP_DEPTH
         {
+            let repair_depth = self.webllm_tool_loop_depth;
+            let active_lbl = self.active_model_display_label();
+            let tl = self.eigenthink_tool_timeline.get_or_insert_with(|| {
+                EigenThinkToolTimeline::begin(
+                    "",
+                    &active_lbl,
+                    false,
+                    Self::WEBLLM_MAX_TOOL_LOOP_DEPTH,
+                )
+            });
+            tl.record_self_repair(repair_depth, parsed.parse_errors.len());
+            tl.status = EigenThinkTimelineRunStatus::Thinking;
+            self.eigenthink_timeline_card_visible = true;
+
             self.webllm_tool_loop_messages.push(serde_json::json!({
                 "role": "assistant",
                 "content": reply.text.clone()
@@ -2602,6 +2631,18 @@ impl SpatialWorkspaceState {
         let prose = parsed.prose;
         let tool_calls = parsed.calls;
         if self.webllm_json_tools_enabled && !tool_calls.is_empty() {
+            let active_lbl = self.active_model_display_label();
+            self.eigenthink_tool_timeline.get_or_insert_with(|| {
+                EigenThinkToolTimeline::begin(
+                    "",
+                    &active_lbl,
+                    false,
+                    Self::WEBLLM_MAX_TOOL_LOOP_DEPTH,
+                )
+            });
+            self.eigenthink_timeline_card_visible = true;
+            let hop_depth = self.webllm_tool_loop_depth.saturating_add(1);
+
             let (lat, lon) = universal_canvas.ground_origin_lat_lon;
             let site =
                 compute_site_environmental_coupling(lat, lon, &universal_canvas.earth_world);
@@ -2630,6 +2671,16 @@ impl SpatialWorkspaceState {
                 any_turn_bim_mutation |= outcome.mutated_bim;
                 if !outcome.ok {
                     any_tool_failed = true;
+                }
+                if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                    tl.record_tool_step(
+                        hop_depth,
+                        &call.name,
+                        &call.args,
+                        outcome.ok,
+                        &outcome.summary,
+                        outcome.mutated_bim,
+                    );
                 }
                 self.apply_agent_tool_outcome(
                     &outcome,
@@ -2666,6 +2717,12 @@ impl SpatialWorkspaceState {
                     rep.cascade.waves.len().saturating_sub(1);
             }
 
+            let bbs = build_view.bim_bus.project.compute_rebar_bbs_report();
+            if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                tl.last_model_elements = Some(build_view.bim_bus.project.element_count());
+                tl.last_rebar_kg = Some(format!("{:.1} kg", bbs.total_weight_kg));
+            }
+
             let sig = Self::build_webllm_tool_signature(&tool_calls);
             let is_duplicate_call =
                 self.webllm_last_tool_signature.as_deref() == Some(sig.as_str());
@@ -2676,7 +2733,6 @@ impl SpatialWorkspaceState {
                     "role": "assistant",
                     "content": reply.text.clone()
                 }));
-                let bbs = build_view.bim_bus.project.compute_rebar_bbs_report();
                 let obs_payload = serde_json::json!({
                     "deterministic_tool_results": tool_results_json,
                     "model_health_snapshot": {
@@ -2712,11 +2768,17 @@ impl SpatialWorkspaceState {
                     &self.webllm_tool_loop_messages,
                 ) {
                     self.webllm_inflight_req_id = Some(next_id);
+                    if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                        tl.status = EigenThinkTimelineRunStatus::Thinking;
+                    }
                     self.sessions_dirty = true;
                     return out;
                 }
             }
 
+            if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                tl.status = EigenThinkTimelineRunStatus::Completed;
+            }
             let msg_idx = ai_assistant.chat_history.len();
             let mut msg_lines = vec![format!(
                 "[{} • Deterministic Tools ({})]:",
@@ -2748,6 +2810,20 @@ impl SpatialWorkspaceState {
         } else {
             prose
         };
+        let mut trace_steps = Vec::new();
+        if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+            tl.status = EigenThinkTimelineRunStatus::Completed;
+            for step in tl.steps.iter().take(6) {
+                let prefix = match step.status {
+                    EigenThinkToolStepStatus::Succeeded => "✓",
+                    EigenThinkToolStepStatus::Failed => "✗",
+                    EigenThinkToolStepStatus::SelfRepaired => "↻",
+                    EigenThinkToolStepStatus::Running => "•",
+                };
+                trace_steps.push(format!("{prefix} {}", step.tool_name));
+            }
+        }
+        trace_steps.push("EigenThink replied".to_string());
         let msg_idx = ai_assistant.chat_history.len();
         ai_assistant.chat_history.push(crate::models::ChatMessage {
             is_user: false,
@@ -2759,7 +2835,7 @@ impl SpatialWorkspaceState {
             mode_label: self.agent_mode.label().to_string(),
             model_label: self.active_model_display_label(),
             context_chips: Vec::new(),
-            trace_steps: vec![format!("WebLLM ({}) replied", reply.model)],
+            trace_steps,
         });
         self.push_trace(format!("WebLLM {} ready", reply.model), true);
         self.sessions_dirty = true;
@@ -3735,6 +3811,35 @@ impl SpatialWorkspaceState {
                                 ),
                                 true,
                             );
+                        }
+                        Some("timeline") => {
+                            let tl_arg = tokens.next().unwrap_or("").to_ascii_lowercase();
+                            match tl_arg.as_str() {
+                                "show" | "open" | "on" => {
+                                    self.eigenthink_timeline_card_visible = true;
+                                    self.eigenthink_timeline_expanded = true;
+                                    self.push_trace("EigenThink Tool Timeline shown", true);
+                                }
+                                "hide" | "close" | "off" => {
+                                    self.eigenthink_timeline_card_visible = false;
+                                    self.push_trace("EigenThink Tool Timeline hidden", false);
+                                }
+                                "clear" | "reset" => {
+                                    self.eigenthink_tool_timeline = None;
+                                    self.eigenthink_timeline_card_visible = false;
+                                    self.push_trace("EigenThink Tool Timeline cleared", true);
+                                }
+                                _ => {
+                                    self.eigenthink_timeline_card_visible =
+                                        !self.eigenthink_timeline_card_visible;
+                                    let st = if self.eigenthink_timeline_card_visible {
+                                        "shown"
+                                    } else {
+                                        "hidden"
+                                    };
+                                    self.push_trace(format!("EigenThink Tool Timeline {st}"), true);
+                                }
+                            }
                         }
                         _ => {
                             let snap = crate::core::web_bridge::webllm_state_snapshot();
@@ -6973,6 +7078,15 @@ impl SpatialWorkspaceState {
                 self.webllm_self_repair_attempts = 0;
 
                 let model_lbl = self.active_model_display_label();
+                self.eigenthink_tool_timeline = Some(EigenThinkToolTimeline::begin(
+                    trimmed,
+                    &model_lbl,
+                    !snap.ready,
+                    Self::WEBLLM_MAX_TOOL_LOOP_DEPTH,
+                ));
+                self.eigenthink_timeline_card_visible = true;
+                self.eigenthink_timeline_expanded = true;
+
                 let user_idx = ai_assistant.chat_history.len();
                 ai_assistant.chat_history.push(crate::models::ChatMessage {
                     is_user: true,
@@ -7007,6 +7121,9 @@ impl SpatialWorkspaceState {
                             crate::core::web_bridge::webllm_load_eigenthink();
                             self.webllm_pending_prompt = Some((sys_prompt, msgs));
                             self.webllm_pending_user_text = Some(trimmed.to_string());
+                            if let Some(tl) = self.eigenthink_tool_timeline.as_mut() {
+                                tl.status = EigenThinkTimelineRunStatus::Queued;
+                            }
                             self.push_trace(
                                 format!("Reconnecting EigenThink ({err}) — prompt queued..."),
                                 true,

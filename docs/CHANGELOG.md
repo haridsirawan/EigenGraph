@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.4 (4/10)]
+## [Unreleased — Next: v0.9.4 (5/10)]
+
+### Update 5/10 (`v0.9.3.5` -> `v0.9.4`) — Layer-2 Frosted Chrome Parity for All Studio Drawers & Live `EigenThink` Tool Timeline Card
+
+- **Unified Layer-2 Frosted Chrome Across All Studio Drawers (`src/views/spatial_workspace/{ribbon_ui.rs, island_ui.rs}`)**:
+  - Added [`SpatialWorkspaceState::render_layer2_frosted_drawer_tray`](src/views/spatial_workspace/ribbon_ui.rs) wrapping `layer2_frosted_tray_frame` (`theme.ribbon_tray_fill()`, `10px` corner radius, `0.8px` subtle border, flush `cap_w - 17.6` inner span) and unified all remaining Dynamic Island Studio Drawers, embedded panels, Vault, Slash Palette, `@Context` picker, History/API Key popovers, Chat Drawer, and Autopilot Progress Card.
+  - Extended `wide_t` responsive widening to cover all analysis, zoning, MEP, clash, LCA, foundation, urban utility, and city-to-BIM drawers while avoiding double borders on self-framed `Project Browser`, `Properties`, `View Modes`, and `Smart Inspector`.
+- **Live `EigenThink` Tool Timeline Card (`src/views/spatial_workspace/{types.rs, mod.rs, commands.rs, island_ui.rs}`)**:
+  - Added [`EigenThinkToolTimeline`](src/views/spatial_workspace/types.rs), [`EigenThinkToolStep`](src/views/spatial_workspace/types.rs), [`EigenThinkToolStepStatus`](src/views/spatial_workspace/types.rs), and [`EigenThinkTimelineRunStatus`](src/views/spatial_workspace/types.rs) tracking live multi-hop WebGPU tool calls, JSON self-repairs, sanitized argument previews, BIM mutation tags, and post-step model health.
+  - Instrumented `execute_spatial_input`, `poll_webllm_replies`, `handle_webllm_reply`, `start_new_conversation`, and `/eigenthink timeline [show|hide|clear]` alongside [`render_eigenthink_tool_timeline_card`](src/views/spatial_workspace/island_ui.rs) (both full Chat Drawer mode and compact dock mode with `Stop`, `Undo Turn`, `Details/Collapse`, and live token stream preview).
 
 ### Update 4/10 (`v0.9.3.4` -> `v0.9.4`) — Interactive 3D Section-Box Face Handles (`±X / ±Y / ±Z`), Unclipped WebGPU Cage (`material_kind = 41.0`) & Architectural Cut-Section Hatch Fill
 

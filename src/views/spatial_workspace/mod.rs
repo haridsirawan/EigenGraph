@@ -235,6 +235,10 @@ pub struct SpatialWorkspaceState {
     pub webllm_self_repair_attempts: u8,
     pub webllm_autoload_triggered: bool,
     pub webllm_user_overrode_model: bool,
+    // Update v0.9.3.5 (5/10 -> v0.9.4): Live EigenThink Tool Timeline Card
+    pub eigenthink_tool_timeline: Option<EigenThinkToolTimeline>,
+    pub eigenthink_timeline_card_visible: bool,
+    pub eigenthink_timeline_expanded: bool,
     // Update v0.8.9.9 (9/10 -> v0.9.0): Low-Profile Horizontal-Slide Dynamic Island & IFCXQL Query
     pub island_height_expanded: bool,
     pub ifcxql_query_input: String,
@@ -424,6 +428,9 @@ impl Default for SpatialWorkspaceState {
             webllm_self_repair_attempts: 0,
             webllm_autoload_triggered: false,
             webllm_user_overrode_model: false,
+            eigenthink_tool_timeline: None,
+            eigenthink_timeline_card_visible: false,
+            eigenthink_timeline_expanded: true,
             island_height_expanded: false,
             ifcxql_query_input: "class:IfcColumn".to_string(),
             last_ifcxql_result: None,
@@ -1000,7 +1007,7 @@ impl SpatialWorkspaceState {
         } else if self.api_key_popover_open {
             Some(("Gemini API Key", AppIcon::Lock))
         } else if self.command_bar_expanded {
-            Some(("EigenAI Spatial Agent", AppIcon::Bot))
+            Some(("EigenThink Spatial Agent", AppIcon::Bot))
         } else if self.solar_drawer_open {
             Some(("Solar & OTTV Studio", AppIcon::Sun))
         } else if self.daylight_drawer_open {
@@ -2046,6 +2053,8 @@ impl SpatialWorkspaceState {
             time: crate::core::web_bridge::unix_timestamp_label(),
         });
         self.turn_metadata.clear();
+        self.eigenthink_tool_timeline = None;
+        self.eigenthink_timeline_card_visible = false;
         self.conversation_title = "New Spatial Thread".to_string();
         self.context_picker_open = false;
         self.history_popover_open = false;

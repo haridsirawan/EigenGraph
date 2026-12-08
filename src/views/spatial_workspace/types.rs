@@ -526,6 +526,178 @@ pub struct AntigravityTurnMeta {
     pub trace_steps: Vec<String>,
 }
 
+/// Execution status of a single tool invocation inside a live `EigenThink` run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EigenThinkToolStepStatus {
+    Running,
+    Succeeded,
+    Failed,
+    SelfRepaired,
+}
+
+/// Single step recorded in the live `EigenThink` tool-call timeline.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct EigenThinkToolStep {
+    pub depth: u8,
+    pub tool_name: String,
+    pub args_preview: String,
+    pub summary: String,
+    pub status: EigenThinkToolStepStatus,
+    pub mutated_bim: bool,
+    pub timestamp: String,
+}
+
+/// Overall execution lifecycle state of the live `EigenThink` tool timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum EigenThinkTimelineRunStatus {
+    Queued,
+    Thinking,
+    Completed,
+    Cancelled,
+    Error,
+}
+
+/// Live structured execution timeline rendered inside Dynamic Island for `EigenThink` runs.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct EigenThinkToolTimeline {
+    pub prompt_excerpt: String,
+    pub model_label: String,
+    pub status: EigenThinkTimelineRunStatus,
+    pub loop_depth: u8,
+    pub max_loop_depth: u8,
+    pub self_repair_count: u8,
+    pub any_bim_mutated: bool,
+    pub last_model_elements: Option<usize>,
+    pub last_rebar_kg: Option<String>,
+    pub steps: Vec<EigenThinkToolStep>,
+    pub error_detail: Option<String>,
+}
+
+impl EigenThinkToolTimeline {
+    fn truncate_chars(input: &str, max_chars: usize, suffix: &str) -> String {
+        let trimmed = input.trim();
+        if trimmed.chars().count() <= max_chars {
+            trimmed.to_string()
+        } else {
+            let take_n = max_chars.saturating_sub(suffix.chars().count());
+            let prefix: String = trimmed.chars().take(take_n).collect();
+            format!("{prefix}{suffix}")
+        }
+    }
+
+    pub fn begin(prompt: &str, model_label: &str, queued: bool, max_depth: u8) -> Self {
+        Self {
+            prompt_excerpt: Self::truncate_chars(prompt, 96, "..."),
+            model_label: model_label.to_string(),
+            status: if queued {
+                EigenThinkTimelineRunStatus::Queued
+            } else {
+                EigenThinkTimelineRunStatus::Thinking
+            },
+            loop_depth: 0,
+            max_loop_depth: max_depth.max(1),
+            self_repair_count: 0,
+            any_bim_mutated: false,
+            last_model_elements: None,
+            last_rebar_kg: None,
+            steps: Vec::new(),
+            error_detail: None,
+        }
+    }
+
+    pub fn format_args_preview(args: &serde_json::Value) -> String {
+        match args {
+            serde_json::Value::Null => String::new(),
+            serde_json::Value::Object(map) => {
+                if map.is_empty() {
+                    return String::new();
+                }
+                let mut parts = Vec::new();
+                for (k, v) in map {
+                    let val_str = match v {
+                        serde_json::Value::Null => continue,
+                        serde_json::Value::String(s) => {
+                            let ts = s.trim();
+                            if ts.starts_with("data:") || ts.len() > 180 {
+                                continue;
+                            }
+                            Self::truncate_chars(ts, 28, "…")
+                        }
+                        serde_json::Value::Bool(b) => b.to_string(),
+                        serde_json::Value::Number(n) => n.to_string(),
+                        serde_json::Value::Array(arr) => format!("[{}]", arr.len()),
+                        serde_json::Value::Object(obj) => format!("{{{}}}", obj.len()),
+                    };
+                    parts.push(format!("{k}={val_str}"));
+                }
+                if parts.is_empty() {
+                    String::new()
+                } else {
+                    Self::truncate_chars(&parts.join(", "), 72, "…")
+                }
+            }
+            other => Self::truncate_chars(&other.to_string(), 72, "…"),
+        }
+    }
+
+    pub fn record_tool_step(
+        &mut self,
+        depth: u8,
+        tool_name: &str,
+        args: &serde_json::Value,
+        ok: bool,
+        summary: &str,
+        mutated_bim: bool,
+    ) {
+        self.loop_depth = self.loop_depth.max(depth);
+        self.any_bim_mutated |= mutated_bim;
+        self.steps.push(EigenThinkToolStep {
+            depth,
+            tool_name: tool_name.to_string(),
+            args_preview: Self::format_args_preview(args),
+            summary: summary.trim().to_string(),
+            status: if ok {
+                EigenThinkToolStepStatus::Succeeded
+            } else {
+                EigenThinkToolStepStatus::Failed
+            },
+            mutated_bim,
+            timestamp: crate::core::web_bridge::unix_timestamp_label(),
+        });
+    }
+
+    pub fn record_self_repair(&mut self, depth: u8, error_count: usize) {
+        self.self_repair_count = self.self_repair_count.saturating_add(1);
+        self.loop_depth = self.loop_depth.max(depth);
+        let issue_lbl = if error_count == 1 { "issue" } else { "issues" };
+        self.steps.push(EigenThinkToolStep {
+            depth,
+            tool_name: "self_repair_json".to_string(),
+            args_preview: format!("errors={error_count}"),
+            summary: format!(
+                "Detected {error_count} malformed <tool_call> {issue_lbl}; requesting JSON self-repair."
+            ),
+            status: EigenThinkToolStepStatus::SelfRepaired,
+            mutated_bim: false,
+            timestamp: crate::core::web_bridge::unix_timestamp_label(),
+        });
+    }
+
+    pub fn succeeded_count(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| s.status == EigenThinkToolStepStatus::Succeeded)
+            .count()
+    }
+
+    pub fn failed_count(&self) -> usize {
+        self.steps
+            .iter()
+            .filter(|s| s.status == EigenThinkToolStepStatus::Failed)
+            .count()
+    }
+}
+
 /// Archived Antigravity chat thread allowing `+ New Chat` and History switching.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct AgentThreadArchive {
