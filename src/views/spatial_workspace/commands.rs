@@ -1521,6 +1521,60 @@ impl SpatialWorkspaceState {
                 }
             }
         }
+        if let Some(fd_cmd) = outcome.force_diagram_command.clone() {
+            universal_canvas.force_diagram_combo = fd_cmd.combination;
+            if let Some(dk) = fd_cmd.diagram_kind {
+                universal_canvas.force_diagram_mode = dk;
+            }
+            let _ = universal_canvas.ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+            if fd_cmd.export_sheet_s121 {
+                out.export_force_diagrams_s121 = true;
+            }
+        }
+        if let Some(m_cmd) = outcome.measurement_command.clone() {
+            use crate::core::agent_tools::ToolMeasurementCommand;
+            use crate::views::universal_canvas::SpatialMeasureMode;
+            match m_cmd {
+                ToolMeasurementCommand::Pin {
+                    mode,
+                    points_enu_m,
+                    note,
+                } => {
+                    let m = match mode.trim().to_ascii_lowercase().as_str() {
+                        "clear_height" => SpatialMeasureMode::ClearHeight,
+                        "polygon_area" => SpatialMeasureMode::PolygonArea,
+                        _ => SpatialMeasureMode::Distance3D,
+                    };
+                    let _ = universal_canvas
+                        .measure_3d
+                        .add_pinned_annotation(m, points_enu_m, note);
+                }
+                ToolMeasurementCommand::Activate { mode } => {
+                    universal_canvas.measure_3d.active = true;
+                    universal_canvas.measure_active = true;
+                    if let Some(m_str) = mode {
+                        if let Some(m) = SpatialMeasureMode::parse(&m_str) {
+                            universal_canvas.measure_3d.mode = m;
+                        }
+                    }
+                    universal_canvas.measure_3d.clear_pending();
+                }
+                ToolMeasurementCommand::Deactivate => {
+                    universal_canvas.measure_3d.active = false;
+                    universal_canvas.measure_active = false;
+                    universal_canvas.measure_3d.clear_pending();
+                }
+                ToolMeasurementCommand::SetVisible(vis) => {
+                    universal_canvas.measure_3d.show_annotations = vis;
+                }
+                ToolMeasurementCommand::ClearAll => {
+                    universal_canvas.clear_measure();
+                }
+                ToolMeasurementCommand::ExportIfcx => {
+                    out.export_measurements_3d_ifcx = true;
+                }
+            }
+        }
     }
 
     /// Processes a single Gemini REST reply: executes native `functionCall` parts in a closed
@@ -7882,6 +7936,8 @@ impl SpatialWorkspaceState {
                  • Safe What-If branch test (`run_what_if_branch`): <tool_call>{{\"name\":\"run_what_if_branch\",\"arguments\":{{\"label\":\"Upsize Col 1\",\"commit_if_improved\":true,\"operations\":[{{\"tool\":\"resize_column\",\"arguments\":{{\"column_id\":1,\"width_mm\":550,\"depth_mm\":550}}}}]}}}}</tool_call>\n\
                  • Full 4-stage pipeline / \"desain ruko 4 lantai tahan gempa di Surabaya lengkap dengan laporan\": <tool_call>{{\"name\":\"run_autonomous_engineering_pipeline\",\"arguments\":{{\"prompt\":\"Desain ruko 4 lantai tahan gempa di Surabaya\",\"location_query\":\"Surabaya\",\"typology\":\"commercial\",\"stories\":4,\"auto_converge_fusion\":true,\"generate_dossier\":true}}}}</tool_call>\n\
                  • Audit & inspect: <tool_call>{{\"name\":\"inspect_model\",\"arguments\":{{\"include_elements\":true}}}}</tool_call>, <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>, <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>.\n\
+                 • Force diagrams & Sheet S-121: <tool_call>{{\"name\":\"query_force_diagrams\",\"arguments\":{{\"combination\":\"1.2d+1.6l\",\"diagram_kind\":\"bmd\",\"export_sheet_s121\":true}}}}</tool_call>.\n\
+                 • Pin 3D measurement & IFCX export: <tool_call>{{\"name\":\"manage_3d_measurements\",\"arguments\":{{\"action\":\"pin_distance\",\"points_enu_m\":[[0,0,0],[3,4,0]],\"note\":\"Grid Span\"}}}}</tool_call>.\n\
                  Registered tools: {tool_list}.",
                 Self::WEBLLM_MAX_TOOL_LOOP_DEPTH
             )

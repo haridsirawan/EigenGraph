@@ -14496,3 +14496,101 @@ use crate::theme::MacTheme;
         assert_eq!(restored.measure_3d.pinned[2].mode, SpatialMeasureMode::PolygonArea);
         assert!((restored.measure_3d.pinned[2].polygon_area_m2() - 48.0).abs() < 1e-3);
     }
+
+    #[test]
+    fn test_v0938_eigenthink_34_tool_parity_force_diagrams_and_measurements() {
+        use crate::core::web_bridge::{WebLlmChatReply, EIGENTHINK_MODEL_ID};
+        use crate::core::{
+            registered_tool_names, tool_schema_for_names, BimCommandBus, BimProject,
+            ForceDiagramKind, LoadCombinationPreset,
+        };
+        use crate::views::universal_canvas::{SpatialMeasureMode, UniversalCanvasState};
+
+        // 1. Verify 34-tool registry & targeted schema disclosure
+        let names = registered_tool_names();
+        assert_eq!(names.len(), 34);
+        assert!(names.contains(&"query_force_diagrams"));
+        assert!(names.contains(&"manage_3d_measurements"));
+        let sub_schemas =
+            tool_schema_for_names(&["query_force_diagrams", "manage_3d_measurements"]);
+        let arr = sub_schemas.as_array().expect("schema array");
+        assert_eq!(arr.len(), 2);
+
+        // 2. End-to-end execution through EigenThink handle_webllm_reply & Timeline
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+
+        let prompt = spatial.build_webllm_geobim_system_prompt(
+            &canvas,
+            &build.bim_bus.project,
+            &[],
+        );
+        assert!(prompt.contains("query_force_diagrams"));
+        assert!(prompt.contains("manage_3d_measurements"));
+
+        spatial.eigenthink_tool_timeline = Some(EigenThinkToolTimeline::begin(
+            "Inspect 1.2D+1.6L BMD, export S-121 & pin 3D slab area",
+            "EigenThink 9B",
+            false,
+            SpatialWorkspaceState::WEBLLM_MAX_TOOL_LOOP_DEPTH,
+        ));
+        spatial.eigenthink_timeline_card_visible = true;
+
+        let out1 = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 101,
+                ok: true,
+                model: EIGENTHINK_MODEL_ID.to_string(),
+                text: r#"<tool_call>{"name":"query_force_diagrams","arguments":{"combination":"1.2d+1.6l","diagram_kind":"bmd","export_sheet_s121":true}}</tool_call>"#.to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        assert_eq!(canvas.force_diagram_combo, LoadCombinationPreset::Lc2_12D16L);
+        assert_eq!(canvas.force_diagram_mode, ForceDiagramKind::BendingMoment);
+        assert!(out1.export_force_diagrams_s121);
+        assert!(canvas.cached_force_diagram_snapshot.is_some());
+
+        let out2 = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 102,
+                ok: true,
+                model: EIGENTHINK_MODEL_ID.to_string(),
+                text: r#"<tool_call>{"name":"manage_3d_measurements","arguments":{"action":"pin_polygon_area","points_enu_m":[[0,0,3.5],[6,0,3.5],[6,8,3.5],[0,8,3.5]],"note":"Slab Zone"}}</tool_call>
+<tool_call>{"name":"manage_3d_measurements","arguments":{"action":"export_ifcx"}}</tool_call>"#.to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        assert_eq!(canvas.measure_3d.pinned.len(), 1);
+        assert_eq!(canvas.measure_3d.pinned[0].mode, SpatialMeasureMode::PolygonArea);
+        assert!((canvas.measure_3d.pinned[0].polygon_area_m2() - 48.0).abs() < 1e-3);
+        assert!(out2.export_measurements_3d_ifcx);
+
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 103,
+                ok: true,
+                model: EIGENTHINK_MODEL_ID.to_string(),
+                text: "Solved 1.2D+1.6L BMD, queued Sheet S-121, pinned 48.0 m² Slab Zone, and exported IFCX measurements.".to_string(),
+                error: None,
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        let tl = spatial
+            .eigenthink_tool_timeline
+            .as_ref()
+            .expect("timeline populated");
+        assert_eq!(tl.status, EigenThinkTimelineRunStatus::Completed);
+        assert_eq!(tl.steps.len(), 3);
+        assert!(tl.steps.iter().all(|s| s.status == EigenThinkToolStepStatus::Succeeded));
+    }

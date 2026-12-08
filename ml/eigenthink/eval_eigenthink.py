@@ -64,15 +64,35 @@ def evaluate_self_test(eval_path: Path) -> None:
                     f"Expected tool {expected_tool!r}, got {calls!r}"
                 )
 
-    assert len(REGISTERED_TOOLS) == 32, f"Expected 32 registered tools, got {len(REGISTERED_TOOLS)}"
+    assert len(REGISTERED_TOOLS) == 34, f"Expected 34 registered tools, got {len(REGISTERED_TOOLS)}"
     assert "batch_bim_commands" in ALLOWED_TOOLS
     assert "run_what_if_branch" in ALLOWED_TOOLS
+    assert "query_force_diagrams" in ALLOWED_TOOLS
+    assert "manage_3d_measurements" in ALLOWED_TOOLS
 
     # Also verify <think> stripping + trailing-comma JSON recovery parity with Rust
     sample = '<think>Checking column id 2</think><tool_call>{"name":"resize_column","arguments":{"column_id":2,"width_mm":500,"depth_mm":500,}}</tool_call>'
     prose, parsed = extract_tool_calls(sample)
     assert prose == "", f"Unexpected prose: {prose!r}"
     assert parsed[0]["name"] == "resize_column"
+
+    force_sample = (
+        '<think>Solving BMD for 1.2D+1.6L.</think>'
+        '<tool_call>{"name":"query_force_diagrams","arguments":{"combination":"1.2d+1.6l","diagram_kind":"bmd","export_sheet_s121":true}}</tool_call>'
+    )
+    force_prose, force_parsed = extract_tool_calls(force_sample)
+    assert force_prose == "", f"Unexpected force prose: {force_prose!r}"
+    assert force_parsed[0]["name"] == "query_force_diagrams"
+    assert force_parsed[0]["arguments"]["export_sheet_s121"] is True
+
+    meas_sample = (
+        '<think>Pinning 3D slab area.</think>'
+        '<tool_call>{"name":"manage_3d_measurements","arguments":{"action":"pin_polygon_area","points_enu_m":[[0,0,3.5],[6,0,3.5],[6,8,3.5],[0,8,3.5]],"note":"Slab Zone"}}</tool_call>'
+    )
+    meas_prose, meas_parsed = extract_tool_calls(meas_sample)
+    assert meas_prose == "", f"Unexpected meas prose: {meas_prose!r}"
+    assert meas_parsed[0]["name"] == "manage_3d_measurements"
+    assert meas_parsed[0]["arguments"]["action"] == "pin_polygon_area"
 
     batch_sample = (
         '<think>Creating two walls in one atomic batch.</think>'

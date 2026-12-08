@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.4 (7/10)]
+## [Unreleased — Next: v0.9.4 (8/10)]
+
+### Update 8/10 (`v0.9.3.8` -> `v0.9.4`) — `EigenThink 9B` 34-Tool Parity (`query_force_diagrams` & `manage_3d_measurements`) & `ml/eigenthink/` Sync
+
+- **Expanded Headless Engineering Tool Registry (`32 -> 34` Tools in `src/core/{agent_tools.rs, mod.rs}`)**:
+  - Added [`ToolForceDiagramCommand`](src/core/agent_tools.rs) and `query_force_diagrams` solving deterministic `BMD` / `SFD` / `AFD` & support reactions for SNI 1727 / ASCE 7 combinations with optional 3D WebGPU overlay activation and Archival Sheet `S-121` SVG export.
+  - Added [`ToolMeasurementCommand`](src/core/agent_tools.rs) and `manage_3d_measurements` supporting agentic `pin_distance`, `pin_clear_height`, `pin_polygon_area`, `activate` / `deactivate`, visibility toggling, clearing, and native IFCX (`eigengraph::annotation::measurements_3d`) export.
+- **Dynamic Island Viewport Synchronization & Prompt Examples (`src/views/spatial_workspace/commands.rs`)**:
+  - Wired `force_diagram_command` and `measurement_command` side-effects inside [`apply_agent_tool_outcome`](src/views/spatial_workspace/commands.rs) and updated `build_webllm_geobim_system_prompt` with usage examples.
+- **ML Pipeline Sync (`ml/eigenthink/`)**:
+  - Updated [`generate_dataset.py`](ml/eigenthink/generate_dataset.py), [`eval_eigenthink.py`](ml/eigenthink/eval_eigenthink.py), [`README.md`](ml/eigenthink/README.md), and [`EigenThink_9B_Colab_QLoRA_MLC.ipynb`](ml/eigenthink/EigenThink_9B_Colab_QLoRA_MLC.ipynb) to cover all 34 deterministic tools with bilingual EN/ID training templates and `<tool_call>` validation self-tests.
 
 ### Update 7/10 (`v0.9.3.7` -> `v0.9.4`) — Pure-Vector Archival Sheet `S-121` Structural Force Diagrams & Reactions Dossier + Native IFCX Measurement Layer
 

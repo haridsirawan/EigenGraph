@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 9B).
 
-Covers all 32 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
+Covers all 34 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
 matching `src/core/agent_tools.rs` and `parse_webllm_geobim_tool_calls()` in `src/core/web_bridge.rs`.
 """
 
@@ -47,6 +47,8 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "manage_ifcx_stack",
     "manage_ifcx_variants",
     "run_parametric_sweep",
+    "query_force_diagrams",
+    "manage_3d_measurements",
 )
 
 SYSTEM_PROMPT = (
@@ -68,7 +70,7 @@ def make_tool_call_text(name: str, arguments: dict[str, Any]) -> str:
 
 
 def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
-    """Returns canonical bilingual scenarios across all 23 tools plus no-tool Q&A."""
+    """Returns canonical bilingual scenarios across all 34 tools plus no-tool Q&A."""
     col_id = rng.choice([1, 2, 3, 4])
     col_dim = rng.choice([450, 500, 550, 600])
     beam_id = rng.choice([1, 2, 5, 8])
@@ -399,6 +401,62 @@ def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
             },
             "obs": {"ok": True, "committed": True, "improved_or_safe": True, "delta_max_dcr": -0.06},
             "final": "Simulasi branch sandbox lulus guard kinematik dengan penurunan DCR sebesar 6%, sehingga perubahan kolom #1 ke 550x550 mm otomatis di-commit ke model utama.",
+        },
+        {
+            "user": "Show 3D BMD diagrams for load combo 1.2D+1.6L and export Sheet S-121.",
+            "tool": "query_force_diagrams",
+            "args": {
+                "combination": "1.2d+1.6l",
+                "diagram_kind": "bmd",
+                "export_sheet_s121": True,
+            },
+            "obs": {
+                "ok": True,
+                "combination": "LC2: 1.2D+1.6L",
+                "peak_moment_knm": 142.8,
+                "peak_shear_kn": 86.4,
+                "total_vertical_reaction_kn": 940.0,
+            },
+            "final": "3D BMD overlay enabled for 1.2D+1.6L (peak |M|=142.8 kNm, |V|=86.4 kN, ΣRy=940 kN) and Archival Sheet S-121 SVG export queued.",
+        },
+        {
+            "user": "Tampilkan diagram SFD kombinasi gempa 1.2D+1.0E+1.0L di 3D dan cek gaya geser puncaknya.",
+            "tool": "query_force_diagrams",
+            "args": {
+                "combination": "1.2d+1.0e+1.0l",
+                "diagram_kind": "sfd",
+                "export_sheet_s121": False,
+            },
+            "obs": {
+                "ok": True,
+                "combination": "LC4: 1.2D+1.0E+1.0L",
+                "peak_moment_knm": 188.4,
+                "peak_shear_kn": 124.5,
+                "total_base_shear_kn": 212.0,
+            },
+            "final": "Diagram SFD 3D aktif untuk kombinasi 1.2D+1.0E+1.0L dengan gaya geser maksimum 124.5 kN dan base shear total 212.0 kN.",
+        },
+        {
+            "user": "Pin a 3D polygon area measurement across [0,0,3.5], [6,0,3.5], [6,8,3.5], [0,8,3.5] and export to IFCX.",
+            "tool": "manage_3d_measurements",
+            "args": {
+                "action": "pin_polygon_area",
+                "points_enu_m": [[0, 0, 3.5], [6, 0, 3.5], [6, 8, 3.5], [0, 8, 3.5]],
+                "note": "Slab Bay A1-B2",
+            },
+            "obs": {"ok": True, "area_m2": 48.0, "perimeter_m": 28.0},
+            "final": "Pinned 3D polygon area 'Slab Bay A1-B2' measuring 48.0 m² (perimeter 28.0 m) in WebGPU 3D space.",
+        },
+        {
+            "user": "Ukur tinggi bersih vertikal kolom lantai dasar dari elevasi 0m ke 3.5m lalu ekspor pin pengukuran ke IFCX.",
+            "tool": "manage_3d_measurements",
+            "args": {
+                "action": "pin_clear_height",
+                "points_enu_m": [[1.0, 1.0, 0.0], [1.0, 1.0, 3.5]],
+                "note": "Clear Height L1",
+            },
+            "obs": {"ok": True, "clear_height_m": 3.5},
+            "final": "Pin pengukuran tinggi bersih 'Clear Height L1' sebesar 3.50 m telah ditambahkan ke kanvas 3D.",
         },
         # Direct conceptual Q&A (no tool invocation)
         {

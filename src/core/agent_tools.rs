@@ -135,6 +135,31 @@ pub enum ToolResearchCommand {
     },
 }
 
+/// 3D WebGPU structural force diagrams & Sheet S-121 export action requested by the agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolForceDiagramCommand {
+    pub combination: crate::core::LoadCombinationPreset,
+    pub diagram_kind: Option<crate::core::ForceDiagramKind>,
+    pub export_sheet_s121: bool,
+}
+
+/// Interactive 3D WebGPU measurement & IFCX annotation overlay action requested by the agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum ToolMeasurementCommand {
+    Pin {
+        mode: String,
+        points_enu_m: Vec<[f32; 3]>,
+        note: String,
+    },
+    Activate {
+        mode: Option<String>,
+    },
+    Deactivate,
+    SetVisible(bool),
+    ClearAll,
+    ExportIfcx,
+}
+
 /// Deterministic outcome returned by [`execute_headless_tool`] and fed back to Gemini via `functionResponse`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolExecutionOutcome {
@@ -151,6 +176,8 @@ pub struct ToolExecutionOutcome {
     pub cad_layer_command: Option<ToolCadLayerCommand>,
     pub eigenflow_command: Option<ToolEigenFlowCommand>,
     pub research_command: Option<ToolResearchCommand>,
+    pub force_diagram_command: Option<ToolForceDiagramCommand>,
+    pub measurement_command: Option<ToolMeasurementCommand>,
 }
 
 impl ToolExecutionOutcome {
@@ -170,11 +197,13 @@ impl ToolExecutionOutcome {
             cad_layer_command: None,
             eigenflow_command: None,
             research_command: None,
+            force_diagram_command: None,
+            measurement_command: None,
         }
     }
 }
 
-const TOOL_NAMES: [&str; 32] = [
+const TOOL_NAMES: [&str; 34] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -207,6 +236,8 @@ const TOOL_NAMES: [&str; 32] = [
     "manage_ifcx_stack",
     "manage_ifcx_variants",
     "run_parametric_sweep",
+    "query_force_diagrams",
+    "manage_3d_measurements",
 ];
 
 /// Returns all registered headless engineering tool names.
@@ -880,6 +911,57 @@ pub fn gemini_function_declarations() -> Value {
                         },
                         "required": ["operations"]
                     }
+                }),
+                json!({
+                    "name": "query_force_diagrams",
+                    "description": "Solve and inspect deterministic 3D structural internal force diagrams (BMD, SFD, AFD) and nodal support reactions for an SNI 1727 / ASCE 7 load combination, optionally activating the 3D WebGPU overlay or exporting Archival Sheet S-121.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "combination": {
+                                "type": "STRING",
+                                "description": "Load combination: 'envelope' (default), '1.4d', '1.2d+1.6l', '1.2d+1.0w+1.0l', '1.2d+1.0e+1.0l', '0.9d+1.0w', or '0.9d+1.0e'."
+                            },
+                            "diagram_kind": {
+                                "type": "STRING",
+                                "description": "Optional 3D WebGPU overlay toggle: 'bmd', 'sfd', 'afd', 'reactions', or 'off'."
+                            },
+                            "export_sheet_s121": {
+                                "type": "BOOLEAN",
+                                "description": "If true, export Pure-Vector Archival Sheet S-121 Force Diagrams & Support Reactions (.svg)."
+                            }
+                        }
+                    }
+                }),
+                json!({
+                    "name": "manage_3d_measurements",
+                    "description": "Manage interactive 3D ENU spatial measurements & IFCX annotations: pin point-to-point distance, vertical clear-height, or 3D polygon area, toggle 3D measure mode/visibility, clear pins, or export native IFCX eigengraph::annotation::measurements_3d.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "action": {
+                                "type": "STRING",
+                                "description": "Action: 'pin_distance', 'pin_clear_height', 'pin_polygon_area', 'activate', 'deactivate', 'show', 'hide', 'clear', or 'export_ifcx'."
+                            },
+                            "points_enu_m": {
+                                "type": "ARRAY",
+                                "description": "3D [x, y, z] ENU meter vertices (>=2 for distance/clear_height, >=3 for polygon_area).",
+                                "items": {
+                                    "type": "ARRAY",
+                                    "items": { "type": "NUMBER" }
+                                }
+                            },
+                            "note": {
+                                "type": "STRING",
+                                "description": "Optional annotation label for pinned measurements."
+                            },
+                            "mode": {
+                                "type": "STRING",
+                                "description": "Measure mode when action is 'activate': 'dist', 'height', or 'area'."
+                            }
+                        },
+                        "required": ["action"]
+                    }
                 })
     ]);
     json!([{ "functionDeclarations": decls }])
@@ -1314,6 +1396,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "run_structural_audit" => {
@@ -1381,6 +1465,8 @@ pub fn execute_headless_tool_with_city(
                         cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -1444,6 +1530,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "run_daylight_analysis" => {
@@ -1498,6 +1586,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "run_mep_systems" => {
@@ -1555,6 +1645,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "run_clash_detection" => {
@@ -1623,6 +1715,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "run_urban_utilities" => {
@@ -1683,6 +1777,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "evaluate_road_intersections" => {
@@ -1741,6 +1837,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "promote_city_building_to_bim" => {
@@ -1807,6 +1905,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "resize_column" => {
@@ -1857,6 +1957,8 @@ pub fn execute_headless_tool_with_city(
                     cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -1901,6 +2003,8 @@ pub fn execute_headless_tool_with_city(
                     cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -1940,6 +2044,8 @@ pub fn execute_headless_tool_with_city(
                     cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -1969,6 +2075,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             },
             Err(err) => ToolExecutionOutcome::err(name, err),
         },
@@ -2042,6 +2150,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "fly_to_location" => {
@@ -2075,6 +2185,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "set_visibility_graphics" => {
@@ -2177,6 +2289,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "manage_cad_layers" => {
@@ -2350,6 +2464,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: Some(cmd),
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "run_eigengate_n2_sensitivity" => {
@@ -2411,6 +2527,8 @@ pub fn execute_headless_tool_with_city(
                         cad_layer_command: None,
                         eigenflow_command: Some(ToolEigenFlowCommand::OpenSensitivityAdvisor),
                         research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -2480,6 +2598,8 @@ pub fn execute_headless_tool_with_city(
                     show_3d,
                 }),
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "query_ifcx_graph" => {
@@ -2546,6 +2666,8 @@ pub fn execute_headless_tool_with_city(
                     expression,
                     limit: filter.limit,
                 }),
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "manage_ifcx_stack" => {
@@ -2598,6 +2720,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: Some(ToolResearchCommand::ManageIfcxStack { action, layer_name }),
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "manage_ifcx_variants" => {
@@ -2666,6 +2790,8 @@ pub fn execute_headless_tool_with_city(
                     action,
                     variant_name,
                 }),
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "run_parametric_sweep" => {
@@ -2763,6 +2889,8 @@ pub fn execute_headless_tool_with_city(
                     steps,
                     apply_top_retrofit,
                 }),
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "create_building" => {
@@ -2883,6 +3011,8 @@ pub fn execute_headless_tool_with_city(
                     cad_layer_command: None,
                     eigenflow_command: None,
                     research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -3184,6 +3314,8 @@ pub fn execute_headless_tool_with_city(
                         cad_layer_command: None,
                         eigenflow_command: None,
                         research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -3450,6 +3582,8 @@ pub fn execute_headless_tool_with_city(
                     cad_layer_command: None,
                     eigenflow_command: None,
                     research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -3559,6 +3693,8 @@ pub fn execute_headless_tool_with_city(
                     } else {
                         None
                     },
+                    force_diagram_command: None,
+                    measurement_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -3665,6 +3801,8 @@ pub fn execute_headless_tool_with_city(
                                 layer_name: Some(lname),
                             }
                         }),
+                        force_diagram_command: None,
+                        measurement_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -3789,6 +3927,8 @@ pub fn execute_headless_tool_with_city(
                     cad_layer_command: None,
                     eigenflow_command: None,
                     research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -3940,6 +4080,8 @@ pub fn execute_headless_tool_with_city(
                             capture_delta_name,
                         }),
                         research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -4088,6 +4230,8 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
             }
         }
         "run_what_if_branch" => {
@@ -4233,6 +4377,347 @@ pub fn execute_headless_tool_with_city(
                 cad_layer_command: None,
                 eigenflow_command: None,
                 research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+            }
+        }
+        "query_force_diagrams" => {
+            use crate::core::{FemSolver, ForceDiagramKind, LoadCombinationPreset};
+
+            let combo = call
+                .args
+                .get("combination")
+                .and_then(|v| v.as_str())
+                .and_then(LoadCombinationPreset::from_arg)
+                .unwrap_or(LoadCombinationPreset::EnvelopeMax);
+            let diagram_kind = call
+                .args
+                .get("diagram_kind")
+                .and_then(|v| v.as_str())
+                .and_then(|raw| match raw.trim().to_ascii_lowercase().as_str() {
+                    "bmd" | "moment" | "bending" => Some(ForceDiagramKind::BendingMoment),
+                    "sfd" | "shear" => Some(ForceDiagramKind::ShearForce),
+                    "afd" | "axial" | "nfd" => Some(ForceDiagramKind::AxialForce),
+                    "reactions" | "react" | "supports" => Some(ForceDiagramKind::SupportReactions),
+                    "off" | "none" | "clear" => Some(ForceDiagramKind::Off),
+                    _ => None,
+                });
+            let export_sheet_s121 = arg_bool(&call.args, "export_sheet_s121").unwrap_or(false);
+
+            let fem = bim_bus.project.to_structural_model();
+            if fem.elements.is_empty() {
+                return ToolExecutionOutcome::err(
+                    name,
+                    "No structural FEM elements found in active BIM model.",
+                );
+            }
+            match FemSolver::solve_force_diagrams_for_combination(&fem, combo) {
+                Ok(snap) => {
+                    let mut sorted_mems = snap.members.clone();
+                    sorted_mems.sort_by(|a, b| b.max_abs_moment_nm.total_cmp(&a.max_abs_moment_nm));
+                    let top_members: Vec<Value> = sorted_mems
+                        .iter()
+                        .take(8)
+                        .map(|m| {
+                            json!({
+                                "element_id": m.element_id,
+                                "name": m.element_name,
+                                "axial_kn": (m.axial_n * 0.001 * 100.0).round() / 100.0,
+                                "max_shear_kn": (m.max_abs_shear_n * 0.001 * 100.0).round() / 100.0,
+                                "max_moment_knm": (m.max_abs_moment_nm * 0.001 * 100.0).round() / 100.0,
+                                "moment_mid_knm": (m.moment_mid_nm * 0.001 * 100.0).round() / 100.0,
+                            })
+                        })
+                        .collect();
+                    let mut sorted_rx = snap.reactions.clone();
+                    sorted_rx.sort_by(|a, b| b.resultant_n.total_cmp(&a.resultant_n));
+                    let top_reactions: Vec<Value> = sorted_rx
+                        .iter()
+                        .take(8)
+                        .map(|r| {
+                            json!({
+                                "node_id": r.node_id,
+                                "pos_m": r.pos_m,
+                                "rx_kn": (r.force_n[0] * 0.001 * 100.0).round() / 100.0,
+                                "ry_kn": (r.force_n[1] * 0.001 * 100.0).round() / 100.0,
+                                "rz_kn": (r.force_n[2] * 0.001 * 100.0).round() / 100.0,
+                                "resultant_kn": (r.resultant_n * 0.001 * 100.0).round() / 100.0,
+                            })
+                        })
+                        .collect();
+                    let summary = format!(
+                        "{}: |Mmax|={:.1} kNm, |Vmax|={:.1} kN, |Nmax|={:.1} kN, ΣRy={:.1} kN, ΣVh={:.1} kN{}",
+                        snap.combination_label,
+                        snap.peak_moment_knm,
+                        snap.peak_shear_kn,
+                        snap.peak_axial_kn,
+                        snap.total_vertical_reaction_kn,
+                        snap.total_base_shear_kn,
+                        if export_sheet_s121 { " + Sheet S-121 queued" } else { "" },
+                    );
+                    ToolExecutionOutcome {
+                        name: name.to_string(),
+                        ok: true,
+                        summary,
+                        result_json: json!({
+                            "ok": true,
+                            "combination": snap.combination.short_label(),
+                            "combination_label": snap.combination_label,
+                            "diagram_kind": diagram_kind.map(|k| k.label()),
+                            "export_sheet_s121": export_sheet_s121,
+                            "peak_moment_knm": snap.peak_moment_knm,
+                            "peak_shear_kn": snap.peak_shear_kn,
+                            "peak_axial_kn": snap.peak_axial_kn,
+                            "total_vertical_reaction_kn": snap.total_vertical_reaction_kn,
+                            "total_base_shear_kn": snap.total_base_shear_kn,
+                            "member_count": snap.members.len(),
+                            "support_count": snap.reactions.len(),
+                            "top_members": top_members,
+                            "top_reactions": top_reactions,
+                        }),
+                        mutated_bim: false,
+                        sync_fem_and_earth: false,
+                        fit_camera: false,
+                        section_box_update: None,
+                        fly_target: None,
+                        vg_command: None,
+                        cad_layer_command: None,
+                        eigenflow_command: None,
+                        research_command: None,
+                        force_diagram_command: Some(ToolForceDiagramCommand {
+                            combination: combo,
+                            diagram_kind,
+                            export_sheet_s121,
+                        }),
+                        measurement_command: None,
+                    }
+                }
+                Err(err) => ToolExecutionOutcome::err(name, err),
+            }
+        }
+        "manage_3d_measurements" => {
+            let Some(action_raw) = call.args.get("action").and_then(|v| v.as_str()) else {
+                return ToolExecutionOutcome::err(
+                    name,
+                    "Missing required string parameter `action`.",
+                );
+            };
+            let action = action_raw.trim().to_ascii_lowercase();
+            let note = call
+                .args
+                .get("note")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let mode = call
+                .args
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+
+            let parse_points = || -> Result<Vec<[f32; 3]>, String> {
+                let arr = call
+                    .args
+                    .get("points_enu_m")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| "Missing `points_enu_m` array of [x, y, z] coordinates.".to_string())?;
+                let mut pts = Vec::with_capacity(arr.len());
+                for item in arr {
+                    let coords = item
+                        .as_array()
+                        .ok_or_else(|| "Each vertex in `points_enu_m` must be [x, y, z].".to_string())?;
+                    if coords.len() < 3 {
+                        return Err("Each [x, y, z] vertex needs 3 numeric components.".to_string());
+                    }
+                    let x = coords[0].as_f64().ok_or("Invalid X coordinate")? as f32;
+                    let y = coords[1].as_f64().ok_or("Invalid Y coordinate")? as f32;
+                    let z = coords[2].as_f64().ok_or("Invalid Z coordinate")? as f32;
+                    pts.push([x, y, z]);
+                }
+                Ok(pts)
+            };
+
+            let (summary, result_json, cmd) = match action.as_str() {
+                "pin_distance" => {
+                    let pts = match parse_points() {
+                        Ok(p) if p.len() >= 2 => p,
+                        Ok(_) => {
+                            return ToolExecutionOutcome::err(
+                                name,
+                                "`pin_distance` requires at least 2 [x, y, z] points.",
+                            )
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    };
+                    let mut d3 = 0.0_f64;
+                    let mut dxy = 0.0_f64;
+                    for w in pts.windows(2) {
+                        let dx = (w[1][0] - w[0][0]) as f64;
+                        let dy = (w[1][1] - w[0][1]) as f64;
+                        let dz = (w[1][2] - w[0][2]) as f64;
+                        d3 += (dx * dx + dy * dy + dz * dz).sqrt();
+                        dxy += dx.hypot(dy);
+                    }
+                    let dz = (pts[pts.len() - 1][2] - pts[0][2]) as f64;
+                    let slope_deg = if dxy < 1e-5 && dz.abs() < 1e-5 {
+                        0.0
+                    } else {
+                        dz.abs().atan2(dxy).to_degrees()
+                    };
+                    (
+                        format!(
+                            "Pinned 3D Distance = {d3:.2} m (ΔXY {dxy:.2} m, ΔZ {dz:+.2} m, slope {slope_deg:.1}°)"
+                        ),
+                        json!({
+                            "ok": true,
+                            "action": "pin_distance",
+                            "distance_3d_m": d3,
+                            "horizontal_distance_m": dxy,
+                            "delta_z_m": dz,
+                            "slope_deg": slope_deg,
+                            "note": note,
+                        }),
+                        ToolMeasurementCommand::Pin {
+                            mode: "distance_3d".to_string(),
+                            points_enu_m: pts,
+                            note,
+                        },
+                    )
+                }
+                "pin_clear_height" => {
+                    let pts = match parse_points() {
+                        Ok(p) if p.len() >= 2 => p,
+                        Ok(_) => {
+                            return ToolExecutionOutcome::err(
+                                name,
+                                "`pin_clear_height` requires at least 2 [x, y, z] points.",
+                            )
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    };
+                    let z0 = pts[0][2] as f64;
+                    let z1 = pts[pts.len() - 1][2] as f64;
+                    let clear_h = (z1 - z0).abs();
+                    (
+                        format!("Pinned Clear-Height = {clear_h:.2} m (Z {z0:.2} -> {z1:.2} m)"),
+                        json!({
+                            "ok": true,
+                            "action": "pin_clear_height",
+                            "clear_height_m": clear_h,
+                            "z_start_m": z0,
+                            "z_end_m": z1,
+                            "note": note,
+                        }),
+                        ToolMeasurementCommand::Pin {
+                            mode: "clear_height".to_string(),
+                            points_enu_m: pts,
+                            note,
+                        },
+                    )
+                }
+                "pin_polygon_area" => {
+                    let pts = match parse_points() {
+                        Ok(p) if p.len() >= 3 => p,
+                        Ok(_) => {
+                            return ToolExecutionOutcome::err(
+                                name,
+                                "`pin_polygon_area` requires at least 3 [x, y, z] vertices.",
+                            )
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    };
+                    let n = pts.len();
+                    let (mut nx, mut ny, mut nz) = (0.0_f64, 0.0_f64, 0.0_f64);
+                    let mut perim = 0.0_f64;
+                    for i in 0..n {
+                        let a = pts[i];
+                        let b = pts[(i + 1) % n];
+                        let (x0, y0, z0) = (a[0] as f64, a[1] as f64, a[2] as f64);
+                        let (x1, y1, z1) = (b[0] as f64, b[1] as f64, b[2] as f64);
+                        nx += (y0 - y1) * (z0 + z1);
+                        ny += (z0 - z1) * (x0 + x1);
+                        nz += (x0 - x1) * (y0 + y1);
+                        perim += ((x1 - x0).powi(2) + (y1 - y0).powi(2) + (z1 - z0).powi(2)).sqrt();
+                    }
+                    let area_m2 = 0.5 * (nx * nx + ny * ny + nz * nz).sqrt();
+                    (
+                        format!(
+                            "Pinned 3D Polygon Area = {area_m2:.1} m² (Perimeter {perim:.1} m)"
+                        ),
+                        json!({
+                            "ok": true,
+                            "action": "pin_polygon_area",
+                            "area_m2": area_m2,
+                            "perimeter_m": perim,
+                            "vertex_count": n,
+                            "note": note,
+                        }),
+                        ToolMeasurementCommand::Pin {
+                            mode: "polygon_area".to_string(),
+                            points_enu_m: pts,
+                            note,
+                        },
+                    )
+                }
+                "activate" => (
+                    format!(
+                        "3D Measure activated ({})",
+                        mode.as_deref().unwrap_or("dist")
+                    ),
+                    json!({ "ok": true, "action": "activate", "mode": mode }),
+                    ToolMeasurementCommand::Activate { mode },
+                ),
+                "deactivate" => (
+                    "3D Measure deactivated".to_string(),
+                    json!({ "ok": true, "action": "deactivate" }),
+                    ToolMeasurementCommand::Deactivate,
+                ),
+                "show" => (
+                    "3D Measurement pins visible".to_string(),
+                    json!({ "ok": true, "action": "show" }),
+                    ToolMeasurementCommand::SetVisible(true),
+                ),
+                "hide" => (
+                    "3D Measurement pins hidden".to_string(),
+                    json!({ "ok": true, "action": "hide" }),
+                    ToolMeasurementCommand::SetVisible(false),
+                ),
+                "clear" => (
+                    "Cleared all 3D measurement annotations".to_string(),
+                    json!({ "ok": true, "action": "clear" }),
+                    ToolMeasurementCommand::ClearAll,
+                ),
+                "export_ifcx" => (
+                    "Queued native IFCX 3D measurement overlay export (.ifcx)".to_string(),
+                    json!({ "ok": true, "action": "export_ifcx" }),
+                    ToolMeasurementCommand::ExportIfcx,
+                ),
+                _ => {
+                    return ToolExecutionOutcome::err(
+                        name,
+                        format!("Unknown `manage_3d_measurements` action '{action}'."),
+                    )
+                }
+            };
+
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json,
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: Some(cmd),
             }
         }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),
@@ -4250,7 +4735,7 @@ mod tests {
         let fn_decls = decls[0]["functionDeclarations"]
             .as_array()
             .expect("functionDeclarations array");
-        assert_eq!(fn_decls.len(), 32);
+        assert_eq!(fn_decls.len(), 34);
         for expected in registered_tool_names() {
             assert!(
                 fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),
