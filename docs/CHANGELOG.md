@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.4 (9/10)]
+## [0.9.4] — 2026-12-08 (10/10 Milestone Release)
+
+### Update 10/10 (`v0.9.4` Milestone Release) — Full Native/WASM Verification, Version Alignment & Cloudflare Workers Production Deployment
+
+- **Milestone Version Bump (`v0.9.3 -> v0.9.4`) Across App & PWA Assets**:
+  - Updated [`Cargo.toml`](Cargo.toml), [`index.html`](index.html) boot splash (`v0.9.4`, `34 deterministic solvers`, `SHEET S-121` `S-100 to S-121`), [`sw.js`](sw.js) service worker cache (`eigengraph-pwa-v0.9.4-cf1`), [`vector_dossier.rs`](src/core/vector_dossier.rs) archival headers, [`settings.rs`](src/views/settings.rs) `Settings -> About EigenGraph` (`v0.9.4 Release`), and [`docs/IFCX Earth.md`](docs/IFCX%20Earth.md).
+- **Full Native + `wasm32-unknown-unknown` Release Verification**:
+  - Verified the complete native unit test suite (`cargo test --lib`), WebAssembly binary check (`cargo check --bin eigengraph --target wasm32-unknown-unknown`), and optimized WASM release build (`cargo build --bin eigengraph --target wasm32-unknown-unknown --release`) prior to pushing to `origin main` for Cloudflare Workers deployment (`eigengraph.net` / `www.eigengraph.net`).
 
 ### Update 9/10 (`v0.9.3.9` -> `v0.9.4`) — WebGPU PBR Glazing Reflections, Real-Time Sun-Angle & Sky Dome Control + Saved Camera Presets Sync
 

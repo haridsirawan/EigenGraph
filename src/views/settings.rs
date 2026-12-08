@@ -299,6 +299,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Delivers pure-WGSL Cook-Torrance GGX PBR lighting, sky/ground IBL, Mie aerial perspective, and real-time soft sun-projected BIM/city ground contact shadows (material_kind = 39.0); unified Layer-2 frosted glass Dynamic Island chrome across View Modes, Project Browser, Properties, Smart Inspector, and Contextual Tool Decks; icon-digitized galloping horse boot splash; and fine-tuned EigenThink 9B weight pipeline with 32 compositional tools (batch_bim_commands, run_what_if_branch).",
         math_logic: "GGX Microfacet PBR: D_GGX * G_Smith * Fresnel_Schlick / (4*(N·V)*(N·L)) + ACES filmic tone mapping\nSun-Projected Shadows: umbra/penumbra feather along sun_dir_site -> material_kind = 39.0\nCompositional AI: batch_bim_commands (1-turn Undo collapse) + run_what_if_branch sandbox + HTTPS weight fallback",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v0.9.4 Release",
+        title: "3D Force Diagrams, 2048px PCF Shadows, Multi-Select, 3D Section/Measure, Sheet S-121 & EigenThink 9B (34 Tools)",
+        modules_and_codes: "webgpu_earth/, universal_canvas/, spatial_workspace/, core/{fem,vector_dossier,ifcx,agent_tools}.rs • S-121",
+        capabilities: "Delivers 3D WebGPU structural force diagrams (BMD/SFD/AFD & support reactions across SNI 1727/ASCE 7 load combos), 2048px hardware depth shadow mapping with 9-tap PCF soft self-shadows, multi-element 3D selection & marquee box-select with atomic batch/array operations, interactive 3D Section-Box face handles with cut-section diagonal hatch fill, unified Layer-2 frosted Studio Drawers & live EigenThink Tool Timeline card, interactive 3D measurement overlays with native IFCX export, pure-vector Archival Sheet S-121, 34-tool EigenThink 9B parity, and PBR Fresnel glazing reflections with real-time sun-angle/sky dome controls & saved camera presets.",
+        math_logic: "Depth PCF: 2048x2048 ortho light_vp + 3x3 hardware sampler_comparison | Force Diagrams: M(x), V(x), N(x) + R = K*u - F\nPBR Glazing & Sky Dome: Schlick Fresnel + GGX + eval_sky_ibl(sun_az, sun_alt, sky_int) | 34 Deterministic Tools",
+    },
 ];
 
 impl SettingsView {
@@ -1504,7 +1512,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 23);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 24);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -1568,7 +1576,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.3");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

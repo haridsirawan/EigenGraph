@@ -1,8 +1,8 @@
 # EigenGraph IFCX Earth — 100% Pure-Rust • 100% Vector • 100% IFCX (IFC 5) Living Earth Structural Simulator
 
-> **Status**: Complete Roadmap Implemented — **`v0.6.4` – `v0.9.3` Delivered**  
+> **Status**: Complete Roadmap Implemented — **`v0.6.4` – `v0.9.4` Delivered**  
 > **Core Architectural Mandate**: **100% Pure Rust • 100% Vector • 100% Pure WebGPU (`wgpu` + WGSL) • 100% IFCX (buildingSMART IFC 5 JSON ECS) • 0% Legacy STEP IFC (`IFC2x3`/`IFC4`/`IFC4.3`) • 0% WebGL • 0% External Raster**  
-> **Current Platform**: EigenGraph `v0.9.3` (*Cities: Skylines II × IFCX* Living Earth World-Building with Cook-Torrance GGX PBR + Soft Sun-Projected BIM/City Shadows + Unified Layer-2 Dynamic Island HUD + Icon-Digitized Galloping Horse Splash + `EigenThink 9B` 32-Tool Agentic Orchestrator & Fine-Tuned Weights Pipeline + Master Dossier `S-000` [`S-100`–`S-120`])  
+> **Current Platform**: EigenGraph `v0.9.4` (*Cities: Skylines II × IFCX* Living Earth World-Building with 3D WebGPU Force Diagrams + 2048px PCF Hardware Depth Shadows + Multi-Select/Marquee & Atomic Batch/Array + 3D Section-Box Face Handles & Hatch Fill + Interactive 3D Measurement & Native IFCX Overlay + PBR Glazing Reflections & Real-Time Sun-Angle/Sky Dome + Saved Camera Presets + `EigenThink 9B` 34-Tool Agentic Orchestrator + Master Dossier `S-000` [`S-100`–`S-121`])  
 > **UI Contract Alignment**: Strictly preserves the Single Unified Dynamically Widening Liquid Glass Dynamic Island (zero detached pop-ups) and Edge-to-Edge 3D Earth Viewport defined in [`docs/UI_ARCHITECTURE.md`](UI_ARCHITECTURE.md).
 
 ---
@@ -323,3 +323,11 @@ Strictly aligned with EigenGraph's sequential semantic versioning rule (`AGENTS.
   - Upgraded the WebGPU boot splash (`index.html`) with 4-stage telemetry stepper, responsive `100dvh`/`box-sizing: border-box` footer layout, live `EigenThink` download progress + auto-run (no `EigenAI Copilot` fallback), and `82`-vertex / `307`-edge icon-digitized galloping EigenGraph horse.
 - **Goal-Driven 32-Tool `EigenThink 9B` Orchestrator & Fine-Tuned Weights (`v0.9.2.1`–`v0.9.3`)**:
   - Expanded registered deterministic tools (`30 -> 32`) with atomic `batch_bim_commands` and sandbox `run_what_if_branch`, multi-step self-repair & KV compaction (`ml/eigenthink/`), and fine-tuned HuggingFace MLC weight resolution (`/eigenthink weights finetuned`, `?eigenthink_model_url=...`, prebuilt fallback).
+
+### Phase 94 (`v0.9.4`) — 3D Force Diagrams, 2048px Hardware Depth Shadows, Multi-Select, 3D Section/Measure, Sheet `S-121`, 34-Tool `EigenThink 9B` & PBR Glazing/Sun Controls *(Implemented)*
+- **3D Structural Force Diagrams & 2048px PCF Hardware Depth Shadows (`v0.9.3.1`–`v0.9.3.2`)**:
+  - Added 3D WebGPU structural force diagrams (`BMD`, `SFD`, `AFD` & nodal support reactions across SNI 1727 / ASCE 7 load combinations, `material_kind = 40.0`) alongside a 2048×2048 orthographic `Depth32Float` shadow map pass and 9-tap hardware PCF soft self-shadows (`SHADOW_DEPTH_WGSL` + `EARTH_WGSL`).
+- **Multi-Element Selection, Interactive 3D Section Box, 3D Measurements & Sheet `S-121` (`v0.9.3.3`–`v0.9.3.7`)**:
+  - Added multi-element 3D Shift-click & marquee box-select with atomic batch move/copy/delete/array, interactive 3D Section-Box face handles (`material_kind = 41.0`) with unclipped wireframe cage & diagonal cut-section hatch fill, interactive 3D measurement/annotation overlays (`material_kind = 42.0`) with `/measure` and native IFCX (`eigengraph::annotation::measurements_3d`), unified Layer-2 frosted Studio Drawers with live `EigenThink` Tool Timeline card, and Pure-Vector Archival Sheet `S-121` (`S-000` Register `S-100`–`S-121`).
+- **34-Tool `EigenThink 9B` Parity, PBR Fresnel Glazing, Sun-Angle Controls & Saved Camera Presets (`v0.9.3.8`–`v0.9.4`)**:
+  - Expanded `EigenThink 9B` headless tool registry and `ml/eigenthink/` dataset/eval/Colab pipeline to `34` tools (`query_force_diagrams`, `manage_3d_measurements`), upgraded WGSL PBR Fresnel glazing reflections & sky dome gradient backdrop, and synchronized real-time sun azimuth/altitude sliders (`/sun`, `/glaze`) with persistent `SavedCameraPreset` bookmarks (`/cam`).

@@ -9678,7 +9678,7 @@ use crate::theme::MacTheme;
 
         // 1. Registered tools (32 total including autonomous pipeline & Update 2/10 compositional primitives)
         let tool_names = registered_tool_names();
-        assert_eq!(tool_names.len(), 32);
+        assert_eq!(tool_names.len(), 34);
         for req in [
             "query_ifcx_graph",
             "manage_ifcx_stack",
@@ -9702,7 +9702,7 @@ use crate::theme::MacTheme;
                 .as_array()
                 .map(|a| a.len())
                 .unwrap_or(0),
-            32
+            34
         );
 
         // 2. IFCXQL parser + deterministic query_graph + SHA-256 provenance + CSV
@@ -10198,9 +10198,9 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Registry & Gemini functionDeclarations expose all 32 tools including authoring, compositional & autopilot suite
+        // 1. Registry & Gemini functionDeclarations expose all 34 tools including authoring, compositional & autopilot suite
         let names = registered_tool_names();
-        assert_eq!(names.len(), 32);
+        assert_eq!(names.len(), 34);
         for tool in [
             "create_building",
             "design_detailed_building",
@@ -10215,7 +10215,7 @@ use crate::theme::MacTheme;
             assert!(names.contains(&tool), "Missing tool {tool}");
         }
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
 
         let mut bus = crate::core::BimCommandBus::new();
         let site = SiteEnvironmentalCoupling::default();
@@ -10525,12 +10525,12 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Registered tools (32 total)
+        // 1. Registered tools (34 total)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 32);
+        assert_eq!(names.len(), 34);
         assert!(names.contains(&"run_eigen_fusion_loop"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
 
         // 2. Diagnostic Eigen-Fusion run (forced non-linear escalation check)
         let mut bus = crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
@@ -10790,12 +10790,12 @@ use crate::theme::MacTheme;
         let _guard =
             crate::core::vault::TEST_VAULT_LOCK.lock().unwrap_or_else(|p| p.into_inner());
 
-        // 1. Tool #29 registered in registry & schema (32 total tools)
+        // 1. Tool #29 registered in registry & schema (34 total tools)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 32);
+        assert_eq!(names.len(), 34);
         assert!(names.contains(&"design_detailed_building"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
 
         let site = SiteEnvironmentalCoupling::default();
 
@@ -10927,7 +10927,7 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0910_eigen_fusion_cockpit_ui_and_v091_release_readiness() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.3");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -11791,10 +11791,10 @@ use crate::theme::MacTheme;
 
         // 3. Tool #30 registration & deterministic headless execution
         let names = registered_tool_names();
-        assert_eq!(names.len(), 32);
+        assert_eq!(names.len(), 34);
         assert!(names.contains(&"run_autonomous_engineering_pipeline"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
 
         let mut tool_bus = BimCommandBus::new();
         let site = crate::core::lifecycle_ops::SiteEnvironmentalCoupling::default();
@@ -12414,7 +12414,7 @@ use crate::theme::MacTheme;
     fn test_v0920_milestone_release_view_mode_switcher_and_version_bump() {
         use crate::views::universal_canvas::UniversalCanvasState;
 
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.3");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -12514,13 +12514,13 @@ use crate::theme::MacTheme;
         use crate::core::{BimCommandBus, BimProject};
         use crate::views::universal_canvas::UniversalCanvasState;
 
-        // 1. Registered tools expanded 30 -> 32 with compositional primitives & schema lookup
+        // 1. Registered tools expanded 30 -> 34 with compositional primitives & schema lookup
         let names = registered_tool_names();
-        assert_eq!(names.len(), 32);
+        assert_eq!(names.len(), 34);
         assert!(names.contains(&"batch_bim_commands"));
         assert!(names.contains(&"run_what_if_branch"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 32);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
         let filtered = tool_schema_for_names(&["resize_column", "batch_bim_commands"]);
         assert_eq!(filtered.as_array().unwrap().len(), 2);
 
@@ -12996,8 +12996,8 @@ use crate::theme::MacTheme;
             "eg-hero-pills",
             "eg-hero-logo-wrap",
             "EigenThink 9B Local AI",
-            "32 deterministic solvers",
-            "S-100 to S-120",
+            "34 deterministic solvers",
+            "S-100 to S-121",
         ] {
             assert!(
                 index_html.contains(req),
@@ -13457,9 +13457,9 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0930_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.3");
-        assert!(include_str!("../../../index.html").contains("v0.9.3"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v0.9.3-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
+        assert!(include_str!("../../../index.html").contains("v0.9.4"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v0.9.4-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.title.contains("Cook-Torrance") || s.capabilities.contains("Cook-Torrance")));
@@ -14772,4 +14772,18 @@ use crate::theme::MacTheme;
         assert!(!restored_cam.sun_manual_override);
         assert!((restored_cam.glazing_reflectivity - 1.0).abs() < 1e-5);
         assert!((restored_cam.sky_dome_intensity - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn test_v0940_milestone_release_version_bump_and_capabilities() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
+        let index_html = include_str!("../../../index.html");
+        assert!(index_html.contains("v0.9.4"));
+        assert!(index_html.contains("34 deterministic solvers"));
+        assert!(index_html.contains("S-100 to S-121"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v0.9.4-cf1"));
+        assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
+            .iter()
+            .any(|s| s.category_badge == "v0.9.4 Release" && s.title.contains("34 Tools")));
+        assert_eq!(crate::core::registered_tool_names().len(), 34);
     }
