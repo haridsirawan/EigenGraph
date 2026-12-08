@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.4 (5/10)]
+## [Unreleased — Next: v0.9.4 (6/10)]
+
+### Update 6/10 (`v0.9.3.6` -> `v0.9.4`) — Interactive 3D Measurement & Annotation Overlays (Point-to-Point Distance, Clear-Height & Polygon Area in WebGPU + `/measure`)
+
+- **3D Measurement Geometry & State Model (`src/views/universal_canvas/types.rs`)**:
+  - Added [`SpatialMeasureMode`](src/views/universal_canvas/types.rs) (`Distance3D`, `ClearHeight`, `PolygonArea`), [`SpatialMeasurementAnnotation`](src/views/universal_canvas/types.rs) (true 3D Euclidean length, horizontal `ΔXY`, vertical `ΔZ`, slope angle, Newell 3D polygon area & closed perimeter), and [`SpatialMeasure3DState`](src/views/universal_canvas/types.rs) with polygon loop auto-closure, note tagging, undo, and millimeter-quantized `content_hash()`.
+- **Unclipped Pure WebGPU 3D Measurement Rendering (`src/views/webgpu_earth/{mesh_builders.rs, mod.rs}`)**:
+  - Added [`Measure3DOverlayGpuInput`](src/views/webgpu_earth/mesh_builders.rs) and [`build_rtc_measure_3d_mesh`](src/views/webgpu_earth/mesh_builders.rs) (`material_kind = 42.0`) emitting cyan `Distance3D` segments + `ΔXY`/`ΔZ` right-triangle projection guides, amber `ClearHeight` vertical plumb shafts with end cap bars, emerald `PolygonArea` perimeter tubes + double-sided translucent area fills, and warm-gold live rubber-band previews.
+  - Added WGSL `kind >= 41.5` analytical shading and wired the hash-cached `measure_3d` GPU mesh slot rendered via `site_unclipped_bind_group`.
+- **3D BIM Vertex Snapping, Screen-Space Callout Pills & `/measure` (`src/views/universal_canvas/{mod.rs, interaction.rs, cad_ops.rs}`, `src/views/spatial_workspace/{mod.rs, types.rs, ribbon_ui.rs, commands.rs}`)**:
+  - Added `collect_bim_snap_points_enu_m`, `pick_3d_measure_point_enu` (`16 px` BIM column/beam/wall/slab/footing vertex snap + TIN ground fallback), `paint_3d_measurements_overlay`, Contextual Measure Deck mode tiles (`3D Dist`, `Clear H`, `Area 3D`, `Geodesic`, `BIM Snap`, `Pins`, `Finish Poly`, `Undo Pt`, `Clear All`), and `/measure [dist|height|area|geodesic|snap|show|hide|finish|undo|clear|off|note <text>|p2p <6 coords>]` commands.
 
 ### Update 5/10 (`v0.9.3.5` -> `v0.9.4`) — Layer-2 Frosted Chrome Parity for All Studio Drawers & Live `EigenThink` Tool Timeline Card
 

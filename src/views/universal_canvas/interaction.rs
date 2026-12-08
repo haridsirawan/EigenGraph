@@ -223,6 +223,50 @@ impl UniversalCanvasState {
             return;
         }
 
+        if self.measure_3d.active {
+            if let Some(hover) = response.hover_pos() {
+                if let Some((pt, snap_lbl)) = self.pick_3d_measure_point_enu(hover, rect, bim_project) {
+                    self.measure_3d.hover_point_enu_m = Some(pt);
+                    self.measure_3d.hover_snap_label = snap_lbl;
+                } else {
+                    self.measure_3d.hover_point_enu_m = None;
+                    self.measure_3d.hover_snap_label = None;
+                }
+            }
+            let (enter_key, backspace_key) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Enter),
+                    i.key_pressed(egui::Key::Backspace),
+                )
+            });
+            if backspace_key {
+                self.measure_3d.undo_last_point_or_pin();
+                return;
+            }
+            if (response.double_clicked() || enter_key)
+                && self.measure_3d.mode == SpatialMeasureMode::PolygonArea
+            {
+                if let Some(id) = self.measure_3d.finish_pending_polygon("") {
+                    if let Some(ann) = self.measure_3d.pinned.iter().find(|a| a.id == id) {
+                        self.status_message = Some(format!("Pinned #{id}: {}", ann.label));
+                    }
+                }
+                return;
+            }
+            if response.clicked_by(egui::PointerButton::Primary) {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    if let Some((pt, _)) = self.pick_3d_measure_point_enu(pos, rect, bim_project) {
+                        if let Some(id) = self.measure_3d.push_point(pt) {
+                            if let Some(ann) = self.measure_3d.pinned.iter().find(|a| a.id == id) {
+                                self.status_message = Some(format!("Pinned #{id}: {}", ann.label));
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
         if self.measure_active && response.clicked_by(egui::PointerButton::Primary) {
             if let Some(pos) = response.interact_pointer_pos() {
                 let (lat, lon, hit) = self.screen_to_lat_lon_with_hit(pos, rect);

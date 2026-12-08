@@ -4540,3 +4540,157 @@ use crate::core::ifcx::IfcxDocument;
             "Update 4/10 Section-Box Gizmo & Cut Hatch WGSL triggered validation error: {val_err:?}"
         );
     }
+
+    #[test]
+    fn test_v0936_measure_3d_webgpu_mesh_and_wgsl_validation() {
+        use crate::views::universal_canvas::{
+            SectionBoxConfig, SpatialMeasure3DState, SpatialMeasureMode,
+        };
+
+        let mut ms = SpatialMeasure3DState::default();
+        // Disabled & empty -> empty mesh
+        assert!(build_rtc_measure_3d_mesh(&Measure3DOverlayGpuInput { state: &ms })
+            .vertices
+            .is_empty());
+
+        // Populate pinned Distance3D (3-4-0 + ΔZ=2.5m), ClearHeight, PolygonArea (6x8 = 48m²) + active pending/hover
+        ms.add_pinned_annotation(
+            SpatialMeasureMode::Distance3D,
+            vec![[0.0, 0.0, 0.0], [3.0, 4.0, 2.5]],
+            "Diag Span".to_string(),
+        );
+        ms.add_pinned_annotation(
+            SpatialMeasureMode::ClearHeight,
+            vec![[2.0, 2.0, 0.0], [2.4, 2.0, 3.5]],
+            String::new(),
+        );
+        ms.add_pinned_annotation(
+            SpatialMeasureMode::PolygonArea,
+            vec![
+                [0.0, 0.0, 3.5],
+                [6.0, 0.0, 3.5],
+                [6.0, 8.0, 3.5],
+                [0.0, 8.0, 3.5],
+            ],
+            "Slab Zone".to_string(),
+        );
+        ms.active = true;
+        ms.mode = SpatialMeasureMode::PolygonArea;
+        ms.pending_points_enu_m = vec![[1.0, 1.0, 0.0], [5.0, 1.0, 0.0]];
+        ms.hover_point_enu_m = Some([5.0, 4.0, 0.0]);
+
+        let mesh = build_rtc_measure_3d_mesh(&Measure3DOverlayGpuInput { state: &ms });
+        assert!(
+            !mesh.vertices.is_empty() && !mesh.indices.is_empty(),
+            "3D measurement overlay should emit non-empty triangles"
+        );
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| (v.meta[0] - 42.0).abs() < 0.01 && v.pos.iter().all(|c| c.is_finite())),
+            "All 3D measurement vertices must use material_kind = 42.0 and finite coords"
+        );
+        assert!(EARTH_WGSL.contains("kind >= 41.5"));
+
+        fn poll_fut<F: std::future::Future>(fut: F) -> F::Output {
+            let mut fut = std::pin::pin!(fut);
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(&waker);
+            loop {
+                if let std::task::Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
+                    return out;
+                }
+                std::thread::yield_now();
+            }
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = poll_fut(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        let Ok((device, queue)) =
+            poll_fut(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        else {
+            return;
+        };
+
+        let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut res = WebGpuEarthResources::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        let proj = BimProject::sample_bimcraft_building();
+        let bim_mesh = build_rtc_active_bim_fem_mesh(&ActiveBimGpuInput {
+            project: &proj,
+            members: &[],
+            lens: EarthBimLens::Clean,
+            heading_deg: 0.0,
+            deform_scale: 1.0,
+            modal_phase_sin: 0.0,
+            active_modal_mode: 0,
+            n1_removed_bim: None,
+            cascade_failed_bim: &[],
+            cascade_step_progress: 0.0,
+            diff_overlay_active: false,
+            diff_added_bim: &[],
+            diff_modified_bim: &[],
+            diff_deleted_ghosts: &[],
+            erection_day_limit: 999,
+            replay_story_elevs_m: &[],
+            replay_story_disp_xyz_m: &[],
+            replay_ground_shake_xyz_m: [0.0; 3],
+            replay_hinge_states: &[],
+            shm_story_retention: &[],
+            subsurface_pile_depth_m: 8.0,
+        });
+        res.bim.upload(&device, &queue, "bim_v0936", 1, &bim_mesh);
+        res.measure_3d
+            .upload(&device, &queue, "measure_3d_v0936", 1, &mesh);
+
+        let mut sec = SectionBoxConfig::default();
+        sec.enabled = true;
+        let mut cam = GlobeCamera::default();
+        cam.tilt_deg = 40.0;
+        let xf = GlobeScreenTransform::from_view(
+            Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(64.0, 64.0)),
+            -6.2088,
+            106.8456,
+            17.5,
+            &cam,
+        );
+        let uniforms = RtcCameraUniforms::from_globe_xform(
+            &xf,
+            VectorEarthTheme::CityDaylight,
+            &cam,
+            (-6.2088, 106.8456),
+            2.4,
+            true,
+        )
+        .with_section_box(&sec);
+
+        queue.write_buffer(
+            &res.planet_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_planet_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_unclipped_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_unclipped_pass_uniforms()),
+        );
+        res.ensure_targets(&device, 64, 64);
+
+        let mut encoder = device.create_command_encoder(&Default::default());
+        res.render_offscreen_passes(&mut encoder, true);
+        queue.submit([encoder.finish()]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let val_err = poll_fut(val_scope.pop());
+        assert!(
+            val_err.is_none(),
+            "Update 6/10 3D Measurement WebGPU & WGSL triggered validation error: {val_err:?}"
+        );
+    }

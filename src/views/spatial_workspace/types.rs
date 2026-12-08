@@ -2535,7 +2535,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/measure",
         category: "Draft",
-        description: "Measure geodesic distance or area directly on Earth",
+        description: "3D point-to-point distance, clear-height, polygon area & geodesic measure",
         icon: AppIcon::DimensionRuler,
     },
     SlashCommandSpec {
@@ -4403,6 +4403,7 @@ impl SpatialManualTool {
         match self {
             Self::OrbitPan => {
                 !universal_canvas.measure_active
+                    && !universal_canvas.measure_3d.active
                     && universal_canvas.earth_bim_author.active_tool == EarthBimTool::None
                     && build_view.ground_author_tool == Ground3DAuthorTool::Orbit
                     && universal_canvas.active_tool == UniversalCanvasTool::SelectPan
@@ -4434,7 +4435,9 @@ impl SpatialManualTool {
                 universal_canvas.earth_bim_author.active_tool == EarthBimTool::None
                     && universal_canvas.active_tool == UniversalCanvasTool::Rectangle
             }
-            Self::Measure => universal_canvas.measure_active,
+            Self::Measure => {
+                universal_canvas.measure_3d.active || universal_canvas.measure_active
+            }
             Self::Terraform => universal_canvas.active_tool.is_earth_tool(),
         }
     }
@@ -4450,6 +4453,8 @@ impl SpatialManualTool {
         spatial.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
         universal_canvas.globe_mode = true;
         universal_canvas.measure_active = false;
+        universal_canvas.measure_3d.active = false;
+        universal_canvas.measure_3d.clear_pending();
         let zoom_in_if_high_altitude = |uc: &mut UniversalCanvasState| {
             if uc.world_map.zoom_level < 17.0 {
                 let target = if uc.ground_origin_anchored {
@@ -4550,10 +4555,14 @@ impl SpatialManualTool {
             }
             Self::Measure => {
                 universal_canvas.measure_active = true;
+                universal_canvas.measure_3d.active = true;
                 build_view.ground_author_tool = Ground3DAuthorTool::Orbit;
                 universal_canvas.earth_bim_author.active_tool = EarthBimTool::None;
                 universal_canvas.active_tool = UniversalCanvasTool::SelectPan;
-                spatial.push_trace("Geodesic Measure active on Earth 3D (click points)", true);
+                spatial.push_trace(
+                    "3D Measure active (Distance / Clear-Height / Area — click points or BIM vertices)",
+                    true,
+                );
             }
             Self::Terraform => {
                 build_view.ground_author_tool = Ground3DAuthorTool::Orbit;

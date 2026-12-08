@@ -880,6 +880,13 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
         col = filmic_aces_soft(col + win_glow * (glass_mask * lit_on * night_strength * 0.82));
+    } else if (kind >= 41.5) {
+        // Update v0.9.3.6 (6/10 -> v0.9.4): Interactive 3D Measurement Lines, Plumb Shafts & Polygon Area Fills
+        let is_pin = smoothstep(0.65, 0.95, phase);
+        let ndotl_m = max(dot(n, l), 0.0);
+        let pulse = 0.94 + 0.06 * sin(u_time * 3.4 + phase * 3.0);
+        col = f_in.color.rgb * mix(pulse, 0.90 + 0.24 * ndotl_m, is_pin);
+        out_alpha = clamp(f_in.color.a, 0.12, 0.98);
     } else if (kind >= 40.5) {
         // Update v0.9.3.4 (4/10 -> v0.9.4): Interactive 3D Section-Box Wireframe Cage & 6 Face Handles
         let is_handle = smoothstep(0.65, 0.95, phase);
@@ -1471,6 +1478,7 @@ pub struct WebGpuEarthResources {
     bim_shadows: GpuMeshSlot,
     force_diagrams: GpuMeshSlot,
     section_box_gizmo: GpuMeshSlot,
+    measure_3d: GpuMeshSlot,
     shadow_pipeline: wgpu::RenderPipeline,
     _shadow_tex: wgpu::Texture,
     shadow_view: wgpu::TextureView,
@@ -1849,6 +1857,7 @@ impl WebGpuEarthResources {
             bim_shadows: GpuMeshSlot::default(),
             force_diagrams: GpuMeshSlot::default(),
             section_box_gizmo: GpuMeshSlot::default(),
+            measure_3d: GpuMeshSlot::default(),
             shadow_pipeline,
             _shadow_tex: shadow_tex,
             shadow_view,
@@ -2006,6 +2015,7 @@ impl WebGpuEarthResources {
             || self.bim_shadows.index_count > 0
             || self.force_diagrams.index_count > 0
             || self.section_box_gizmo.index_count > 0
+            || self.measure_3d.index_count > 0
             || self.bim.index_count > 0
             || self.rebar_cages.index_count > 0
             || self.hinges.index_count > 0
@@ -2161,6 +2171,11 @@ impl WebGpuEarthResources {
                 pass.set_bind_group(0, &self.site_unclipped_bind_group, &[]);
                 self.section_box_gizmo.draw(&mut pass);
             }
+            if self.measure_3d.index_count > 0 {
+                pass.set_pipeline(&self.translucent_pipeline);
+                pass.set_bind_group(0, &self.site_unclipped_bind_group, &[]);
+                self.measure_3d.draw(&mut pass);
+            }
         }
     }
 }
@@ -2174,6 +2189,7 @@ struct WebGpuEarthPaintCallback {
     pending_bim_shadows: Option<(u64, GpuMeshPayload)>,
     pending_force_diagrams: Option<(u64, GpuMeshPayload)>,
     pending_section_box_gizmo: Option<(u64, GpuMeshPayload)>,
+    pending_measure_3d: Option<(u64, GpuMeshPayload)>,
     pending_rebar_cages: Option<(u64, GpuMeshPayload)>,
     concrete_xray_mode: bool,
     pending_hazard: Option<(u64, GpuMeshPayload)>,
@@ -2257,6 +2273,12 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
             if res.section_box_gizmo.revision_uploaded != rev {
                 res.section_box_gizmo
                     .upload(device, queue, "section_box_gizmo_mesh", rev, mesh);
+            }
+        }
+        if let Some((rev, ref mesh)) = self.pending_measure_3d {
+            if res.measure_3d.revision_uploaded != rev {
+                res.measure_3d
+                    .upload(device, queue, "measure_3d_mesh", rev, mesh);
             }
         }
         if let Some((rev, ref mesh)) = self.pending_rebar_cages {
@@ -2583,12 +2605,14 @@ pub struct WebGpuEarthState {
     cached_urban_utilities_hash: u64,
     cached_water_surface_hash: u64,
     cached_city_ambience_hash: u64,
+    cached_measure_3d_hash: u64,
     pub last_planet_tris: usize,
     pub last_site_tris: usize,
     pub last_bim_tris: usize,
     pub last_bim_shadows_tris: usize,
     pub last_force_diagrams_tris: usize,
     pub last_section_box_gizmo_tris: usize,
+    pub last_measure_3d_tris: usize,
     pub last_rebar_cages_tris: usize,
     pub last_hazard_tris: usize,
     pub last_subsurface_tris: usize,
@@ -2653,6 +2677,7 @@ impl Default for WebGpuEarthState {
             cached_bim_shadows_hash: 0,
             cached_force_diagrams_hash: 0,
             cached_section_box_gizmo_hash: 0,
+            cached_measure_3d_hash: 0,
             cached_rebar_cages_hash: 0,
             cached_hazard_hash: 0,
             cached_subsurface_hash: 0,
@@ -2692,6 +2717,7 @@ impl Default for WebGpuEarthState {
             last_bim_shadows_tris: 0,
             last_force_diagrams_tris: 0,
             last_section_box_gizmo_tris: 0,
+            last_measure_3d_tris: 0,
             last_rebar_cages_tris: 0,
             last_hazard_tris: 0,
             last_subsurface_tris: 0,
@@ -3057,6 +3083,7 @@ impl WebGpuEarthState {
         urban_utilities_input: Option<UrbanUtilitiesGpuInput<'_>>,
         hazard_compute_input: Option<HazardComputeInput>,
         section_box: &crate::views::universal_canvas::SectionBoxConfig,
+        measure_3d: &crate::views::universal_canvas::SpatialMeasure3DState,
     ) -> bool {
         if !self.ready || (!ALWAYS_ON_PURE_WEBGPU && !self.enabled) || !rect.is_positive() {
             return false;
@@ -4478,6 +4505,29 @@ impl WebGpuEarthState {
             None
         };
 
+        let pending_measure_3d = if render_site_pass
+            && (measure_3d.show_annotations || measure_3d.active)
+            && (!measure_3d.pinned.is_empty()
+                || !measure_3d.pending_points_enu_m.is_empty()
+                || (measure_3d.active && measure_3d.hover_point_enu_m.is_some()))
+        {
+            let rev = measure_3d.content_hash();
+            if rev != self.cached_measure_3d_hash {
+                let mesh = build_rtc_measure_3d_mesh(&Measure3DOverlayGpuInput { state: measure_3d });
+                self.last_measure_3d_tris = mesh.indices.len() / 3;
+                self.cached_measure_3d_hash = rev;
+                Some((rev, mesh))
+            } else {
+                None
+            }
+        } else if self.cached_measure_3d_hash != 0 {
+            self.cached_measure_3d_hash = 0;
+            self.last_measure_3d_tris = 0;
+            Some((0, GpuMeshPayload::default()))
+        } else {
+            None
+        };
+
         painter.add(egui_wgpu::Callback::new_paint_callback(
             rect,
             WebGpuEarthPaintCallback {
@@ -4489,6 +4539,7 @@ impl WebGpuEarthState {
                 pending_bim_shadows,
                 pending_force_diagrams,
                 pending_section_box_gizmo,
+                pending_measure_3d,
                 pending_rebar_cages,
                 concrete_xray_mode: self.concrete_xray_mode,
                 pending_hazard,

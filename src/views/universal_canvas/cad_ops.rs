@@ -624,9 +624,10 @@ impl UniversalCanvasState {
         }
     }
 
-    /// Clears recorded geodesic measurement vertices.
+    /// Clears recorded geodesic and 3D spatial measurement vertices & pins.
     pub fn clear_measure(&mut self) {
         self.measure_points_lat_lon.clear();
+        self.measure_3d.clear_all();
     }
 
     /// Computes live geodesic measurement summary: `(polyline_m, optional_polygon_area_m2, vertex_count)`.

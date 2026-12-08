@@ -17,7 +17,7 @@ use crate::core::gis::vector_layers::{UrbanVectorKind, UrbanVectorLayerCache};
 use crate::core::gis::world_index::WorldSpatialIndex;
 use crate::core::ifcx::{IfcxDocument, IfcxStage};
 use crate::models::StructuralMember;
-use crate::views::universal_canvas::EarthBimLens;
+use crate::views::universal_canvas::{EarthBimLens, SpatialMeasure3DState, SpatialMeasureMode};
 
 use super::{GpuEarthVertex, GpuMeshPayload};
 
@@ -7651,6 +7651,103 @@ pub fn build_rtc_force_diagram_mesh(input: &ForceDiagramGpuInput<'_>) -> GpuMesh
     }
 }
 
+/// Pushes a 4-sided oriented 3D prism tube between `a` and `b` in ENU meters for unclipped WebGPU overlays.
+fn push_rtc_tube_prism(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    a: [f32; 3],
+    b: [f32; 3],
+    radius: f32,
+    col: [f32; 4],
+    material_kind: f32,
+    phase: f32,
+) {
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if len < 1e-5 {
+        return;
+    }
+    let u = [d[0] / len, d[1] / len, d[2] / len];
+    let up_ref = if u[2].abs() < 0.90 {
+        [0.0_f32, 0.0, 1.0]
+    } else {
+        [1.0_f32, 0.0, 0.0]
+    };
+    let mut s1 = [
+        u[1] * up_ref[2] - u[2] * up_ref[1],
+        u[2] * up_ref[0] - u[0] * up_ref[2],
+        u[0] * up_ref[1] - u[1] * up_ref[0],
+    ];
+    let s1_len = (s1[0] * s1[0] + s1[1] * s1[1] + s1[2] * s1[2])
+        .sqrt()
+        .max(1e-6);
+    s1 = [s1[0] / s1_len, s1[1] / s1_len, s1[2] / s1_len];
+    let s2 = [
+        u[1] * s1[2] - u[2] * s1[1],
+        u[2] * s1[0] - u[0] * s1[2],
+        u[0] * s1[1] - u[1] * s1[0],
+    ];
+    let offsets = [
+        [s1[0] * radius, s1[1] * radius, s1[2] * radius],
+        [s2[0] * radius, s2[1] * radius, s2[2] * radius],
+        [-s1[0] * radius, -s1[1] * radius, -s1[2] * radius],
+        [-s2[0] * radius, -s2[1] * radius, -s2[2] * radius],
+    ];
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        let o1 = offsets[i];
+        let o2 = offsets[j];
+        let a1 = [a[0] + o1[0], a[1] + o1[1], a[2] + o1[2]];
+        let a2 = [a[0] + o2[0], a[1] + o2[1], a[2] + o2[2]];
+        let b2 = [b[0] + o2[0], b[1] + o2[1], b[2] + o2[2]];
+        let b1 = [b[0] + o1[0], b[1] + o1[1], b[2] + o1[2]];
+        let n = [
+            (o1[0] + o2[0]) * 0.5 / radius.max(1e-4),
+            (o1[1] + o2[1]) * 0.5 / radius.max(1e-4),
+            (o1[2] + o2[2]) * 0.5 / radius.max(1e-4),
+        ];
+        let base = verts.len() as u32;
+        for p in [a1, a2, b2, b1] {
+            verts.push(GpuEarthVertex {
+                pos: p,
+                normal: n,
+                color: col,
+                meta: [material_kind, 0.0, 1.0, phase],
+            });
+        }
+        idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+}
+
+/// Pushes an axis-aligned 3D pin cube centered at `center` with half-extent `half_m`.
+fn push_rtc_pin_cube(
+    verts: &mut Vec<GpuEarthVertex>,
+    idxs: &mut Vec<u32>,
+    center: [f32; 3],
+    half_m: f32,
+    col: [f32; 4],
+    material_kind: f32,
+    phase: f32,
+) {
+    let h = half_m as f64;
+    let fp = [
+        [center[0] as f64 - h, center[1] as f64 - h],
+        [center[0] as f64 + h, center[1] as f64 - h],
+        [center[0] as f64 + h, center[1] as f64 + h],
+        [center[0] as f64 - h, center[1] as f64 + h],
+    ];
+    push_box_prism_with_phase(
+        verts,
+        idxs,
+        &fp,
+        center[2] - half_m,
+        center[2] + half_m,
+        col,
+        material_kind,
+        phase,
+    );
+}
+
 /// GPU input payload for Update `v0.9.3.4` (`4/10 -> v0.9.4`) Interactive 3D Section-Box
 /// Wireframe Cage & 6 Face Handles (`material_kind = 41.0`).
 #[derive(Debug, Clone)]
@@ -7681,61 +7778,7 @@ pub fn build_rtc_section_box_gizmo_mesh(input: &SectionBoxGizmoGpuInput<'_>) -> 
                       radius: f32,
                       col: [f32; 4],
                       phase: f32| {
-        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        if len < 1e-5 {
-            return;
-        }
-        let u = [d[0] / len, d[1] / len, d[2] / len];
-        let up_ref = if u[2].abs() < 0.90 {
-            [0.0_f32, 0.0, 1.0]
-        } else {
-            [1.0_f32, 0.0, 0.0]
-        };
-        let mut s1 = [
-            u[1] * up_ref[2] - u[2] * up_ref[1],
-            u[2] * up_ref[0] - u[0] * up_ref[2],
-            u[0] * up_ref[1] - u[1] * up_ref[0],
-        ];
-        let s1_len = (s1[0] * s1[0] + s1[1] * s1[1] + s1[2] * s1[2])
-            .sqrt()
-            .max(1e-6);
-        s1 = [s1[0] / s1_len, s1[1] / s1_len, s1[2] / s1_len];
-        let s2 = [
-            u[1] * s1[2] - u[2] * s1[1],
-            u[2] * s1[0] - u[0] * s1[2],
-            u[0] * s1[1] - u[1] * s1[0],
-        ];
-        let offsets = [
-            [s1[0] * radius, s1[1] * radius, s1[2] * radius],
-            [s2[0] * radius, s2[1] * radius, s2[2] * radius],
-            [-s1[0] * radius, -s1[1] * radius, -s1[2] * radius],
-            [-s2[0] * radius, -s2[1] * radius, -s2[2] * radius],
-        ];
-        for i in 0..4 {
-            let j = (i + 1) % 4;
-            let o1 = offsets[i];
-            let o2 = offsets[j];
-            let a1 = [a[0] + o1[0], a[1] + o1[1], a[2] + o1[2]];
-            let a2 = [a[0] + o2[0], a[1] + o2[1], a[2] + o2[2]];
-            let b2 = [b[0] + o2[0], b[1] + o2[1], b[2] + o2[2]];
-            let b1 = [b[0] + o1[0], b[1] + o1[1], b[2] + o1[2]];
-            let n = [
-                (o1[0] + o2[0]) * 0.5 / radius.max(1e-4),
-                (o1[1] + o2[1]) * 0.5 / radius.max(1e-4),
-                (o1[2] + o2[2]) * 0.5 / radius.max(1e-4),
-            ];
-            let base = verts.len() as u32;
-            for p in [a1, a2, b2, b1] {
-                verts.push(GpuEarthVertex {
-                    pos: p,
-                    normal: n,
-                    color: col,
-                    meta: [41.0, 0.0, 1.0, phase],
-                });
-            }
-            idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-        }
+        push_rtc_tube_prism(verts, idxs, a, b, radius, col, 41.0, phase);
     };
 
     // 1. 12 Crisp Wireframe Bounding-Box Edges
@@ -7926,6 +7969,230 @@ pub fn build_rtc_section_box_gizmo_mesh(input: &SectionBoxGizmoGpuInput<'_>) -> 
                 });
             }
             idxs.extend_from_slice(&[pb2, pb2 + 2, pb2 + 1, pb2, pb2 + 3, pb2 + 2]);
+        }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
+/// GPU input payload for Update `v0.9.3.6` (`6/10 -> v0.9.4`) Interactive 3D Measurement &
+/// Annotation Overlays (`material_kind = 42.0`).
+#[derive(Debug, Clone)]
+pub struct Measure3DOverlayGpuInput<'a> {
+    pub state: &'a SpatialMeasure3DState,
+}
+
+/// Builds the unclipped 3D Pure WebGPU measurement lines, right-triangle `ΔXY / ΔZ` projection guides,
+/// vertical clear-height plumb shafts, emerald polygon fills, and live rubber-band previews (`material_kind = 42.0`).
+pub fn build_rtc_measure_3d_mesh(input: &Measure3DOverlayGpuInput<'_>) -> GpuMeshPayload {
+    let st = input.state;
+    if !st.show_annotations && !st.active {
+        return GpuMeshPayload::default();
+    }
+
+    let mut verts: Vec<GpuEarthVertex> = Vec::with_capacity(512);
+    let mut idxs: Vec<u32> = Vec::with_capacity(1024);
+
+    if st.show_annotations {
+        for ann in &st.pinned {
+            let pts = &ann.points_enu_m;
+            if pts.is_empty() {
+                continue;
+            }
+            match ann.mode {
+                SpatialMeasureMode::Distance3D => {
+                    let col = [0.22_f32, 0.78, 0.98, 0.94];
+                    let guide_col = [0.22_f32, 0.78, 0.98, 0.42];
+                    for &pt in pts {
+                        push_rtc_pin_cube(&mut verts, &mut idxs, pt, 0.11, col, 42.0, 0.92);
+                    }
+                    for w in pts.windows(2) {
+                        let a = w[0];
+                        let b = w[1];
+                        push_rtc_tube_prism(&mut verts, &mut idxs, a, b, 0.042, col, 42.0, 0.45);
+                        let dx = b[0] - a[0];
+                        let dy = b[1] - a[1];
+                        let dz = (b[2] - a[2]).abs();
+                        let dxy = (dx * dx + dy * dy).sqrt();
+                        if dz > 0.05 && dxy > 0.05 {
+                            let corner = [b[0], b[1], a[2]];
+                            push_rtc_tube_prism(
+                                &mut verts,
+                                &mut idxs,
+                                a,
+                                corner,
+                                0.022,
+                                guide_col,
+                                42.0,
+                                0.25,
+                            );
+                            push_rtc_tube_prism(
+                                &mut verts,
+                                &mut idxs,
+                                corner,
+                                b,
+                                0.022,
+                                guide_col,
+                                42.0,
+                                0.25,
+                            );
+                        }
+                    }
+                }
+                SpatialMeasureMode::ClearHeight => {
+                    if pts.len() >= 2 {
+                        let a = pts[0];
+                        let b = pts[pts.len() - 1];
+                        let col = [0.98_f32, 0.68, 0.14, 0.95];
+                        let bridge_col = [0.98_f32, 0.68, 0.14, 0.46];
+                        let top_plumb = [a[0], a[1], b[2]];
+                        push_rtc_tube_prism(
+                            &mut verts,
+                            &mut idxs,
+                            a,
+                            top_plumb,
+                            0.048,
+                            col,
+                            42.0,
+                            0.55,
+                        );
+                        for cap_pt in [a, top_plumb] {
+                            push_rtc_tube_prism(
+                                &mut verts,
+                                &mut idxs,
+                                [cap_pt[0] - 0.35, cap_pt[1], cap_pt[2]],
+                                [cap_pt[0] + 0.35, cap_pt[1], cap_pt[2]],
+                                0.032,
+                                col,
+                                42.0,
+                                0.72,
+                            );
+                            push_rtc_tube_prism(
+                                &mut verts,
+                                &mut idxs,
+                                [cap_pt[0], cap_pt[1] - 0.35, cap_pt[2]],
+                                [cap_pt[0], cap_pt[1] + 0.35, cap_pt[2]],
+                                0.032,
+                                col,
+                                42.0,
+                                0.72,
+                            );
+                        }
+                        push_rtc_pin_cube(&mut verts, &mut idxs, a, 0.11, col, 42.0, 0.92);
+                        push_rtc_pin_cube(&mut verts, &mut idxs, b, 0.11, col, 42.0, 0.92);
+                        let horiz_off =
+                            ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+                        if horiz_off > 0.05 {
+                            push_rtc_tube_prism(
+                                &mut verts,
+                                &mut idxs,
+                                top_plumb,
+                                b,
+                                0.024,
+                                bridge_col,
+                                42.0,
+                                0.25,
+                            );
+                        }
+                    }
+                }
+                SpatialMeasureMode::PolygonArea => {
+                    let edge_col = [0.14_f32, 0.84, 0.56, 0.94];
+                    let fill_col = [0.14_f32, 0.84, 0.56, 0.24];
+                    for &pt in pts {
+                        push_rtc_pin_cube(&mut verts, &mut idxs, pt, 0.10, edge_col, 42.0, 0.92);
+                    }
+                    let n = pts.len();
+                    for i in 0..n {
+                        let a = pts[i];
+                        let b = pts[(i + 1) % n];
+                        push_rtc_tube_prism(
+                            &mut verts,
+                            &mut idxs,
+                            a,
+                            b,
+                            0.045,
+                            edge_col,
+                            42.0,
+                            0.50,
+                        );
+                    }
+                    if n >= 3 {
+                        let centroid = ann.anchor_enu_m();
+                        let base = verts.len() as u32;
+                        verts.push(GpuEarthVertex {
+                            pos: centroid,
+                            normal: [0.0, 0.0, 1.0],
+                            color: fill_col,
+                            meta: [42.0, 0.0, 1.0, 0.18],
+                        });
+                        for &pt in pts {
+                            verts.push(GpuEarthVertex {
+                                pos: pt,
+                                normal: [0.0, 0.0, 1.0],
+                                color: fill_col,
+                                meta: [42.0, 0.0, 1.0, 0.18],
+                            });
+                        }
+                        for i in 0..n {
+                            let i1 = 1 + i as u32;
+                            let i2 = 1 + ((i + 1) % n) as u32;
+                            // Double-sided translucent polygon fill
+                            idxs.extend_from_slice(&[base, base + i1, base + i2]);
+                            idxs.extend_from_slice(&[base, base + i2, base + i1]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if st.active {
+        let preview_col = [1.0_f32, 0.86, 0.28, 0.94];
+        for &pt in &st.pending_points_enu_m {
+            push_rtc_pin_cube(&mut verts, &mut idxs, pt, 0.12, preview_col, 42.0, 0.95);
+        }
+        for w in st.pending_points_enu_m.windows(2) {
+            push_rtc_tube_prism(
+                &mut verts,
+                &mut idxs,
+                w[0],
+                w[1],
+                0.040,
+                preview_col,
+                42.0,
+                0.60,
+            );
+        }
+        if let Some(hp) = st.hover_point_enu_m {
+            push_rtc_pin_cube(&mut verts, &mut idxs, hp, 0.13, preview_col, 42.0, 0.96);
+            if let Some(&last_pt) = st.pending_points_enu_m.last() {
+                push_rtc_tube_prism(
+                    &mut verts,
+                    &mut idxs,
+                    last_pt,
+                    hp,
+                    0.036,
+                    preview_col,
+                    42.0,
+                    0.55,
+                );
+            }
+            if st.mode == SpatialMeasureMode::PolygonArea && st.pending_points_enu_m.len() >= 2 {
+                push_rtc_tube_prism(
+                    &mut verts,
+                    &mut idxs,
+                    hp,
+                    st.pending_points_enu_m[0],
+                    0.026,
+                    [1.0_f32, 0.86, 0.28, 0.52],
+                    42.0,
+                    0.35,
+                );
+            }
         }
     }
 

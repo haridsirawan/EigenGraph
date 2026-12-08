@@ -1884,6 +1884,7 @@ impl SpatialWorkspaceState {
             || universal_canvas.earth_bim_author.pending_start_mm.is_some()
             || universal_canvas.active_tool != UniversalCanvasTool::SelectPan
             || universal_canvas.measure_active
+            || universal_canvas.measure_3d.active
     }
 
     /// Resets any active manual BIM/2D CAD/Measure tool cleanly back to pointer Orbit / Select-Pan.
@@ -1902,6 +1903,8 @@ impl SpatialWorkspaceState {
         universal_canvas.placing_hover_lat_lon = None;
         universal_canvas.active_tool = UniversalCanvasTool::SelectPan;
         universal_canvas.measure_active = false;
+        universal_canvas.measure_3d.active = false;
+        universal_canvas.measure_3d.clear_pending();
         universal_canvas.box_select_mode = false;
         universal_canvas.marquee_start_screen = None;
         universal_canvas.marquee_current_screen = None;
@@ -1921,6 +1924,9 @@ impl SpatialWorkspaceState {
         use crate::views::universal_canvas::EarthBimTool;
         if universal_canvas.terrain_sculpt.active_brush.is_some() {
             return Some(("Terraform Brush", AppIcon::Mountain));
+        }
+        if universal_canvas.measure_3d.active {
+            return Some(("3D Measure & Annotate", AppIcon::DimensionRuler));
         }
         if universal_canvas.measure_active {
             return Some(("Geodesic Measure", AppIcon::DimensionRuler));

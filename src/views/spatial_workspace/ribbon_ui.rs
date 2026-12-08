@@ -685,6 +685,12 @@ impl SpatialWorkspaceState {
                 .visibility_graphics
                 .active_cad_layer()
                 .map_or_else(|| "0-Sketch".to_string(), |l| l.name.clone())
+        } else if universal_canvas.measure_3d.active {
+            format!(
+                "{} • {} pins",
+                universal_canvas.measure_3d.mode.short_label(),
+                universal_canvas.measure_3d.pinned.len()
+            )
         } else if universal_canvas.measure_active {
             format!("{} pts", universal_canvas.measure_points_lat_lon.len())
         } else {
@@ -768,7 +774,7 @@ impl SpatialWorkspaceState {
 
         let salt_key: u8 = if universal_canvas.terrain_sculpt.active_brush.is_some() {
             1
-        } else if universal_canvas.measure_active {
+        } else if universal_canvas.measure_3d.active || universal_canvas.measure_active {
             2
         } else if matches!(
             universal_canvas.active_tool,
@@ -839,7 +845,9 @@ impl SpatialWorkspaceState {
                     theme,
                     tool.app_icon(),
                     tool.short_label(),
-                    universal_canvas.active_tool == tool && !universal_canvas.measure_active,
+                    universal_canvas.active_tool == tool
+                        && !universal_canvas.measure_active
+                        && !universal_canvas.measure_3d.active,
                     theme.accent_blue,
                     &format!("Switch to {} tool", tool.short_label()),
                 )
@@ -847,6 +855,8 @@ impl SpatialWorkspaceState {
                 {
                     universal_canvas.active_tool = tool;
                     universal_canvas.measure_active = false;
+                    universal_canvas.measure_3d.active = false;
+                    universal_canvas.measure_3d.clear_pending();
                 }
             }
             if Self::ribbon_tool_tile(
@@ -854,14 +864,15 @@ impl SpatialWorkspaceState {
                 theme,
                 AppIcon::DimensionRuler,
                 "Measure",
-                universal_canvas.measure_active,
+                universal_canvas.measure_3d.active || universal_canvas.measure_active,
                 theme.accent_green,
-                "Switch to Geodesic Measure",
+                "Switch to 3D Measurement & Annotation tool",
             )
             .clicked()
             {
                 universal_canvas.active_tool = UniversalCanvasTool::SelectPan;
                 universal_canvas.measure_active = true;
+                universal_canvas.measure_3d.active = true;
             }
         });
 
@@ -1654,50 +1665,209 @@ impl SpatialWorkspaceState {
                 }
             });
         } else {
-            let (dist_m, area_opt, pts_n) = universal_canvas.geodesic_measure_summary();
-            let measure_lbl = if let Some(area_m2) = area_opt {
-                format!(
-                    "Area: {:.0} m² ({:.2} ha) • Perimeter: {:.1} m",
-                    area_m2,
-                    area_m2 / 10_000.0,
-                    dist_m
+            use crate::views::universal_canvas::SpatialMeasureMode;
+            Self::ribbon_group(ui, theme, "Measure Mode", |ui| {
+                for (mode, lbl, tip) in [
+                    (
+                        SpatialMeasureMode::Distance3D,
+                        "3D Dist",
+                        "3D point-to-point distance with ΔXY / ΔZ slope breakdown",
+                    ),
+                    (
+                        SpatialMeasureMode::ClearHeight,
+                        "Clear H",
+                        "Vertical clearance & elevation difference between 2 picked points",
+                    ),
+                    (
+                        SpatialMeasureMode::PolygonArea,
+                        "Area 3D",
+                        "3D planar polygon area & perimeter (close loop or Finish Poly)",
+                    ),
+                ] {
+                    let active = universal_canvas.measure_3d.active
+                        && universal_canvas.measure_3d.mode == mode;
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::DimensionRuler,
+                        lbl,
+                        active,
+                        theme.accent_blue,
+                        tip,
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.measure_active = true;
+                        universal_canvas.measure_3d.active = true;
+                        universal_canvas.measure_3d.mode = mode;
+                        universal_canvas.measure_3d.clear_pending();
+                    }
+                }
+                let geo_active =
+                    universal_canvas.measure_active && !universal_canvas.measure_3d.active;
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    AppIcon::Globe,
+                    "Geodesic",
+                    geo_active,
+                    theme.accent_orange,
+                    "WGS84 ellipsoid geodesic polyline & parcel area on Earth surface",
                 )
-            } else if pts_n >= 2 {
-                if dist_m >= 1000.0 {
-                    format!("Distance: {:.2} km ({pts_n} pts)", dist_m / 1000.0)
+                .clicked()
+                {
+                    universal_canvas.measure_active = true;
+                    universal_canvas.measure_3d.active = false;
+                    universal_canvas.measure_3d.clear_pending();
+                }
+            });
+
+            let measure_lbl = if universal_canvas.measure_3d.active {
+                if let Some(last) = universal_canvas.measure_3d.pinned.last() {
+                    format!(
+                        "#{} {} ({} pins)",
+                        last.id,
+                        last.label,
+                        universal_canvas.measure_3d.pinned.len()
+                    )
+                } else if !universal_canvas.measure_3d.pending_points_enu_m.is_empty() {
+                    format!(
+                        "{}: {} pending pt(s) — click next point",
+                        universal_canvas.measure_3d.mode.short_label(),
+                        universal_canvas.measure_3d.pending_points_enu_m.len()
+                    )
                 } else {
-                    format!("Distance: {dist_m:.1} m ({pts_n} pts)")
+                    format!(
+                        "{} Ready — click BIM vertices or Earth ground points.",
+                        universal_canvas.measure_3d.mode.label()
+                    )
                 }
             } else {
-                "Click points on Earth 3D to measure geodesic distance & polygon area.".to_string()
+                let (dist_m, area_opt, pts_n) = universal_canvas.geodesic_measure_summary();
+                if let Some(area_m2) = area_opt {
+                    format!(
+                        "Area: {:.0} m² ({:.2} ha) • Perimeter: {:.1} m",
+                        area_m2,
+                        area_m2 / 10_000.0,
+                        dist_m
+                    )
+                } else if pts_n >= 2 {
+                    if dist_m >= 1000.0 {
+                        format!("Distance: {:.2} km ({pts_n} pts)", dist_m / 1000.0)
+                    } else {
+                        format!("Distance: {dist_m:.1} m ({pts_n} pts)")
+                    }
+                } else {
+                    "Click points on Earth 3D to measure geodesic distance & polygon area."
+                        .to_string()
+                }
+            };
+            let sub_lbl = if universal_canvas.measure_3d.active {
+                if let Some(ref snap) = universal_canvas.measure_3d.hover_snap_label {
+                    format!(
+                        "Snap: {snap} | BIM Snap {}",
+                        if universal_canvas.measure_3d.snap_to_bim_vertices {
+                            "ON"
+                        } else {
+                            "OFF"
+                        }
+                    )
+                } else {
+                    format!(
+                        "Cursor @ {:.4}°, {:.4}° | BIM Snap {}",
+                        universal_canvas.cursor_lat_lon.0,
+                        universal_canvas.cursor_lat_lon.1,
+                        if universal_canvas.measure_3d.snap_to_bim_vertices {
+                            "ON"
+                        } else {
+                            "OFF"
+                        }
+                    )
+                }
+            } else {
+                format!(
+                    "Cursor @ {:.4}°, {:.4}°",
+                    universal_canvas.cursor_lat_lon.0, universal_canvas.cursor_lat_lon.1
+                )
             };
             Self::ribbon_group(ui, theme, "Measurement", |ui| {
                 ui.vertical(|ui| {
                     ui.label(egui::RichText::new(measure_lbl).size(10.0).color(theme.text_primary));
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "Cursor @ {:.4}°, {:.4}°",
-                            universal_canvas.cursor_lat_lon.0, universal_canvas.cursor_lat_lon.1
-                        ))
-                        .size(9.2)
-                        .color(theme.text_secondary),
-                    );
+                    ui.label(egui::RichText::new(sub_lbl).size(9.2).color(theme.text_secondary));
                 });
             });
             Self::ribbon_group(ui, theme, "Actions", |ui| {
+                if universal_canvas.measure_3d.active {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::MagnetSnap,
+                        "BIM Snap",
+                        universal_canvas.measure_3d.snap_to_bim_vertices,
+                        theme.accent_blue,
+                        "Snap 3D measurement picks to column/beam/wall/slab BIM vertices",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.measure_3d.snap_to_bim_vertices =
+                            !universal_canvas.measure_3d.snap_to_bim_vertices;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::MapPin,
+                        "Pins",
+                        universal_canvas.measure_3d.show_annotations,
+                        theme.accent_green,
+                        "Toggle visibility of pinned 3D measurement annotations",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.measure_3d.show_annotations =
+                            !universal_canvas.measure_3d.show_annotations;
+                    }
+                    if universal_canvas.measure_3d.mode == SpatialMeasureMode::PolygonArea
+                        && universal_canvas.measure_3d.pending_points_enu_m.len() >= 3
+                        && Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::CheckCircle,
+                            "Finish Poly",
+                            false,
+                            theme.accent_green,
+                            "Commit pending 3D polygon measurement pin",
+                        )
+                        .clicked()
+                    {
+                        let _ = universal_canvas.measure_3d.finish_pending_polygon("");
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Undo,
+                        "Undo Pt",
+                        false,
+                        theme.accent_blue,
+                        "Undo last picked point or pinned 3D measurement",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.measure_3d.undo_last_point_or_pin();
+                    }
+                }
                 if Self::ribbon_tool_tile(
                     ui,
                     theme,
                     AppIcon::Trash,
-                    "Clear Pts",
+                    "Clear All",
                     false,
                     theme.accent_orange,
-                    "Clear measurement points",
+                    "Clear all 3D & geodesic measurement points and pins",
                 )
                 .clicked()
                 {
                     universal_canvas.clear_measure();
-                    self.push_trace("Cleared geodesic measurement points", true);
+                    self.push_trace("Cleared all 3D & geodesic measurements", true);
                 }
                 if Self::ribbon_tool_tile(
                     ui,

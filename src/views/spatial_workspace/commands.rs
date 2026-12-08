@@ -4469,18 +4469,157 @@ impl SpatialWorkspaceState {
                     let _ = SpatialManualTool::Line2D.apply(self, universal_canvas, build_view);
                 }
                 "/measure" => {
-                    universal_canvas.measure_active = !universal_canvas.measure_active;
-                    if !universal_canvas.measure_active {
-                        universal_canvas.measure_points_lat_lon.clear();
+                    use crate::views::universal_canvas::SpatialMeasureMode;
+                    let trimmed_arg = arg.trim();
+                    let mut parts = trimmed_arg.split_whitespace();
+                    let head = parts.next().unwrap_or("").to_ascii_lowercase();
+                    match head.as_str() {
+                        "" => {
+                            let next = !(universal_canvas.measure_3d.active
+                                || universal_canvas.measure_active);
+                            universal_canvas.measure_3d.active = next;
+                            universal_canvas.measure_active = next;
+                            if !next {
+                                universal_canvas.measure_3d.clear_pending();
+                            }
+                            self.push_trace(
+                                if next {
+                                    format!(
+                                        "3D Measure ON ({})",
+                                        universal_canvas.measure_3d.mode.label()
+                                    )
+                                } else {
+                                    "3D Measure OFF".to_string()
+                                },
+                                true,
+                            );
+                        }
+                        "dist" | "distance" | "3d" | "on" | "height" | "clear-height"
+                        | "clearheight" | "elev" | "elevation" | "z" | "area" | "poly"
+                        | "polygon" => {
+                            let mode = if matches!(head.as_str(), "on") {
+                                universal_canvas.measure_3d.mode
+                            } else {
+                                SpatialMeasureMode::parse(&head).unwrap_or(SpatialMeasureMode::Distance3D)
+                            };
+                            universal_canvas.measure_3d.active = true;
+                            universal_canvas.measure_active = true;
+                            universal_canvas.measure_3d.mode = mode;
+                            universal_canvas.measure_3d.clear_pending();
+                            self.push_trace(
+                                format!("3D Measure -> {} (click points / BIM vertices)", mode.label()),
+                                true,
+                            );
+                        }
+                        "geodesic" | "earth" => {
+                            universal_canvas.measure_3d.active = false;
+                            universal_canvas.measure_active = true;
+                            universal_canvas.measure_3d.clear_pending();
+                            self.push_trace("Geodesic Earth Measure ON", true);
+                        }
+                        "snap" => {
+                            let next = match parts.next().map(|s| s.to_ascii_lowercase()).as_deref() {
+                                Some("on" | "true") => true,
+                                Some("off" | "false") => false,
+                                _ => !universal_canvas.measure_3d.snap_to_bim_vertices,
+                            };
+                            universal_canvas.measure_3d.snap_to_bim_vertices = next;
+                            self.push_trace(
+                                format!(
+                                    "3D Measure BIM Vertex Snap: {}",
+                                    if next { "ON" } else { "OFF" }
+                                ),
+                                true,
+                            );
+                        }
+                        "show" => {
+                            universal_canvas.measure_3d.show_annotations = true;
+                            self.push_trace("3D Measurement pins visible", true);
+                        }
+                        "hide" => {
+                            universal_canvas.measure_3d.show_annotations = false;
+                            self.push_trace("3D Measurement pins hidden", true);
+                        }
+                        "finish" | "close" => {
+                            if let Some(id) = universal_canvas.measure_3d.finish_pending_polygon("") {
+                                let lbl = universal_canvas
+                                    .measure_3d
+                                    .pinned
+                                    .iter()
+                                    .find(|a| a.id == id)
+                                    .map(|a| a.label.clone())
+                                    .unwrap_or_default();
+                                self.push_trace(format!("Pinned #{id}: {lbl}"), true);
+                            } else {
+                                self.push_trace(
+                                    "Need >=3 pending points to finish 3D polygon measurement",
+                                    false,
+                                );
+                            }
+                        }
+                        "undo" => {
+                            if universal_canvas.measure_3d.undo_last_point_or_pin() {
+                                self.push_trace("Undid last 3D measurement point/pin", true);
+                            } else {
+                                self.push_trace("No 3D measurement point/pin to undo", false);
+                            }
+                        }
+                        "clear" | "reset" => {
+                            universal_canvas.clear_measure();
+                            self.push_trace("Cleared all 3D & geodesic measurements", true);
+                        }
+                        "off" => {
+                            universal_canvas.measure_3d.active = false;
+                            universal_canvas.measure_active = false;
+                            universal_canvas.measure_3d.clear_pending();
+                            self.push_trace("3D & Geodesic Measure OFF", true);
+                        }
+                        "note" => {
+                            let rest: Vec<&str> = parts.collect();
+                            let note_txt = rest.join(" ");
+                            if universal_canvas.measure_3d.set_latest_note(&note_txt) {
+                                self.push_trace(format!("Updated measurement note -> {note_txt}"), true);
+                            } else {
+                                self.push_trace("No pinned 3D measurement to annotate", false);
+                            }
+                        }
+                        "p2p" => {
+                            let nums: Vec<f32> = parts
+                                .filter_map(|t| t.replace(',', "").parse::<f32>().ok())
+                                .collect();
+                            if nums.len() >= 6 {
+                                let p0 = [nums[0], nums[1], nums[2]];
+                                let p1 = [nums[3], nums[4], nums[5]];
+                                if let Some(id) = universal_canvas.measure_3d.add_pinned_annotation(
+                                    SpatialMeasureMode::Distance3D,
+                                    vec![p0, p1],
+                                    String::new(),
+                                ) {
+                                    let lbl = universal_canvas
+                                        .measure_3d
+                                        .pinned
+                                        .iter()
+                                        .find(|a| a.id == id)
+                                        .map(|a| a.label.clone())
+                                        .unwrap_or_default();
+                                    self.push_trace(format!("Pinned #{id}: {lbl}"), true);
+                                }
+                            } else {
+                                self.push_trace(
+                                    "Usage: /measure p2p <x1> <y1> <z1> <x2> <y2> <z2>",
+                                    false,
+                                );
+                            }
+                        }
+                        _ => {
+                            universal_canvas.measure_3d.active = true;
+                            universal_canvas.measure_active = true;
+                            self.push_trace(
+                                "Usage: /measure [dist|height|area|geodesic|snap|show|hide|finish|undo|clear|off|note <text>|p2p <6 coords>]",
+                                false,
+                            );
+                        }
                     }
-                    self.push_trace(
-                        if universal_canvas.measure_active {
-                            "Geodesic Earth Measure ON"
-                        } else {
-                            "Geodesic Earth Measure OFF"
-                        },
-                        true,
-                    );
                 }
                 "/lens" => {
                     let arg_l = arg.to_lowercase();

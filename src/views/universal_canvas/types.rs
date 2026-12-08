@@ -1086,6 +1086,374 @@ impl SectionBoxConfig {
     }
 }
 
+/// Interactive 3D WebGPU measurement and annotation geometry mode (`Distance3D`, `ClearHeight`, `PolygonArea`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SpatialMeasureMode {
+    #[default]
+    Distance3D,
+    ClearHeight,
+    PolygonArea,
+}
+
+impl SpatialMeasureMode {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Distance3D => "3D Point-to-Point Distance",
+            Self::ClearHeight => "3D Clear-Height & Elevation",
+            Self::PolygonArea => "3D Polygon Area & Perimeter",
+        }
+    }
+
+    pub fn short_label(&self) -> &'static str {
+        match self {
+            Self::Distance3D => "3D Dist",
+            Self::ClearHeight => "Clear H",
+            Self::PolygonArea => "Area 3D",
+        }
+    }
+
+    pub fn cycle_next(self) -> Self {
+        match self {
+            Self::Distance3D => Self::ClearHeight,
+            Self::ClearHeight => Self::PolygonArea,
+            Self::PolygonArea => Self::Distance3D,
+        }
+    }
+
+    pub fn parse(arg: &str) -> Option<Self> {
+        match arg.trim().to_ascii_lowercase().as_str() {
+            "dist" | "distance" | "3d" => Some(Self::Distance3D),
+            "height" | "clear-height" | "clearheight" | "elev" | "elevation" | "z" => {
+                Some(Self::ClearHeight)
+            }
+            "area" | "poly" | "polygon" => Some(Self::PolygonArea),
+            _ => None,
+        }
+    }
+}
+
+/// Pinned 3D measurement annotation rendered in WebGPU ENU space (`material_kind = 42.0`) and screen-space callouts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpatialMeasurementAnnotation {
+    pub id: u64,
+    pub mode: SpatialMeasureMode,
+    pub points_enu_m: Vec<[f32; 3]>,
+    pub label: String,
+    pub note: String,
+}
+
+impl SpatialMeasurementAnnotation {
+    pub fn distance_3d_m(&self) -> f32 {
+        self.points_enu_m
+            .windows(2)
+            .map(|w| {
+                let dx = w[1][0] - w[0][0];
+                let dy = w[1][1] - w[0][1];
+                let dz = w[1][2] - w[0][2];
+                (dx * dx + dy * dy + dz * dz).sqrt()
+            })
+            .sum()
+    }
+
+    pub fn horizontal_distance_m(&self) -> f32 {
+        self.points_enu_m
+            .windows(2)
+            .map(|w| {
+                let dx = w[1][0] - w[0][0];
+                let dy = w[1][1] - w[0][1];
+                (dx * dx + dy * dy).sqrt()
+            })
+            .sum()
+    }
+
+    pub fn delta_z_m(&self) -> f32 {
+        if self.points_enu_m.len() >= 2 {
+            let a = self.points_enu_m[0];
+            let b = self.points_enu_m[self.points_enu_m.len() - 1];
+            b[2] - a[2]
+        } else if let Some(p) = self.points_enu_m.first() {
+            p[2]
+        } else {
+            0.0
+        }
+    }
+
+    pub fn slope_deg(&self) -> f32 {
+        let dxy = self.horizontal_distance_m();
+        let dz = self.delta_z_m().abs();
+        if dxy < 1e-5 && dz < 1e-5 {
+            0.0
+        } else {
+            dz.atan2(dxy).to_degrees()
+        }
+    }
+
+    /// Computes true 3D planar polygon area (`m²`) via Newell normal magnitude across `points_enu_m`.
+    pub fn polygon_area_m2(&self) -> f32 {
+        let n = self.points_enu_m.len();
+        if n < 3 {
+            return 0.0;
+        }
+        let mut nx = 0.0_f64;
+        let mut ny = 0.0_f64;
+        let mut nz = 0.0_f64;
+        for i in 0..n {
+            let p0 = self.points_enu_m[i];
+            let p1 = self.points_enu_m[(i + 1) % n];
+            let (x0, y0, z0) = (p0[0] as f64, p0[1] as f64, p0[2] as f64);
+            let (x1, y1, z1) = (p1[0] as f64, p1[1] as f64, p1[2] as f64);
+            nx += (y0 - y1) * (z0 + z1);
+            ny += (z0 - z1) * (x0 + x1);
+            nz += (x0 - x1) * (y0 + y1);
+        }
+        (0.5 * (nx * nx + ny * ny + nz * nz).sqrt()) as f32
+    }
+
+    pub fn polygon_perimeter_m(&self) -> f32 {
+        let n = self.points_enu_m.len();
+        if n < 3 {
+            return self.distance_3d_m();
+        }
+        let mut sum = self.distance_3d_m();
+        let a = self.points_enu_m[n - 1];
+        let b = self.points_enu_m[0];
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let dz = b[2] - a[2];
+        sum += (dx * dx + dy * dy + dz * dz).sqrt();
+        sum
+    }
+
+    pub fn anchor_enu_m(&self) -> [f32; 3] {
+        let n = self.points_enu_m.len();
+        if n == 0 {
+            return [0.0; 3];
+        }
+        match self.mode {
+            SpatialMeasureMode::PolygonArea => {
+                let mut sx = 0.0_f32;
+                let mut sy = 0.0_f32;
+                let mut sz = 0.0_f32;
+                for p in &self.points_enu_m {
+                    sx += p[0];
+                    sy += p[1];
+                    sz += p[2];
+                }
+                let inv = 1.0 / (n as f32);
+                [sx * inv, sy * inv, sz * inv]
+            }
+            SpatialMeasureMode::ClearHeight => {
+                if n >= 2 {
+                    let a = self.points_enu_m[0];
+                    let b = self.points_enu_m[n - 1];
+                    [a[0], a[1], 0.5 * (a[2] + b[2])]
+                } else {
+                    self.points_enu_m[0]
+                }
+            }
+            SpatialMeasureMode::Distance3D => {
+                if n >= 2 {
+                    let a = self.points_enu_m[n - 2];
+                    let b = self.points_enu_m[n - 1];
+                    [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])]
+                } else {
+                    self.points_enu_m[0]
+                }
+            }
+        }
+    }
+
+    pub fn format_summary(&self) -> String {
+        let body = match self.mode {
+            SpatialMeasureMode::Distance3D => {
+                let d3 = self.distance_3d_m();
+                let dxy = self.horizontal_distance_m();
+                let dz = self.delta_z_m();
+                let deg = self.slope_deg();
+                format!("{d3:.2} m (ΔXY {dxy:.2} • ΔZ {dz:+.2} • {deg:.1}°)")
+            }
+            SpatialMeasureMode::ClearHeight => {
+                let z0 = self.points_enu_m.first().map(|p| p[2]).unwrap_or(0.0);
+                let z1 = self.points_enu_m.last().map(|p| p[2]).unwrap_or(0.0);
+                let h = (z1 - z0).abs();
+                format!("Clear H {h:.2} m (Z {z0:.2} -> {z1:.2} m)")
+            }
+            SpatialMeasureMode::PolygonArea => {
+                let area = self.polygon_area_m2();
+                let perim = self.polygon_perimeter_m();
+                format!("Area {area:.1} m² • Perim {perim:.1} m")
+            }
+        };
+        if self.note.trim().is_empty() {
+            body
+        } else {
+            format!("{}: {body}", self.note.trim())
+        }
+    }
+}
+
+/// Interactive 3D measurement & annotation state synchronized with WebGPU & BIM vertex snapping.
+#[derive(Debug, Clone)]
+pub struct SpatialMeasure3DState {
+    pub active: bool,
+    pub mode: SpatialMeasureMode,
+    pub show_annotations: bool,
+    pub snap_to_bim_vertices: bool,
+    pub pending_points_enu_m: Vec<[f32; 3]>,
+    pub hover_point_enu_m: Option<[f32; 3]>,
+    pub hover_snap_label: Option<String>,
+    pub pinned: Vec<SpatialMeasurementAnnotation>,
+    pub next_id: u64,
+}
+
+impl Default for SpatialMeasure3DState {
+    fn default() -> Self {
+        Self {
+            active: false,
+            mode: SpatialMeasureMode::Distance3D,
+            show_annotations: true,
+            snap_to_bim_vertices: true,
+            pending_points_enu_m: Vec::new(),
+            hover_point_enu_m: None,
+            hover_snap_label: None,
+            pinned: Vec::new(),
+            next_id: 1,
+        }
+    }
+}
+
+impl SpatialMeasure3DState {
+    pub fn push_point(&mut self, pt_enu_m: [f32; 3]) -> Option<u64> {
+        match self.mode {
+            SpatialMeasureMode::Distance3D | SpatialMeasureMode::ClearHeight => {
+                self.pending_points_enu_m.push(pt_enu_m);
+                if self.pending_points_enu_m.len() >= 2 {
+                    let pts = std::mem::take(&mut self.pending_points_enu_m);
+                    return self.add_pinned_annotation(self.mode, pts, String::new());
+                }
+                None
+            }
+            SpatialMeasureMode::PolygonArea => {
+                if self.pending_points_enu_m.len() >= 3 {
+                    let first = self.pending_points_enu_m[0];
+                    let dx = pt_enu_m[0] - first[0];
+                    let dy = pt_enu_m[1] - first[1];
+                    let dz = pt_enu_m[2] - first[2];
+                    if (dx * dx + dy * dy + dz * dz).sqrt() < 0.45 {
+                        return self.finish_pending_polygon("");
+                    }
+                }
+                self.pending_points_enu_m.push(pt_enu_m);
+                None
+            }
+        }
+    }
+
+    pub fn finish_pending_polygon(&mut self, note: &str) -> Option<u64> {
+        let min_pts = match self.mode {
+            SpatialMeasureMode::PolygonArea => 3,
+            SpatialMeasureMode::Distance3D | SpatialMeasureMode::ClearHeight => 2,
+        };
+        if self.pending_points_enu_m.len() < min_pts {
+            return None;
+        }
+        let pts = std::mem::take(&mut self.pending_points_enu_m);
+        self.add_pinned_annotation(self.mode, pts, note.trim().to_string())
+    }
+
+    pub fn add_pinned_annotation(
+        &mut self,
+        mode: SpatialMeasureMode,
+        points: Vec<[f32; 3]>,
+        note: String,
+    ) -> Option<u64> {
+        let min_pts = match mode {
+            SpatialMeasureMode::PolygonArea => 3,
+            SpatialMeasureMode::Distance3D | SpatialMeasureMode::ClearHeight => 2,
+        };
+        if points.len() < min_pts {
+            return None;
+        }
+        let id = self.next_id;
+        self.next_id = self.next_id.saturating_add(1);
+        let mut ann = SpatialMeasurementAnnotation {
+            id,
+            mode,
+            points_enu_m: points,
+            label: String::new(),
+            note: note.trim().to_string(),
+        };
+        ann.label = ann.format_summary();
+        self.pinned.push(ann);
+        self.show_annotations = true;
+        Some(id)
+    }
+
+    pub fn set_latest_note(&mut self, note: &str) -> bool {
+        let Some(last) = self.pinned.last_mut() else {
+            return false;
+        };
+        last.note = note.trim().to_string();
+        last.label = last.format_summary();
+        true
+    }
+
+    pub fn undo_last_point_or_pin(&mut self) -> bool {
+        if self.pending_points_enu_m.pop().is_some() {
+            return true;
+        }
+        self.pinned.pop().is_some()
+    }
+
+    pub fn clear_pending(&mut self) {
+        self.pending_points_enu_m.clear();
+        self.hover_point_enu_m = None;
+        self.hover_snap_label = None;
+    }
+
+    pub fn clear_all(&mut self) {
+        self.clear_pending();
+        self.pinned.clear();
+    }
+
+    pub fn content_hash(&self) -> u64 {
+        let mut h: u64 = 0x4242_9E37_79B9_7F4A;
+        let mix = |acc: &mut u64, v: u64| {
+            *acc = acc.wrapping_mul(131).wrapping_add(v ^ 0x517c_c1b7_2722_0a95);
+        };
+        let mix_pt = |acc: &mut u64, p: [f32; 3]| {
+            for c in p {
+                mix(acc, (c * 1000.0).round() as i64 as u64);
+            }
+        };
+        mix(&mut h, u64::from(self.show_annotations));
+        mix(&mut h, u64::from(self.active));
+        mix(&mut h, self.mode as u64 + 1);
+        mix(&mut h, self.pinned.len() as u64);
+        if self.show_annotations {
+            for ann in &self.pinned {
+                mix(&mut h, ann.id);
+                mix(&mut h, ann.mode as u64 + 1);
+                mix(&mut h, ann.points_enu_m.len() as u64);
+                for &pt in &ann.points_enu_m {
+                    mix_pt(&mut h, pt);
+                }
+            }
+        }
+        if self.active {
+            mix(&mut h, self.pending_points_enu_m.len() as u64);
+            for &pt in &self.pending_points_enu_m {
+                mix_pt(&mut h, pt);
+            }
+            if let Some(hp) = self.hover_point_enu_m {
+                mix(&mut h, 1);
+                mix_pt(&mut h, hp);
+            }
+        }
+        h.max(1)
+    }
+}
+
 fn default_globe_true() -> bool {
     true
 }

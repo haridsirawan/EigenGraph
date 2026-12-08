@@ -63,6 +63,7 @@ pub struct UniversalCanvasState {
     pub measure_active: bool,
     pub measure_area_mode: bool,
     pub measure_points_lat_lon: Vec<(f64, f64)>,
+    pub measure_3d: SpatialMeasure3DState,
     last_canvas_rect: Option<Rect>,
     last_inspector_rect: Option<Rect>,
     pub status_message: Option<String>,
@@ -370,6 +371,7 @@ impl Default for UniversalCanvasState {
             measure_active: false,
             measure_area_mode: false,
             measure_points_lat_lon: Vec::new(),
+            measure_3d: SpatialMeasure3DState::default(),
             last_canvas_rect: None,
             last_inspector_rect: None,
             status_message: None,
@@ -614,6 +616,8 @@ impl UniversalCanvasState {
         self.section_box_active_face = SectionBoxFaceHandle::None;
         self.section_box_drag_start_screen = None;
         self.section_box.enabled = false;
+        self.measure_3d.active = false;
+        self.measure_3d.clear_pending();
     }
 
     /// Computes or returns the O(1)-cached 3D structural force diagram snapshot (`BMD`/`SFD`/`AFD`
@@ -1969,6 +1973,250 @@ impl UniversalCanvasState {
                         egui::StrokeKind::Inside,
                     );
                     clip_painter.galley(brect.min + egui::vec2(6.0, 2.5), gal, col);
+                }
+            }
+        }
+    }
+
+    /// Collects 3D BIM vertex snap candidates `(enu_m, label)` from structural levels,
+    /// columns, beams/runs, walls, slabs, and footings in local ENU meters.
+    pub fn collect_bim_snap_points_enu_m(bim_project: &BimProject) -> Vec<([f32; 3], String)> {
+        let mut pts = Vec::with_capacity(
+            bim_project.columns.len() * 2
+                + bim_project.runs.len() * 2
+                + bim_project.walls.len() * 4
+                + bim_project.slabs.len() * 4
+                + bim_project.footings.len(),
+        );
+        for c in &bim_project.columns {
+            let z0 = (bim_project.level_elevation(c.base_level_id) * 0.001) as f32;
+            let z1 = (bim_project.level_elevation(c.top_level_id) * 0.001) as f32;
+            let xm = (c.pos.0 * 0.001) as f32;
+            let ym = (c.pos.1 * 0.001) as f32;
+            pts.push(([xm, ym, z0], format!("Col #{} Base ({:.2}m)", c.id, z0)));
+            pts.push(([xm, ym, z1], format!("Col #{} Top ({:.2}m)", c.id, z1)));
+        }
+        for r in &bim_project.runs {
+            let z_lvl = bim_project.level_elevation(r.level_id);
+            let (a, b) = r.centerline_3d(z_lvl);
+            let a_enu = [
+                (a[0] * 0.001) as f32,
+                (a[1] * 0.001) as f32,
+                (a[2] * 0.001) as f32,
+            ];
+            let b_enu = [
+                (b[0] * 0.001) as f32,
+                (b[1] * 0.001) as f32,
+                (b[2] * 0.001) as f32,
+            ];
+            pts.push((a_enu, format!("Run #{} Start ({:.2}m)", r.id, a_enu[2])));
+            pts.push((b_enu, format!("Run #{} End ({:.2}m)", r.id, b_enu[2])));
+        }
+        for w in &bim_project.walls {
+            let z0 = (bim_project.level_elevation(w.base_level_id) * 0.001) as f32;
+            let z1 = w
+                .top_level_id
+                .map(|id| (bim_project.level_elevation(id) * 0.001) as f32)
+                .unwrap_or(z0 + (w.unconnected_height_mm * 0.001) as f32);
+            let s = [(w.start.0 * 0.001) as f32, (w.start.1 * 0.001) as f32];
+            let e = [(w.end.0 * 0.001) as f32, (w.end.1 * 0.001) as f32];
+            pts.push(([s[0], s[1], z0], format!("Wall #{} Base", w.id)));
+            pts.push(([e[0], e[1], z0], format!("Wall #{} Base", w.id)));
+            pts.push(([s[0], s[1], z1], format!("Wall #{} Top ({:.2}m)", w.id, z1)));
+            pts.push(([e[0], e[1], z1], format!("Wall #{} Top ({:.2}m)", w.id, z1)));
+        }
+        for s in &bim_project.slabs {
+            let z = (bim_project.level_elevation(s.level_id) * 0.001) as f32;
+            let kind_lbl = if s.is_roof { "Roof" } else { "Slab" };
+            for p in &s.boundary {
+                pts.push((
+                    [(p.0 * 0.001) as f32, (p.1 * 0.001) as f32, z],
+                    format!("{kind_lbl} #{} Corner ({:.2}m)", s.id, z),
+                ));
+            }
+        }
+        for f in &bim_project.footings {
+            let z = (bim_project.level_elevation(f.level_id) * 0.001) as f32;
+            pts.push((
+                [(f.pos.0 * 0.001) as f32, (f.pos.1 * 0.001) as f32, z],
+                format!("Footing #{} ({:.2}m)", f.id, z),
+            ));
+        }
+        pts
+    }
+
+    /// Picks a 3D ENU coordinate in meters for interactive measurement, preferring nearby BIM
+    /// vertices within `16 px` when `snap_to_bim_vertices` is enabled, else falling back to Earth/TIN ground.
+    pub fn pick_3d_measure_point_enu(
+        &self,
+        screen_pos: Pos2,
+        rect: Rect,
+        bim_project: &BimProject,
+    ) -> Option<([f32; 3], Option<String>)> {
+        if self.measure_3d.snap_to_bim_vertices {
+            if let Some(ref xf) = self.last_globe_xform {
+                let mut best: Option<(f32, [f32; 3], String)> = None;
+                for (pt, lbl) in Self::collect_bim_snap_points_enu_m(bim_project) {
+                    if let Some(sp) = self.project_site_enu_m(xf, pt) {
+                        let d = sp.distance(screen_pos);
+                        if d <= 16.0 && best.as_ref().is_none_or(|b| d < b.0) {
+                            best = Some((d, pt, lbl));
+                        }
+                    }
+                }
+                if let Some((_, pt, lbl)) = best {
+                    return Some((pt, Some(lbl)));
+                }
+            }
+        }
+        let (lat, lon, hit) = self.screen_to_lat_lon_with_hit(screen_pos, rect);
+        if !hit {
+            return None;
+        }
+        let origin = if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+        let mm = crate::core::gis::SlippyMapState::lat_lon_to_world_mm(origin, lat, lon);
+        let ex = (mm[0] * 0.001) as f32;
+        let ny = (mm[1] * 0.001) as f32;
+        let z = self
+            .active_site_tin
+            .as_ref()
+            .map(|tin| tin.sample_elevation_and_slope(ex, ny).0)
+            .unwrap_or(0.0);
+        Some(([ex, ny, z], Some(format!("Ground (Z {z:.2}m)"))))
+    }
+
+    /// Renders screen-space 3D measurement annotation callout pills and live hover snap reticles.
+    pub fn paint_3d_measurements_overlay(
+        &self,
+        painter: &egui::Painter,
+        xform: &crate::core::gis::GlobeScreenTransform,
+        theme: &MacTheme,
+    ) {
+        if !self.measure_3d.show_annotations && !self.measure_3d.active {
+            return;
+        }
+        let clip = painter.with_clip_rect(xform.rect);
+        let bg = theme.bg_card.gamma_multiply(0.92);
+
+        if self.measure_3d.show_annotations {
+            for ann in &self.measure_3d.pinned {
+                let anchor_enu = ann.anchor_enu_m();
+                let Some(sp) = self.project_site_enu_m(xform, anchor_enu) else {
+                    continue;
+                };
+                if !xform.rect.expand(32.0).contains(sp) {
+                    continue;
+                }
+                let col = match ann.mode {
+                    SpatialMeasureMode::Distance3D => Color32::from_rgb(56, 189, 248),
+                    SpatialMeasureMode::ClearHeight => Color32::from_rgb(250, 173, 36),
+                    SpatialMeasureMode::PolygonArea => Color32::from_rgb(36, 214, 143),
+                };
+                let text = format!("#{} {}", ann.id, ann.label);
+                let gal = painter.layout_no_wrap(text, egui::FontId::monospace(9.8), col);
+                let sz = gal.size() + egui::vec2(12.0, 5.0);
+                let pos = Pos2::new(
+                    (sp.x - sz.x * 0.5).clamp(
+                        xform.rect.left() + 6.0,
+                        (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0),
+                    ),
+                    (sp.y - sz.y - 10.0).clamp(
+                        xform.rect.top() + 6.0,
+                        (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0),
+                    ),
+                );
+                let brect = Rect::from_min_size(pos, sz);
+                clip.circle_filled(sp, 3.2, col);
+                clip.rect(
+                    brect,
+                    CornerRadius::same(6),
+                    bg,
+                    Stroke::new(1.1, col.gamma_multiply(0.85)),
+                    egui::StrokeKind::Inside,
+                );
+                clip.galley(brect.min + egui::vec2(6.0, 2.5), gal, col);
+            }
+        }
+
+        if self.measure_3d.active {
+            let preview_col = Color32::from_rgb(250, 204, 21);
+            if let Some(hp) = self.measure_3d.hover_point_enu_m {
+                if let Some(sp) = self.project_site_enu_m(xform, hp) {
+                    clip.circle_stroke(sp, 7.0, Stroke::new(1.5, preview_col));
+                    clip.circle_filled(sp, 2.8, preview_col);
+                    if let Some(ref snap_lbl) = self.measure_3d.hover_snap_label {
+                        let gal = painter.layout_no_wrap(
+                            snap_lbl.clone(),
+                            egui::FontId::monospace(9.4),
+                            preview_col,
+                        );
+                        let sz = gal.size() + egui::vec2(10.0, 4.0);
+                        let pos = Pos2::new(
+                            (sp.x + 10.0).clamp(
+                                xform.rect.left() + 6.0,
+                                (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0),
+                            ),
+                            (sp.y + 10.0).clamp(
+                                xform.rect.top() + 6.0,
+                                (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0),
+                            ),
+                        );
+                        let r = Rect::from_min_size(pos, sz);
+                        clip.rect(
+                            r,
+                            CornerRadius::same(5),
+                            bg,
+                            Stroke::new(1.0, preview_col.gamma_multiply(0.8)),
+                            egui::StrokeKind::Inside,
+                        );
+                        clip.galley(r.min + egui::vec2(5.0, 2.0), gal, preview_col);
+                    }
+                }
+                if !self.measure_3d.pending_points_enu_m.is_empty() {
+                    let mut preview_pts = self.measure_3d.pending_points_enu_m.clone();
+                    preview_pts.push(hp);
+                    let temp = SpatialMeasurementAnnotation {
+                        id: 0,
+                        mode: self.measure_3d.mode,
+                        points_enu_m: preview_pts,
+                        label: String::new(),
+                        note: String::new(),
+                    };
+                    let live_txt = if self.measure_3d.mode == SpatialMeasureMode::PolygonArea
+                        && temp.points_enu_m.len() < 3
+                    {
+                        format!("Edge {:.2} m (click >=3 pts)", temp.distance_3d_m())
+                    } else {
+                        temp.format_summary()
+                    };
+                    if let Some(sp) = self.project_site_enu_m(xform, temp.anchor_enu_m()) {
+                        let gal =
+                            painter.layout_no_wrap(live_txt, egui::FontId::monospace(9.8), preview_col);
+                        let sz = gal.size() + egui::vec2(12.0, 5.0);
+                        let pos = Pos2::new(
+                            (sp.x - sz.x * 0.5).clamp(
+                                xform.rect.left() + 6.0,
+                                (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0),
+                            ),
+                            (sp.y - sz.y - 12.0).clamp(
+                                xform.rect.top() + 6.0,
+                                (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0),
+                            ),
+                        );
+                        let r = Rect::from_min_size(pos, sz);
+                        clip.rect(
+                            r,
+                            CornerRadius::same(6),
+                            bg,
+                            Stroke::new(1.1, preview_col.gamma_multiply(0.85)),
+                            egui::StrokeKind::Inside,
+                        );
+                        clip.galley(r.min + egui::vec2(6.0, 2.5), gal, preview_col);
+                    }
                 }
             }
         }
@@ -5745,6 +5993,7 @@ impl UniversalCanvasState {
                 urban_utilities_gpu_input,
                 hazard_compute_opt,
                 &self.section_box,
+                &self.measure_3d,
             );
             let xform = self.earth_world.render_3d_globe_with_gpu_mode(
                 ui,
@@ -5908,6 +6157,7 @@ impl UniversalCanvasState {
                 self.paint_road_spline_preview(&painter, xform);
                 self.paint_zone_parcel_preview(&painter, xform);
                 self.paint_section_box_wireframe_overlay(&painter, xform);
+                self.paint_3d_measurements_overlay(&painter, xform, theme);
             }
             self.paint_planetary_world_buildings(&painter, rect, theme);
             if self.show_neighborhood_hazards {
@@ -6076,6 +6326,8 @@ impl UniversalCanvasState {
             self.marquee_current_mm = None;
             self.active_freehand_mm.clear();
             self.measure_active = false;
+            self.measure_3d.active = false;
+            self.measure_3d.clear_pending();
             self.set_single_selection(None);
             self.active_tool = UniversalCanvasTool::SelectPan;
         }

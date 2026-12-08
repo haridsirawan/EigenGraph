@@ -14113,3 +14113,229 @@ use crate::theme::MacTheme;
         assert!(spatial.eigenthink_tool_timeline.is_none());
         assert!(!spatial.eigenthink_timeline_card_visible);
     }
+
+    #[test]
+    fn test_v0936_measure_3d_math_bim_snap_and_slash_commands() {
+        use crate::core::{BimCommandBus, BimProject};
+        use crate::views::universal_canvas::{
+            SpatialMeasure3DState, SpatialMeasureMode, SpatialMeasurementAnnotation,
+            UniversalCanvasState,
+        };
+
+        // 1. Verify 3D Distance, Clear-Height, and 3D Newell Polygon Area geometry
+        let d_ann = SpatialMeasurementAnnotation {
+            id: 1,
+            mode: SpatialMeasureMode::Distance3D,
+            points_enu_m: vec![[0.0, 0.0, 0.0], [3.0, 4.0, 0.0]],
+            label: String::new(),
+            note: String::new(),
+        };
+        assert!((d_ann.distance_3d_m() - 5.0).abs() < 1e-4);
+        assert!((d_ann.horizontal_distance_m() - 5.0).abs() < 1e-4);
+        assert!((d_ann.delta_z_m()).abs() < 1e-4);
+
+        let h_ann = SpatialMeasurementAnnotation {
+            id: 2,
+            mode: SpatialMeasureMode::ClearHeight,
+            points_enu_m: vec![[1.0, 1.0, 0.5], [1.5, 1.0, 4.0]],
+            label: String::new(),
+            note: String::new(),
+        };
+        assert!((h_ann.delta_z_m() - 3.5).abs() < 1e-4);
+        assert!(h_ann.format_summary().contains("Clear H 3.50 m"));
+
+        let a_ann = SpatialMeasurementAnnotation {
+            id: 3,
+            mode: SpatialMeasureMode::PolygonArea,
+            points_enu_m: vec![
+                [0.0, 0.0, 3.5],
+                [6.0, 0.0, 3.5],
+                [6.0, 8.0, 3.5],
+                [0.0, 8.0, 3.5],
+            ],
+            label: String::new(),
+            note: String::new(),
+        };
+        assert!((a_ann.polygon_area_m2() - 48.0).abs() < 1e-3);
+        assert!((a_ann.polygon_perimeter_m() - 28.0).abs() < 1e-3);
+
+        // 2. Verify point state machine + BIM snap candidate extraction
+        let mut ms = SpatialMeasure3DState::default();
+        ms.mode = SpatialMeasureMode::PolygonArea;
+        assert!(ms.push_point([0.0, 0.0, 0.0]).is_none());
+        assert!(ms.push_point([6.0, 0.0, 0.0]).is_none());
+        assert!(ms.push_point([6.0, 8.0, 0.0]).is_none());
+        assert!(ms.push_point([0.0, 8.0, 0.0]).is_none());
+        // Closing back near vertex 0 finishes polygon pin automatically
+        let pin_id = ms
+            .push_point([0.1, 0.1, 0.0])
+            .expect("Closing near start vertex should commit polygon pin");
+        assert_eq!(pin_id, 1);
+        assert_eq!(ms.pinned.len(), 1);
+        assert!(ms.content_hash() != 0);
+
+        let proj = BimProject::sample_bimcraft_building();
+        let snaps = UniversalCanvasState::collect_bim_snap_points_enu_m(&proj);
+        assert!(
+            snaps.len() >= 10,
+            "Sample BIM building should expose >=10 3D snap vertices"
+        );
+
+        // 3. Slash command routing & Contextual Measure Deck responsive zero-overflow
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = BimCommandBus::from_project(proj);
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for (cmd, expected_mode) in [
+            ("/measure dist", SpatialMeasureMode::Distance3D),
+            ("/measure height", SpatialMeasureMode::ClearHeight),
+            ("/measure area", SpatialMeasureMode::PolygonArea),
+        ] {
+            let _ = spatial.execute_spatial_input(
+                cmd,
+                &mut canvas,
+                &mut build,
+                &mut ai,
+                &members,
+                &projects,
+                &mut db_components,
+            );
+            assert!(canvas.measure_3d.active);
+            assert!(canvas.measure_active);
+            assert_eq!(canvas.measure_3d.mode, expected_mode);
+        }
+
+        let _ = spatial.execute_spatial_input(
+            "/measure p2p 0 0 0 3 4 0",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.measure_3d.pinned.len(), 1);
+        assert!((canvas.measure_3d.pinned[0].distance_3d_m() - 5.0).abs() < 1e-4);
+
+        let _ = spatial.execute_spatial_input(
+            "/measure note Beam Span",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.measure_3d.pinned[0].label.starts_with("Beam Span:"));
+
+        let _ = spatial.execute_spatial_input(
+            "/measure hide",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.measure_3d.show_annotations);
+
+        let _ = spatial.execute_spatial_input(
+            "/measure show",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.measure_3d.show_annotations);
+
+        // Render Contextual Tool Deck in 3D Measure mode across 1280/820/390px with zero overflow
+        let ctx = egui::Context::default();
+        let theme = MacTheme::default();
+        for win_w in [1280.0_f32, 820.0, 390.0] {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, 840.0))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = spatial.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+            });
+            out.textures_delta.clear();
+            for r in &spatial.hud_rects {
+                assert!(
+                    r.right() <= win_w + 1.0 && r.left() >= -1.0,
+                    "3D Measure Contextual HUD rect {r:?} overflowed viewport width {win_w}"
+                );
+            }
+        }
+
+        let _ = spatial.execute_spatial_input(
+            "/measure undo",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.measure_3d.pinned.is_empty());
+
+        let _ = spatial.execute_spatial_input(
+            "/measure p2p 0 0 0 1 0 0",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        let _ = spatial.execute_spatial_input(
+            "/measure clear",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.measure_3d.pinned.is_empty());
+
+        let _ = spatial.execute_spatial_input(
+            "/measure geodesic",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.measure_3d.active);
+        assert!(canvas.measure_active);
+
+        let _ = spatial.execute_spatial_input(
+            "/measure off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.measure_3d.active);
+        assert!(!canvas.measure_active);
+    }
