@@ -4694,3 +4694,95 @@ use crate::core::ifcx::IfcxDocument;
             "Update 6/10 3D Measurement WebGPU & WGSL triggered validation error: {val_err:?}"
         );
     }
+
+    #[test]
+    fn test_v0939_pbr_glazing_sun_angle_override_and_sky_dome_uniforms() {
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(1280.0, 720.0));
+        let mut cam_east = GlobeCamera::default();
+        cam_east.set_sun_angles(90.0, 22.0);
+        cam_east.set_glazing_and_sky(1.75, 1.40);
+        let enu_east = cam_east.local_sun_dir_enu();
+        assert!((enu_east[0] - 22.0_f32.to_radians().cos()).abs() < 1e-4);
+        assert!(enu_east[1].abs() < 1e-4);
+        assert!((enu_east[2] - 22.0_f32.to_radians().sin()).abs() < 1e-4);
+
+        let mut cam_west = GlobeCamera::default();
+        cam_west.set_sun_angles(270.0, 10.0);
+        cam_west.set_glazing_and_sky(0.65, 0.85);
+        let enu_west = cam_west.local_sun_dir_enu();
+        assert!(enu_west[0] < -0.9);
+        assert!(enu_west[2] > 0.0);
+
+        let xf_east = GlobeScreenTransform::from_view(rect, -6.2088, 106.8456, 17.5, &cam_east);
+        let xf_west = GlobeScreenTransform::from_view(rect, -6.2088, 106.8456, 17.5, &cam_west);
+        let u_east = RtcCameraUniforms::from_globe_xform(
+            &xf_east,
+            VectorEarthTheme::CityDaylight,
+            &cam_east,
+            (-6.2088, 106.8456),
+            1.0,
+            true,
+        );
+        let u_west = RtcCameraUniforms::from_globe_xform(
+            &xf_west,
+            VectorEarthTheme::CityDaylight,
+            &cam_west,
+            (-6.2088, 106.8456),
+            1.0,
+            true,
+        );
+        assert!(u_east.sun_dir_site[0] > 0.85 && u_west.sun_dir_site[0] < -0.85);
+        assert_ne!(u_east.shadow_light_vp, u_west.shadow_light_vp);
+        assert!(
+            u_west.golden_mix > u_east.golden_mix,
+            "10° low sun should boost golden_mix relative to 22°"
+        );
+
+        let mut cam_night = GlobeCamera::default();
+        cam_night.set_sun_angles(290.0, -5.0);
+        let xf_night = GlobeScreenTransform::from_view(rect, -6.2088, 106.8456, 17.5, &cam_night);
+        let u_night = RtcCameraUniforms::from_globe_xform(
+            &xf_night,
+            VectorEarthTheme::CityDaylight,
+            &cam_night,
+            (-6.2088, 106.8456),
+            1.0,
+            true,
+        );
+        assert!(
+            u_night.night_mix > 0.4,
+            "Below-horizon manual sun altitude (-5°) should raise night_mix: got {}",
+            u_night.night_mix
+        );
+
+        // Verify uniform buffer packing in golden_pad[1..=2]
+        let gpu_u = u_east.to_site_pass_uniforms();
+        assert!((gpu_u.golden_pad[1] - 1.75).abs() < 1e-4);
+        assert!((gpu_u.golden_pad[2] - 1.40).abs() < 1e-4);
+
+        // Verify sky dome gradient luminance hierarchy (Day > Dusk > Night)
+        let (zen_day, hor_day) =
+            compute_sky_dome_zenith_horizon_colors(VectorEarthTheme::CityDaylight, 0.0, 0.0, 1.2);
+        let (zen_dusk, hor_dusk) =
+            compute_sky_dome_zenith_horizon_colors(VectorEarthTheme::CityDaylight, 0.0, 0.9, 1.0);
+        let (zen_night, _hor_night) =
+            compute_sky_dome_zenith_horizon_colors(VectorEarthTheme::CityDaylight, 0.9, 0.0, 1.0);
+        assert!(zen_day.b() > zen_night.b() + 80);
+        assert!(hor_dusk.r() >= hor_day.r().saturating_sub(15));
+        assert!(zen_dusk.b() > zen_night.b());
+
+        // Verify WGSL exposes PBR glazing & sky dome tokens
+        for token in [
+            "u_glaze_refl",
+            "u_sky_int",
+            "eval_sky_ibl",
+            "fresnel_schlick",
+            "horizon_band",
+            "low_e_rim",
+        ] {
+            assert!(
+                EARTH_WGSL.contains(token),
+                "EARTH_WGSL missing Update 9/10 PBR glazing/sky token '{token}'"
+            );
+        }
+    }

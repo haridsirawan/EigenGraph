@@ -1292,6 +1292,25 @@ impl SpatialMeasurementAnnotation {
     }
 }
 
+/// Persistent saved 3D camera viewpoint bookmark synchronized with sun-angle, PBR glazing & section state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedCameraPreset {
+    pub id: usize,
+    pub name: String,
+    pub lat_deg: f64,
+    pub lon_deg: f64,
+    pub zoom_level: f32,
+    pub tilt_deg: f32,
+    pub heading_deg: f32,
+    pub sun_manual_override: bool,
+    pub sun_azimuth_deg: f32,
+    pub sun_altitude_deg: f32,
+    pub sun_time_of_day: f32,
+    pub glazing_reflectivity: f32,
+    pub sky_dome_intensity: f32,
+    pub section_box_enabled: bool,
+}
+
 /// Interactive 3D measurement & annotation state synchronized with WebGPU & BIM vertex snapping.
 #[derive(Debug, Clone)]
 pub struct SpatialMeasure3DState {

@@ -305,6 +305,22 @@ fn default_sun_time_of_day() -> f32 {
     12.2
 }
 
+fn default_sun_azimuth_deg() -> f32 {
+    135.0
+}
+
+fn default_sun_altitude_deg() -> f32 {
+    48.0
+}
+
+fn default_glazing_reflectivity() -> f32 {
+    1.0
+}
+
+fn default_sky_dome_intensity() -> f32 {
+    1.0
+}
+
 /// 3D Google Earth-style orbital camera orientation and atmospheric lighting controls.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GlobeCamera {
@@ -319,6 +335,21 @@ pub struct GlobeCamera {
     /// Local solar hour (`0.0..=24.0`) used for Day / Golden Hour / Night WebGPU WGSL lighting (Phase 65/75).
     #[serde(default = "default_sun_time_of_day")]
     pub sun_time_of_day: f32,
+    /// When true, `sun_azimuth_deg` and `sun_altitude_deg` override the astronomical solar-clock direction.
+    #[serde(default)]
+    pub sun_manual_override: bool,
+    /// Manual solar azimuth in degrees clockwise from North (`0 = N, 90 = E, 180 = S, 270 = W`).
+    #[serde(default = "default_sun_azimuth_deg")]
+    pub sun_azimuth_deg: f32,
+    /// Manual solar altitude above horizon in degrees (`-10.0..=89.0`).
+    #[serde(default = "default_sun_altitude_deg")]
+    pub sun_altitude_deg: f32,
+    /// Multiplier for WebGPU PBR Fresnel architectural glazing reflections (`0.2..=2.0`).
+    #[serde(default = "default_glazing_reflectivity")]
+    pub glazing_reflectivity: f32,
+    /// Multiplier for WebGPU sky dome IBL and horizon backdrop brightness (`0.35..=1.8`).
+    #[serde(default = "default_sky_dome_intensity")]
+    pub sky_dome_intensity: f32,
     #[serde(skip)]
     pub fly_to: Option<GlobeFlyTarget>,
 }
@@ -335,6 +366,11 @@ impl Default for GlobeCamera {
             day_night_lighting: true,
             sun_lon_deg: 118.0,
             sun_time_of_day: default_sun_time_of_day(),
+            sun_manual_override: false,
+            sun_azimuth_deg: default_sun_azimuth_deg(),
+            sun_altitude_deg: default_sun_altitude_deg(),
+            glazing_reflectivity: default_glazing_reflectivity(),
+            sky_dome_intensity: default_sky_dome_intensity(),
             fly_to: None,
         }
     }
@@ -346,10 +382,55 @@ impl GlobeCamera {
         let h = hour.rem_euclid(24.0);
         self.sun_time_of_day = h;
         self.day_night_lighting = true;
+        self.sun_manual_override = false;
+        let solar_phase = ((h - 6.0) / 12.0).clamp(-0.5, 1.5);
+        self.sun_altitude_deg =
+            ((solar_phase * std::f32::consts::PI).sin() * 68.0).clamp(-10.0, 82.0);
+        self.sun_azimuth_deg = (90.0 + solar_phase * 180.0).rem_euclid(360.0);
         let subsolar_lon = crate::core::gis::WebMercator::normalize_lon(
             center_lon_deg - ((h as f64) - 12.0) * 15.0,
         );
         self.sun_lon_deg = subsolar_lon as f32;
+    }
+
+    /// Sets manual site sun azimuth (`0..=360` deg CW from North) and altitude (`-10..=89` deg).
+    pub fn set_sun_angles(&mut self, azimuth_deg: f32, altitude_deg: f32) {
+        let az = azimuth_deg.rem_euclid(360.0);
+        let alt = altitude_deg.clamp(-10.0, 89.0);
+        self.sun_manual_override = true;
+        self.sun_azimuth_deg = az;
+        self.sun_altitude_deg = alt;
+        self.day_night_lighting = true;
+        self.sun_time_of_day = if alt < 0.0 {
+            22.0
+        } else if alt < 16.0 {
+            if az < 180.0 {
+                6.5
+            } else {
+                17.5
+            }
+        } else {
+            12.5
+        };
+    }
+
+    /// Returns solar lighting control to automatic local-time sun calculation.
+    pub fn reset_sun_auto(&mut self) {
+        self.sun_manual_override = false;
+    }
+
+    /// Returns the unit sun direction vector `[east, north, up]` in local site ENU coordinates.
+    pub fn local_sun_dir_enu(&self) -> [f32; 3] {
+        let az = self.sun_azimuth_deg.to_radians();
+        let alt = self.sun_altitude_deg.clamp(-10.0, 89.0).to_radians();
+        let ca = alt.cos();
+        [ca * az.sin(), ca * az.cos(), alt.sin()]
+    }
+
+    /// Updates clamped PBR glazing reflectivity (`0.2..=2.0`) and sky dome intensity (`0.35..=1.8`).
+    pub fn set_glazing_and_sky(&mut self, glazing_reflectivity: f32, sky_dome_intensity: f32) {
+        self.glazing_reflectivity = glazing_reflectivity.clamp(0.2, 2.0);
+        self.sky_dome_intensity = sky_dome_intensity.clamp(0.35, 1.8);
     }
 
     /// Short label for the active solar lighting regime (`Day`, `Dusk`, or `Night`).
@@ -484,13 +565,27 @@ impl GlobeScreenTransform {
         let tilt_rad = (tilt_deg as f64).to_radians();
         let heading_rad = (camera.heading_deg as f64).to_radians();
 
-        let sun_lon_rad = (camera.sun_lon_deg as f64).to_radians();
-        let sun_lat_rad = 18.0_f64.to_radians();
-        let sun_dir_world = [
-            sun_lat_rad.cos() * sun_lon_rad.sin(),
-            sun_lat_rad.sin(),
-            sun_lat_rad.cos() * sun_lon_rad.cos(),
-        ];
+        let sun_dir_world = if camera.sun_manual_override {
+            let enu = camera.local_sun_dir_enu();
+            let lat0 = center_lat.clamp(-88.0, 88.0).to_radians();
+            let lon0 = center_lon.to_radians();
+            let east_w = [lon0.cos(), 0.0, -lon0.sin()];
+            let north_w = [-lat0.sin() * lon0.sin(), lat0.cos(), -lat0.sin() * lon0.cos()];
+            let up_w = lat_lon_to_unit_sphere(center_lat.clamp(-88.0, 88.0), center_lon);
+            normalize3([
+                east_w[0] * enu[0] as f64 + north_w[0] * enu[1] as f64 + up_w[0] * enu[2] as f64,
+                east_w[1] * enu[0] as f64 + north_w[1] * enu[1] as f64 + up_w[1] * enu[2] as f64,
+                east_w[2] * enu[0] as f64 + north_w[2] * enu[1] as f64 + up_w[2] * enu[2] as f64,
+            ])
+        } else {
+            let sun_lon_rad = (camera.sun_lon_deg as f64).to_radians();
+            let sun_lat_rad = 18.0_f64.to_radians();
+            [
+                sun_lat_rad.cos() * sun_lon_rad.sin(),
+                sun_lat_rad.sin(),
+                sun_lat_rad.cos() * sun_lon_rad.cos(),
+            ]
+        };
 
         let cam_pos_h = [
             0.0,

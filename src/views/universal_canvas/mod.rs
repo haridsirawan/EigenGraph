@@ -118,6 +118,9 @@ pub struct UniversalCanvasState {
     cached_force_diagram_key: (u64, crate::core::LoadCombinationPreset),
     // Update v0.9.3.2 (2/10 -> v0.9.4): Hardware 2048px Depth Shadow Mapping + 9-Tap PCF Self-Shadows
     pub hardware_shadows_enabled: bool,
+    // Update v0.9.3.9 (9/10 -> v0.9.4): Saved Camera Presets / Viewpoint Bookmarks Sync
+    pub saved_camera_presets: Vec<SavedCameraPreset>,
+    pub active_saved_camera_id: Option<usize>,
     // Phase 55: Direct BIM authoring & command emission straight onto Earth 3D
     pub earth_bim_author: EarthBimAuthorConfig,
     pub pending_earth_bim_commands: Vec<crate::core::BimCommand>,
@@ -416,6 +419,8 @@ impl Default for UniversalCanvasState {
             cached_force_diagram_snapshot: None,
             cached_force_diagram_key: (0, crate::core::LoadCombinationPreset::EnvelopeMax),
             hardware_shadows_enabled: true,
+            saved_camera_presets: Vec::new(),
+            active_saved_camera_id: None,
             earth_bim_author: EarthBimAuthorConfig::default(),
             pending_earth_bim_commands: Vec::new(),
             world_index: crate::core::gis::WorldSpatialIndex::default(),
@@ -2688,6 +2693,115 @@ impl UniversalCanvasState {
         self.world_map.tile_provider = theme;
         self.status_message = Some(format!("Solar Lighting: {label}"));
         label
+    }
+
+    /// Captures the active 3D Earth camera, solar lighting, PBR glazing/sky & section box state as a named preset.
+    pub fn capture_camera_preset(&mut self, name: impl Into<String>) -> SavedCameraPreset {
+        let next_id = self
+            .saved_camera_presets
+            .iter()
+            .map(|p| p.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let raw_name = name.into();
+        let trimmed = raw_name.trim();
+        let resolved_name = if trimmed.is_empty() {
+            format!("View {next_id}")
+        } else {
+            trimmed.to_string()
+        };
+        let cam = &self.earth_world.camera;
+        let existing_idx = self
+            .saved_camera_presets
+            .iter()
+            .position(|p| p.name.eq_ignore_ascii_case(&resolved_name));
+        let assigned_id = existing_idx
+            .map(|i| self.saved_camera_presets[i].id)
+            .unwrap_or(next_id);
+        let preset = SavedCameraPreset {
+            id: assigned_id,
+            name: resolved_name,
+            lat_deg: self.world_map.center_lat_lon.0,
+            lon_deg: self.world_map.center_lat_lon.1,
+            zoom_level: self.world_map.zoom_level,
+            tilt_deg: cam.tilt_deg,
+            heading_deg: cam.heading_deg,
+            sun_manual_override: cam.sun_manual_override,
+            sun_azimuth_deg: cam.sun_azimuth_deg,
+            sun_altitude_deg: cam.sun_altitude_deg,
+            sun_time_of_day: cam.sun_time_of_day,
+            glazing_reflectivity: cam.glazing_reflectivity,
+            sky_dome_intensity: cam.sky_dome_intensity,
+            section_box_enabled: self.section_box.enabled,
+        };
+        if let Some(idx) = existing_idx {
+            self.saved_camera_presets[idx] = preset.clone();
+        } else {
+            self.saved_camera_presets.push(preset.clone());
+        }
+        self.active_saved_camera_id = Some(preset.id);
+        preset
+    }
+
+    /// Recalls a saved camera viewpoint preset by numeric ID or (case-insensitive) name and initiates smooth fly-to.
+    pub fn recall_camera_preset(&mut self, id_or_name: &str) -> Option<SavedCameraPreset> {
+        let q = id_or_name.trim();
+        if q.is_empty() {
+            return None;
+        }
+        let parsed_id = q.parse::<usize>().ok();
+        let q_low = q.to_ascii_lowercase();
+        let idx = self
+            .saved_camera_presets
+            .iter()
+            .position(|p| parsed_id == Some(p.id) || p.name.eq_ignore_ascii_case(q))
+            .or_else(|| {
+                self.saved_camera_presets
+                    .iter()
+                    .position(|p| p.name.to_ascii_lowercase().contains(&q_low))
+            })?;
+        let preset = self.saved_camera_presets[idx].clone();
+        self.globe_mode = true;
+        {
+            let cam = &mut self.earth_world.camera;
+            cam.tilt_deg = preset.tilt_deg;
+            cam.heading_deg = preset.heading_deg;
+            if preset.sun_manual_override {
+                cam.set_sun_angles(preset.sun_azimuth_deg, preset.sun_altitude_deg);
+            } else {
+                cam.set_local_sun_hour(preset.sun_time_of_day, preset.lon_deg);
+            }
+            cam.set_glazing_and_sky(preset.glazing_reflectivity, preset.sky_dome_intensity);
+        }
+        self.section_box.enabled = preset.section_box_enabled;
+        self.earth_world.start_fly_to(
+            &self.world_map,
+            preset.lat_deg,
+            preset.lon_deg,
+            preset.zoom_level,
+            &preset.name,
+        );
+        self.active_saved_camera_id = Some(preset.id);
+        Some(preset)
+    }
+
+    /// Deletes a saved camera viewpoint preset by numeric ID or exact case-insensitive name.
+    pub fn delete_camera_preset(&mut self, id_or_name: &str) -> Option<SavedCameraPreset> {
+        let q = id_or_name.trim();
+        if q.is_empty() {
+            return None;
+        }
+        let parsed_id = q.parse::<usize>().ok();
+        let idx = self
+            .saved_camera_presets
+            .iter()
+            .position(|p| parsed_id == Some(p.id) || p.name.eq_ignore_ascii_case(q))?;
+        let removed = self.saved_camera_presets.remove(idx);
+        if self.active_saved_camera_id == Some(removed.id) {
+            self.active_saved_camera_id = None;
+        }
+        Some(removed)
     }
 
     /// Exports the unified Living Earth City IFCX bundle (`IfcSite` terraform + curved `IfcRoad` +

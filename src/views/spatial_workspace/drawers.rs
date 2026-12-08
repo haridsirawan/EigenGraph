@@ -9696,6 +9696,53 @@ impl SpatialWorkspaceState {
                             actions.fit_camera = true;
                         }
                     }
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::SaveDisk),
+                        "+ Save View",
+                        false,
+                        theme.accent_green,
+                        "Save current 3D camera, sun-angle & glazing preset (/cam save)",
+                    )
+                    .clicked()
+                    {
+                        let preset = universal_canvas.capture_camera_preset("");
+                        self.push_trace(
+                            format!("Saved 3D Camera View '{}' (#{})", preset.name, preset.id),
+                            true,
+                        );
+                    }
+                    let saved_presets = universal_canvas.saved_camera_presets.clone();
+                    for preset in &saved_presets {
+                        if !q.is_empty() && !preset.name.to_ascii_lowercase().contains(&q) {
+                            continue;
+                        }
+                        let active = universal_canvas.active_saved_camera_id == Some(preset.id);
+                        if Self::glass_pill_button(
+                            ui,
+                            theme,
+                            Some(AppIcon::Compass),
+                            &preset.name,
+                            active,
+                            theme.accent_blue,
+                            &format!(
+                                "Recall Saved Camera '{}' (Tilt {:.0}° · Az {:.0}°/Alt {:.0}°)",
+                                preset.name,
+                                preset.tilt_deg,
+                                preset.sun_azimuth_deg,
+                                preset.sun_altitude_deg,
+                            ),
+                        )
+                        .clicked()
+                        {
+                            self.recall_saved_camera_preset(
+                                build_view,
+                                universal_canvas,
+                                &preset.id.to_string(),
+                            );
+                        }
+                    }
                 });
 
                 ui.add_space(3.0);

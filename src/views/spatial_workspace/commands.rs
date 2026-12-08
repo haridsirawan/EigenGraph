@@ -3536,6 +3536,211 @@ impl SpatialWorkspaceState {
                     let lbl = universal_canvas.cycle_living_earth_time_of_day();
                     self.push_trace(format!("Solar Lighting -> {lbl}"), true);
                 }
+                "/sun" => {
+                    let sub = arg.trim();
+                    let low = sub.to_ascii_lowercase();
+                    if low.is_empty() {
+                        let cam = &universal_canvas.earth_world.camera;
+                        self.push_trace(
+                            format!(
+                                "Sun Lighting [{}]: Az {:.0}° · Alt {:.0}° · Clock {:.1}h",
+                                if cam.sun_manual_override { "Manual" } else { "Auto" },
+                                cam.sun_azimuth_deg,
+                                cam.sun_altitude_deg,
+                                cam.sun_time_of_day,
+                            ),
+                            true,
+                        );
+                    } else if matches!(low.as_str(), "auto" | "reset") {
+                        universal_canvas.earth_world.camera.reset_sun_auto();
+                        self.push_trace(
+                            "Sun lighting returned to astronomical solar-clock mode",
+                            true,
+                        );
+                    } else if low == "noon" {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_sun_angles(180.0, 68.0);
+                        self.push_trace("Sun Override: Noon (Az 180° · Alt 68°)", true);
+                    } else if matches!(low.as_str(), "dusk" | "golden" | "sunset") {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_sun_angles(262.0, 12.0);
+                        self.push_trace("Sun Override: Golden Dusk (Az 262° · Alt 12°)", true);
+                    } else if matches!(low.as_str(), "morning" | "dawn") {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_sun_angles(96.0, 26.0);
+                        self.push_trace("Sun Override: Morning (Az 96° · Alt 26°)", true);
+                    } else if low == "night" {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_sun_angles(290.0, -6.0);
+                        self.push_trace("Sun Override: Night (Az 290° · Alt -6°)", true);
+                    } else {
+                        let nums: Vec<f32> = sub
+                            .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+                            .filter(|s| !s.is_empty())
+                            .filter_map(|s| s.parse::<f32>().ok())
+                            .collect();
+                        if let Some(&az) = nums.first() {
+                            let alt = nums
+                                .get(1)
+                                .copied()
+                                .unwrap_or(universal_canvas.earth_world.camera.sun_altitude_deg);
+                            universal_canvas.earth_world.camera.set_sun_angles(az, alt);
+                            let cam = &universal_canvas.earth_world.camera;
+                            self.push_trace(
+                                format!(
+                                    "Sun Override: Az {:.0}° · Alt {:.0}° ({})",
+                                    cam.sun_azimuth_deg,
+                                    cam.sun_altitude_deg,
+                                    cam.lighting_preset_label(),
+                                ),
+                                true,
+                            );
+                        } else {
+                            self.push_trace(
+                                "Usage: `/sun <azimuth> [altitude]` | `morning|noon|dusk|night|auto`",
+                                false,
+                            );
+                        }
+                    }
+                }
+                "/glaze" | "/glazing" => {
+                    let sub = arg.trim();
+                    let low = sub.to_ascii_lowercase();
+                    if low.is_empty() {
+                        let cam = &universal_canvas.earth_world.camera;
+                        self.push_trace(
+                            format!(
+                                "PBR Glazing Reflectivity {:.2}x · Sky Dome Intensity {:.2}x",
+                                cam.glazing_reflectivity, cam.sky_dome_intensity
+                            ),
+                            true,
+                        );
+                    } else if matches!(low.as_str(), "reset" | "default") {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_glazing_and_sky(1.0, 1.0);
+                        self.push_trace(
+                            "PBR Glazing & Sky Dome reset to 1.00x / 1.00x",
+                            true,
+                        );
+                    } else {
+                        let nums: Vec<f32> = sub
+                            .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+                            .filter(|s| !s.is_empty())
+                            .filter_map(|s| s.parse::<f32>().ok())
+                            .collect();
+                        if let Some(&refl) = nums.first() {
+                            let sky = nums
+                                .get(1)
+                                .copied()
+                                .unwrap_or(universal_canvas.earth_world.camera.sky_dome_intensity);
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_glazing_and_sky(refl, sky);
+                            let cam = &universal_canvas.earth_world.camera;
+                            self.push_trace(
+                                format!(
+                                    "PBR Glazing {:.2}x · Sky Dome {:.2}x",
+                                    cam.glazing_reflectivity, cam.sky_dome_intensity
+                                ),
+                                true,
+                            );
+                        } else {
+                            self.push_trace(
+                                "Usage: `/glaze <reflectivity 0.2..2.0> [sky_intensity 0.35..1.8]` | `reset`",
+                                false,
+                            );
+                        }
+                    }
+                }
+                "/cam" | "/camera" => {
+                    let trimmed = arg.trim();
+                    let mut parts = trimmed.splitn(2, char::is_whitespace);
+                    let verb = parts.next().unwrap_or("").trim().to_ascii_lowercase();
+                    let rest = parts.next().unwrap_or("").trim();
+                    match verb.as_str() {
+                        "" | "list" | "ls" => {
+                            if universal_canvas.saved_camera_presets.is_empty() {
+                                self.push_trace(
+                                    "No saved camera presets yet — use `/cam save <name>`",
+                                    true,
+                                );
+                            } else {
+                                let summary = universal_canvas
+                                    .saved_camera_presets
+                                    .iter()
+                                    .map(|p| format!("#{} {}", p.id, p.name))
+                                    .collect::<Vec<_>>()
+                                    .join(" | ");
+                                self.push_trace(format!("Saved Camera Views: {summary}"), true);
+                            }
+                        }
+                        "save" | "add" => {
+                            let preset = universal_canvas.capture_camera_preset(rest);
+                            self.push_trace(
+                                format!(
+                                    "Saved 3D Camera View '{}' (#{} · Tilt {:.0}° · Az {:.0}°/Alt {:.0}°)",
+                                    preset.name,
+                                    preset.id,
+                                    preset.tilt_deg,
+                                    preset.sun_azimuth_deg,
+                                    preset.sun_altitude_deg,
+                                ),
+                                true,
+                            );
+                        }
+                        "load" | "recall" | "go" => {
+                            if rest.is_empty() {
+                                self.push_trace("Usage: `/cam load <id|name>`", false);
+                            } else if self
+                                .recall_saved_camera_preset(build_view, universal_canvas, rest)
+                                .is_none()
+                            {
+                                self.push_trace(
+                                    format!("Saved camera view '{rest}' not found"),
+                                    false,
+                                );
+                            }
+                        }
+                        "delete" | "del" | "rm" => {
+                            if let Some(removed) = universal_canvas.delete_camera_preset(rest) {
+                                self.push_trace(
+                                    format!(
+                                        "Deleted Saved Camera View '{}' (#{})",
+                                        removed.name, removed.id
+                                    ),
+                                    true,
+                                );
+                            } else {
+                                self.push_trace(
+                                    format!("Saved camera view '{rest}' not found"),
+                                    false,
+                                );
+                            }
+                        }
+                        _ => {
+                            if self
+                                .recall_saved_camera_preset(build_view, universal_canvas, trimmed)
+                                .is_none()
+                            {
+                                self.push_trace(
+                                    "Usage: `/cam save [name]` | `/cam load <id|name>` | `/cam list` | `/cam delete <id|name>`",
+                                    false,
+                                );
+                            }
+                        }
+                    }
+                }
                 "/export-city" => {
                     match universal_canvas
                         .export_living_city_ifcx_bundle(&build_view.bim_bus.project)

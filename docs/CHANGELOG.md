@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.4 (8/10)]
+## [Unreleased — Next: v0.9.4 (9/10)]
+
+### Update 9/10 (`v0.9.3.9` -> `v0.9.4`) — WebGPU PBR Glazing Reflections, Real-Time Sun-Angle & Sky Dome Control + Saved Camera Presets Sync
+
+- **Real-Time Solar Azimuth/Altitude & Sky Dome State (`src/core/gis/earth_globe.rs`, `src/views/webgpu_earth/mod.rs`)**:
+  - Extended [`GlobeCamera`](src/core/gis/earth_globe.rs) with backwards-compatible `sun_manual_override`, `sun_azimuth_deg`, `sun_altitude_deg`, `glazing_reflectivity`, and `sky_dome_intensity` controls (`set_sun_angles`, `reset_sun_auto`, `local_sun_dir_enu`, `set_glazing_and_sky`).
+  - Packed PBR glazing reflectivity and sky dome intensity into `RtcCameraUniforms` (`golden_pad[1..=2]`), upgraded `EARTH_WGSL` curtain-wall & facade window reflections (`eval_sky_ibl` solar aureole/disc, wispy cloud scatter, horizon band reflection, and low-E Fresnel edge tint), and added a dynamic vertical gradient sky dome backdrop via [`compute_sky_dome_zenith_horizon_colors`](src/views/webgpu_earth/mod.rs).
+- **Saved Camera Presets Sync, Frosted Ribbon Sliders & Slash Commands (`src/views/{universal_canvas,spatial_workspace}/`)**:
+  - Added [`SavedCameraPreset`](src/views/universal_canvas/types.rs) with `capture_camera_preset`, `recall_camera_preset`, and `delete_camera_preset` synchronizing Earth 3D camera, `BuildView` yaw/pitch, sun-angle overrides, PBR glazing/sky settings, and `SectionBoxConfig`.
+  - Exposed live `Az` / `Alt` / `Glaze` / `Sky` sliders and `Saved Views` tiles in [`render_view_modes_layer2_deck`](src/views/spatial_workspace/ribbon_ui.rs), `+ Save View` pills in the Project Browser drawer, and `/sun`, `/glaze`, and `/cam` slash commands in [`commands.rs`](src/views/spatial_workspace/commands.rs).
 
 ### Update 8/10 (`v0.9.3.8` -> `v0.9.4`) — `EigenThink 9B` 34-Tool Parity (`query_force_diagrams` & `manage_3d_measurements`) & `ml/eigenthink/` Sync
 

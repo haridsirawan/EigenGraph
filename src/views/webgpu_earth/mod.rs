@@ -165,6 +165,8 @@ pub struct RtcCameraUniforms {
     pub shadow_enabled: bool,
     pub shadow_center_enu: [f32; 3],
     pub shadow_half_extent_m: f32,
+    pub glazing_reflectivity: f32,
+    pub sky_dome_intensity: f32,
 }
 
 impl RtcCameraUniforms {
@@ -279,11 +281,15 @@ impl RtcCameraUniforms {
         let sun_w = xform.sun_dir_world;
         let sun_dir_world = [sun_w[0] as f32, sun_w[1] as f32, sun_w[2] as f32];
         let dot3 = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-        let sun_dir_site = [
-            dot3(sun_w, east_w) as f32,
-            dot3(sun_w, north_w) as f32,
-            dot3(sun_w, up_w) as f32,
-        ];
+        let sun_dir_site = if camera.sun_manual_override {
+            camera.local_sun_dir_enu()
+        } else {
+            [
+                dot3(sun_w, east_w) as f32,
+                dot3(sun_w, north_w) as f32,
+                dot3(sun_w, up_w) as f32,
+            ]
+        };
 
         let cam_dist = 1.0 + d_surf;
         let cam_eye_world = [
@@ -302,7 +308,11 @@ impl RtcCameraUniforms {
             dot3(eye_delta_m, up_w) as f32,
         ];
 
-        let local_sun_elev = dot3(sun_w, o_cam_target) as f32;
+        let local_sun_elev = if camera.sun_manual_override {
+            sun_dir_site[2]
+        } else {
+            dot3(sun_w, o_cam_target) as f32
+        };
         let night_base = if theme == VectorEarthTheme::NightTwin {
             0.88_f32
         } else {
@@ -363,6 +373,8 @@ impl RtcCameraUniforms {
             shadow_enabled: true,
             shadow_center_enu: [0.0, 0.0, 10.0],
             shadow_half_extent_m: 64.0,
+            glazing_reflectivity: camera.glazing_reflectivity.clamp(0.2, 2.0),
+            sky_dome_intensity: camera.sky_dome_intensity.clamp(0.35, 1.8),
         }
     }
 
@@ -444,7 +456,12 @@ impl RtcCameraUniforms {
                 self.atmo_color[2],
                 self.night_mix,
             ],
-            golden_pad: [self.golden_mix, 0.0, 0.0, 0.0],
+            golden_pad: [
+                self.golden_mix,
+                self.glazing_reflectivity,
+                self.sky_dome_intensity,
+                0.0,
+            ],
             clip_min_and_mode: [0.0; 4],
             clip_max_and_band: [0.0; 4],
             light_vp: IDENTITY_4X4,
@@ -488,7 +505,12 @@ impl RtcCameraUniforms {
                 self.atmo_color[2],
                 self.night_mix,
             ],
-            golden_pad: [self.golden_mix, 0.0, 0.0, 0.0],
+            golden_pad: [
+                self.golden_mix,
+                self.glazing_reflectivity,
+                self.sky_dome_intensity,
+                0.0,
+            ],
             clip_min_and_mode: [
                 self.section_clip_min_enu[0],
                 self.section_clip_min_enu[1],
@@ -658,15 +680,22 @@ fn eval_sky_ibl(
     night: f32,
     gold: f32,
 ) -> vec3<f32> {
+    let sky_int = clamp(u.golden_pad.z, 0.35, 1.8);
     let up_mix = clamp(dir.z * 0.5 + 0.5, 0.0, 1.0);
-    let zenith = mix(vec3<f32>(0.24, 0.44, 0.72), atmo * 1.15, 0.42);
-    let horizon = mix(atmo * 1.25, vec3<f32>(0.92, 0.62, 0.40), gold * 0.52);
-    let ground_bounce = mix(vec3<f32>(0.22, 0.24, 0.26), vec3<f32>(0.08, 0.10, 0.14), night);
+    let zenith = mix(vec3<f32>(0.20, 0.43, 0.76), atmo * 1.18, 0.40);
+    let horizon = mix(atmo * 1.28, vec3<f32>(0.94, 0.62, 0.38), gold * 0.58);
+    let ground_bounce = mix(vec3<f32>(0.22, 0.24, 0.27), vec3<f32>(0.07, 0.09, 0.14), night);
     var sky = mix(horizon, zenith, smoothstep(0.45, 0.96, up_mix));
-    sky = mix(ground_bounce, sky, smoothstep(0.25, 0.58, up_mix));
-    let sun_lobe = pow(max(dot(dir, sun_dir), 0.0), 8.0) * (1.0 - night * 0.82);
-    sky += sun_tint * (sun_lobe * 0.28);
-    return sky * mix(1.0, 0.26, night);
+    let wisp = 0.5 + 0.5 * sin(dir.x * 5.2 + dir.y * 4.1 + u.fog_and_time.w * 0.03)
+        * cos(dir.y * 3.8 - dir.x * 2.9);
+    let cloud_band = smoothstep(0.54, 0.92, wisp) * smoothstep(0.05, 0.42, dir.z) * (1.0 - night * 0.85);
+    sky = mix(sky, mix(vec3<f32>(0.95, 0.97, 1.0), sun_tint, gold * 0.55), cloud_band * 0.24);
+    sky = mix(ground_bounce, sky, smoothstep(0.24, 0.56, up_mix));
+    let sun_dot = max(dot(dir, sun_dir), 0.0);
+    let sun_aureole = pow(sun_dot, 10.0) * (1.0 - night * 0.82);
+    let sun_disc = pow(sun_dot, 128.0) * (1.0 - night * 0.88);
+    sky += sun_tint * (sun_aureole * 0.30 + sun_disc * 0.85);
+    return sky * mix(1.0, 0.26, night) * sky_int;
 }
 
 fn eval_pbr_surface(
@@ -808,6 +837,8 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
     let u_time = u.fog_and_time.w;
     let u_night = u.atmo_and_night.w;
     let u_gold = u.golden_pad.x;
+    let u_glaze_refl = clamp(u.golden_pad.y, 0.2, 2.0);
+    let u_sky_int = clamp(u.golden_pad.z, 0.35, 1.8);
     let u_lit = u.sun_and_lit.w;
     let u_fog_d = u.eye_and_fog_d.w;
     let u_fog_c = u.fog_and_time.xyz;
@@ -872,8 +903,9 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
         let ndotv = max(abs(dot(n, v)), 0.05);
         let fresnel_g = fresnel_schlick(ndotv, vec3<f32>(0.04));
         let sky_refl = eval_sky_ibl(reflect(-v, n), u_atmo, l, sun_tint, u_night, u_gold);
-        let spec_g = distribution_ggx(max(dot(n, h), 0.0), 0.08) * max(ndotl, 0.0) * 0.22 * shadow_vis;
-        let day_glass = mix(wall_pbr * 0.42, sky_refl, 0.42 + fresnel_g.r * 0.50) + sun_tint * spec_g;
+        let spec_g = distribution_ggx(max(dot(n, h), 0.0), 0.065) * max(ndotl, 0.0) * 0.24 * u_glaze_refl * shadow_vis;
+        let refl_weight = clamp((0.36 + fresnel_g.r * 0.56) * u_glaze_refl, 0.12, 0.96);
+        let day_glass = mix(wall_pbr * 0.40, sky_refl, refl_weight) + sun_tint * spec_g;
         col = mix(wall_pbr, day_glass, glass_mask);
         let lit_hash = fract(sin(floor(height_m / 3.4) * 12.9898 + floor(phase / 2.6) * 78.233) * 43758.5453);
         let lit_on = step(0.38, lit_hash);
@@ -969,19 +1001,24 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
         col = filmic_aces_soft(pbr);
         out_alpha = f_in.color.a;
     } else if (kind >= 33.5) {
-        // Update v0.9.1.3 + v0.9.3 GGX PBR: Physical Fresnel Reflective Glazing & Glass Balustrades
+        // Update v0.9.1.3 + v0.9.3.9 GGX PBR: Physical Fresnel Reflective Glazing, Sky Dome IBL & Horizon Contrast
         let hv = l + v;
         let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
         let ndotv = max(abs(dot(n, v)), 0.04);
-        let fresnel = fresnel_schlick(ndotv, vec3<f32>(0.04));
-        let sky_refl = eval_sky_ibl(reflect(-v, n), u_atmo, l, sun_tint, u_night, u_gold);
-        let sun_spec = distribution_ggx(max(dot(n, h), 0.0), 0.06) * max(ndotl, 0.0) * 0.28 * shadow_vis;
+        let r_dir = reflect(-v, n);
+        let fresnel = fresnel_schlick(ndotv, vec3<f32>(0.045, 0.055, 0.060));
+        let sky_refl = eval_sky_ibl(r_dir, u_atmo, l, sun_tint, u_night, u_gold);
+        let horizon_band = (1.0 - smoothstep(0.0, 0.16, abs(r_dir.z))) * (1.0 - u_night * 0.65);
+        let refl_col = mix(sky_refl, mix(u_atmo * 1.15, sun_tint, u_gold * 0.45), horizon_band * 0.24);
+        let sun_spec = distribution_ggx(max(dot(n, h), 0.0), 0.045) * max(ndotl, 0.0) * 0.34 * u_glaze_refl * shadow_vis;
         let floor_band = 0.90 + 0.10 * smoothstep(0.05, 0.35, fract(height_m / 3.4));
-        let glass_base = mix(f_in.color.rgb * floor_band * 0.65, sky_refl, 0.38 + fresnel.r * 0.56);
+        let refl_mix = clamp((0.34 + fresnel.g * 0.58) * u_glaze_refl, 0.14, 0.96);
+        let glass_base = mix(f_in.color.rgb * floor_band * 0.62, refl_col, refl_mix);
+        let low_e_rim = vec3<f32>(0.76, 0.92, 1.0) * (fresnel * 0.14 * u_glaze_refl * u_sky_int);
         let night_strength = max(u_night, u_gold * 0.52);
         let interior_glow = vec3<f32>(1.0, 0.84, 0.54) * (night_strength * 0.44);
-        col = filmic_aces_soft(glass_base + sun_tint * sun_spec + interior_glow);
-        out_alpha = clamp(f_in.color.a + fresnel.r * 0.34, 0.42, 0.94);
+        col = filmic_aces_soft(glass_base + low_e_rim + sun_tint * sun_spec + interior_glow);
+        out_alpha = clamp(f_in.color.a + fresnel.r * 0.34 * min(u_glaze_refl, 1.35), 0.42, 0.95);
     } else if (kind >= 32.5) {
         // Update v0.8.7.7 (7/10 -> v0.8.8): Pure Analytical WGSL Subsurface Urban Utilities & Underground X-Ray (0% raster)
         let speed = 2.6 + clamp(height_m, 0.0, 1.0) * 2.4;
@@ -2559,6 +2596,46 @@ pub const ALWAYS_ON_PURE_WEBGPU: bool = true;
 /// Dormant UI flag: hide the manual "WebGPU" toggle button from the ribbon while Pure WebGPU is always enabled.
 pub const SHOW_PURE_WEBGPU_TOGGLE: bool = false;
 
+/// Computes zenith and horizon atmospheric sky dome colors synchronized with active WebGPU lighting.
+pub fn compute_sky_dome_zenith_horizon_colors(
+    theme: VectorEarthTheme,
+    night_mix: f32,
+    golden_mix: f32,
+    sky_dome_intensity: f32,
+) -> (Color32, Color32) {
+    let pal = theme.palette();
+    let n = night_mix.clamp(0.0, 1.0);
+    let g = golden_mix.clamp(0.0, 1.0);
+    let intensity = sky_dome_intensity.clamp(0.35, 1.8);
+    let atmo = [
+        pal.atmosphere_rgb[0] as f32 / 255.0,
+        pal.atmosphere_rgb[1] as f32 / 255.0,
+        pal.atmosphere_rgb[2] as f32 / 255.0,
+    ];
+    let hor_base = [
+        pal.sky_horizon.r() as f32 / 255.0,
+        pal.sky_horizon.g() as f32 / 255.0,
+        pal.sky_horizon.b() as f32 / 255.0,
+    ];
+    let day_zen = [0.22 + atmo[0] * 0.32, 0.45 + atmo[1] * 0.30, 0.78 + atmo[2] * 0.18];
+    let gold_hor = [0.94, 0.60, 0.36];
+    let night_zen = [0.025, 0.045, 0.095];
+    let night_hor = [0.055, 0.085, 0.165];
+    let day_hor = [
+        hor_base[0] * (1.0 - g * 0.48) + gold_hor[0] * (g * 0.48),
+        hor_base[1] * (1.0 - g * 0.48) + gold_hor[1] * (g * 0.48),
+        hor_base[2] * (1.0 - g * 0.48) + gold_hor[2] * (g * 0.48),
+    ];
+    let gain = intensity * (1.0 - n * 0.72) + n * 0.28;
+    let to_c32 = |a: [f32; 3], b: [f32; 3]| -> Color32 {
+        let r = ((a[0] * (1.0 - n) + b[0] * n) * gain).clamp(0.0, 1.0);
+        let gr = ((a[1] * (1.0 - n) + b[1] * n) * gain).clamp(0.0, 1.0);
+        let bl = ((a[2] * (1.0 - n) + b[2] * n) * gain).clamp(0.0, 1.0);
+        Color32::from_rgb((r * 255.0) as u8, (gr * 255.0) as u8, (bl * 255.0) as u8)
+    };
+    (to_c32(day_zen, night_zen), to_c32(day_hor, night_hor))
+}
+
 /// Manages 100% Pure WebGPU (`egui_wgpu`) Vector Earth state with CPU vector fallback in headless tests.
 #[derive(Clone)]
 pub struct WebGpuEarthState {
@@ -3144,7 +3221,31 @@ impl WebGpuEarthState {
         );
 
         let pal = theme.palette();
-        painter.rect_filled(rect, egui::CornerRadius::same(10), pal.space_bg);
+        if render_site_pass && xform.d_surf < 0.25 {
+            let (zenith_c, horizon_c) = compute_sky_dome_zenith_horizon_colors(
+                theme,
+                uniforms.night_mix,
+                uniforms.golden_mix,
+                uniforms.sky_dome_intensity,
+            );
+            let mut sky_mesh = egui::epaint::Mesh::default();
+            for (pos, color) in [
+                (rect.left_top(), zenith_c),
+                (rect.right_top(), zenith_c),
+                (rect.right_bottom(), horizon_c),
+                (rect.left_bottom(), horizon_c),
+            ] {
+                sky_mesh.vertices.push(egui::epaint::Vertex {
+                    pos,
+                    uv: egui::epaint::WHITE_UV,
+                    color,
+                });
+            }
+            sky_mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+            painter.add(egui::Shape::mesh(sky_mesh));
+        } else {
+            painter.rect_filled(rect, egui::CornerRadius::same(10), pal.space_bg);
+        }
         let r_limb = xform.globe_limb_radius_px();
         if earth_world.show_atmosphere && xform.d_surf > 0.25 && r_limb < rect.height() * 2.2 {
             let [ar, ag, ab] = pal.atmosphere_rgb;

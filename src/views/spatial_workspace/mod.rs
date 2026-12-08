@@ -1871,6 +1871,33 @@ impl SpatialWorkspaceState {
         }
     }
 
+    /// Recalls a saved camera viewpoint bookmark and synchronizes Earth 3D, BuildView & trace telemetry.
+    pub fn recall_saved_camera_preset(
+        &mut self,
+        build_view: &mut BuildView,
+        universal_canvas: &mut UniversalCanvasState,
+        id_or_name: &str,
+    ) -> Option<crate::views::universal_canvas::SavedCameraPreset> {
+        let preset = universal_canvas.recall_camera_preset(id_or_name)?;
+        self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+        universal_canvas.globe_mode = true;
+        build_view.cam_yaw = preset.heading_deg.to_radians();
+        build_view.cam_pitch = ((90.0 - preset.tilt_deg).clamp(2.0, 88.0)).to_radians();
+        build_view.perspective = preset.tilt_deg > 1.0 && preset.tilt_deg < 70.0;
+        self.push_trace(
+            format!(
+                "Recalled Saved Camera View '{}' (Tilt {:.0}° · Hdg {:.0}° · Az {:.0}°/Alt {:.0}°)",
+                preset.name,
+                preset.tilt_deg,
+                preset.heading_deg,
+                preset.sun_azimuth_deg,
+                preset.sun_altitude_deg,
+            ),
+            true,
+        );
+        Some(preset)
+    }
+
     /// Returns true if any manual 3D authoring, 2D CAD drawing, or geodesic measure tool is currently active.
     pub fn has_active_manual_tool(
         &self,

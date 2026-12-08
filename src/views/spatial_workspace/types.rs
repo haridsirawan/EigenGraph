@@ -2155,6 +2155,24 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Clock,
     },
     SlashCommandSpec {
+        cmd: "/sun",
+        category: "Ambience",
+        description: "Set real-time sun azimuth & altitude (`/sun <az> [alt]` | `morning|noon|dusk|night|auto`)",
+        icon: AppIcon::Sun,
+    },
+    SlashCommandSpec {
+        cmd: "/glaze",
+        category: "Ambience",
+        description: "Tune WebGPU PBR glazing reflectivity & sky dome IBL (`/glaze <refl> [sky]` | `reset`)",
+        icon: AppIcon::Layers,
+    },
+    SlashCommandSpec {
+        cmd: "/cam",
+        category: "Ambience",
+        description: "Save, list, load, or delete 3D camera viewpoint presets (`/cam save|load|list|delete`)",
+        icon: AppIcon::Compass,
+    },
+    SlashCommandSpec {
         cmd: "/export-city",
         category: "Ambience",
         description: "Export unified Living City IFCX bundle (roads, bridges, zones, buildings & terrain)",

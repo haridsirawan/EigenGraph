@@ -14594,3 +14594,182 @@ use crate::theme::MacTheme;
         assert_eq!(tl.steps.len(), 3);
         assert!(tl.steps.iter().all(|s| s.status == EigenThinkToolStepStatus::Succeeded));
     }
+
+    #[test]
+    fn test_v0939_sun_glaze_slash_commands_and_saved_camera_presets_sync() {
+        use crate::core::gis::GlobeCamera;
+        use crate::core::{BimCommandBus, BimProject};
+        use crate::views::universal_canvas::{SavedCameraPreset, UniversalCanvasState};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // 1. Slash command registration & sun/glaze controls
+        for req in ["/sun", "/glaze", "/cam"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == req),
+                "SLASH_COMMANDS missing {req}"
+            );
+        }
+
+        let _ = spatial.execute_spatial_input(
+            "/sun 225 18",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.earth_world.camera.sun_manual_override);
+        assert!((canvas.earth_world.camera.sun_azimuth_deg - 225.0).abs() < 1e-3);
+        assert!((canvas.earth_world.camera.sun_altitude_deg - 18.0).abs() < 1e-3);
+
+        let _ = spatial.execute_spatial_input(
+            "/glaze 1.65 1.30",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((canvas.earth_world.camera.glazing_reflectivity - 1.65).abs() < 1e-3);
+        assert!((canvas.earth_world.camera.sky_dome_intensity - 1.30).abs() < 1e-3);
+
+        // 2. Save Hero Facade camera preset with section box enabled
+        canvas.world_map.center_lat_lon = (-6.214, 106.842);
+        canvas.world_map.zoom_level = 18.4;
+        canvas.earth_world.camera.tilt_deg = 58.0;
+        canvas.earth_world.camera.heading_deg = 42.0;
+        canvas.section_box.enabled = true;
+        let _ = spatial.execute_spatial_input(
+            "/cam save Hero Facade",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.saved_camera_presets.len(), 1);
+        let hero_id = canvas.saved_camera_presets[0].id;
+        assert_eq!(canvas.active_saved_camera_id, Some(hero_id));
+
+        // 3. Mutate state and save a Night View preset
+        let _ = spatial.execute_spatial_input(
+            "/sun auto",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.earth_world.camera.sun_manual_override);
+        let _ = spatial.execute_spatial_input(
+            "/glaze reset",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((canvas.earth_world.camera.glazing_reflectivity - 1.0).abs() < 1e-3);
+        canvas.earth_world.camera.tilt_deg = 12.0;
+        canvas.earth_world.camera.heading_deg = 190.0;
+        canvas.section_box.enabled = false;
+        let _ = spatial.execute_spatial_input(
+            "/cam save Night View",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.saved_camera_presets.len(), 2);
+
+        // 4. Load Hero Facade and confirm Earth 3D + BuildView + Sun + Glazing + Section Box sync
+        let _ = spatial.execute_spatial_input(
+            "/cam load Hero Facade",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.active_saved_camera_id, Some(hero_id));
+        assert!((canvas.earth_world.camera.tilt_deg - 58.0).abs() < 1e-3);
+        assert!((canvas.earth_world.camera.heading_deg - 42.0).abs() < 1e-3);
+        assert!(canvas.earth_world.camera.sun_manual_override);
+        assert!((canvas.earth_world.camera.sun_azimuth_deg - 225.0).abs() < 1e-3);
+        assert!((canvas.earth_world.camera.sun_altitude_deg - 18.0).abs() < 1e-3);
+        assert!((canvas.earth_world.camera.glazing_reflectivity - 1.65).abs() < 1e-3);
+        assert!((canvas.earth_world.camera.sky_dome_intensity - 1.30).abs() < 1e-3);
+        assert!(canvas.section_box.enabled);
+        assert!((build.cam_yaw - 42.0_f32.to_radians()).abs() < 1e-4);
+        assert!(build.perspective);
+        let fly = canvas
+            .earth_world
+            .camera
+            .fly_to
+            .as_ref()
+            .expect("fly_to started");
+        assert!((fly.end_lat_lon.0 - (-6.214)).abs() < 1e-5);
+        assert!((fly.end_zoom - 18.4).abs() < 1e-3);
+
+        // 5. List & delete preset + serde backwards compatibility
+        let _ = spatial.execute_spatial_input(
+            "/cam list",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(spatial
+            .recent_trace_chips
+            .last()
+            .is_some_and(|c| c.label.contains("Hero Facade") && c.label.contains("Night View")));
+
+        let _ = spatial.execute_spatial_input(
+            "/cam delete Night View",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.saved_camera_presets.len(), 1);
+
+        let preset_json = serde_json::to_string(&canvas.saved_camera_presets[0]).unwrap();
+        let preset_back: SavedCameraPreset = serde_json::from_str(&preset_json).unwrap();
+        assert_eq!(preset_back, canvas.saved_camera_presets[0]);
+
+        let legacy_cam_json = r#"{
+            "tilt_deg": 25.0,
+            "heading_deg": 10.0,
+            "auto_spin": false,
+            "spin_deg_per_sec": 4.5,
+            "angular_vel_lat": 0.0,
+            "angular_vel_lon": 0.0,
+            "day_night_lighting": true,
+            "sun_lon_deg": 115.0,
+            "sun_time_of_day": 13.0
+        }"#;
+        let restored_cam: GlobeCamera = serde_json::from_str(legacy_cam_json).unwrap();
+        assert!(!restored_cam.sun_manual_override);
+        assert!((restored_cam.glazing_reflectivity - 1.0).abs() < 1e-5);
+        assert!((restored_cam.sky_dome_intensity - 1.0).abs() < 1e-5);
+    }

@@ -648,6 +648,140 @@ impl SpatialWorkspaceState {
                         self.view_mode_menu_open = false;
                     }
                 });
+                Self::ribbon_group(ui, theme, "Sun & Sky PBR", |ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(4.0, 3.0);
+                        ui.horizontal(|ui| {
+                            let mut az = universal_canvas.earth_world.camera.sun_azimuth_deg;
+                            let mut alt = universal_canvas.earth_world.camera.sun_altitude_deg;
+                            ui.label(
+                                egui::RichText::new(format!("Az {:.0}°", az))
+                                    .size(8.6)
+                                    .color(theme.text_secondary),
+                            );
+                            let az_chg = ui
+                                .add_sized(
+                                    [56.0, 16.0],
+                                    egui::Slider::new(&mut az, 0.0..=360.0).show_value(false),
+                                )
+                                .on_hover_text("Sun Azimuth in degrees (0° N, 90° E, 180° S, 270° W)")
+                                .changed();
+                            ui.label(
+                                egui::RichText::new(format!("Alt {:.0}°", alt))
+                                    .size(8.6)
+                                    .color(theme.text_secondary),
+                            );
+                            let alt_chg = ui
+                                .add_sized(
+                                    [48.0, 16.0],
+                                    egui::Slider::new(&mut alt, -10.0..=89.0).show_value(false),
+                                )
+                                .on_hover_text("Sun Altitude above horizon in degrees (-10°..=89°)")
+                                .changed();
+                            if az_chg || alt_chg {
+                                universal_canvas
+                                    .earth_world
+                                    .camera
+                                    .set_sun_angles(az, alt);
+                            }
+                            if universal_canvas.earth_world.camera.sun_manual_override
+                                && Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    None,
+                                    "Auto",
+                                    false,
+                                    theme.accent_blue,
+                                    "Return sun lighting to local solar-clock auto mode",
+                                )
+                                .clicked()
+                            {
+                                universal_canvas.earth_world.camera.reset_sun_auto();
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            let mut refl = universal_canvas.earth_world.camera.glazing_reflectivity;
+                            let mut sky = universal_canvas.earth_world.camera.sky_dome_intensity;
+                            ui.label(
+                                egui::RichText::new(format!("Glaze {:.2}x", refl))
+                                    .size(8.6)
+                                    .color(theme.text_secondary),
+                            );
+                            let r_chg = ui
+                                .add_sized(
+                                    [52.0, 16.0],
+                                    egui::Slider::new(&mut refl, 0.2..=2.0).show_value(false),
+                                )
+                                .on_hover_text("WebGPU PBR Fresnel glazing reflection intensity")
+                                .changed();
+                            ui.label(
+                                egui::RichText::new(format!("Sky {:.2}x", sky))
+                                    .size(8.6)
+                                    .color(theme.text_secondary),
+                            );
+                            let s_chg = ui
+                                .add_sized(
+                                    [48.0, 16.0],
+                                    egui::Slider::new(&mut sky, 0.35..=1.8).show_value(false),
+                                )
+                                .on_hover_text("WebGPU sky dome IBL and horizon backdrop brightness")
+                                .changed();
+                            if r_chg || s_chg {
+                                universal_canvas
+                                    .earth_world
+                                    .camera
+                                    .set_glazing_and_sky(refl, sky);
+                            }
+                        });
+                    });
+                });
+                Self::ribbon_group(ui, theme, "Saved Views", |ui| {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::SaveDisk,
+                        "+ Save",
+                        false,
+                        theme.accent_green,
+                        "Save current 3D camera angle, sun-angle & glazing preset (/cam save)",
+                    )
+                    .clicked()
+                    {
+                        let preset = universal_canvas.capture_camera_preset("");
+                        self.push_trace(
+                            format!("Saved 3D Camera View '{}' (#{})", preset.name, preset.id),
+                            true,
+                        );
+                    }
+                    let presets = universal_canvas.saved_camera_presets.clone();
+                    for preset in &presets {
+                        let active = universal_canvas.active_saved_camera_id == Some(preset.id);
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::Compass,
+                            &preset.name,
+                            active,
+                            theme.accent_blue,
+                            &format!(
+                                "Recall '{}' (Zoom {:.1} · Tilt {:.0}° · Az {:.0}°/Alt {:.0}°)",
+                                preset.name,
+                                preset.zoom_level,
+                                preset.tilt_deg,
+                                preset.sun_azimuth_deg,
+                                preset.sun_altitude_deg,
+                            ),
+                        )
+                        .clicked()
+                        {
+                            self.recall_saved_camera_preset(
+                                build_view,
+                                universal_canvas,
+                                &preset.id.to_string(),
+                            );
+                        }
+                    }
+                });
             },
         );
     }
