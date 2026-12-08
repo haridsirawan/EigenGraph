@@ -952,21 +952,26 @@ impl UniversalCanvasState {
                             _ => None,
                         };
                     if self.world_map.zoom_level >= 13.0 {
+                        self.section_box_hovered_face =
+                            self.hit_test_section_box_face(hover, rect);
                         self.gizmo_hovered_axis =
                             self.hit_test_3d_gizmo_axis(hover, rect, bim_project);
                         self.hovered_bim_element =
                             self.pick_bim_element_at_screen(hover, rect, bim_project);
                     } else {
+                        self.section_box_hovered_face = SectionBoxFaceHandle::None;
                         self.gizmo_hovered_axis = crate::views::webgpu_earth::GizmoAxis::None;
                         self.hovered_bim_element = None;
                     }
                 } else {
                     self.hovered_world_building_rel_path = None;
+                    self.section_box_hovered_face = SectionBoxFaceHandle::None;
                     self.gizmo_hovered_axis = crate::views::webgpu_earth::GizmoAxis::None;
                     self.hovered_bim_element = None;
                 }
             } else if !response.dragged() {
                 self.hovered_world_building_rel_path = None;
+                self.section_box_hovered_face = SectionBoxFaceHandle::None;
                 self.gizmo_hovered_axis = crate::views::webgpu_earth::GizmoAxis::None;
                 self.hovered_bim_element = None;
             }
@@ -989,12 +994,17 @@ impl UniversalCanvasState {
             }
             if response.drag_started_by(egui::PointerButton::Primary) && self.globe_mode {
                 if let Some(pos) = response.interact_pointer_pos() {
+                    let sb_hit = self.hit_test_section_box_face(pos, rect);
                     let hit = if self.gizmo_enabled {
                         self.hit_test_3d_gizmo_axis(pos, rect, bim_project)
                     } else {
                         crate::views::webgpu_earth::GizmoAxis::None
                     };
-                    if hit != crate::views::webgpu_earth::GizmoAxis::None {
+                    if sb_hit != SectionBoxFaceHandle::None {
+                        self.section_box_active_face = sb_hit;
+                        self.section_box_drag_start_screen = Some(pos);
+                        self.section_box_drag_start_bounds = self.section_box.normalized_bounds();
+                    } else if hit != crate::views::webgpu_earth::GizmoAxis::None {
                         self.gizmo_active_axis = hit;
                         self.gizmo_drag_start_screen = Some(pos);
                         self.gizmo_drag_delta_mm = [0.0; 3];
@@ -1005,7 +1015,27 @@ impl UniversalCanvasState {
                 }
             }
             if response.dragged_by(egui::PointerButton::Primary) {
-                if self.gizmo_active_axis != crate::views::webgpu_earth::GizmoAxis::None {
+                if self.section_box_active_face != SectionBoxFaceHandle::None {
+                    if let (Some(start_pos), Some(cur_pos)) = (
+                        self.section_box_drag_start_screen,
+                        response.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos()),
+                    ) {
+                        let drag_px = cur_pos - start_pos;
+                        let delta_m = self.compute_section_box_face_drag_delta_m(
+                            self.section_box_active_face,
+                            drag_px,
+                            rect,
+                        );
+                        let (smin, smax) = self.section_box_drag_start_bounds;
+                        self.section_box.apply_face_drag(
+                            self.section_box_active_face,
+                            smin,
+                            smax,
+                            delta_m,
+                            0.25,
+                        );
+                    }
+                } else if self.gizmo_active_axis != crate::views::webgpu_earth::GizmoAxis::None {
                     if let (Some(start_pos), Some(cur_pos)) = (
                         self.gizmo_drag_start_screen,
                         response.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos()),
@@ -1032,6 +1062,21 @@ impl UniversalCanvasState {
                         self.world_map.pan_by_pixels(delta.x, delta.y);
                     }
                 }
+            } else if response.drag_stopped_by(egui::PointerButton::Primary)
+                && self.section_box_active_face != SectionBoxFaceHandle::None
+            {
+                let face = self.section_box_active_face;
+                let (lo, hi) = self.section_box.normalized_bounds();
+                if let Some(ax) = face.axis_index() {
+                    let val_m = if face.is_max() { hi[ax] } else { lo[ax] };
+                    self.status_message = Some(format!(
+                        "Section Box {} adjusted -> {:.2} m",
+                        face.label(),
+                        val_m
+                    ));
+                }
+                self.section_box_active_face = SectionBoxFaceHandle::None;
+                self.section_box_drag_start_screen = None;
             } else if response.drag_stopped_by(egui::PointerButton::Primary)
                 && self.gizmo_active_axis != crate::views::webgpu_earth::GizmoAxis::None
             {

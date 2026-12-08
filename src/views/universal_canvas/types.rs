@@ -854,6 +854,67 @@ pub struct UnifiedWorkspaceArchive {
     pub sha256_seal: String,
 }
 
+/// Interactive 3D Section-Box face drag handle identifier (`±X / ±Y / ±Z`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum SectionBoxFaceHandle {
+    #[default]
+    None,
+    MinX,
+    MaxX,
+    MinY,
+    MaxY,
+    MinZ,
+    MaxZ,
+}
+
+impl SectionBoxFaceHandle {
+    pub const ALL_FACES: &'static [Self] = &[
+        Self::MinX,
+        Self::MaxX,
+        Self::MinY,
+        Self::MaxY,
+        Self::MinZ,
+        Self::MaxZ,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::MinX => "-X",
+            Self::MaxX => "+X",
+            Self::MinY => "-Y",
+            Self::MaxY => "+Y",
+            Self::MinZ => "-Z",
+            Self::MaxZ => "+Z",
+        }
+    }
+
+    pub fn axis_index(self) -> Option<usize> {
+        match self {
+            Self::MinX | Self::MaxX => Some(0),
+            Self::MinY | Self::MaxY => Some(1),
+            Self::MinZ | Self::MaxZ => Some(2),
+            Self::None => None,
+        }
+    }
+
+    pub fn is_max(self) -> bool {
+        matches!(self, Self::MaxX | Self::MaxY | Self::MaxZ)
+    }
+
+    pub fn outward_normal(self) -> [f32; 3] {
+        match self {
+            Self::MinX => [-1.0, 0.0, 0.0],
+            Self::MaxX => [1.0, 0.0, 0.0],
+            Self::MinY => [0.0, -1.0, 0.0],
+            Self::MaxY => [0.0, 1.0, 0.0],
+            Self::MinZ => [0.0, 0.0, -1.0],
+            Self::MaxZ => [0.0, 0.0, 1.0],
+            Self::None => [0.0, 0.0, 0.0],
+        }
+    }
+}
+
 /// Real-time 3D WebGPU Section Box and active-story horizontal cut plane configuration (RTC ENU meters).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SectionBoxConfig {
@@ -968,6 +1029,60 @@ impl SectionBoxConfig {
         self.max_enu_m[2] = cut_z;
         self.enabled = true;
         self.level_cut_mode = true;
+    }
+
+    /// Returns the ENU center point in meters of a section-box face handle.
+    pub fn face_center_enu(&self, face: SectionBoxFaceHandle) -> Option<[f32; 3]> {
+        let (lo, hi) = self.normalized_bounds();
+        let cx = 0.5 * (lo[0] + hi[0]);
+        let cy = 0.5 * (lo[1] + hi[1]);
+        let cz = 0.5 * (lo[2] + hi[2]);
+        match face {
+            SectionBoxFaceHandle::None => None,
+            SectionBoxFaceHandle::MinX => Some([lo[0], cy, cz]),
+            SectionBoxFaceHandle::MaxX => Some([hi[0], cy, cz]),
+            SectionBoxFaceHandle::MinY => Some([cx, lo[1], cz]),
+            SectionBoxFaceHandle::MaxY => Some([cx, hi[1], cz]),
+            SectionBoxFaceHandle::MinZ => Some([cx, cy, lo[2]]),
+            SectionBoxFaceHandle::MaxZ => Some([cx, cy, hi[2]]),
+        }
+    }
+
+    /// Applies a snapped interactive 3D drag delta (along the face outward axis) relative to
+    /// `start_min`/`start_max`, enforcing a minimum `>= 0.75 m` span per axis.
+    pub fn apply_face_drag(
+        &mut self,
+        face: SectionBoxFaceHandle,
+        start_min: [f32; 3],
+        start_max: [f32; 3],
+        delta_m: f32,
+        snap_step_m: f32,
+    ) {
+        let Some(ax) = face.axis_index() else {
+            return;
+        };
+        let step = snap_step_m.clamp(0.05, 2.0);
+        let snapped_delta = (delta_m / step).round() * step;
+        let min_span = 0.75_f32;
+        self.min_enu_m = start_min;
+        self.max_enu_m = start_max;
+        if face.is_max() {
+            let next_hi = (start_max[ax] + snapped_delta).max(start_min[ax] + min_span);
+            self.max_enu_m[ax] = next_hi;
+        } else {
+            let next_lo = (start_min[ax] + snapped_delta).min(start_max[ax] - min_span);
+            self.min_enu_m[ax] = next_lo;
+        }
+        if face != SectionBoxFaceHandle::MaxZ {
+            self.level_cut_mode = false;
+        }
+    }
+
+    /// Fits the section box cleanly to `project` and exits `level_cut_mode`.
+    pub fn reset_to_default_fit(&mut self, project: &BimProject) {
+        self.fit_to_bim_project(project, 2.5);
+        self.enabled = true;
+        self.level_cut_mode = false;
     }
 }
 

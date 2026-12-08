@@ -7651,5 +7651,289 @@ pub fn build_rtc_force_diagram_mesh(input: &ForceDiagramGpuInput<'_>) -> GpuMesh
     }
 }
 
+/// GPU input payload for Update `v0.9.3.4` (`4/10 -> v0.9.4`) Interactive 3D Section-Box
+/// Wireframe Cage & 6 Face Handles (`material_kind = 41.0`).
+#[derive(Debug, Clone)]
+pub struct SectionBoxGizmoGpuInput<'a> {
+    pub section: &'a crate::views::universal_canvas::SectionBoxConfig,
+    pub hovered_face: crate::views::universal_canvas::SectionBoxFaceHandle,
+    pub active_face: crate::views::universal_canvas::SectionBoxFaceHandle,
+}
+
+/// Builds the unclipped 3D Pure WebGPU Section-Box wireframe cage (`12` edges),
+/// `6` interactive face-center drag handles (`±X / ±Y / ±Z`), and translucent cutting-plane
+/// preview quad for hovered/active faces (`material_kind = 41.0`).
+pub fn build_rtc_section_box_gizmo_mesh(input: &SectionBoxGizmoGpuInput<'_>) -> GpuMeshPayload {
+    use crate::views::universal_canvas::SectionBoxFaceHandle;
+
+    if !input.section.enabled || !input.section.show_wireframe {
+        return GpuMeshPayload::default();
+    }
+
+    let (lo, hi) = input.section.normalized_bounds();
+    let mut verts: Vec<GpuEarthVertex> = Vec::with_capacity(640);
+    let mut idxs: Vec<u32> = Vec::with_capacity(1024);
+
+    let push_prism = |verts: &mut Vec<GpuEarthVertex>,
+                      idxs: &mut Vec<u32>,
+                      a: [f32; 3],
+                      b: [f32; 3],
+                      radius: f32,
+                      col: [f32; 4],
+                      phase: f32| {
+        let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if len < 1e-5 {
+            return;
+        }
+        let u = [d[0] / len, d[1] / len, d[2] / len];
+        let up_ref = if u[2].abs() < 0.90 {
+            [0.0_f32, 0.0, 1.0]
+        } else {
+            [1.0_f32, 0.0, 0.0]
+        };
+        let mut s1 = [
+            u[1] * up_ref[2] - u[2] * up_ref[1],
+            u[2] * up_ref[0] - u[0] * up_ref[2],
+            u[0] * up_ref[1] - u[1] * up_ref[0],
+        ];
+        let s1_len = (s1[0] * s1[0] + s1[1] * s1[1] + s1[2] * s1[2])
+            .sqrt()
+            .max(1e-6);
+        s1 = [s1[0] / s1_len, s1[1] / s1_len, s1[2] / s1_len];
+        let s2 = [
+            u[1] * s1[2] - u[2] * s1[1],
+            u[2] * s1[0] - u[0] * s1[2],
+            u[0] * s1[1] - u[1] * s1[0],
+        ];
+        let offsets = [
+            [s1[0] * radius, s1[1] * radius, s1[2] * radius],
+            [s2[0] * radius, s2[1] * radius, s2[2] * radius],
+            [-s1[0] * radius, -s1[1] * radius, -s1[2] * radius],
+            [-s2[0] * radius, -s2[1] * radius, -s2[2] * radius],
+        ];
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let o1 = offsets[i];
+            let o2 = offsets[j];
+            let a1 = [a[0] + o1[0], a[1] + o1[1], a[2] + o1[2]];
+            let a2 = [a[0] + o2[0], a[1] + o2[1], a[2] + o2[2]];
+            let b2 = [b[0] + o2[0], b[1] + o2[1], b[2] + o2[2]];
+            let b1 = [b[0] + o1[0], b[1] + o1[1], b[2] + o1[2]];
+            let n = [
+                (o1[0] + o2[0]) * 0.5 / radius.max(1e-4),
+                (o1[1] + o2[1]) * 0.5 / radius.max(1e-4),
+                (o1[2] + o2[2]) * 0.5 / radius.max(1e-4),
+            ];
+            let base = verts.len() as u32;
+            for p in [a1, a2, b2, b1] {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: n,
+                    color: col,
+                    meta: [41.0, 0.0, 1.0, phase],
+                });
+            }
+            idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    };
+
+    // 1. 12 Crisp Wireframe Bounding-Box Edges
+    let corners = [
+        [lo[0], lo[1], lo[2]],
+        [hi[0], lo[1], lo[2]],
+        [hi[0], hi[1], lo[2]],
+        [lo[0], hi[1], lo[2]],
+        [lo[0], lo[1], hi[2]],
+        [hi[0], lo[1], hi[2]],
+        [hi[0], hi[1], hi[2]],
+        [lo[0], hi[1], hi[2]],
+    ];
+    let edge_pairs = [
+        (0, 1),
+        (1, 2),
+        (2, 3),
+        (3, 0),
+        (4, 5),
+        (5, 6),
+        (6, 7),
+        (7, 4),
+        (0, 4),
+        (1, 5),
+        (2, 6),
+        (3, 7),
+    ];
+    let edge_col = [0.20_f32, 0.86, 0.98, 0.84];
+    for (i0, i1) in edge_pairs {
+        push_prism(
+            &mut verts,
+            &mut idxs,
+            corners[i0],
+            corners[i1],
+            0.045,
+            edge_col,
+            0.35,
+        );
+    }
+
+    // 2. 6 Interactive Face-Center Handles (±X, ±Y, ±Z) + Active/Hovered Plane Preview
+    for &face in SectionBoxFaceHandle::ALL_FACES {
+        let Some(center) = input.section.face_center_enu(face) else {
+            continue;
+        };
+        let n = face.outward_normal();
+        let is_active = face == input.active_face;
+        let is_hovered = face == input.hovered_face;
+
+        let (col, phase, grip_half) = if is_active {
+            ([1.00_f32, 0.88, 0.28, 0.98], 0.98_f32, 0.32_f32)
+        } else if is_hovered {
+            ([0.98_f32, 0.56, 0.16, 0.95], 0.92_f32, 0.30_f32)
+        } else {
+            let c = match face.axis_index() {
+                Some(0) => [0.94_f32, 0.34, 0.34, 0.88],
+                Some(1) => [0.22_f32, 0.86, 0.52, 0.88],
+                _ => [0.24_f32, 0.78, 0.98, 0.88],
+            };
+            (c, 0.85_f32, 0.24_f32)
+        };
+
+        // Grip cube centered on the face
+        let gx0 = center[0] as f64 - grip_half as f64;
+        let gx1 = center[0] as f64 + grip_half as f64;
+        let gy0 = center[1] as f64 - grip_half as f64;
+        let gy1 = center[1] as f64 + grip_half as f64;
+        let gfp = [[gx0, gy0], [gx1, gy0], [gx1, gy1], [gx0, gy1]];
+        push_box_prism_with_phase(
+            &mut verts,
+            &mut idxs,
+            &gfp,
+            center[2] - grip_half,
+            center[2] + grip_half,
+            col,
+            41.0,
+            phase,
+        );
+
+        // Outward stem + pyramid arrow tip pointing along face outward normal
+        let stem_end = [
+            center[0] + n[0] * 0.65,
+            center[1] + n[1] * 0.65,
+            center[2] + n[2] * 0.65,
+        ];
+        let tip = [
+            center[0] + n[0] * 1.05,
+            center[1] + n[1] * 1.05,
+            center[2] + n[2] * 1.05,
+        ];
+        push_prism(&mut verts, &mut idxs, center, stem_end, 0.055, col, phase);
+
+        let up_ref = if n[2].abs() < 0.90 {
+            [0.0_f32, 0.0, 1.0]
+        } else {
+            [1.0_f32, 0.0, 0.0]
+        };
+        let mut t1 = [
+            n[1] * up_ref[2] - n[2] * up_ref[1],
+            n[2] * up_ref[0] - n[0] * up_ref[2],
+            n[0] * up_ref[1] - n[1] * up_ref[0],
+        ];
+        let t1_len = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2])
+            .sqrt()
+            .max(1e-6);
+        t1 = [t1[0] / t1_len, t1[1] / t1_len, t1[2] / t1_len];
+        let t2 = [
+            n[1] * t1[2] - n[2] * t1[1],
+            n[2] * t1[0] - n[0] * t1[2],
+            n[0] * t1[1] - n[1] * t1[0],
+        ];
+        let hw = 0.16_f32;
+        let base_pts = [
+            [
+                stem_end[0] + t1[0] * hw,
+                stem_end[1] + t1[1] * hw,
+                stem_end[2] + t1[2] * hw,
+            ],
+            [
+                stem_end[0] + t2[0] * hw,
+                stem_end[1] + t2[1] * hw,
+                stem_end[2] + t2[2] * hw,
+            ],
+            [
+                stem_end[0] - t1[0] * hw,
+                stem_end[1] - t1[1] * hw,
+                stem_end[2] - t1[2] * hw,
+            ],
+            [
+                stem_end[0] - t2[0] * hw,
+                stem_end[1] - t2[1] * hw,
+                stem_end[2] - t2[2] * hw,
+            ],
+        ];
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let b0 = verts.len() as u32;
+            for p in [base_pts[i], base_pts[j], tip] {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: n,
+                    color: col,
+                    meta: [41.0, 0.0, 1.0, phase],
+                });
+            }
+            idxs.extend_from_slice(&[b0, b0 + 1, b0 + 2]);
+            let b1 = verts.len() as u32;
+            for p in [base_pts[i], tip, base_pts[j]] {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: [-n[0], -n[1], -n[2]],
+                    color: col,
+                    meta: [41.0, 0.0, 1.0, phase],
+                });
+            }
+            idxs.extend_from_slice(&[b1, b1 + 1, b1 + 2]);
+        }
+
+        // Translucent cutting-plane highlight quad when hovered or actively dragged
+        if is_active || is_hovered {
+            let plane_quad: [[f32; 3]; 4] = match face {
+                SectionBoxFaceHandle::MinX => [corners[0], corners[3], corners[7], corners[4]],
+                SectionBoxFaceHandle::MaxX => [corners[1], corners[2], corners[6], corners[5]],
+                SectionBoxFaceHandle::MinY => [corners[0], corners[1], corners[5], corners[4]],
+                SectionBoxFaceHandle::MaxY => [corners[3], corners[2], corners[6], corners[7]],
+                SectionBoxFaceHandle::MinZ => [corners[0], corners[1], corners[2], corners[3]],
+                SectionBoxFaceHandle::MaxZ => [corners[4], corners[5], corners[6], corners[7]],
+                SectionBoxFaceHandle::None => [corners[0]; 4],
+            };
+            let pcol = [col[0], col[1], col[2], if is_active { 0.18 } else { 0.12 }];
+            let pb = verts.len() as u32;
+            for p in plane_quad {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: n,
+                    color: pcol,
+                    meta: [41.0, 0.0, 1.0, 0.12],
+                });
+            }
+            idxs.extend_from_slice(&[pb, pb + 1, pb + 2, pb, pb + 2, pb + 3]);
+            let pb2 = verts.len() as u32;
+            for p in plane_quad {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: [-n[0], -n[1], -n[2]],
+                    color: pcol,
+                    meta: [41.0, 0.0, 1.0, 0.12],
+                });
+            }
+            idxs.extend_from_slice(&[pb2, pb2 + 2, pb2 + 1, pb2, pb2 + 3, pb2 + 2]);
+        }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
 
 

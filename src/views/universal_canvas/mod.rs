@@ -95,6 +95,11 @@ pub struct UniversalCanvasState {
     pub box_select_mode: bool,
     pub marquee_start_screen: Option<Pos2>,
     pub marquee_current_screen: Option<Pos2>,
+    // Update v0.9.3.4 (4/10 -> v0.9.4): Interactive 3D Section-Box Face Handles
+    pub section_box_hovered_face: SectionBoxFaceHandle,
+    pub section_box_active_face: SectionBoxFaceHandle,
+    pub section_box_drag_start_screen: Option<Pos2>,
+    pub section_box_drag_start_bounds: ([f32; 3], [f32; 3]),
     pub gizmo_enabled: bool,
     pub gizmo_active_axis: crate::views::webgpu_earth::GizmoAxis,
     pub gizmo_hovered_axis: crate::views::webgpu_earth::GizmoAxis,
@@ -391,6 +396,10 @@ impl Default for UniversalCanvasState {
             box_select_mode: false,
             marquee_start_screen: None,
             marquee_current_screen: None,
+            section_box_hovered_face: SectionBoxFaceHandle::None,
+            section_box_active_face: SectionBoxFaceHandle::None,
+            section_box_drag_start_screen: None,
+            section_box_drag_start_bounds: ([-30.0, -30.0, -10.0], [30.0, 30.0, 24.0]),
             gizmo_enabled: true,
             gizmo_active_axis: crate::views::webgpu_earth::GizmoAxis::None,
             gizmo_hovered_axis: crate::views::webgpu_earth::GizmoAxis::None,
@@ -601,6 +610,9 @@ impl UniversalCanvasState {
         self.box_select_mode = false;
         self.marquee_start_screen = None;
         self.marquee_current_screen = None;
+        self.section_box_hovered_face = SectionBoxFaceHandle::None;
+        self.section_box_active_face = SectionBoxFaceHandle::None;
+        self.section_box_drag_start_screen = None;
         self.section_box.enabled = false;
     }
 
@@ -1784,6 +1796,180 @@ impl UniversalCanvasState {
                     egui::StrokeKind::Inside,
                 );
                 clip_painter.galley(drect.min + egui::vec2(6.0, 2.5), dgal, dcol);
+            }
+        }
+    }
+
+    /// Projects a local RTC ENU meter point `(east_m, north_m, up_m)` into screen coordinates.
+    pub fn project_site_enu_m(
+        &self,
+        xf: &crate::core::gis::GlobeScreenTransform,
+        enu_m: [f32; 3],
+    ) -> Option<Pos2> {
+        let origin = if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+        let ll = crate::core::gis::SlippyMapState::world_mm_to_lat_lon(
+            origin,
+            [enu_m[0] as f64 * 1000.0, enu_m[1] as f64 * 1000.0],
+        );
+        xf.project_lat_lon_elev(ll.0, ll.1, enu_m[2] as f64)
+            .and_then(|(p, _, vis)| if vis { Some(p) } else { None })
+    }
+
+    /// Hit-tests the 6 interactive 3D Section-Box face handles (`±X / ±Y / ±Z`).
+    pub fn hit_test_section_box_face(
+        &self,
+        screen_pos: Pos2,
+        rect: Rect,
+    ) -> SectionBoxFaceHandle {
+        if !self.globe_mode || !self.section_box.enabled || !self.section_box.show_wireframe {
+            return SectionBoxFaceHandle::None;
+        }
+        let xf = self.globe_screen_transform_for_rect(rect);
+        let mut best_face = SectionBoxFaceHandle::None;
+        let mut best_dist = 18.0_f32;
+        for &face in SectionBoxFaceHandle::ALL_FACES {
+            let Some(center) = self.section_box.face_center_enu(face) else {
+                continue;
+            };
+            let n = face.outward_normal();
+            let tip = [
+                center[0] + n[0] * 0.72,
+                center[1] + n[1] * 0.72,
+                center[2] + n[2] * 0.72,
+            ];
+            let d_center = self
+                .project_site_enu_m(&xf, center)
+                .map_or(f32::INFINITY, |p| p.distance(screen_pos));
+            let d_tip = self
+                .project_site_enu_m(&xf, tip)
+                .map_or(f32::INFINITY, |p| p.distance(screen_pos));
+            let d = d_center.min(d_tip);
+            if d <= best_dist {
+                best_dist = d;
+                best_face = face;
+            }
+        }
+        best_face
+    }
+
+    /// Converts a screen-space pointer drag delta into signed meters along a Section-Box face's
+    /// outward normal axis (`+` expands max faces / contracts min faces inward? No: outward `+t_m`
+    /// along `outward_normal`: for Max faces coordinate changes by `+t_m`, for Min faces by `-t_m`).
+    pub fn compute_section_box_face_drag_delta_m(
+        &self,
+        face: SectionBoxFaceHandle,
+        drag_px: Vec2,
+        rect: Rect,
+    ) -> f32 {
+        let Some(center) = self.section_box.face_center_enu(face) else {
+            return 0.0;
+        };
+        let n = face.outward_normal();
+        let xf = self.globe_screen_transform_for_rect(rect);
+        let Some(p0) = self.project_site_enu_m(&xf, center) else {
+            return 0.0;
+        };
+        let p1 = self
+            .project_site_enu_m(
+                &xf,
+                [center[0] + n[0], center[1] + n[1], center[2] + n[2]],
+            )
+            .unwrap_or(p0 + Vec2::new(n[0] * 18.0, -n[1] * 18.0 - n[2] * 22.0));
+        let v_px = p1 - p0;
+        let t_outward_m = drag_px.dot(v_px) / v_px.length_sq().max(16.0);
+        if face.is_max() {
+            t_outward_m
+        } else {
+            -t_outward_m
+        }
+    }
+
+    /// Paints screen-space 3D Section-Box face handle pills (`±X / ±Y / ±Z`) and active drag bounds.
+    pub fn paint_section_box_handles_overlay(
+        &self,
+        painter: &egui::Painter,
+        xform: &crate::core::gis::GlobeScreenTransform,
+    ) {
+        if !self.globe_mode || !self.section_box.enabled || !self.section_box.show_wireframe {
+            return;
+        }
+        let clip_painter = painter.with_clip_rect(xform.rect);
+        let bg = Color32::from_rgba_unmultiplied(18, 18, 20, 224);
+        let hot_face = if self.section_box_active_face != SectionBoxFaceHandle::None {
+            self.section_box_active_face
+        } else {
+            self.section_box_hovered_face
+        };
+        let (lo, hi) = self.section_box.normalized_bounds();
+
+        for &face in SectionBoxFaceHandle::ALL_FACES {
+            let Some(center) = self.section_box.face_center_enu(face) else {
+                continue;
+            };
+            let n = face.outward_normal();
+            let tip = [
+                center[0] + n[0] * 1.05,
+                center[1] + n[1] * 1.05,
+                center[2] + n[2] * 1.05,
+            ];
+            let Some(sp) = self.project_site_enu_m(xform, tip) else {
+                continue;
+            };
+            if !xform.rect.expand(24.0).contains(sp) {
+                continue;
+            }
+            let is_hot = hot_face == face;
+            let col = if face == self.section_box_active_face {
+                Color32::from_rgb(250, 204, 21)
+            } else if is_hot {
+                Color32::from_rgb(244, 129, 32)
+            } else {
+                match face.axis_index() {
+                    Some(0) => Color32::from_rgb(239, 68, 68),
+                    Some(1) => Color32::from_rgb(34, 197, 94),
+                    _ => Color32::from_rgb(56, 189, 248),
+                }
+            };
+            let r = if is_hot { 10.5 } else { 8.5 };
+            clip_painter.circle_filled(sp, r, bg);
+            clip_painter.circle_stroke(sp, r, Stroke::new(1.3, col));
+            clip_painter.text(
+                sp,
+                egui::Align2::CENTER_CENTER,
+                face.label(),
+                egui::FontId::proportional(9.0),
+                col,
+            );
+            if is_hot {
+                if let Some(ax) = face.axis_index() {
+                    let val_m = if face.is_max() { hi[ax] } else { lo[ax] };
+                    let tag = format!("Section {} = {:.2} m", face.label(), val_m);
+                    let gal = painter.layout_no_wrap(tag, egui::FontId::proportional(9.6), col);
+                    let sz = gal.size() + egui::vec2(12.0, 5.0);
+                    let pos = Pos2::new(
+                        (sp.x - sz.x * 0.5).clamp(
+                            xform.rect.left() + 6.0,
+                            (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0),
+                        ),
+                        (sp.y - sz.y - 12.0).clamp(
+                            xform.rect.top() + 6.0,
+                            (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0),
+                        ),
+                    );
+                    let brect = Rect::from_min_size(pos, sz);
+                    clip_painter.rect(
+                        brect,
+                        CornerRadius::same(6),
+                        bg,
+                        Stroke::new(1.0, col.gamma_multiply(0.85)),
+                        egui::StrokeKind::Inside,
+                    );
+                    clip_painter.galley(brect.min + egui::vec2(6.0, 2.5), gal, col);
+                }
             }
         }
     }
@@ -5508,6 +5694,8 @@ impl UniversalCanvasState {
             self.webgpu_earth.force_diagram_mode = self.force_diagram_mode;
             self.webgpu_earth.force_diagram_scale = self.force_diagram_scale;
             self.webgpu_earth.hardware_shadows_enabled = self.hardware_shadows_enabled;
+            self.webgpu_earth.section_box_hovered_face = self.section_box_hovered_face;
+            self.webgpu_earth.section_box_active_face = self.section_box_active_face;
             self.webgpu_earth.active_force_diagram_snapshot = force_diagram_snap;
             let gpu_globe_active = self.webgpu_earth.schedule_paint_pass(
                 ui,
@@ -5750,6 +5938,7 @@ impl UniversalCanvasState {
         }
         if let Some(ref xform) = active_globe_xform {
             self.paint_selected_element_badge_overlay(&painter, xform, bim_project);
+            self.paint_section_box_handles_overlay(&painter, xform);
         }
         if let (Some(a), Some(b)) = (self.marquee_start_screen, self.marquee_current_screen) {
             let sel_rect = Rect::from_two_pos(a, b);

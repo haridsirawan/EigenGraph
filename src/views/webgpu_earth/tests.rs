@@ -4401,3 +4401,142 @@ use crate::core::ifcx::IfcxDocument;
             (v.meta[0] - 37.0).abs() < 0.01 && v.pos.iter().all(|c| c.is_finite())
         }));
     }
+
+    #[test]
+    fn test_v0934_section_box_gizmo_mesh_and_cut_hatch_wgsl_validation() {
+        use crate::core::bim::BimProject;
+        use crate::views::universal_canvas::{SectionBoxConfig, SectionBoxFaceHandle};
+
+        let mut sec = SectionBoxConfig::default();
+        assert!(!sec.enabled);
+        let empty = build_rtc_section_box_gizmo_mesh(&SectionBoxGizmoGpuInput {
+            section: &sec,
+            hovered_face: SectionBoxFaceHandle::None,
+            active_face: SectionBoxFaceHandle::None,
+        });
+        assert!(empty.vertices.is_empty());
+
+        sec.enabled = true;
+        sec.show_wireframe = true;
+        let mesh = build_rtc_section_box_gizmo_mesh(&SectionBoxGizmoGpuInput {
+            section: &sec,
+            hovered_face: SectionBoxFaceHandle::MaxX,
+            active_face: SectionBoxFaceHandle::MaxZ,
+        });
+        assert!(
+            !mesh.vertices.is_empty() && !mesh.indices.is_empty(),
+            "Active Section-Box cage + 6 face handles should emit 3D mesh"
+        );
+        assert!(mesh
+            .vertices
+            .iter()
+            .all(|v| (v.meta[0] - 41.0).abs() < 0.01 && v.pos.iter().all(|c| c.is_finite())));
+        assert!(
+            mesh.vertices.iter().any(|v| v.meta[3] > 0.90),
+            "Active/hovered section face handles must emit solid handle phase > 0.90"
+        );
+
+        assert!(EARTH_WGSL.contains("@builtin(front_facing) is_front: bool"));
+        assert!(EARTH_WGSL.contains("kind >= 40.5"));
+
+        // Validate WGSL + unclipped section_box_gizmo pass on real wgpu adapter if available
+        fn poll_fut<F: std::future::Future>(fut: F) -> F::Output {
+            let mut fut = std::pin::pin!(fut);
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(&waker);
+            loop {
+                if let std::task::Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
+                    return out;
+                }
+                std::thread::yield_now();
+            }
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = poll_fut(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        let Ok((device, queue)) =
+            poll_fut(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        else {
+            return;
+        };
+
+        let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut res = WebGpuEarthResources::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        let proj = BimProject::sample_bimcraft_building();
+        let bim_mesh = build_rtc_active_bim_fem_mesh(&ActiveBimGpuInput {
+            project: &proj,
+            members: &[],
+            lens: EarthBimLens::Clean,
+            heading_deg: 0.0,
+            deform_scale: 1.0,
+            modal_phase_sin: 0.0,
+            active_modal_mode: 0,
+            n1_removed_bim: None,
+            cascade_failed_bim: &[],
+            cascade_step_progress: 0.0,
+            diff_overlay_active: false,
+            diff_added_bim: &[],
+            diff_modified_bim: &[],
+            diff_deleted_ghosts: &[],
+            erection_day_limit: 999,
+            replay_story_elevs_m: &[],
+            replay_story_disp_xyz_m: &[],
+            replay_ground_shake_xyz_m: [0.0; 3],
+            replay_hinge_states: &[],
+            shm_story_retention: &[],
+            subsurface_pile_depth_m: 8.0,
+        });
+        res.bim.upload(&device, &queue, "bim_v0934", 1, &bim_mesh);
+        res.section_box_gizmo
+            .upload(&device, &queue, "sb_gizmo_v0934", 1, &mesh);
+
+        let mut cam = GlobeCamera::default();
+        cam.tilt_deg = 42.0;
+        let xf = GlobeScreenTransform::from_view(
+            Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(64.0, 64.0)),
+            -6.2088,
+            106.8456,
+            17.5,
+            &cam,
+        );
+        let uniforms = RtcCameraUniforms::from_globe_xform(
+            &xf,
+            VectorEarthTheme::CityDaylight,
+            &cam,
+            (-6.2088, 106.8456),
+            2.4,
+            true,
+        )
+        .with_section_box(&sec);
+
+        queue.write_buffer(
+            &res.planet_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_planet_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_unclipped_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_unclipped_pass_uniforms()),
+        );
+        res.ensure_targets(&device, 64, 64);
+
+        let mut encoder = device.create_command_encoder(&Default::default());
+        res.render_offscreen_passes(&mut encoder, true);
+        queue.submit([encoder.finish()]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let val_err = poll_fut(val_scope.pop());
+        assert!(
+            val_err.is_none(),
+            "Update 4/10 Section-Box Gizmo & Cut Hatch WGSL triggered validation error: {val_err:?}"
+        );
+    }

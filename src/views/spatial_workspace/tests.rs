@@ -13747,3 +13747,91 @@ use crate::theme::MacTheme;
         );
         assert!(canvas.selected_bim_elements.is_empty());
     }
+
+    #[test]
+    fn test_v0934_section_box_face_drag_and_commands() {
+        use crate::views::universal_canvas::SectionBoxFaceHandle;
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // 1. /section-box on & face centers
+        let _ = spatial.execute_spatial_input(
+            "/section-box on",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.section_box.enabled);
+        assert!(canvas.section_box.show_wireframe);
+        for &face in SectionBoxFaceHandle::ALL_FACES {
+            assert!(canvas.section_box.face_center_enu(face).is_some());
+        }
+
+        // 2. Face drag snapping + >= 0.75 m minimum span clamp
+        let (smin, smax) = canvas.section_box.normalized_bounds();
+        canvas
+            .section_box
+            .apply_face_drag(SectionBoxFaceHandle::MaxX, smin, smax, -2.35, 0.25);
+        assert!((canvas.section_box.max_enu_m[0] - (smax[0] - 2.25)).abs() < 1e-4);
+
+        canvas
+            .section_box
+            .apply_face_drag(SectionBoxFaceHandle::MinX, smin, smax, 500.0, 0.25);
+        assert!(
+            canvas.section_box.max_enu_m[0] - canvas.section_box.min_enu_m[0] >= 0.74,
+            "Section-box face drag must prevent inversion (< 0.75m span)"
+        );
+
+        canvas
+            .section_box
+            .apply_face_drag(SectionBoxFaceHandle::MaxZ, smin, smax, -1.5, 0.25);
+        assert!((canvas.section_box.max_enu_m[2] - (smax[2] - 1.5)).abs() < 1e-4);
+
+        // 3. /section-box cage & z & off
+        let _ = spatial.execute_spatial_input(
+            "/section-box cage",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.section_box.show_wireframe);
+
+        let _ = spatial.execute_spatial_input(
+            "/section-box z 4.5",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.section_box.enabled);
+        assert!(canvas.section_box.level_cut_mode);
+        assert!((canvas.section_box.max_enu_m[2] - 4.5).abs() < 1e-4);
+
+        let _ = spatial.execute_spatial_input(
+            "/section-box off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.section_box.enabled);
+    }

@@ -3414,6 +3414,26 @@ impl SpatialWorkspaceState {
                             universal_canvas.section_box.enabled = true;
                         }
                     }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Wireframe,
+                        "Cage",
+                        universal_canvas.section_box.show_wireframe,
+                        theme.accent_blue,
+                        "Toggle 3D Section-Box wireframe cage & draggable ±X/±Y/±Z face handles",
+                    )
+                    .clicked()
+                    {
+                        let next = !universal_canvas.section_box.show_wireframe;
+                        universal_canvas.section_box.show_wireframe = next;
+                        if next && !universal_canvas.section_box.enabled {
+                            universal_canvas
+                                .section_box
+                                .fit_to_bim_project(&build_view.bim_bus.project, 2.5);
+                            universal_canvas.section_box.enabled = true;
+                        }
+                    }
                 });
 
                 Self::ribbon_group(ui, theme, "MEP Systems", |ui| {

@@ -1991,7 +1991,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/section",
         category: "Modeling",
-        description: "Toggle WebGPU 3D Section Box (`fit`, `site`, or `off`)",
+        description: "Control WebGPU 3D Section Box & Face Handles (`on|off|fit|cage|reset|site|z <m>`)",
         icon: AppIcon::SectionCut,
     },
     SlashCommandSpec {

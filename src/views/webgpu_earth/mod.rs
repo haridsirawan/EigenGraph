@@ -776,7 +776,7 @@ fn vs_main(v_in: VertexIn) -> VertexOut {
 }
 
 @fragment
-fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
+fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(0) vec4<f32> {
     var n = select(vec3<f32>(0.0, 0.0, 1.0), normalize(f_in.normal), dot(f_in.normal, f_in.normal) > 1e-8);
     let sun_raw = u.sun_and_lit.xyz;
     let l = select(vec3<f32>(0.0, 0.0, 1.0), normalize(sun_raw), dot(sun_raw, sun_raw) > 1e-8);
@@ -880,6 +880,13 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
         col = filmic_aces_soft(col + win_glow * (glass_mask * lit_on * night_strength * 0.82));
+    } else if (kind >= 40.5) {
+        // Update v0.9.3.4 (4/10 -> v0.9.4): Interactive 3D Section-Box Wireframe Cage & 6 Face Handles
+        let is_handle = smoothstep(0.65, 0.95, phase);
+        let ndotl_s = max(dot(n, l), 0.0);
+        let pulse = 0.92 + 0.08 * sin(u_time * 3.0 + phase * 4.0);
+        col = f_in.color.rgb * mix(pulse, 0.86 + 0.26 * ndotl_s, is_handle);
+        out_alpha = clamp(f_in.color.a, 0.10, 0.98);
     } else if (kind >= 39.5) {
         // Update v0.9.3.1 (1/10 -> v0.9.4): 3D WebGPU Structural Force Diagrams (BMD/SFD/AFD & Reactions)
         let edge_hi = smoothstep(0.55, 0.98, phase);
@@ -1269,6 +1276,15 @@ fn fs_main(f_in: VertexOut) -> @location(0) vec4<f32> {
         col = mix(col, aerial_col, clamp(fog_f, 0.0, 0.84));
     }
 
+    if (clip_active > 0.5 && !is_front && dot(n, v) < -0.02 && ((kind > 1.5 && kind < 3.5) || (kind >= 34.5 && kind < 35.5))) {
+        // Update v0.9.3.4 (4/10 -> v0.9.4): Architectural Cut-Section Diagonal Hatch Fill on Clipped Interior Backfaces
+        let hp = fract((f_in.world_pos.x + f_in.world_pos.y + f_in.world_pos.z) * 4.5);
+        let hatch = smoothstep(0.0, 0.12, hp) * (1.0 - smoothstep(0.18, 0.30, hp));
+        let poche = vec3<f32>(0.16, 0.22, 0.28);
+        let hatch_col = vec3<f32>(0.32, 0.84, 0.94);
+        col = mix(poche, hatch_col, hatch * 0.72);
+    }
+
     if (cut_rim > 0.001) {
         let cut_col = vec3<f32>(0.22, 0.88, 0.96);
         col = mix(col, cut_col, cut_rim * 0.72);
@@ -1454,6 +1470,7 @@ pub struct WebGpuEarthResources {
     city_ambience: GpuMeshSlot,
     bim_shadows: GpuMeshSlot,
     force_diagrams: GpuMeshSlot,
+    section_box_gizmo: GpuMeshSlot,
     shadow_pipeline: wgpu::RenderPipeline,
     _shadow_tex: wgpu::Texture,
     shadow_view: wgpu::TextureView,
@@ -1831,6 +1848,7 @@ impl WebGpuEarthResources {
             city_ambience: GpuMeshSlot::default(),
             bim_shadows: GpuMeshSlot::default(),
             force_diagrams: GpuMeshSlot::default(),
+            section_box_gizmo: GpuMeshSlot::default(),
             shadow_pipeline,
             _shadow_tex: shadow_tex,
             shadow_view,
@@ -1987,6 +2005,7 @@ impl WebGpuEarthResources {
             || self.city_ambience.index_count > 0
             || self.bim_shadows.index_count > 0
             || self.force_diagrams.index_count > 0
+            || self.section_box_gizmo.index_count > 0
             || self.bim.index_count > 0
             || self.rebar_cages.index_count > 0
             || self.hinges.index_count > 0
@@ -2137,6 +2156,11 @@ impl WebGpuEarthResources {
                 }
                 self.urban_utilities.draw(&mut pass);
             }
+            if self.section_box_gizmo.index_count > 0 {
+                pass.set_pipeline(&self.translucent_pipeline);
+                pass.set_bind_group(0, &self.site_unclipped_bind_group, &[]);
+                self.section_box_gizmo.draw(&mut pass);
+            }
         }
     }
 }
@@ -2149,6 +2173,7 @@ struct WebGpuEarthPaintCallback {
     pending_bim: Option<(u64, GpuMeshPayload)>,
     pending_bim_shadows: Option<(u64, GpuMeshPayload)>,
     pending_force_diagrams: Option<(u64, GpuMeshPayload)>,
+    pending_section_box_gizmo: Option<(u64, GpuMeshPayload)>,
     pending_rebar_cages: Option<(u64, GpuMeshPayload)>,
     concrete_xray_mode: bool,
     pending_hazard: Option<(u64, GpuMeshPayload)>,
@@ -2226,6 +2251,12 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
             if res.force_diagrams.revision_uploaded != rev {
                 res.force_diagrams
                     .upload(device, queue, "force_diagrams_mesh", rev, mesh);
+            }
+        }
+        if let Some((rev, ref mesh)) = self.pending_section_box_gizmo {
+            if res.section_box_gizmo.revision_uploaded != rev {
+                res.section_box_gizmo
+                    .upload(device, queue, "section_box_gizmo_mesh", rev, mesh);
             }
         }
         if let Some((rev, ref mesh)) = self.pending_rebar_cages {
@@ -2518,6 +2549,7 @@ pub struct WebGpuEarthState {
     cached_bim_hash: u64,
     cached_bim_shadows_hash: u64,
     cached_force_diagrams_hash: u64,
+    cached_section_box_gizmo_hash: u64,
     cached_rebar_cages_hash: u64,
     cached_hazard_hash: u64,
     cached_subsurface_hash: u64,
@@ -2556,6 +2588,7 @@ pub struct WebGpuEarthState {
     pub last_bim_tris: usize,
     pub last_bim_shadows_tris: usize,
     pub last_force_diagrams_tris: usize,
+    pub last_section_box_gizmo_tris: usize,
     pub last_rebar_cages_tris: usize,
     pub last_hazard_tris: usize,
     pub last_subsurface_tris: usize,
@@ -2592,6 +2625,8 @@ pub struct WebGpuEarthState {
     pub last_compute_particles: u32,
     pub active_eigen_fusion_overlay: Option<crate::core::eigen_fusion::EigenFusionReport>,
     pub active_direct_manip: Option<DirectManipOverlayState>,
+    pub section_box_hovered_face: crate::views::universal_canvas::SectionBoxFaceHandle,
+    pub section_box_active_face: crate::views::universal_canvas::SectionBoxFaceHandle,
     pub active_force_diagram_snapshot: Option<crate::core::StructuralForceDiagramSnapshot>,
     pub force_diagram_mode: crate::core::ForceDiagramKind,
     pub force_diagram_scale: f32,
@@ -2617,6 +2652,7 @@ impl Default for WebGpuEarthState {
             cached_bim_hash: 0,
             cached_bim_shadows_hash: 0,
             cached_force_diagrams_hash: 0,
+            cached_section_box_gizmo_hash: 0,
             cached_rebar_cages_hash: 0,
             cached_hazard_hash: 0,
             cached_subsurface_hash: 0,
@@ -2655,6 +2691,7 @@ impl Default for WebGpuEarthState {
             last_bim_tris: 0,
             last_bim_shadows_tris: 0,
             last_force_diagrams_tris: 0,
+            last_section_box_gizmo_tris: 0,
             last_rebar_cages_tris: 0,
             last_hazard_tris: 0,
             last_subsurface_tris: 0,
@@ -2691,6 +2728,8 @@ impl Default for WebGpuEarthState {
             last_compute_particles: 0,
             active_eigen_fusion_overlay: None,
             active_direct_manip: None,
+            section_box_hovered_face: crate::views::universal_canvas::SectionBoxFaceHandle::None,
+            section_box_active_face: crate::views::universal_canvas::SectionBoxFaceHandle::None,
             active_force_diagram_snapshot: None,
             force_diagram_mode: crate::core::ForceDiagramKind::Off,
             force_diagram_scale: 1.0,
@@ -4399,6 +4438,46 @@ impl WebGpuEarthState {
             None
         };
 
+        let pending_section_box_gizmo = if render_site_pass
+            && section_box.enabled
+            && section_box.show_wireframe
+        {
+            let (lo, hi) = section_box.normalized_bounds();
+            let mut rev: u64 = 0x4141_9E37_79B9_7F4A;
+            for v in lo.into_iter().chain(hi.into_iter()) {
+                rev = rev
+                    .wrapping_mul(131)
+                    .wrapping_add((v * 100.0).round() as i64 as u64);
+            }
+            rev = rev
+                .wrapping_mul(131)
+                .wrapping_add(self.section_box_hovered_face as u64 + 1);
+            rev = rev
+                .wrapping_mul(131)
+                .wrapping_add(self.section_box_active_face as u64 + 1);
+            if rev == 0 {
+                rev = 1;
+            }
+            if rev != self.cached_section_box_gizmo_hash {
+                let mesh = build_rtc_section_box_gizmo_mesh(&SectionBoxGizmoGpuInput {
+                    section: section_box,
+                    hovered_face: self.section_box_hovered_face,
+                    active_face: self.section_box_active_face,
+                });
+                self.last_section_box_gizmo_tris = mesh.indices.len() / 3;
+                self.cached_section_box_gizmo_hash = rev;
+                Some((rev, mesh))
+            } else {
+                None
+            }
+        } else if self.cached_section_box_gizmo_hash != 0 {
+            self.cached_section_box_gizmo_hash = 0;
+            self.last_section_box_gizmo_tris = 0;
+            Some((0, GpuMeshPayload::default()))
+        } else {
+            None
+        };
+
         painter.add(egui_wgpu::Callback::new_paint_callback(
             rect,
             WebGpuEarthPaintCallback {
@@ -4409,6 +4488,7 @@ impl WebGpuEarthState {
                 pending_bim,
                 pending_bim_shadows,
                 pending_force_diagrams,
+                pending_section_box_gizmo,
                 pending_rebar_cages,
                 concrete_xray_mode: self.concrete_xray_mode,
                 pending_hazard,

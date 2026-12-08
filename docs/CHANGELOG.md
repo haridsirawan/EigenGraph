@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.4 (3/10)]
+## [Unreleased — Next: v0.9.4 (4/10)]
+
+### Update 4/10 (`v0.9.3.4` -> `v0.9.4`) — Interactive 3D Section-Box Face Handles (`±X / ±Y / ±Z`), Unclipped WebGPU Cage (`material_kind = 41.0`) & Architectural Cut-Section Hatch Fill
+
+- **`SectionBoxFaceHandle` & Snapped Face Geometry (`src/views/universal_canvas/types.rs`)**:
+  - Added [`SectionBoxFaceHandle`](src/views/universal_canvas/types.rs) (`MinX`, `MaxX`, `MinY`, `MaxY`, `MinZ`, `MaxZ`), `face_center_enu`, `apply_face_drag` (`0.25 m` snapping with `>= 0.75 m` minimum span clamping), and `reset_to_default_fit`.
+- **Unclipped 3D Section-Box Cage & Architectural Cut-Section Hatch (`src/views/webgpu_earth/{mesh_builders.rs, mod.rs}`)**:
+  - Added [`SectionBoxGizmoGpuInput`](src/views/webgpu_earth/mesh_builders.rs) and [`build_rtc_section_box_gizmo_mesh`](src/views/webgpu_earth/mesh_builders.rs) (`material_kind = 41.0`) emitting the 12-edge wireframe cage, 6 axis-colored grip cubes + outward arrow tips, and translucent cutting-plane highlight quads rendered via `site_unclipped_bind_group`.
+  - Upgraded `EARTH_WGSL::fs_main` with `@builtin(front_facing) is_front`, `kind >= 40.5` gizmo shading, and 45° diagonal architectural cut-section hatch poche on clipped interior structural backfaces.
+- **3D Face Handle Hit-Testing, Live Dragging, Ribbon `"Cage"` & `/section-box` (`src/views/universal_canvas/{mod.rs, interaction.rs}`, `src/views/spatial_workspace/{ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Added `project_site_enu_m`, `hit_test_section_box_face`, `compute_section_box_face_drag_delta_m`, `paint_section_box_handles_overlay` (`±X/±Y/±Z` handle pills + live bound readout), `"Cage"` ribbon tile in `Section`, and `/section-box [on|off|fit|cage|reset|site|z <m>]` command aliases.
 
 ### Update 3/10 (`v0.9.3.3` -> `v0.9.4`) — Multi-Element 3D Selection (`Shift+Click` / Marquee Box-Select), Atomic Batch Move/Copy/Delete & Parametric Array
 

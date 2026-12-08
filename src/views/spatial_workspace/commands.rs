@@ -3421,9 +3421,10 @@ impl SpatialWorkspaceState {
                         }
                     }
                 }
-                "/section" | "/cut" => {
+                "/section" | "/section-box" | "/cut" => {
                     let sub = arg.trim().to_ascii_lowercase();
-                    if let Ok(z_m) = sub.trim_end_matches('m').trim().parse::<f64>() {
+                    let z_arg = sub.strip_prefix("z ").map(|s| s.trim()).unwrap_or(sub.as_str());
+                    if let Ok(z_m) = z_arg.trim_end_matches('m').trim().parse::<f64>() {
                         if z_m.is_finite() {
                             let z_clamped = z_m.clamp(0.5, 120.0);
                             universal_canvas.earth_bim_author.section_cut_elev_m = z_clamped;
@@ -3443,19 +3444,44 @@ impl SpatialWorkspaceState {
                         }
                     } else {
                         match sub.as_str() {
+                            "on" => {
+                                universal_canvas
+                                    .section_box
+                                    .reset_to_default_fit(&build_view.bim_bus.project);
+                                universal_canvas.section_box.show_wireframe = true;
+                                universal_canvas.earth_bim_author.section_cut_active = true;
+                                self.push_trace(
+                                    "3D Section Box & ±X/±Y/±Z Face Handles ON",
+                                    true,
+                                );
+                            }
                             "off" => {
                                 universal_canvas.section_box.enabled = false;
                                 universal_canvas.section_box.level_cut_mode = false;
                                 universal_canvas.earth_bim_author.section_cut_active = false;
                                 self.push_trace("3D Section Box & Cut OFF", true);
                             }
-                            "fit" => {
+                            "fit" | "reset" => {
                                 universal_canvas
                                     .section_box
-                                    .fit_to_bim_project(&build_view.bim_bus.project, 2.5);
-                                universal_canvas.section_box.enabled = true;
-                                universal_canvas.section_box.level_cut_mode = false;
+                                    .reset_to_default_fit(&build_view.bim_bus.project);
                                 self.push_trace("3D Section Box fitted to active BIM project", true);
+                            }
+                            "cage" => {
+                                let next = !universal_canvas.section_box.show_wireframe;
+                                universal_canvas.section_box.show_wireframe = next;
+                                if next && !universal_canvas.section_box.enabled {
+                                    universal_canvas
+                                        .section_box
+                                        .reset_to_default_fit(&build_view.bim_bus.project);
+                                }
+                                self.push_trace(
+                                    format!(
+                                        "3D Section Box Wireframe Cage & Handles {}",
+                                        if next { "ON" } else { "OFF" }
+                                    ),
+                                    true,
+                                );
                             }
                             "site" => {
                                 let next = !universal_canvas.section_box.clip_terrain_and_city;
