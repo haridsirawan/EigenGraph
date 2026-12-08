@@ -11657,11 +11657,12 @@ use crate::theme::MacTheme;
             None,
             None,
         );
-        assert_eq!(master_entries.len(), 21);
+        assert_eq!(master_entries.len(), 22);
         let s000 =
             build_master_dossier_index_svg(&bus.project.project_name, &master_entries, Some("seal"));
         assert!(s000.svg_content.contains("S-119"));
         assert!(s000.svg_content.contains("S-120"));
+        assert!(s000.svg_content.contains("S-121"));
 
         // 4. Slash commands /fusion-3d and /fusion-svg dispatch cleanly
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/fusion-3d"));
@@ -12309,14 +12310,15 @@ use crate::theme::MacTheme;
             None,
             None,
         );
-        assert_eq!(master.len(), 21);
+        assert_eq!(master.len(), 22);
         let s000 = build_master_dossier_index_svg(
             &build.bim_bus.project.project_name,
             &master,
             Some("v0919index"),
         );
         assert!(s000.svg_content.contains("S-120"));
-        assert!(s000.svg_content.contains("S-100 TO S-120"));
+        assert!(s000.svg_content.contains("S-121"));
+        assert!(s000.svg_content.contains("S-100 TO S-121"));
 
         // Ensure ReinforceAllConcrete can also be invoked repeatedly without panic
         let _ = build.bim_bus.execute(BimCommand::ReinforceAllConcrete {
@@ -14338,4 +14340,159 @@ use crate::theme::MacTheme;
         );
         assert!(!canvas.measure_3d.active);
         assert!(!canvas.measure_active);
+    }
+
+    #[test]
+    fn test_v0937_force_diagrams_sheet_s121_and_measurements_ifcx_roundtrip() {
+        use crate::core::ifcx::ns;
+        use crate::core::{
+            build_force_diagrams_dossier_svg, build_master_dossier_index_svg,
+            evaluate_master_dossier_entries, BimCommandBus, BimProject, FemSolver, IfcxDocument,
+            IfcxStage, LoadCombinationPreset,
+        };
+        use crate::views::universal_canvas::{SpatialMeasureMode, UniversalCanvasState};
+
+        let proj = BimProject::sample_bimcraft_building();
+        let fem = proj.to_structural_model();
+        let snap = FemSolver::solve_force_diagrams_for_combination(
+            &fem,
+            LoadCombinationPreset::EnvelopeMax,
+        )
+        .expect("Force diagram snapshot should solve on sample BIM");
+
+        // 1. Sheet S-121 Pure-Vector SVG verification
+        let s121 = build_force_diagrams_dossier_svg(&proj, &snap, Some("v0937forces"));
+        assert!(s121.svg_content.starts_with("<svg"));
+        assert!(s121.svg_content.contains(r#"viewBox="0 0 1600 1131""#));
+        assert!(s121.svg_content.contains("SHEET S-121"));
+        assert!(s121.svg_content.contains("BMD"));
+        assert!(s121.svg_content.contains("SFD"));
+        assert!(s121.svg_content.contains("AFD"));
+        assert!(!s121.svg_content.contains("<image"));
+        assert!(!s121.svg_content.contains("data:image"));
+        assert_eq!(s121.sha256_seal.len(), 64);
+
+        // 2. Master Register S-000 updated to 22 sheets (S-100..S-121)
+        let master = evaluate_master_dossier_entries(
+            &proj, None, None, None, None, None, None, None, None, None, None, None, None, None,
+            None, None, None, None,
+        );
+        assert_eq!(master.len(), 22);
+        assert!(master.iter().any(|e| e.sheet_code == "S-121"));
+        let s000 = build_master_dossier_index_svg(&proj.project_name, &master, Some("v0937idx"));
+        assert!(s000.svg_content.contains("S-121"));
+        assert!(s000.svg_content.contains("S-100 TO S-121"));
+
+        // 3. Slash commands /forces-s121, /s121, /measure-ifcx, and /measure export
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = BimCommandBus::from_project(proj);
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let act_s121 = spatial.execute_spatial_input(
+            "/forces-s121",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_s121.export_force_diagrams_s121);
+
+        let act_s121_alias = spatial.execute_spatial_input(
+            "/s121",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_s121_alias.export_force_diagrams_s121);
+
+        let act_meas_ifcx = spatial.execute_spatial_input(
+            "/measure-ifcx",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_meas_ifcx.export_measurements_3d_ifcx);
+
+        let act_meas_sub = spatial.execute_spatial_input(
+            "/measure export",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_meas_sub.export_measurements_3d_ifcx);
+
+        // 4. Native IFCX 3D Measurement Annotation Overlay round-trip
+        canvas.measure_3d.add_pinned_annotation(
+            SpatialMeasureMode::Distance3D,
+            vec![[0.0, 0.0, 0.0], [3.0, 4.0, 0.0]],
+            "Grid A1-B1".to_string(),
+        );
+        canvas.measure_3d.add_pinned_annotation(
+            SpatialMeasureMode::ClearHeight,
+            vec![[1.0, 1.0, 0.0], [1.0, 1.0, 3.5]],
+            "Ground Floor Clear".to_string(),
+        );
+        canvas.measure_3d.add_pinned_annotation(
+            SpatialMeasureMode::PolygonArea,
+            vec![
+                [0.0, 0.0, 3.5],
+                [6.0, 0.0, 3.5],
+                [6.0, 8.0, 3.5],
+                [0.0, 8.0, 3.5],
+            ],
+            "Slab Zone 1".to_string(),
+        );
+        let overlay = canvas.export_measurements_3d_ifcx_overlay();
+        assert_eq!(overlay.annotations.len(), 3);
+
+        let base_doc = IfcxDocument::new("measure_roundtrip");
+        let composed = IfcxStage::compose_with_measurements_3d_overlay(&base_doc, &overlay);
+        assert!(composed
+            .data
+            .iter()
+            .any(|n| n.path == "/earth/annotations/measurements_3d"));
+        let pin1 = composed
+            .data
+            .iter()
+            .find(|n| n.path == "/earth/annotations/measurements_3d/pin_1")
+            .expect("Expected IFCX child node for measurement pin #1");
+        assert_eq!(
+            pin1.attributes
+                .get(ns::BSI_CLASS)
+                .and_then(|v| v.get("code"))
+                .and_then(|v| v.as_str()),
+            Some("IfcAnnotation")
+        );
+
+        let reparsed = IfcxDocument::parse(&composed.to_json_pretty())
+            .expect("Composed IFCX measurement document must parse cleanly");
+        let extracted = reparsed
+            .extract_measurements_3d_overlay()
+            .expect("Should extract embedded eigengraph::annotation::measurements_3d overlay");
+        let mut restored = UniversalCanvasState::default();
+        let imported_n = restored.import_measurements_3d_ifcx_overlay(&extracted);
+        assert_eq!(imported_n, 3);
+        assert_eq!(restored.measure_3d.pinned.len(), 3);
+        assert_eq!(restored.measure_3d.pinned[0].mode, SpatialMeasureMode::Distance3D);
+        assert!((restored.measure_3d.pinned[0].distance_3d_m() - 5.0).abs() < 1e-4);
+        assert_eq!(restored.measure_3d.pinned[1].mode, SpatialMeasureMode::ClearHeight);
+        assert!((restored.measure_3d.pinned[1].delta_z_m() - 3.5).abs() < 1e-4);
+        assert_eq!(restored.measure_3d.pinned[2].mode, SpatialMeasureMode::PolygonArea);
+        assert!((restored.measure_3d.pinned[2].polygon_area_m2() - 48.0).abs() < 1e-3);
     }

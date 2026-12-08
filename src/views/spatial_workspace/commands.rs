@@ -4375,6 +4375,38 @@ impl SpatialWorkspaceState {
                         true,
                     );
                 }
+                "/forces-s121" | "/s121" | "/force-dossier" => {
+                    actions.export_force_diagrams_s121 = true;
+                    if let Some(snap) = universal_canvas
+                        .ensure_force_diagram_snapshot(&build_view.bim_bus.project)
+                    {
+                        self.push_trace(
+                            format!(
+                                "Sheet S-121 Forces ready ({}: |M|={:.1} kNm, |V|={:.1} kN, ΣRy={:.0} kN)",
+                                snap.combination.short_label(),
+                                snap.peak_moment_knm,
+                                snap.peak_shear_kn,
+                                snap.total_vertical_reaction_kn,
+                            ),
+                            true,
+                        );
+                    } else {
+                        self.push_trace(
+                            "Sheet S-121 Force Diagrams export queued (run FEM / create frame if empty)",
+                            true,
+                        );
+                    }
+                }
+                "/measure-ifcx" => {
+                    actions.export_measurements_3d_ifcx = true;
+                    self.push_trace(
+                        format!(
+                            "Exporting {} pinned 3D measurement(s) -> .ifcx",
+                            universal_canvas.measure_3d.pinned.len()
+                        ),
+                        true,
+                    );
+                }
                 "/fusion" => {
                     let arg_low = arg.trim().to_ascii_lowercase();
                     let auto_ret = matches!(arg_low.as_str(), "auto" | "retrofit" | "fix" | "converge");
@@ -4582,6 +4614,16 @@ impl SpatialWorkspaceState {
                             } else {
                                 self.push_trace("No pinned 3D measurement to annotate", false);
                             }
+                        }
+                        "export" | "ifcx" => {
+                            actions.export_measurements_3d_ifcx = true;
+                            self.push_trace(
+                                format!(
+                                    "Exporting {} pinned 3D measurement(s) -> .ifcx",
+                                    universal_canvas.measure_3d.pinned.len()
+                                ),
+                                true,
+                            );
                         }
                         "p2p" => {
                             let nums: Vec<f32> = parts
@@ -7734,7 +7776,7 @@ impl SpatialWorkspaceState {
              Prefer calling the registered engineering function tools ({tool_list}) to inspect deterministic physics and verify modifications rather than guessing numbers. \
              Current Earth Site: ({lat:.3} deg, {lon:.3} deg), Elevation={:.1}m, Seismic Ss={:.2}g, Wind={:.1}m/s, SectionBox={sec_box}. \
              Active BIM '{}': elements={}, Slabs={}, FEM members={}. Top members: {crit_ctx}{mep_ctx}{clash_ctx}{util_ctx}{int_ctx}{promo_ctx}{vg_ctx}{cad_ctx}{cascade_ctx}{sens_ctx}{fusion_ctx}. \
-             City Scene: {} roads, {} zones. Pure-Vector Sheets available: S-000, S-100..S-120; IFCX-native 2D drafting & VG-filtered IFCX exports supported via tools. \
+             City Scene: {} roads, {} zones. Pure-Vector Sheets available: S-000, S-100..S-121; IFCX-native 2D drafting & VG-filtered IFCX exports supported via tools. \
              For legacy studio sheets not covered by function declarations, you may append bracket directives such as \
              [[OPEN_SHEET:Analysis|Scheduling|Budgeting|Sustainability|Safety|Report]].",
             site.elevation_m,

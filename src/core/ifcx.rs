@@ -109,6 +109,7 @@ pub mod ns {
     pub const EG_GPU_MONTE_CARLO_LOSS: &str = "eigengraph::analysis::gpu_monte_carlo_loss";
     pub const EG_GOVERNANCE_SEAL: &str = "eigengraph::governance::checkpoint_seal";
     pub const EG_TRADE_STUDY_MATRIX: &str = "eigengraph::analysis::trade_study_matrix";
+    pub const EG_MEASUREMENTS_3D: &str = "eigengraph::annotation::measurements_3d";
 }
 
 fn default_ifcx_version() -> String {
@@ -781,6 +782,24 @@ impl IfcxDocument {
         }
     }
 
+    /// Extracts an embedded [`IfcxMeasurementOverlay`] (`eigengraph::annotation::measurements_3d`).
+    pub fn extract_measurements_3d_overlay(&self) -> Option<IfcxMeasurementOverlay> {
+        let candidate = self
+            .data
+            .iter()
+            .find(|n| {
+                n.path == "/earth/annotations/measurements_3d"
+                    && n.attributes.contains_key(ns::EG_MEASUREMENTS_3D)
+            })
+            .or_else(|| {
+                self.data
+                    .iter()
+                    .find(|n| n.attributes.contains_key(ns::EG_MEASUREMENTS_3D))
+            })?;
+        let val = candidate.attributes.get(ns::EG_MEASUREMENTS_3D)?;
+        serde_json::from_value(val.clone()).ok()
+    }
+
     /// Extracts an embedded [`IfcxVariantSet`] (`eigengraph::ifcx::variant_set`) from this IFCX graph.
     pub fn extract_variant_set(&self) -> Option<IfcxVariantSet> {
         let candidate = self
@@ -836,6 +855,26 @@ pub struct IfcxDraftingLayer {
     pub visible: bool,
     pub locked: bool,
     pub color_rgb: [u8; 3],
+}
+
+/// Serializable 3D spatial measurement annotation persisted inside `eigengraph::annotation::measurements_3d`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IfcxMeasurementAnnotation {
+    pub id: u64,
+    pub mode: String,
+    pub points_enu_m: Vec<[f32; 3]>,
+    pub label: String,
+    pub note: String,
+    pub primary_value: f64,
+    pub unit: String,
+}
+
+/// Complete non-destructive 3D measurement & annotation layer overlay for native `.ifcx` round-trips.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IfcxMeasurementOverlay {
+    pub schema_version: String,
+    pub origin_lat_lon: (f64, f64),
+    pub annotations: Vec<IfcxMeasurementAnnotation>,
 }
 
 /// IFCX-native 2D drafting shape geometry in world millimetres.
@@ -3768,6 +3807,68 @@ impl IfcxStage {
         });
         let stage = Self::compose(&[base_doc.clone(), ov_doc]);
         stage.to_composed_document(&format!("{}_master_dossier_index", base_doc.header.id))
+    }
+
+    /// Composes a base `.ifcx` document with non-destructive 3D measurement annotations (`eigengraph::annotation::measurements_3d`).
+    pub fn compose_with_measurements_3d_overlay(
+        base_doc: &IfcxDocument,
+        overlay: &IfcxMeasurementOverlay,
+    ) -> IfcxDocument {
+        let mut ov_doc = IfcxDocument::new(&format!("{}_measurements_3d", base_doc.header.id));
+        let mut children = BTreeMap::new();
+        for ann in &overlay.annotations {
+            let child_key = format!("pin_{}", ann.id);
+            let child_path = format!("/earth/annotations/measurements_3d/{child_key}");
+            children.insert(child_key, child_path.clone());
+            let mut c_attrs = BTreeMap::new();
+            c_attrs.insert(
+                ns::BSI_CLASS.to_string(),
+                json!({ "code": "IfcAnnotation", "version": "IFC5-IFCX" }),
+            );
+            c_attrs.insert(
+                ns::BSI_PROP.to_string(),
+                json!({
+                    "id": ann.id,
+                    "mode": ann.mode,
+                    "label": ann.label,
+                    "note": ann.note,
+                    "primaryValue": ann.primary_value,
+                    "unit": ann.unit,
+                    "vertexCount": ann.points_enu_m.len(),
+                }),
+            );
+            ov_doc.data.push(IfcxNode {
+                path: child_path,
+                children: BTreeMap::new(),
+                inherits: BTreeMap::new(),
+                attributes: c_attrs,
+            });
+        }
+        let mut attrs = BTreeMap::new();
+        attrs.insert(
+            ns::BSI_CLASS.to_string(),
+            json!({ "code": "IfcAnnotation", "version": "IFC5-IFCX" }),
+        );
+        attrs.insert(
+            ns::BSI_PROP.to_string(),
+            json!({
+                "name": "EigenGraph 3D Measurement & Annotation Overlay",
+                "annotationCount": overlay.annotations.len(),
+                "originLat": overlay.origin_lat_lon.0,
+                "originLon": overlay.origin_lat_lon.1,
+            }),
+        );
+        if let Ok(v) = serde_json::to_value(overlay) {
+            attrs.insert(ns::EG_MEASUREMENTS_3D.to_string(), v);
+        }
+        ov_doc.data.push(IfcxNode {
+            path: "/earth/annotations/measurements_3d".to_string(),
+            children,
+            inherits: BTreeMap::new(),
+            attributes: attrs,
+        });
+        let stage = Self::compose(&[base_doc.clone(), ov_doc]);
+        stage.to_composed_document(&format!("{}_measurements_3d", base_doc.header.id))
     }
 
     /// Composes a base `.ifcx` document with the active Visibility/Graphics (VG) & CAD Layer view filter.

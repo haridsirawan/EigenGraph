@@ -4774,6 +4774,65 @@ impl EigenGraphApp {
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
         }
+        if hud_actions.export_force_diagrams_s121 {
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let snap = self
+                .universal_canvas
+                .ensure_force_diagram_snapshot(&self.build_view.bim_bus.project)
+                .cloned()
+                .unwrap_or_default();
+            let cp_hash = self
+                .universal_canvas
+                .collab_state
+                .active_checkpoint()
+                .map(|c| c.short_sha256());
+            let s121 = crate::core::build_force_diagrams_dossier_svg(
+                &self.build_view.bim_bus.project,
+                &snap,
+                cp_hash.as_deref(),
+            );
+            let fname = format!("{raw_name}_sheet_S121_force_diagrams.svg");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &s121.svg_content,
+                "image/svg+xml;charset=utf-8",
+            ) {
+                Ok(_) => {
+                    self.universal_canvas.last_vector_dossier_seal = Some(s121.sha256_seal);
+                    self.spatial_workspace.push_trace(s121.summary, true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_measurements_3d_ifcx {
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let overlay = self.universal_canvas.export_measurements_3d_ifcx_overlay();
+            let layered = self
+                .universal_canvas
+                .build_active_layered_ifcx(&self.build_view.bim_bus.project, &self.members);
+            let composed =
+                crate::core::IfcxStage::compose_with_measurements_3d_overlay(&layered, &overlay);
+            let json = composed.to_json_pretty();
+            let fname = format!("{raw_name}_measurements_3d.ifcx");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &json,
+                "application/json;charset=utf-8",
+            ) {
+                Ok(dest) => {
+                    self.spatial_workspace.push_trace(
+                        format!(
+                            "Exported {} 3D measurement annotation(s) -> {dest}",
+                            overlay.annotations.len()
+                        ),
+                        true,
+                    );
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
         if hud_actions.run_zoning_agent {
             let rep = self
                 .universal_canvas

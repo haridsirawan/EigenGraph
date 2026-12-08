@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.4 (6/10)]
+## [Unreleased — Next: v0.9.4 (7/10)]
+
+### Update 7/10 (`v0.9.3.7` -> `v0.9.4`) — Pure-Vector Archival Sheet `S-121` Structural Force Diagrams & Reactions Dossier + Native IFCX Measurement Layer
+
+- **Archival A3 Sheet `S-121` & Master Register `S-100`–`S-121` (`src/core/vector_dossier.rs`, `src/core/mod.rs`)**:
+  - Added [`build_force_diagrams_dossier_svg`](src/core/vector_dossier.rs) generating a 100% pure-vector `1600×1131` A3 dossier (`0` raster pixels, SHA-256 sealed) featuring governing member `BMD` (parabolic moment profile), `SFD`, and `AFD` diagrams alongside top-10 member force and top-8 nodal support reaction (`R = K·u - F`) schedules.
+  - Expanded [`evaluate_master_dossier_entries`](src/core/vector_dossier.rs) and [`build_master_dossier_index_svg`](src/core/vector_dossier.rs) (`S-000`) from 21 sheets (`S-100`–`S-120`) to 22 sheets (`S-100`–`S-121`).
+- **Native IFCX 3D Measurement Annotation Overlay (`src/core/ifcx.rs`, `src/views/universal_canvas/mod.rs`)**:
+  - Added `ns::EG_MEASUREMENTS_3D` (`"eigengraph::annotation::measurements_3d"`), [`IfcxMeasurementAnnotation`](src/core/ifcx.rs), [`IfcxMeasurementOverlay`](src/core/ifcx.rs), [`IfcxStage::compose_with_measurements_3d_overlay`](src/core/ifcx.rs), and [`IfcxDocument::extract_measurements_3d_overlay`](src/core/ifcx.rs) emitting native `IfcAnnotation` nodes (`/earth/annotations/measurements_3d` + `pin_{id}` children).
+  - Added `export_measurements_3d_ifcx_overlay` and `import_measurements_3d_ifcx_overlay` on `UniversalCanvasState`.
+- **Export Ribbon, Slash Commands & App Dispatch (`src/views/spatial_workspace/{types.rs, ribbon_ui.rs, commands.rs}`, `src/app.rs`)**:
+  - Added `"Forces S-121"` and `"Measure .ifcx"` tiles in Export Ribbon, `/forces-s121` (`/s121`), `/measure-ifcx`, and `/measure export` slash commands, and wired file save handlers in `src/app.rs`.
 
 ### Update 6/10 (`v0.9.3.6` -> `v0.9.4`) — Interactive 3D Measurement & Annotation Overlays (Point-to-Point Distance, Clear-Height & Polygon Area in WebGPU + `/measure`)
 

@@ -6857,6 +6857,45 @@ pub fn evaluate_master_dossier_entries(
                 is_compliant: bbs.all_sni_compliant && bbs.congested_members == 0,
             }
         },
+        {
+            let fem = bim.to_structural_model();
+            if fem.elements.is_empty() {
+                MasterDossierSheetEntry {
+                    sheet_code: "S-121".to_string(),
+                    title: "Structural Force Diagrams (BMD/SFD/AFD) & Reactions".to_string(),
+                    standard: "SNI 1727:2020 / ASCE 7-22".to_string(),
+                    key_metric: "0 members | Awaiting FEM mesh".to_string(),
+                    is_compliant: false,
+                }
+            } else {
+                match crate::core::FemSolver::solve_force_diagrams_for_combination(
+                    &fem,
+                    crate::core::LoadCombinationPreset::EnvelopeMax,
+                ) {
+                    Ok(snap) => MasterDossierSheetEntry {
+                        sheet_code: "S-121".to_string(),
+                        title: "Structural Force Diagrams (BMD/SFD/AFD) & Reactions".to_string(),
+                        standard: "SNI 1727:2020 / ASCE 7-22".to_string(),
+                        key_metric: format!(
+                            "{:.1} kNm M | {:.1} kN V | {:.0} kN Ry | {} sups",
+                            snap.peak_moment_knm,
+                            snap.peak_shear_kn,
+                            snap.total_vertical_reaction_kn,
+                            snap.reactions.len()
+                        ),
+                        is_compliant: !snap.members.is_empty()
+                            && snap.total_vertical_reaction_kn.is_finite(),
+                    },
+                    Err(_) => MasterDossierSheetEntry {
+                        sheet_code: "S-121".to_string(),
+                        title: "Structural Force Diagrams (BMD/SFD/AFD) & Reactions".to_string(),
+                        standard: "SNI 1727:2020 / ASCE 7-22".to_string(),
+                        key_metric: "Solver PENDING".to_string(),
+                        is_compliant: false,
+                    },
+                }
+            }
+        },
     ]
 }
 
@@ -7204,7 +7243,279 @@ pub fn build_eigen_fusion_proof_svg(
     }
 }
 
-/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-120`).
+/// Generates Archival A3 Landscape Sheet `S-121` — Structural Force Diagrams (`BMD` / `SFD` / `AFD`)
+/// and Nodal Support Reaction Schedule (`0` raster tags).
+pub fn build_force_diagrams_dossier_svg(
+    project: &crate::core::BimProject,
+    snapshot: &crate::core::StructuralForceDiagramSnapshot,
+    checkpoint_hash: Option<&str>,
+) -> VectorDossierExport {
+    let seal_token = "__EIGENGRAPH_FORCE_DIAGRAMS_S121_SHA256__";
+    let mut svg = String::with_capacity(34_000);
+    let _ = writeln!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131" style="background:#ffffff;font-family:'Segoe UI',Arial,sans-serif;">
+<rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
+<rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#0284c7" stroke-width="1.1"/>
+<text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH ARCHIVAL SHEET S-121 — STRUCTURAL FORCE DIAGRAMS (BMD / SFD / AFD) &amp; SUPPORT REACTIONS ({})</text>
+<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-121 • SNI 1727 / ASCE 7-22 • 100% PURE VECTOR</text>"##,
+        escape_xml(&project.project_name),
+    );
+
+    // Top 5 KPI summary cards
+    let kpis = [
+        ("LOAD COMBINATION", snapshot.combination_label.clone(), "#0f172a"),
+        ("PEAK MOMENT |Mmax|", format!("{:.1} kN·m", snapshot.peak_moment_knm), "#0284c7"),
+        ("PEAK SHEAR |Vmax|", format!("{:.1} kN", snapshot.peak_shear_kn), "#c2410c"),
+        ("TOTAL VERTICAL ΣRy", format!("{:.1} kN", snapshot.total_vertical_reaction_kn), "#059669"),
+        ("TOTAL BASE SHEAR ΣVh", format!("{:.1} kN", snapshot.total_base_shear_kn), "#7c3aed"),
+    ];
+    for (idx, (lbl, val, col)) in kpis.iter().enumerate() {
+        let kx = 32.0 + (idx as f64) * 308.0;
+        let _ = writeln!(
+            svg,
+            r##"<rect x="{kx:.1}" y="60" width="296" height="72" rx="6" fill="#f8fafc" stroke="{col}" stroke-width="1.3"/>
+<text x="{:.1}" y="84" font-size="10.2" font-weight="bold" fill="#475569">{lbl}</text>
+<text x="{:.1}" y="114" font-size="16" font-weight="bold" font-family="monospace" fill="{col}">{}</text>"##,
+            kx + 14.0,
+            kx + 14.0,
+            escape_xml(&truncate_clean(val, 24)),
+        );
+    }
+
+    // Left Panel: Pure-Vector Governing BMD / SFD / AFD Diagrams
+    let _ = writeln!(
+        svg,
+        r##"<rect x="32" y="150" width="760" height="545" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="48" y="176" font-size="12" font-weight="bold" fill="#0f172a">GOVERNING MEMBER FORCE DIAGRAMS (BMD / SFD / AFD)</text>"##,
+    );
+
+    let gov_m = snapshot
+        .members
+        .iter()
+        .max_by(|a, b| a.max_abs_moment_nm.total_cmp(&b.max_abs_moment_nm));
+    let gov_v = snapshot
+        .members
+        .iter()
+        .max_by(|a, b| a.max_abs_shear_n.total_cmp(&b.max_abs_shear_n));
+    let gov_n = snapshot
+        .members
+        .iter()
+        .max_by(|a, b| a.max_abs_axial_n.total_cmp(&b.max_abs_axial_n));
+
+    // Sub-chart 1: BMD (y = 192..344)
+    let _ = writeln!(
+        svg,
+        r##"<rect x="48" y="192" width="728" height="152" rx="5" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+<line x1="76" y1="274" x2="748" y2="274" stroke="#64748b" stroke-width="1.3"/>"##,
+    );
+    if let Some(m) = gov_m {
+        let m0 = m.moment_start_nm * 0.001;
+        let mm = m.moment_mid_nm * 0.001;
+        let m1 = m.moment_end_nm * 0.001;
+        let scale_ref = m0.abs().max(mm.abs()).max(m1.abs()).max(1.0);
+        let mut pts = Vec::with_capacity(19);
+        pts.push("76.0,274.0".to_string());
+        for i in 0..=16 {
+            let t = i as f64 / 16.0;
+            let x = 76.0 + t * 672.0;
+            // Quadratic Lagrange interpolation through (0, m0), (0.5, mm), (1.0, m1)
+            let val = 2.0 * (1.0 - t) * (0.5 - t) * m0
+                + 4.0 * t * (1.0 - t) * mm
+                + 2.0 * t * (t - 0.5) * m1;
+            let y = 274.0 - (val / scale_ref) * 48.0;
+            pts.push(format!("{x:.1},{y:.1}"));
+        }
+        pts.push("748.0,274.0".to_string());
+        let fill_col = if mm.abs() >= m0.abs().max(m1.abs()) && mm >= 0.0 {
+            "rgba(2,132,199,0.22)"
+        } else {
+            "rgba(234,88,12,0.22)"
+        };
+        let stroke_col = if mm >= 0.0 { "#0284c7" } else { "#ea580c" };
+        let _ = writeln!(
+            svg,
+            r##"<text x="62" y="212" font-size="10.2" font-weight="bold" fill="#0284c7">BMD — Bending Moment ({}) [kN·m]</text>
+<polygon points="{}" fill="{fill_col}" stroke="{stroke_col}" stroke-width="2.0"/>
+<text x="62" y="334" font-size="9.2" font-family="monospace" fill="#334155">M(0) = {m0:+.2} kN·m   |   M(L/2) = {mm:+.2} kN·m   |   M(L) = {m1:+.2} kN·m</text>"##,
+            escape_xml(&m.element_name),
+            pts.join(" "),
+        );
+    } else {
+        let _ = writeln!(
+            svg,
+            r##"<text x="62" y="212" font-size="10.2" font-weight="bold" fill="#0284c7">BMD — Bending Moment [kN·m]</text>
+<text x="62" y="264" font-size="10" fill="#64748b">No FEM member moments available for this load combination.</text>"##,
+        );
+    }
+
+    // Sub-chart 2: SFD (y = 358..510)
+    let _ = writeln!(
+        svg,
+        r##"<rect x="48" y="358" width="728" height="152" rx="5" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+<line x1="76" y1="440" x2="748" y2="440" stroke="#64748b" stroke-width="1.3"/>"##,
+    );
+    if let Some(v) = gov_v {
+        let v0 = v.shear_start_n * 0.001;
+        let v1 = v.shear_end_n * 0.001;
+        let vref = v0.abs().max(v1.abs()).max(1.0);
+        let y0 = 440.0 - (v0 / vref) * 46.0;
+        let y1 = 440.0 - (v1 / vref) * 46.0;
+        let _ = writeln!(
+            svg,
+            r##"<text x="62" y="378" font-size="10.2" font-weight="bold" fill="#c2410c">SFD — Shear Force ({}) [kN]</text>
+<polygon points="76.0,440.0 76.0,{y0:.1} 748.0,{y1:.1} 748.0,440.0" fill="rgba(249,115,22,0.20)" stroke="#c2410c" stroke-width="2.0"/>
+<text x="62" y="500" font-size="9.2" font-family="monospace" fill="#334155">V(0) = {v0:+.2} kN   |   V(L) = {v1:+.2} kN   |   Peak |V| = {:.2} kN</text>"##,
+            escape_xml(&v.element_name),
+            v.max_abs_shear_n * 0.001,
+        );
+    } else {
+        let _ = writeln!(
+            svg,
+            r##"<text x="62" y="378" font-size="10.2" font-weight="bold" fill="#c2410c">SFD — Shear Force [kN]</text>
+<text x="62" y="430" font-size="10" fill="#64748b">No FEM member shear data available.</text>"##,
+        );
+    }
+
+    // Sub-chart 3: AFD (y = 524..678)
+    let _ = writeln!(
+        svg,
+        r##"<rect x="48" y="524" width="728" height="154" rx="5" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.9"/>
+<line x1="76" y1="606" x2="748" y2="606" stroke="#64748b" stroke-width="1.3"/>"##,
+    );
+    if let Some(n_mem) = gov_n {
+        let n_kn = n_mem.axial_n * 0.001;
+        let nref = n_kn.abs().max(1.0);
+        let yn = 606.0 - (n_kn / nref) * 44.0;
+        let is_tension = n_kn >= 0.0;
+        let fill_n = if is_tension {
+            "rgba(5,150,105,0.22)"
+        } else {
+            "rgba(124,58,237,0.22)"
+        };
+        let stroke_n = if is_tension { "#059669" } else { "#7c3aed" };
+        let regime = if is_tension { "Tension (+)" } else { "Compression (-)" };
+        let _ = writeln!(
+            svg,
+            r##"<text x="62" y="544" font-size="10.2" font-weight="bold" fill="{stroke_n}">AFD — Axial Force ({}) [kN • {regime}]</text>
+<polygon points="76.0,606.0 76.0,{yn:.1} 748.0,{yn:.1} 748.0,606.0" fill="{fill_n}" stroke="{stroke_n}" stroke-width="2.0"/>
+<text x="62" y="668" font-size="9.2" font-family="monospace" fill="#334155">N = {n_kn:+.2} kN ({regime})   |   Governing Peak |N| = {:.2} kN</text>"##,
+            escape_xml(&n_mem.element_name),
+            n_mem.max_abs_axial_n * 0.001,
+        );
+    } else {
+        let _ = writeln!(
+            svg,
+            r##"<text x="62" y="544" font-size="10.2" font-weight="bold" fill="#7c3aed">AFD — Axial Force [kN]</text>
+<text x="62" y="596" font-size="10" fill="#64748b">No FEM member axial data available.</text>"##,
+        );
+    }
+
+    // Right Top Panel: Governing Member Force Schedule (top 10)
+    let _ = writeln!(
+        svg,
+        r##"<rect x="812" y="150" width="756" height="290" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="828" y="176" font-size="12" font-weight="bold" fill="#0f172a">GOVERNING MEMBER FORCE SCHEDULE (TOP 10 BY |Mmax|)</text>
+<rect x="828" y="190" width="724" height="24" rx="3" fill="#0f172a"/>
+<text x="840" y="206" font-size="9.0" font-weight="bold" font-family="monospace" fill="#ffffff">ID   MEMBER                    AXIAL (kN)     SHEAR |V| (kN)   MOMENT |M| (kN·m)</text>"##,
+    );
+    let mut sorted_mems: Vec<&crate::core::MemberForceDiagram> =
+        snapshot.members.iter().collect();
+    sorted_mems.sort_by(|a, b| b.max_abs_moment_nm.total_cmp(&a.max_abs_moment_nm));
+    for (idx, m) in sorted_mems.iter().take(10).enumerate() {
+        let ry = 216.0 + (idx as f64) * 21.4;
+        let bg = if idx % 2 == 0 { "#ffffff" } else { "#f1f5f9" };
+        let _ = writeln!(
+            svg,
+            r##"<rect x="828" y="{ry:.1}" width="724" height="20" fill="{bg}"/>
+<text x="840" y="{:.1}" font-size="8.8" font-family="monospace" fill="#0f172a">{:<4} {:<24} {:>+10.2}     {:>10.2}       {:>11.2}</text>"##,
+            ry + 13.5,
+            m.element_id,
+            escape_xml(&truncate_clean(&m.element_name, 24)),
+            m.axial_n * 0.001,
+            m.max_abs_shear_n * 0.001,
+            m.max_abs_moment_nm * 0.001,
+        );
+    }
+
+    // Right Bottom Panel: Nodal Support Reaction Schedule (top 8)
+    let _ = writeln!(
+        svg,
+        r##"<rect x="812" y="454" width="756" height="241" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="828" y="480" font-size="12" font-weight="bold" fill="#0f172a">NODAL SUPPORT REACTION EQUILIBRIUM SCHEDULE (R = K·u - F)</text>
+<rect x="828" y="494" width="724" height="24" rx="3" fill="#0f172a"/>
+<text x="840" y="510" font-size="9.0" font-weight="bold" font-family="monospace" fill="#ffffff">NODE   POS (X, Z) m       Rx (kN)      Ry Vert (kN)   Rz (kN)      |R| (kN)</text>"##,
+    );
+    let mut sorted_rx: Vec<&crate::core::SupportReactionVector> =
+        snapshot.reactions.iter().collect();
+    sorted_rx.sort_by(|a, b| b.resultant_n.total_cmp(&a.resultant_n));
+    for (idx, rx) in sorted_rx.iter().take(8).enumerate() {
+        let ry = 520.0 + (idx as f64) * 21.0;
+        let bg = if idx % 2 == 0 { "#ffffff" } else { "#f1f5f9" };
+        let pos_lbl = format!("({:.1},{:.1})", rx.pos_m[0], rx.pos_m[2]);
+        let _ = writeln!(
+            svg,
+            r##"<rect x="828" y="{ry:.1}" width="724" height="19.5" fill="{bg}"/>
+<text x="840" y="{:.1}" font-size="8.8" font-family="monospace" fill="#0f172a">N{:<4}  {:<15} {:>+9.2}     {:>+10.2}     {:>+9.2}    {:>9.2}</text>"##,
+            ry + 13.0,
+            rx.node_id,
+            escape_xml(&truncate_clean(&pos_lbl, 15)),
+            rx.force_n[0] * 0.001,
+            rx.force_n[1] * 0.001,
+            rx.force_n[2] * 0.001,
+            rx.resultant_n * 0.001,
+        );
+    }
+
+    // Bottom Summary & SHA-256 Equilibrium Seal Box
+    let cp_lbl = checkpoint_hash
+        .map(|h| format!("IFCX CHECKPOINT SEAL: {h}"))
+        .unwrap_or_else(|| "IFCX CHECKPOINT SEAL: EigenGraph Structural Force Envelope".to_string());
+    let _ = writeln!(
+        svg,
+        r##"<rect x="32" y="715" width="1536" height="381" rx="6" fill="#f0f9ff" stroke="#38bdf8" stroke-width="1.2"/>
+<text x="48" y="746" font-size="12.5" font-weight="bold" fill="#0c4a6e">EIGENGRAPH 3D FORCE DIAGRAM &amp; EQUILIBRIUM DOSSIER — SHEET S-121</text>
+<text x="48" y="776" font-size="10.2" font-family="monospace" fill="#0f172a">Active Combination: {}   |   FEM Elements Audited: {}   |   Support Nodes: {}</text>
+<text x="48" y="804" font-size="10.2" font-family="monospace" fill="#0f172a">Peak Moment |Mmax|: {:.2} kN·m   |   Peak Shear |Vmax|: {:.2} kN   |   Peak Axial |Nmax|: {:.2} kN</text>
+<text x="48" y="832" font-size="10.2" font-family="monospace" fill="#0f172a">Vertical Bearing Sum ΣRy: {:.2} kN   |   Lateral Base Shear ΣVh: {:.2} kN</text>
+<text x="48" y="870" font-size="9.6" font-family="monospace" fill="#334155">Governing Standard: SNI 1727:2020 &amp; ASCE 7-22 Strength Load Combinations (1.4D / 1.2D+1.6L / Wind / Seismic Envelope)</text>
+<text x="48" y="1028" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
+<text x="48" y="1054" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
+<text x="48" y="1080" font-size="9.0" font-family="monospace" fill="#0369a1">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Legacy STEP IFC • Zero Raster Pixels</text>
+</svg>"##,
+        escape_xml(&snapshot.combination_label),
+        snapshot.members.len(),
+        snapshot.reactions.len(),
+        snapshot.peak_moment_knm,
+        snapshot.peak_shear_kn,
+        snapshot.peak_axial_kn,
+        snapshot.total_vertical_reaction_kn,
+        snapshot.total_base_shear_kn,
+        escape_xml(&cp_lbl),
+    );
+
+    let canonical_bytes = svg.replace(seal_token, "EIGENGRAPH_FORCE_DIAGRAMS_S121");
+    let digest = Sha256Hasher::digest(canonical_bytes.as_bytes());
+    let sha256_seal: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let final_svg = svg.replace(seal_token, &sha256_seal);
+
+    VectorDossierExport {
+        svg_content: final_svg,
+        sha256_seal: sha256_seal.clone(),
+        panel_count: 5,
+        element_count: snapshot.members.len() + snapshot.reactions.len(),
+        summary: format!(
+            "Exported Sheet S-121 Force Diagrams ({}, |M|={:.1} kNm, |V|={:.1} kN, ΣRy={:.0} kN, SHA-256 {})",
+            snapshot.combination.short_label(),
+            snapshot.peak_moment_knm,
+            snapshot.peak_shear_kn,
+            snapshot.total_vertical_reaction_kn,
+            &sha256_seal[..12.min(sha256_seal.len())]
+        ),
+    }
+}
+
+/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-121`).
 pub fn build_master_dossier_index_svg(
     project_name: &str,
     entries: &[MasterDossierSheetEntry],
@@ -7220,14 +7531,14 @@ pub fn build_master_dossier_index_svg(
 <rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
 <rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#0284c7" stroke-width="1.0"/>
 <text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH v0.9.3 MASTER ENGINEERING DOSSIER DRAWING INDEX (SHEET S-000) — {}</text>
-<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-120 REGISTER • 100% PURE VECTOR</text>
+<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-121 REGISTER • 100% PURE VECTOR</text>
 <rect x="32" y="56" width="1536" height="36" rx="4" fill="#0f172a"/>
 <text x="48" y="79" font-size="10.2" font-weight="bold" font-family="monospace" fill="#ffffff">SHEET    ENGINEERING DELIVERABLE / STUDIO                     GOVERNING CODE                KEY TELEMETRY                              STATUS</text>"##,
         escape_xml(project_name),
     );
 
-    for (idx, row) in entries.iter().take(21).enumerate() {
-        let ry = 96.0 + (idx as f64) * 41.4;
+    for (idx, row) in entries.iter().take(22).enumerate() {
+        let ry = 96.0 + (idx as f64) * 39.4;
         let bg = if idx % 2 == 0 { "#ffffff" } else { "#f8fafc" };
         let (st_col, st_lbl) = if row.is_compliant {
             ("#059669", "PASS")
@@ -7236,30 +7547,30 @@ pub fn build_master_dossier_index_svg(
         };
         let _ = writeln!(
             svg,
-            r##"<rect x="32" y="{ry:.1}" width="1536" height="36" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
+            r##"<rect x="32" y="{ry:.1}" width="1536" height="34" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
 <text x="48" y="{:.1}" font-size="9.6" font-weight="bold" font-family="monospace" fill="#0369a1">{:<8} </text>
 <text x="128" y="{:.1}" font-size="9.6" font-weight="bold" fill="#0f172a">{}</text>
 <text x="640" y="{:.1}" font-size="8.9" font-family="monospace" fill="#334155">{}</text>
 <text x="950" y="{:.1}" font-size="8.7" font-family="monospace" fill="#0f172a">{}</text>
 <rect x="1474" y="{:.1}" width="76" height="22" rx="4" fill="{st_col}"/>
 <text x="1512" y="{:.1}" font-size="8.8" font-weight="bold" text-anchor="middle" fill="#ffffff">{st_lbl}</text>"##,
-            ry + 22.5,
+            ry + 21.0,
             escape_xml(&row.sheet_code),
-            ry + 22.5,
+            ry + 21.0,
             escape_xml(&truncate_clean(&row.title, 52)),
-            ry + 22.5,
+            ry + 21.0,
             escape_xml(&truncate_clean(&row.standard, 30)),
-            ry + 22.5,
+            ry + 21.0,
             escape_xml(&truncate_clean(&row.key_metric, 50)),
-            ry + 7.0,
-            ry + 21.5,
+            ry + 6.0,
+            ry + 20.5,
         );
     }
 
     let _ = writeln!(
         svg,
         r##"<rect x="32" y="974" width="1536" height="122" rx="6" fill="#f0f9ff" stroke="#38bdf8" stroke-width="1.2"/>
-<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.9.3 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-120)</text>
+<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.9.3 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-121)</text>
 <text x="48" y="1032" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
 <text x="48" y="1058" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
 <text x="48" y="1082" font-size="9.0" font-family="monospace" fill="#0369a1">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Legacy STEP IFC • Zero Raster Pixels</text>
@@ -7775,7 +8086,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(master_entries.len(), 21);
+        assert_eq!(master_entries.len(), 22);
         let s000 = build_master_dossier_index_svg(
             &field_proj.project_name,
             &master_entries,
@@ -7792,6 +8103,7 @@ mod tests {
         assert!(s000.svg_content.contains("S-118"));
         assert!(s000.svg_content.contains("S-119"));
         assert!(s000.svg_content.contains("S-120"));
+        assert!(s000.svg_content.contains("S-121"));
         assert!(!s000.svg_content.contains("<image"));
         assert!(!s000.svg_content.contains("ARI"));
         assert_eq!(s000.sha256_seal.len(), 64);

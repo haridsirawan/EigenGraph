@@ -4505,6 +4505,32 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::Printer,
+                        "Forces S-121",
+                        false,
+                        theme.accent_blue,
+                        "Export Archival A3 Sheet S-121 Structural Force Diagrams & Support Reactions (.svg)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_force_diagrams_s121 = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::MapPin,
+                        "Measure .ifcx",
+                        false,
+                        theme.accent_green,
+                        "Export pinned 3D measurement annotations as native IFCX overlay (.ifcx)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_measurements_3d_ifcx = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::CheckCircle,
                         "Collab .ifcx",
                         false,

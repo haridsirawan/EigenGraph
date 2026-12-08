@@ -2281,6 +2281,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Printer,
     },
     SlashCommandSpec {
+        cmd: "/forces-s121",
+        category: "Export",
+        description: "Export Archival A3 Sheet S-121 Structural Force Diagrams & Support Reactions (.svg)",
+        icon: AppIcon::Printer,
+    },
+    SlashCommandSpec {
+        cmd: "/measure-ifcx",
+        category: "Export",
+        description: "Export pinned 3D measurement annotations as native IFCX overlay (.ifcx)",
+        icon: AppIcon::MapPin,
+    },
+    SlashCommandSpec {
         cmd: "/bmd",
         category: "Analysis",
         description: "Toggle 3D WebGPU Bending Moment Diagram (BMD) ribbons [on|off|scale]",
@@ -4289,6 +4301,9 @@ pub struct SpatialHudActions {
     pub export_eigen_fusion_s119: bool,
     // Update v0.9.1.9 (9/10 -> v0.9.2): SNI 2847 Rebar BBS Audit & Archival Sheet S-120
     pub export_rebar_bbs_s120: bool,
+    // Update v0.9.3.7 (7/10 -> v0.9.4): Sheet S-121 Force Diagrams Dossier & IFCX 3D Measurements Overlay
+    pub export_force_diagrams_s121: bool,
+    pub export_measurements_3d_ifcx: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4816,5 +4831,7 @@ impl SpatialHudActions {
         self.toggle_eigen_fusion_3d |= other.toggle_eigen_fusion_3d;
         self.export_eigen_fusion_s119 |= other.export_eigen_fusion_s119;
         self.export_rebar_bbs_s120 |= other.export_rebar_bbs_s120;
+        self.export_force_diagrams_s121 |= other.export_force_diagrams_s121;
+        self.export_measurements_3d_ifcx |= other.export_measurements_3d_ifcx;
     }
 }

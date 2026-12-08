@@ -2222,6 +2222,70 @@ impl UniversalCanvasState {
         }
     }
 
+    /// Exports pinned 3D measurement annotations into a native IFCX `eigengraph::annotation::measurements_3d` payload.
+    pub fn export_measurements_3d_ifcx_overlay(&self) -> crate::core::IfcxMeasurementOverlay {
+        let origin = if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+        let annotations = self
+            .measure_3d
+            .pinned
+            .iter()
+            .map(|ann| {
+                let (mode_str, primary_value, unit) = match ann.mode {
+                    SpatialMeasureMode::Distance3D => {
+                        ("distance_3d", ann.distance_3d_m() as f64, "m")
+                    }
+                    SpatialMeasureMode::ClearHeight => {
+                        ("clear_height", ann.delta_z_m().abs() as f64, "m")
+                    }
+                    SpatialMeasureMode::PolygonArea => {
+                        ("polygon_area", ann.polygon_area_m2() as f64, "m2")
+                    }
+                };
+                crate::core::IfcxMeasurementAnnotation {
+                    id: ann.id,
+                    mode: mode_str.to_string(),
+                    points_enu_m: ann.points_enu_m.clone(),
+                    label: ann.label.clone(),
+                    note: ann.note.clone(),
+                    primary_value,
+                    unit: unit.to_string(),
+                }
+            })
+            .collect();
+        crate::core::IfcxMeasurementOverlay {
+            schema_version: "eigengraph-measurements-ifcx-v1".to_string(),
+            origin_lat_lon: origin,
+            annotations,
+        }
+    }
+
+    /// Imports 3D measurement annotations from a native IFCX `IfcxMeasurementOverlay`, returning the count added.
+    pub fn import_measurements_3d_ifcx_overlay(
+        &mut self,
+        overlay: &crate::core::IfcxMeasurementOverlay,
+    ) -> usize {
+        let mut count = 0usize;
+        for item in &overlay.annotations {
+            let mode = match item.mode.trim().to_ascii_lowercase().as_str() {
+                "clear_height" => SpatialMeasureMode::ClearHeight,
+                "polygon_area" => SpatialMeasureMode::PolygonArea,
+                _ => SpatialMeasureMode::Distance3D,
+            };
+            if self
+                .measure_3d
+                .add_pinned_annotation(mode, item.points_enu_m.clone(), item.note.clone())
+                .is_some()
+            {
+                count += 1;
+            }
+        }
+        count
+    }
+
     /// Equips Cities: Skylines II road/bridge spline authoring and clears conflicting sculpt brushes.
     pub fn set_road_author_mode(
         &mut self,
