@@ -5282,7 +5282,7 @@ impl SpatialWorkspaceState {
                     self.apply_lens_to_views(next_lens, build_view, universal_canvas);
                     self.push_trace(format!("Earth 3D Lens: {}", next_lens.label()), true);
                 }
-                "/deform" | "/deflection" | "/drift" => {
+                "/deform" | "/deflection" => {
                     if let Ok(scale) = arg.trim_end_matches('x').trim().parse::<f64>() {
                         if scale.is_finite() {
                             universal_canvas.earth_bim_author.deform_scale = scale.clamp(1.0, 150.0);
@@ -5297,6 +5297,74 @@ impl SpatialWorkspaceState {
                         ),
                         true,
                     );
+                }
+                "/drift" => {
+                    use crate::core::DriftRiskCategory;
+                    let parts: Vec<&str> = arg.split_whitespace().collect();
+                    let sub = parts.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    match sub.as_str() {
+                        "off" => {
+                            universal_canvas.show_story_drift_overlay = false;
+                            self.story_drift_drawer_open = false;
+                            self.push_trace("Story Drift 3D Overlay & Drawer OFF".to_string(), true);
+                            return actions;
+                        }
+                        "overlay" => {
+                            universal_canvas.show_story_drift_overlay =
+                                !universal_canvas.show_story_drift_overlay;
+                        }
+                        "cat2" | "cat1" | "cat12" => {
+                            universal_canvas.story_drift_config.risk_category =
+                                DriftRiskCategory::CatI_II;
+                            universal_canvas.show_story_drift_overlay = true;
+                            self.open_story_drift_drawer();
+                        }
+                        "cat3" => {
+                            universal_canvas.story_drift_config.risk_category =
+                                DriftRiskCategory::CatIII;
+                            universal_canvas.show_story_drift_overlay = true;
+                            self.open_story_drift_drawer();
+                        }
+                        "cat4" => {
+                            universal_canvas.story_drift_config.risk_category =
+                                DriftRiskCategory::CatIV;
+                            universal_canvas.show_story_drift_overlay = true;
+                            self.open_story_drift_drawer();
+                        }
+                        "cd" => {
+                            if let Some(val) = parts.get(1).and_then(|s| s.parse::<f64>().ok()) {
+                                if val.is_finite() {
+                                    universal_canvas.story_drift_config.cd_factor =
+                                        val.clamp(1.5, 8.0);
+                                }
+                            }
+                            universal_canvas.show_story_drift_overlay = true;
+                            self.open_story_drift_drawer();
+                        }
+                        "" | "on" => {
+                            universal_canvas.show_story_drift_overlay = true;
+                            self.open_story_drift_drawer();
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /drift [on|off|overlay|cat2|cat3|cat4|cd <val>]".to_string(),
+                                false,
+                            );
+                            return actions;
+                        }
+                    }
+                    if let Some(rep) = universal_canvas
+                        .ensure_story_drift_report(&build_view.bim_bus.project)
+                        .cloned()
+                    {
+                        self.push_trace(rep.summary_line, rep.overall_pass);
+                    } else {
+                        self.push_trace(
+                            "Story Drift Audit ON (create >= 2 elevated levels to compute drift)"
+                                .to_string(),
+                            true,
+                        );
+                    }
                 }
                 "/modal" | "/eigen" | "/vibrate" => {
                     if let Ok(m_num) = arg.trim().parse::<usize>() {

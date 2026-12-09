@@ -4870,3 +4870,45 @@ use crate::core::ifcx::IfcxDocument;
             "kind >= 42.5 branch must appear before kind >= 41.5 in EARTH_WGSL::fs_main"
         );
     }
+
+    #[test]
+    fn test_v0942_story_drift_webgpu_mesh_and_shader() {
+        use crate::core::{
+            evaluate_story_drift_and_irregularity, BimCommandBus, StoryDriftConfig,
+        };
+
+        let bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let fem = bus.project.to_structural_model();
+        let rep = evaluate_story_drift_and_irregularity(
+            &fem,
+            Some(&bus.project),
+            StoryDriftConfig::default(),
+        )
+        .expect("Story drift evaluation should succeed on sample building");
+        assert!(!rep.stories.is_empty());
+
+        let mesh = build_rtc_story_drift_mesh(&StoryDriftGpuInput {
+            report: &rep,
+            heading_deg: 20.0,
+        });
+        assert!(!mesh.vertices.is_empty());
+        assert!(!mesh.indices.is_empty());
+        assert_eq!(mesh.indices.len() % 3, 0);
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| (v.meta[0] - 44.0).abs() < 1e-4),
+            "All story drift vertices must carry material_kind = 44.0"
+        );
+
+        let idx_43 = EARTH_WGSL
+            .find("kind >= 43.5")
+            .expect("EARTH_WGSL must handle kind >= 43.5");
+        let idx_42 = EARTH_WGSL
+            .find("kind >= 42.5")
+            .expect("EARTH_WGSL must handle kind >= 42.5");
+        assert!(
+            idx_43 < idx_42,
+            "kind >= 43.5 branch must appear before kind >= 42.5 in EARTH_WGSL::fs_main"
+        );
+    }

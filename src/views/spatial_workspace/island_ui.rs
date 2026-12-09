@@ -1885,6 +1885,7 @@ impl SpatialWorkspaceState {
                 || self.clash_drawer_open
                 || self.utilities_drawer_open
                 || self.city_hub_drawer_open
+                || self.story_drift_drawer_open
                 || self.project_browser_drawer_open
                 || self.properties_drawer_open,
         );
@@ -3243,6 +3244,20 @@ impl SpatialWorkspaceState {
                                 theme,
                                 universal_canvas,
                                 &mut actions,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
+                        ui.separator();
+                    }
+
+                    if self.story_drift_drawer_open {
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_story_drift_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                build_view,
                                 tray_w,
                                 is_mobile,
                             );

@@ -209,6 +209,8 @@ pub struct SpatialWorkspaceState {
     // Update v0.8.7.8 (8/10 -> v0.8.8): City-to-BIM Promotion & Smart Road Intersections Drawer
     pub city_hub_drawer_open: bool,
     pub city_hub_drawer_tab: usize,
+    // Update v0.9.5 (2/10): Story Drift, Torsional Irregularity & Soft-Story Audit Drawer
+    pub story_drift_drawer_open: bool,
     // Update v0.8.8.1 (1/10 -> v0.8.9): Row A Project Browser & Properties Quick Pills + Unified Layers/VG
     pub project_browser_drawer_open: bool,
     pub project_browser_tab: usize,
@@ -405,6 +407,7 @@ impl Default for SpatialWorkspaceState {
             utilities_drawer_tab: 0,
             city_hub_drawer_open: false,
             city_hub_drawer_tab: 0,
+            story_drift_drawer_open: false,
             project_browser_drawer_open: false,
             project_browser_tab: 0,
             project_browser_search: String::new(),
@@ -528,6 +531,7 @@ impl SpatialWorkspaceState {
             || self.clash_drawer_open
             || self.utilities_drawer_open
             || self.city_hub_drawer_open
+            || self.story_drift_drawer_open
             || self.project_browser_drawer_open
             || self.properties_drawer_open
             || self.gemini_inflight_req_id.is_some()
@@ -578,6 +582,7 @@ impl SpatialWorkspaceState {
         self.clash_drawer_open = false;
         self.utilities_drawer_open = false;
         self.city_hub_drawer_open = false;
+        self.story_drift_drawer_open = false;
         self.project_browser_drawer_open = false;
         self.properties_drawer_open = false;
         self.mobile_deck_pinned = false;
@@ -753,6 +758,11 @@ impl SpatialWorkspaceState {
             self.city_hub_drawer_open = false;
         } else {
             self.city_hub_drawer_open = !self.city_hub_drawer_open;
+        }
+        if drawer != "story_drift" {
+            self.story_drift_drawer_open = false;
+        } else {
+            self.story_drift_drawer_open = !self.story_drift_drawer_open;
         }
         if drawer != "project_browser" {
             self.project_browser_drawer_open = false;
@@ -971,6 +981,12 @@ impl SpatialWorkspaceState {
         self.city_hub_drawer_open = true;
     }
 
+    /// Idempotently opens the Update `v0.9.5 (2/10)` Story Drift, Torsional Irregularity & Soft-Story Audit drawer.
+    pub fn open_story_drift_drawer(&mut self) {
+        self.toggle_exclusive_drawer("__none");
+        self.story_drift_drawer_open = true;
+    }
+
     /// Idempotently opens the Unified `Project Browser` drawer (`0` = Model Tree, `1` = Layers / VG, `2` = IFCX Stack, `3` = Vault).
     pub fn open_project_browser_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
@@ -1020,6 +1036,8 @@ impl SpatialWorkspaceState {
             Some(("Urban Utilities & Subsurface X-Ray", AppIcon::Layers))
         } else if self.city_hub_drawer_open {
             Some(("City-to-BIM & Road Intersections", AppIcon::Building))
+        } else if self.story_drift_drawer_open {
+            Some(("Story Drift & Irregularity Audit", AppIcon::Pulse))
         } else if self.design_agent_drawer_open {
             Some(("AI Design Agent", AppIcon::Sparkles))
         } else if self.massing_drawer_open {

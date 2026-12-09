@@ -11668,4 +11668,310 @@ impl SpatialWorkspaceState {
             }
         });
     }
+
+    /// Renders Update `v0.9.5 (2/10)` Story Drift, Torsional Irregularity (`1a`/`1b`), Soft-Story,
+    /// and P-Delta (`θ`) Audit inside the Dynamic Island frosted Layer-2 drawer tray.
+    pub(super) fn render_story_drift_drawer(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &BuildView,
+        deck_w: f32,
+        is_mobile: bool,
+    ) {
+        use crate::core::{DriftRiskCategory, StoryComplianceStatus};
+
+        let avail = deck_w.max(160.0);
+        ui.set_max_width(avail);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.set_max_width(avail);
+            ui.label(
+                RichText::new("Story Drift, Torsion & Soft-Story Audit (SNI 1726 / ASCE 7)")
+                    .size(10.5)
+                    .strong()
+                    .color(theme.text_primary),
+            );
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Pulse),
+                if universal_canvas.show_story_drift_overlay {
+                    "3D Bands ON"
+                } else {
+                    "3D Bands"
+                },
+                universal_canvas.show_story_drift_overlay,
+                theme.accent_blue,
+                "Toggle 3D WebGPU story compliance bands & sway vectors",
+            )
+            .clicked()
+            {
+                universal_canvas.show_story_drift_overlay =
+                    !universal_canvas.show_story_drift_overlay;
+            }
+            for (cat, lbl) in [
+                (DriftRiskCategory::CatI_II, "Cat I/II (2.0%)"),
+                (DriftRiskCategory::CatIII, "Cat III (1.5%)"),
+                (DriftRiskCategory::CatIV, "Cat IV (1.0%)"),
+            ] {
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    None,
+                    lbl,
+                    universal_canvas.story_drift_config.risk_category == cat,
+                    theme.accent_green,
+                    cat.label(),
+                )
+                .clicked()
+                {
+                    universal_canvas.story_drift_config.risk_category = cat;
+                }
+            }
+            let cd_lbl = format!("Cd {:.1}", universal_canvas.story_drift_config.cd_factor);
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::SlidersPanel),
+                &cd_lbl,
+                false,
+                theme.accent_orange,
+                "Cycle deflection amplification factor Cd (3.0 / 4.5 / 5.5)",
+            )
+            .clicked()
+            {
+                let cur = universal_canvas.story_drift_config.cd_factor;
+                universal_canvas.story_drift_config.cd_factor = if cur < 3.8 {
+                    4.5
+                } else if cur < 5.0 {
+                    5.5
+                } else {
+                    3.0
+                };
+            }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Close),
+                "Close",
+                false,
+                theme.accent_red,
+                "Close Story Drift & Irregularity Drawer",
+            )
+            .clicked()
+            {
+                self.story_drift_drawer_open = false;
+            }
+        });
+
+        ui.add_space(4.0);
+        let rep_opt = universal_canvas
+            .ensure_story_drift_report(&build_view.bim_bus.project)
+            .cloned();
+
+        let Some(rep) = rep_opt else {
+            theme.glass_subpill_frame(8, Margin::same(8)).show(ui, |ui| {
+                ui.set_max_width((avail - 18.0).max(140.0));
+                ui.label(
+                    RichText::new(
+                        "Create or load a multi-level structural frame (>= 2 elevations) to evaluate story drift, torsion, soft-story stiffness, and P-Delta stability.",
+                    )
+                    .size(9.5)
+                    .color(theme.text_secondary),
+                );
+            });
+            return;
+        };
+
+        // 1. KPI Summary Strip
+        theme.glass_subpill_frame(8, Margin::symmetric(8, 5)).show(ui, |ui| {
+            let strip_w = (avail - 18.0).max(140.0);
+            ui.set_max_width(strip_w);
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(strip_w);
+                let pass_col = if rep.overall_pass {
+                    theme.accent_green
+                } else {
+                    theme.accent_red
+                };
+                ui.colored_label(
+                    pass_col,
+                    RichText::new(if rep.overall_pass {
+                        "■ COMPLIANT"
+                    } else {
+                        "■ NON-COMPLIANT"
+                    })
+                    .size(9.5)
+                    .strong(),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "Max Δ/h {:.2}% (Limit {:.2}%) · Max ηT {:.2} · Max P-Δ θ {:.3} · Soft: {} · Torsional: {}",
+                        rep.max_drift_ratio * 100.0,
+                        rep.allowable_drift_ratio * 100.0,
+                        rep.max_torsional_ratio,
+                        rep.max_pdelta_theta,
+                        rep.soft_story_count,
+                        rep.torsional_irregular_count
+                    ))
+                    .size(9.3)
+                    .monospace()
+                    .color(theme.text_primary),
+                );
+            });
+        });
+
+        ui.add_space(4.0);
+
+        // 2. Pure-Vector Horizontal Drift Profile Chart
+        let chart_w = (avail - 6.0).max(140.0);
+        let chart_h = if is_mobile { 74.0 } else { 82.0 };
+        let (chart_rect, _) =
+            ui.allocate_exact_size(Vec2::new(chart_w, chart_h), egui::Sense::hover());
+        let p = ui.painter_at(chart_rect);
+        p.rect(
+            chart_rect,
+            CornerRadius::same(7),
+            theme.chart_surface_fill(),
+            Stroke::new(1.0, theme.border_subtle),
+            egui::StrokeKind::Inside,
+        );
+
+        let pad_l = 46.0_f32;
+        let pad_r = 14.0_f32;
+        let pad_y = 8.0_f32;
+        let inner_w = (chart_rect.width() - pad_l - pad_r).max(30.0);
+        let inner_h = (chart_rect.height() - pad_y * 2.0).max(20.0);
+        let max_scale_ratio = (rep.allowable_drift_ratio * 1.25)
+            .max(rep.max_drift_ratio * 1.15)
+            .max(0.005);
+
+        let limit_frac = (rep.allowable_drift_ratio / max_scale_ratio).clamp(0.05, 1.0) as f32;
+        let limit_x = chart_rect.left() + pad_l + limit_frac * inner_w;
+        p.line_segment(
+            [
+                egui::Pos2::new(limit_x, chart_rect.top() + 4.0),
+                egui::Pos2::new(limit_x, chart_rect.bottom() - 4.0),
+            ],
+            Stroke::new(1.3, theme.accent_red.gamma_multiply(0.85)),
+        );
+
+        let n_st = rep.stories.len().max(1);
+        let row_h = (inner_h / n_st as f32).max(6.0);
+        for (idx, st) in rep.stories.iter().rev().enumerate() {
+            let y0 = chart_rect.top() + pad_y + idx as f32 * row_h + 1.5;
+            let bar_h = (row_h - 3.0).clamp(4.0, 14.0);
+            let frac = (st.drift_ratio / max_scale_ratio).clamp(0.01, 1.0) as f32;
+            let bar_col = match st.status {
+                StoryComplianceStatus::Pass => Color32::from_rgb(52, 211, 153),
+                StoryComplianceStatus::Warning => Color32::from_rgb(250, 173, 36),
+                StoryComplianceStatus::Fail => Color32::from_rgb(244, 63, 94),
+            };
+            let bar_r = Rect::from_min_size(
+                egui::Pos2::new(chart_rect.left() + pad_l, y0),
+                Vec2::new((frac * inner_w).max(3.0), bar_h),
+            );
+            p.rect_filled(bar_r, CornerRadius::same(3), bar_col);
+            p.text(
+                egui::Pos2::new(chart_rect.left() + 6.0, y0 + bar_h * 0.5),
+                egui::Align2::LEFT_CENTER,
+                format!("L{} {:.1}%", st.story_index, st.drift_ratio * 100.0),
+                egui::FontId::monospace(8.5),
+                theme.text_secondary,
+            );
+        }
+
+        ui.add_space(4.0);
+
+        // 3. Per-Story Telemetry Table (horizontally scrollable on narrow mobile screens)
+        theme.glass_subpill_frame(8, Margin::same(6)).show(ui, |ui| {
+            let inner_w = (avail - 16.0).max(140.0);
+            ui.set_max_width(inner_w);
+            egui::ScrollArea::horizontal()
+                .id_salt("story_drift_table_hscroll")
+                .max_width(inner_w)
+                .show(ui, |ui| {
+                    egui::Grid::new("story_drift_audit_grid")
+                        .striped(true)
+                        .spacing([10.0, 4.0])
+                        .show(ui, |ui| {
+                            for h in [
+                                "Story", "h(m)", "Δmax(mm)", "Δ/h%", "ηT / Ax", "Soft K/K+",
+                                "P-Δ θ", "Status",
+                            ] {
+                                ui.label(
+                                    RichText::new(h)
+                                        .size(8.8)
+                                        .strong()
+                                        .color(theme.text_secondary),
+                                );
+                            }
+                            ui.end_row();
+
+                            for st in rep.stories.iter().rev() {
+                                let col = match st.status {
+                                    StoryComplianceStatus::Pass => theme.accent_green,
+                                    StoryComplianceStatus::Warning => theme.accent_orange,
+                                    StoryComplianceStatus::Fail => theme.accent_red,
+                                };
+                                ui.label(
+                                    RichText::new(format!("L{} ({})", st.story_index, st.level_name))
+                                        .size(8.8)
+                                        .color(theme.text_primary),
+                                );
+                                ui.label(
+                                    RichText::new(format!("{:.2}", st.story_height_m))
+                                        .size(8.8)
+                                        .monospace(),
+                                );
+                                ui.label(
+                                    RichText::new(format!("{:.1}", st.design_drift_max_mm))
+                                        .size(8.8)
+                                        .monospace(),
+                                );
+                                ui.label(
+                                    RichText::new(format!("{:.2}%", st.drift_ratio * 100.0))
+                                        .size(8.8)
+                                        .monospace()
+                                        .color(col),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{:.2} / {:.2} ({})",
+                                        st.torsional_ratio,
+                                        st.torsional_ax,
+                                        st.torsional_status.label()
+                                    ))
+                                    .size(8.8)
+                                    .monospace(),
+                                );
+                                let soft_txt = match st.stiffness_ratio_above {
+                                    Some(r) => format!("{:.2} ({})", r, st.soft_story_status.label()),
+                                    None => format!("Top ({})", st.soft_story_status.label()),
+                                };
+                                ui.label(RichText::new(soft_txt).size(8.8).monospace());
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{:.3} ({})",
+                                        st.pdelta_theta,
+                                        st.pdelta_status.label()
+                                    ))
+                                    .size(8.8)
+                                    .monospace(),
+                                );
+                                ui.label(
+                                    RichText::new(st.status.label())
+                                        .size(8.8)
+                                        .strong()
+                                        .color(col),
+                                );
+                                ui.end_row();
+                            }
+                        });
+                });
+        });
+    }
 }

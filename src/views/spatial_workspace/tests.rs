@@ -14894,3 +14894,109 @@ use crate::theme::MacTheme;
         assert!(act_clear.sync_fem_and_earth);
         assert!(build.bim_bus.project.custom_loads.is_empty());
     }
+
+    #[test]
+    fn test_v0942_drift_slash_command_and_drawer_zero_overflow() {
+        assert!(
+            SLASH_COMMANDS.iter().any(|s| s.cmd == "/drift"),
+            "SLASH_COMMANDS missing /drift"
+        );
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            crate::core::BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        let theme = crate::theme::MacTheme::default();
+
+        // 1. /drift opens drawer + 3D overlay + populates cached report
+        let _ = spatial.execute_spatial_input(
+            "/drift",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(spatial.story_drift_drawer_open);
+        assert!(canvas.show_story_drift_overlay);
+        assert!(canvas.cached_story_drift_report.is_some());
+
+        // 2. /drift cat4 and /drift cd 4.5
+        let _ = spatial.execute_spatial_input(
+            "/drift cat4",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(
+            canvas.story_drift_config.risk_category,
+            crate::core::DriftRiskCategory::CatIV
+        );
+
+        let _ = spatial.execute_spatial_input(
+            "/drift cd 4.5",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((canvas.story_drift_config.cd_factor - 4.5).abs() < 1e-6);
+
+        // 3. Render open Story Drift Drawer inside Dynamic Island across Desktop, Tablet, and Mobile
+        for win_w in [1280.0_f32, 768.0, 390.0] {
+            let ctx = egui::Context::default();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, 844.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                },
+            );
+            out.textures_delta.clear();
+            assert_eq!(spatial.hud_rects.len(), 1);
+            let r = spatial.hud_rects[0];
+            assert!(
+                r.right() <= win_w + 1.0 && r.left() >= -1.0,
+                "Story Drift Dynamic Island overflowed viewport {win_w}: {r:?}"
+            );
+        }
+
+        // 4. /drift off closes drawer & overlay
+        let _ = spatial.execute_spatial_input(
+            "/drift off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!spatial.story_drift_drawer_open);
+        assert!(!canvas.show_story_drift_overlay);
+    }

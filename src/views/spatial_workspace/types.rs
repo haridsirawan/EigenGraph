@@ -2353,6 +2353,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::SlidersPanel,
     },
     SlashCommandSpec {
+        cmd: "/drift",
+        category: "Analysis",
+        description: "SNI 1726 / ASCE 7 Story Drift, Torsion & Soft-Story Audit [on|off|overlay|cat2|cat3|cat4|cd <val>]",
+        icon: AppIcon::Pulse,
+    },
+    SlashCommandSpec {
         cmd: "/select",
         category: "Modeling",
         description: "Select multiple 3D BIM elements [all|columns|beams|walls|footings|slabs|clear]",

@@ -120,6 +120,11 @@ pub struct UniversalCanvasState {
     pub show_load_arrows: bool,
     pub force_station_ratio: f32,
     pub hovered_force_station: Option<(usize, f32)>,
+    // Update v0.9.5 (2/10): 3D Story Drift, Torsional Irregularity & Soft-Story Check
+    pub show_story_drift_overlay: bool,
+    pub story_drift_config: crate::core::StoryDriftConfig,
+    pub cached_story_drift_report: Option<crate::core::StoryDriftAuditReport>,
+    cached_story_drift_key: (u64, crate::core::DriftRiskCategory, u64, crate::core::LoadCombinationPreset),
     // Update v0.9.3.2 (2/10 -> v0.9.4): Hardware 2048px Depth Shadow Mapping + 9-Tap PCF Self-Shadows
     pub hardware_shadows_enabled: bool,
     // Update v0.9.3.9 (9/10 -> v0.9.4): Saved Camera Presets / Viewpoint Bookmarks Sync
@@ -425,6 +430,15 @@ impl Default for UniversalCanvasState {
             show_load_arrows: false,
             force_station_ratio: 0.5,
             hovered_force_station: None,
+            show_story_drift_overlay: false,
+            story_drift_config: crate::core::StoryDriftConfig::default(),
+            cached_story_drift_report: None,
+            cached_story_drift_key: (
+                0,
+                crate::core::DriftRiskCategory::CatI_II,
+                5.5_f64.to_bits(),
+                crate::core::LoadCombinationPreset::Lc4_12D10E10L,
+            ),
             hardware_shadows_enabled: true,
             saved_camera_presets: Vec::new(),
             active_saved_camera_id: None,
@@ -622,6 +636,8 @@ impl UniversalCanvasState {
         self.cached_force_diagram_snapshot = None;
         self.show_load_arrows = false;
         self.hovered_force_station = None;
+        self.show_story_drift_overlay = false;
+        self.cached_story_drift_report = None;
         self.selected_bim_elements.clear();
         self.box_select_mode = false;
         self.marquee_start_screen = None;
@@ -669,6 +685,49 @@ impl UniversalCanvasState {
             self.cached_force_diagram_key = key;
         }
         self.cached_force_diagram_snapshot.as_ref()
+    }
+
+    /// Computes or returns the O(1)-cached SNI 1726 / ASCE 7 story drift, torsional irregularity,
+    /// soft-story stiffness, and P-Delta audit report for `story_drift_config`.
+    pub fn ensure_story_drift_report(
+        &mut self,
+        bim_project: &BimProject,
+    ) -> Option<&crate::core::StoryDriftAuditReport> {
+        let rev = bim_project.content_revision_hash();
+        let key = (
+            rev,
+            self.story_drift_config.risk_category,
+            self.story_drift_config.cd_factor.to_bits(),
+            self.story_drift_config.load_combo,
+        );
+        if self.cached_story_drift_key == key && self.cached_story_drift_report.is_some() {
+            return self.cached_story_drift_report.as_ref();
+        }
+        let fem_owned;
+        let fem_ref = if let Some(ref cached) = self.earth_fem_cache.cached_fem_model {
+            if self.earth_fem_cache.bim_revision_hash == rev && !cached.elements.is_empty() {
+                cached
+            } else {
+                fem_owned = bim_project.to_structural_model();
+                &fem_owned
+            }
+        } else {
+            fem_owned = bim_project.to_structural_model();
+            &fem_owned
+        };
+        if fem_ref.elements.is_empty() {
+            self.cached_story_drift_report = None;
+            return None;
+        }
+        if let Ok(rep) = crate::core::evaluate_story_drift_and_irregularity(
+            fem_ref,
+            Some(bim_project),
+            self.story_drift_config,
+        ) {
+            self.cached_story_drift_report = Some(rep);
+            self.cached_story_drift_key = key;
+        }
+        self.cached_story_drift_report.as_ref()
     }
     /// Initializes native Pure WebGPU (`wgpu` + WGSL) 3D Vector Earth pipelines from `egui_wgpu::RenderState`.
     pub fn init_webgpu_earth(&mut self, render_state: &egui_wgpu::RenderState) {
@@ -2423,6 +2482,83 @@ impl UniversalCanvasState {
                     clip.galley(r.min + egui::vec2(5.0, 2.0), gal, tag_col);
                 }
             }
+        }
+    }
+
+    /// Renders screen-space per-story drift, torsion (`ηT`), P-Delta (`θ`), and Pass/Warn/Fail
+    /// elevation badges when the 3D story drift overlay is active.
+    pub fn paint_story_drift_badges_overlay(
+        &self,
+        painter: &egui::Painter,
+        xform: &crate::core::gis::GlobeScreenTransform,
+        theme: &MacTheme,
+    ) {
+        if !self.show_story_drift_overlay {
+            return;
+        }
+        let Some(ref rep) = self.cached_story_drift_report else {
+            return;
+        };
+        let heading_deg = self
+            .active_world_project_rel_path
+            .as_deref()
+            .and_then(|r| self.world_index.get(r))
+            .map(|b| b.heading_deg)
+            .unwrap_or(0.0);
+        let rad = heading_deg.to_radians();
+        let (sr, cr) = (rad.sin(), rad.cos());
+        let model_to_enu = |p: [f64; 3]| -> [f32; 3] {
+            let ex = p[0] * cr - p[2] * sr;
+            let ey = p[0] * sr + p[2] * cr;
+            [ex as f32, ey as f32, p[1] as f32]
+        };
+
+        let clip = painter.with_clip_rect(xform.rect);
+        let bg = theme.bg_card.gamma_multiply(0.92);
+
+        for st in &rep.stories {
+            let anchor = model_to_enu([st.max_xz_m[0] + 0.48, st.top_elev_m, st.max_xz_m[1] + 0.48]);
+            let Some(sp) = self.project_site_enu_m(xform, anchor) else {
+                continue;
+            };
+            if !xform.rect.expand(24.0).contains(sp) {
+                continue;
+            }
+            let col = match st.status {
+                crate::core::StoryComplianceStatus::Pass => Color32::from_rgb(52, 211, 153),
+                crate::core::StoryComplianceStatus::Warning => Color32::from_rgb(250, 173, 36),
+                crate::core::StoryComplianceStatus::Fail => Color32::from_rgb(244, 63, 94),
+            };
+            let text = format!(
+                "L{} Δ/h {:.2}% · ηT {:.2} · θ {:.3} [{}]",
+                st.story_index,
+                st.drift_ratio * 100.0,
+                st.torsional_ratio,
+                st.pdelta_theta,
+                st.status.label()
+            );
+            let gal = painter.layout_no_wrap(text, egui::FontId::monospace(9.5), col);
+            let sz = gal.size() + egui::vec2(12.0, 5.0);
+            let pos = Pos2::new(
+                sp.x.clamp(
+                    xform.rect.left() + 6.0,
+                    (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0),
+                ),
+                (sp.y - sz.y * 0.5).clamp(
+                    xform.rect.top() + 6.0,
+                    (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0),
+                ),
+            );
+            let r = Rect::from_min_size(pos, sz);
+            clip.circle_filled(sp, 3.0, col);
+            clip.rect(
+                r,
+                CornerRadius::same(6),
+                bg,
+                Stroke::new(1.1, col.gamma_multiply(0.88)),
+                egui::StrokeKind::Inside,
+            );
+            clip.galley(r.min + egui::vec2(6.0, 2.5), gal, col);
         }
     }
 
@@ -5807,6 +5943,11 @@ impl UniversalCanvasState {
             } else {
                 None
             };
+            let story_drift_snap = if self.show_story_drift_overlay {
+                self.ensure_story_drift_report(bim_project).cloned()
+            } else {
+                None
+            };
             let active_bldg_h_m = bim_project
                 .levels
                 .iter()
@@ -6320,6 +6461,8 @@ impl UniversalCanvasState {
             self.webgpu_earth.force_diagram_scale = self.force_diagram_scale;
             self.webgpu_earth.show_load_arrows = self.show_load_arrows;
             self.webgpu_earth.load_arrows_scale = self.force_diagram_scale;
+            self.webgpu_earth.show_story_drift = self.show_story_drift_overlay;
+            self.webgpu_earth.active_story_drift_report = story_drift_snap;
             self.webgpu_earth.hardware_shadows_enabled = self.hardware_shadows_enabled;
             self.webgpu_earth.section_box_hovered_face = self.section_box_hovered_face;
             self.webgpu_earth.section_box_active_face = self.section_box_active_face;
@@ -6538,6 +6681,7 @@ impl UniversalCanvasState {
                 self.paint_section_box_wireframe_overlay(&painter, xform);
                 self.paint_3d_measurements_overlay(&painter, xform, theme);
                 self.paint_force_station_callout_overlay(&painter, xform, theme, bim_project);
+                self.paint_story_drift_badges_overlay(&painter, xform, theme);
             }
             self.paint_planetary_world_buildings(&painter, rect, theme);
             if self.show_neighborhood_hazards {

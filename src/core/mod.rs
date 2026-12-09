@@ -74,6 +74,7 @@ pub mod mep_engine;
 pub mod clash_engine;
 pub mod eigen_fusion;
 pub mod eigen_pipeline;
+pub mod story_drift;
 
 pub use linalg::{CsrMatrix, Matrix};
 pub use model::{
@@ -85,6 +86,11 @@ pub use solver::{
     ForceDiagramKind, MemberEnvelopeResult, MemberForceDiagram, MemberForceStation,
     SecondOrderStabilityResult, SecondOrderStabilitySolver, StructuralForceDiagramSnapshot,
     SupportReactionVector,
+};
+pub use story_drift::{
+    evaluate_story_drift_and_irregularity, DriftRiskCategory, PDeltaStatus, SoftStoryStatus,
+    StoryComplianceStatus, StoryDriftAuditReport, StoryDriftConfig, StoryDriftEntry,
+    TorsionalIrregularityStatus,
 };
 pub use eigengate::{
     apply_eigengate_retrofit_to_bim, EigenGateEngine, EigenGateRetrofitCandidate,

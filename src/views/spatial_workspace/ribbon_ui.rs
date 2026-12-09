@@ -3619,6 +3619,28 @@ impl SpatialWorkspaceState {
                                 .ensure_force_diagram_snapshot(&build_view.bim_bus.project);
                         }
                     }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Pulse,
+                        "Drift",
+                        universal_canvas.show_story_drift_overlay || self.story_drift_drawer_open,
+                        theme.accent_green,
+                        "SNI 1726 / ASCE 7 Story Drift, Torsional Irregularity & Soft-Story Audit (/drift)",
+                    )
+                    .clicked()
+                    {
+                        let next_open = !self.story_drift_drawer_open;
+                        if next_open {
+                            self.open_story_drift_drawer();
+                            universal_canvas.show_story_drift_overlay = true;
+                            universal_canvas
+                                .ensure_story_drift_report(&build_view.bim_bus.project);
+                        } else {
+                            self.story_drift_drawer_open = false;
+                            universal_canvas.show_story_drift_overlay = false;
+                        }
+                    }
                 });
 
                 Self::ribbon_group(ui, theme, "Datum", |ui| {

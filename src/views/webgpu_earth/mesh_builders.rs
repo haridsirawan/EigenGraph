@@ -8561,5 +8561,177 @@ pub fn build_rtc_load_arrows_mesh(input: &LoadArrowsGpuInput<'_>) -> GpuMeshPayl
     }
 }
 
+/// GPU input payload for Update `v0.9.5 (2/10)` 3D Story Drift, Torsional Irregularity &
+/// Soft-Story Elevation Bands (`material_kind = 44.0`).
+#[derive(Debug, Clone)]
+pub struct StoryDriftGpuInput<'a> {
+    pub report: &'a crate::core::StoryDriftAuditReport,
+    pub heading_deg: f64,
+}
+
+/// Builds 3D Pure WebGPU story-level compliance perimeter bands, sway direction shafts,
+/// and torsional corner beacons (`material_kind = 44.0`) in ENU meters.
+pub fn build_rtc_story_drift_mesh(input: &StoryDriftGpuInput<'_>) -> GpuMeshPayload {
+    use crate::core::{StoryComplianceStatus, TorsionalIrregularityStatus};
+
+    if input.report.stories.is_empty() {
+        return GpuMeshPayload::default();
+    }
+
+    let rad = input.heading_deg.to_radians();
+    let (sr, cr) = (rad.sin(), rad.cos());
+    let model_to_enu = |p: [f64; 3]| -> [f32; 3] {
+        let ex = p[0] * cr - p[2] * sr;
+        let ey = p[0] * sr + p[2] * cr;
+        [ex as f32, ey as f32, p[1] as f32]
+    };
+
+    let mut verts: Vec<GpuEarthVertex> = Vec::with_capacity(input.report.stories.len() * 80);
+    let mut idxs: Vec<u32> = Vec::with_capacity(input.report.stories.len() * 140);
+
+    let push_double_sided_quad =
+        |verts: &mut Vec<GpuEarthVertex>,
+         idxs: &mut Vec<u32>,
+         p0: [f32; 3],
+         p1: [f32; 3],
+         p2: [f32; 3],
+         p3: [f32; 3],
+         n: [f32; 3],
+         col: [f32; 4],
+         phase: f32| {
+            let base = verts.len() as u32;
+            for p in [p0, p1, p2, p3] {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: n,
+                    color: col,
+                    meta: [44.0, 0.0, 1.0, phase],
+                });
+            }
+            idxs.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+            let b2 = verts.len() as u32;
+            let n_inv = [-n[0], -n[1], -n[2]];
+            for p in [p0, p1, p2, p3] {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: n_inv,
+                    color: col,
+                    meta: [44.0, 0.0, 1.0, phase],
+                });
+            }
+            idxs.extend_from_slice(&[b2, b2 + 2, b2 + 1, b2, b2 + 3, b2 + 2]);
+        };
+
+    for st in &input.report.stories {
+        let mut min_x = st.min_xz_m[0];
+        let mut max_x = st.max_xz_m[0];
+        let mut min_z = st.min_xz_m[1];
+        let mut max_z = st.max_xz_m[1];
+        if (max_x - min_x).abs() < 0.5 || (max_z - min_z).abs() < 0.5 {
+            min_x = -3.0;
+            max_x = 3.0;
+            min_z = -3.0;
+            max_z = 3.0;
+        }
+        let margin = 0.38;
+        min_x -= margin;
+        max_x += margin;
+        min_z -= margin;
+        max_z += margin;
+
+        let z_lo = st.top_elev_m - 0.38;
+        let z_hi = st.top_elev_m + 0.08;
+
+        let (fill_col, rim_col) = match st.status {
+            StoryComplianceStatus::Pass => (
+                [0.16_f32, 0.84, 0.54, 0.36],
+                [0.20_f32, 0.96, 0.64, 0.94],
+            ),
+            StoryComplianceStatus::Warning => (
+                [0.98_f32, 0.68, 0.16, 0.46],
+                [1.00_f32, 0.80, 0.24, 0.96],
+            ),
+            StoryComplianceStatus::Fail => (
+                [0.96_f32, 0.24, 0.34, 0.54],
+                [1.00_f32, 0.34, 0.42, 0.98],
+            ),
+        };
+
+        let corners_lo = [
+            model_to_enu([min_x, z_lo, min_z]),
+            model_to_enu([max_x, z_lo, min_z]),
+            model_to_enu([max_x, z_lo, max_z]),
+            model_to_enu([min_x, z_lo, max_z]),
+        ];
+        let corners_hi = [
+            model_to_enu([min_x, z_hi, min_z]),
+            model_to_enu([max_x, z_hi, min_z]),
+            model_to_enu([max_x, z_hi, max_z]),
+            model_to_enu([min_x, z_hi, max_z]),
+        ];
+
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            let p0 = corners_lo[i];
+            let p1 = corners_lo[j];
+            let p2 = corners_hi[j];
+            let p3 = corners_hi[i];
+            let ex = p1[0] - p0[0];
+            let ey = p1[1] - p0[1];
+            let len = ex.hypot(ey).max(1e-5);
+            let n = [ey / len, -ex / len, 0.0];
+            push_double_sided_quad(&mut verts, &mut idxs, p0, p1, p2, p3, n, fill_col, 0.40);
+            push_rtc_tube_prism(&mut verts, &mut idxs, p0, p1, 0.028, rim_col, 44.0, 0.92);
+            push_rtc_tube_prism(&mut verts, &mut idxs, p3, p2, 0.032, rim_col, 44.0, 0.92);
+        }
+
+        // Sway direction shaft projecting outward from front-center of story
+        let cx = 0.5 * (min_x + max_x);
+        let cz = 0.5 * (min_z + max_z);
+        let sway_len = 0.9 + 1.4 * st.drift_utilization.clamp(0.0, 1.5);
+        let d_len = st.mean_drift_dir_xz[0].hypot(st.mean_drift_dir_xz[1]).max(1e-6);
+        let dx = st.mean_drift_dir_xz[0] / d_len;
+        let dz = st.mean_drift_dir_xz[1] / d_len;
+        let start_edge = model_to_enu([
+            cx + dx * 0.5 * (max_x - min_x),
+            st.top_elev_m,
+            cz + dz * 0.5 * (max_z - min_z),
+        ]);
+        let end_tip = model_to_enu([
+            cx + dx * (0.5 * (max_x - min_x) + sway_len),
+            st.top_elev_m,
+            cz + dz * (0.5 * (max_z - min_z) + sway_len),
+        ]);
+        push_rtc_tube_prism(
+            &mut verts,
+            &mut idxs,
+            start_edge,
+            end_tip,
+            0.048,
+            rim_col,
+            44.0,
+            0.95,
+        );
+        push_rtc_pin_cube(&mut verts, &mut idxs, end_tip, 0.14, rim_col, 44.0, 0.96);
+
+        // Torsional irregularity corner beacons
+        if st.torsional_status != TorsionalIrregularityStatus::Regular {
+            let beacon_col = if st.torsional_status == TorsionalIrregularityStatus::ExtremeTorsional1b {
+                [1.0_f32, 0.24, 0.36, 0.98]
+            } else {
+                [1.0_f32, 0.72, 0.16, 0.96]
+            };
+            for corner in corners_hi {
+                push_rtc_pin_cube(&mut verts, &mut idxs, corner, 0.22, beacon_col, 44.0, 0.98);
+            }
+        }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
 
 

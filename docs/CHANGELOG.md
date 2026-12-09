@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.5 (1/10)]
+## [Unreleased — Next: v0.9.5 (2/10)]
+
+### Update 2/10 (`v0.9.4.2` -> `v0.9.5`) — 3D Story Drift, Torsional Irregularity, Soft-Story & P-Delta Audit (SNI 1726 / ASCE 7)
+
+- **Core Story Drift, Irregularity & P-Delta Engine (`src/core/story_drift.rs`, `src/core/mod.rs`)**:
+  - Added [`DriftRiskCategory`](src/core/story_drift.rs) (`CatI_II` `2.0% h`, `CatIII` `1.5% h`, `CatIV` `1.0% h` with $I_e$), [`TorsionalIrregularityStatus`](src/core/story_drift.rs) (`Regular`, `Torsional1a` $\eta_T > 1.20$, `ExtremeTorsional1b` $\eta_T > 1.40$ + amplification factor $A_x$), [`SoftStoryStatus`](src/core/story_drift.rs) (`Regular`, `SoftStory1a`, `ExtremeSoftStory1b`), [`PDeltaStatus`](src/core/story_drift.rs) ($\theta$ vs $\theta_{\max}$), and [`evaluate_story_drift_and_irregularity`](src/core/story_drift.rs).
+- **Pure WebGPU 3D Story Compliance Bands & Screen-Space Badges (`src/views/webgpu_earth/{mesh_builders.rs, mod.rs}`, `src/views/universal_canvas/mod.rs`)**:
+  - Added [`StoryDriftGpuInput`](src/views/webgpu_earth/mesh_builders.rs) and [`build_rtc_story_drift_mesh`](src/views/webgpu_earth/mesh_builders.rs) (`material_kind = 44.0`, WGSL `kind >= 43.5`) emitting color-coded story perimeter compliance bands (`Pass` / `Warning` / `Fail`), outward sway direction shafts, and corner torsional irregularity beacons.
+  - Added `ensure_story_drift_report` O(1) caching and `paint_story_drift_badges_overlay` on `UniversalCanvasState` rendering per-story `Δ/h%`, `ηT`, `θ`, and compliance pill badges.
+- **Dynamic Island Story Drift Drawer, Ribbon Tile & `/drift` Command (`src/views/spatial_workspace/{mod.rs, drawers.rs, island_ui.rs, ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Added `render_story_drift_drawer` inside the Layer-2 frosted Dynamic Island tray with Risk Category selector, $C_d$ amplification toggle, pure-vector horizontal drift profile bar chart, and horizontally scrollable per-story telemetry grid.
+  - Added `"Drift"` tile in the Modeling `Force Diagrams` ribbon group and dedicated `/drift [on|off|overlay|cat2|cat3|cat4|cd <val>]` slash command.
 
 ### Update 1/10 (`v0.9.4.1` -> `v0.9.5`) — Interactive 3D Force Station Inspector, 3D Structural Load Arrows Overlay & Custom Load Authoring
 
