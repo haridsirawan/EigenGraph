@@ -14787,3 +14787,110 @@ use crate::theme::MacTheme;
             .any(|s| s.category_badge == "v0.9.4 Release" && s.title.contains("34 Tools")));
         assert_eq!(crate::core::registered_tool_names().len(), 34);
     }
+
+    #[test]
+    fn test_v0941_loads_and_station_slash_commands() {
+        for cmd in ["/loads", "/station"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "SLASH_COMMANDS missing {cmd}"
+            );
+        }
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            crate::core::BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // 1. Toggle /loads on
+        let _ = spatial.execute_spatial_input(
+            "/loads on",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.show_load_arrows);
+        assert!(canvas.cached_force_diagram_snapshot.is_some());
+
+        // 2. Add line, point, and area custom loads
+        let act_line = spatial.execute_spatial_input(
+            "/loads add line -15",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_line.sync_fem_and_earth);
+        assert_eq!(build.bim_bus.project.custom_loads.len(), 1);
+
+        let _ = spatial.execute_spatial_input(
+            "/loads add point -100",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        let _ = spatial.execute_spatial_input(
+            "/loads add area -4.5",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(build.bim_bus.project.custom_loads.len(), 3);
+
+        // 3. /station 25 and /station peak
+        let _ = spatial.execute_spatial_input(
+            "/station 25",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((canvas.force_station_ratio - 0.25).abs() < 1e-4);
+        assert!(spatial
+            .recent_trace_chips
+            .last()
+            .is_some_and(|c| c.label.contains("25%") && c.label.contains("M =")));
+
+        let _ = spatial.execute_spatial_input(
+            "/station peak",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((0.0..=1.0).contains(&canvas.force_station_ratio));
+
+        // 4. /loads clear
+        let act_clear = spatial.execute_spatial_input(
+            "/loads clear",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_clear.sync_fem_and_earth);
+        assert!(build.bim_bus.project.custom_loads.is_empty());
+    }

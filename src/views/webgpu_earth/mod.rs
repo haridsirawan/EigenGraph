@@ -912,6 +912,13 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
         col = filmic_aces_soft(col + win_glow * (glass_mask * lit_on * night_strength * 0.82));
+    } else if (kind >= 42.5) {
+        // Update v0.9.5 (1/10): 3D Structural Load Arrows (Gravity, Lateral & Custom Point/Line/Area Loads)
+        let is_head = smoothstep(0.60, 0.95, phase);
+        let ndotl_l = max(dot(n, l), 0.0);
+        let pulse = 0.92 + 0.08 * sin(u_time * 3.2 + phase * 3.5);
+        col = f_in.color.rgb * mix(pulse, 0.90 + 0.25 * ndotl_l, is_head);
+        out_alpha = clamp(f_in.color.a, 0.20, 0.98);
     } else if (kind >= 41.5) {
         // Update v0.9.3.6 (6/10 -> v0.9.4): Interactive 3D Measurement Lines, Plumb Shafts & Polygon Area Fills
         let is_pin = smoothstep(0.65, 0.95, phase);
@@ -1514,6 +1521,7 @@ pub struct WebGpuEarthResources {
     city_ambience: GpuMeshSlot,
     bim_shadows: GpuMeshSlot,
     force_diagrams: GpuMeshSlot,
+    load_arrows: GpuMeshSlot,
     section_box_gizmo: GpuMeshSlot,
     measure_3d: GpuMeshSlot,
     shadow_pipeline: wgpu::RenderPipeline,
@@ -1893,6 +1901,7 @@ impl WebGpuEarthResources {
             city_ambience: GpuMeshSlot::default(),
             bim_shadows: GpuMeshSlot::default(),
             force_diagrams: GpuMeshSlot::default(),
+            load_arrows: GpuMeshSlot::default(),
             section_box_gizmo: GpuMeshSlot::default(),
             measure_3d: GpuMeshSlot::default(),
             shadow_pipeline,
@@ -2051,6 +2060,7 @@ impl WebGpuEarthResources {
             || self.city_ambience.index_count > 0
             || self.bim_shadows.index_count > 0
             || self.force_diagrams.index_count > 0
+            || self.load_arrows.index_count > 0
             || self.section_box_gizmo.index_count > 0
             || self.measure_3d.index_count > 0
             || self.bim.index_count > 0
@@ -2165,6 +2175,7 @@ impl WebGpuEarthResources {
                 self.bim.draw(&mut pass);
             }
             self.force_diagrams.draw(&mut pass);
+            self.load_arrows.draw(&mut pass);
             self.hinges.draw(&mut pass);
             self.subsurface.draw(&mut pass);
             self.risk_heatmap.draw(&mut pass);
@@ -2225,6 +2236,7 @@ struct WebGpuEarthPaintCallback {
     pending_bim: Option<(u64, GpuMeshPayload)>,
     pending_bim_shadows: Option<(u64, GpuMeshPayload)>,
     pending_force_diagrams: Option<(u64, GpuMeshPayload)>,
+    pending_load_arrows: Option<(u64, GpuMeshPayload)>,
     pending_section_box_gizmo: Option<(u64, GpuMeshPayload)>,
     pending_measure_3d: Option<(u64, GpuMeshPayload)>,
     pending_rebar_cages: Option<(u64, GpuMeshPayload)>,
@@ -2304,6 +2316,12 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
             if res.force_diagrams.revision_uploaded != rev {
                 res.force_diagrams
                     .upload(device, queue, "force_diagrams_mesh", rev, mesh);
+            }
+        }
+        if let Some((rev, ref mesh)) = self.pending_load_arrows {
+            if res.load_arrows.revision_uploaded != rev {
+                res.load_arrows
+                    .upload(device, queue, "load_arrows_mesh", rev, mesh);
             }
         }
         if let Some((rev, ref mesh)) = self.pending_section_box_gizmo {
@@ -2648,6 +2666,7 @@ pub struct WebGpuEarthState {
     cached_bim_hash: u64,
     cached_bim_shadows_hash: u64,
     cached_force_diagrams_hash: u64,
+    cached_load_arrows_hash: u64,
     cached_section_box_gizmo_hash: u64,
     cached_rebar_cages_hash: u64,
     cached_hazard_hash: u64,
@@ -2688,6 +2707,7 @@ pub struct WebGpuEarthState {
     pub last_bim_tris: usize,
     pub last_bim_shadows_tris: usize,
     pub last_force_diagrams_tris: usize,
+    pub last_load_arrows_tris: usize,
     pub last_section_box_gizmo_tris: usize,
     pub last_measure_3d_tris: usize,
     pub last_rebar_cages_tris: usize,
@@ -2731,6 +2751,8 @@ pub struct WebGpuEarthState {
     pub active_force_diagram_snapshot: Option<crate::core::StructuralForceDiagramSnapshot>,
     pub force_diagram_mode: crate::core::ForceDiagramKind,
     pub force_diagram_scale: f32,
+    pub show_load_arrows: bool,
+    pub load_arrows_scale: f32,
     pub hardware_shadows_enabled: bool,
     pub rebar_3d_visible: bool,
     pub concrete_xray_mode: bool,
@@ -2753,6 +2775,7 @@ impl Default for WebGpuEarthState {
             cached_bim_hash: 0,
             cached_bim_shadows_hash: 0,
             cached_force_diagrams_hash: 0,
+            cached_load_arrows_hash: 0,
             cached_section_box_gizmo_hash: 0,
             cached_measure_3d_hash: 0,
             cached_rebar_cages_hash: 0,
@@ -2793,6 +2816,7 @@ impl Default for WebGpuEarthState {
             last_bim_tris: 0,
             last_bim_shadows_tris: 0,
             last_force_diagrams_tris: 0,
+            last_load_arrows_tris: 0,
             last_section_box_gizmo_tris: 0,
             last_measure_3d_tris: 0,
             last_rebar_cages_tris: 0,
@@ -2836,6 +2860,8 @@ impl Default for WebGpuEarthState {
             active_force_diagram_snapshot: None,
             force_diagram_mode: crate::core::ForceDiagramKind::Off,
             force_diagram_scale: 1.0,
+            show_load_arrows: false,
+            load_arrows_scale: 1.0,
             hardware_shadows_enabled: true,
             rebar_3d_visible: false,
             concrete_xray_mode: false,
@@ -3409,6 +3435,48 @@ impl WebGpuEarthState {
         } else if self.cached_force_diagrams_hash != 0 {
             self.cached_force_diagrams_hash = 0;
             self.last_force_diagrams_tris = 0;
+            Some((0, GpuMeshPayload::default()))
+        } else {
+            None
+        };
+
+        let pending_load_arrows = if render_site_pass && self.show_load_arrows {
+            if let Some(ref bim_in) = active_bim {
+                let mut rev: u64 = bim_in.project.content_revision_hash()
+                    ^ (self.load_arrows_scale.to_bits() as u64).rotate_left(17)
+                    ^ (bim_in.heading_deg.to_bits().rotate_left(9))
+                    ^ 0x517c_c1b7_2722_0a95;
+                if let Some(ref snap) = self.active_force_diagram_snapshot {
+                    rev ^= ((snap.combination as u64) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                        ^ ((snap.applied_loads.len() as u64) << 24)
+                        ^ snap.total_vertical_reaction_kn.to_bits().rotate_left(7);
+                }
+                if rev == 0 {
+                    rev = 1;
+                }
+                if rev != self.cached_load_arrows_hash {
+                    let mesh = build_rtc_load_arrows_mesh(&LoadArrowsGpuInput {
+                        snapshot: self.active_force_diagram_snapshot.as_ref(),
+                        project: &bim_in.project,
+                        scale: self.load_arrows_scale,
+                        heading_deg: bim_in.heading_deg,
+                    });
+                    self.last_load_arrows_tris = mesh.indices.len() / 3;
+                    self.cached_load_arrows_hash = rev;
+                    Some((rev, mesh))
+                } else {
+                    None
+                }
+            } else if self.cached_load_arrows_hash != 0 {
+                self.cached_load_arrows_hash = 0;
+                self.last_load_arrows_tris = 0;
+                Some((0, GpuMeshPayload::default()))
+            } else {
+                None
+            }
+        } else if self.cached_load_arrows_hash != 0 {
+            self.cached_load_arrows_hash = 0;
+            self.last_load_arrows_tris = 0;
             Some((0, GpuMeshPayload::default()))
         } else {
             None
@@ -4639,6 +4707,7 @@ impl WebGpuEarthState {
                 pending_bim,
                 pending_bim_shadows,
                 pending_force_diagrams,
+                pending_load_arrows,
                 pending_section_box_gizmo,
                 pending_measure_3d,
                 pending_rebar_cages,

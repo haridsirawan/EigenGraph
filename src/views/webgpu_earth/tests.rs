@@ -4786,3 +4786,87 @@ use crate::core::ifcx::IfcxDocument;
             );
         }
     }
+
+    #[test]
+    fn test_v0941_load_arrows_webgpu_mesh_and_shader() {
+        use crate::core::{
+            BimCommand, BimCommandBus, BimCustomLoadKind, FemSolver, LoadCombinationPreset, P2,
+        };
+
+        let mut bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let top_level_id = bus.project.levels.last().map(|l| l.id).unwrap_or(1);
+        let run_id = bus.project.runs[0].id;
+        let run_mid = P2(
+            (bus.project.runs[0].start.0 + bus.project.runs[0].end.0) * 0.5,
+            (bus.project.runs[0].start.1 + bus.project.runs[0].end.1) * 0.5,
+        );
+
+        bus.execute(BimCommand::AddCustomLoad {
+            name: "Pt C1".to_string(),
+            kind: BimCustomLoadKind::PointNodal,
+            level_id: top_level_id,
+            target_element_id: None,
+            pos_mm: P2(0.0, 0.0),
+            fx_kn: 0.0,
+            fy_kn: -80.0,
+            fz_kn: 0.0,
+        })
+        .unwrap();
+        bus.execute(BimCommand::AddCustomLoad {
+            name: "UDL B1".to_string(),
+            kind: BimCustomLoadKind::LineDistributed,
+            level_id: top_level_id,
+            target_element_id: Some(run_id),
+            pos_mm: run_mid,
+            fx_kn: 0.0,
+            fy_kn: -15.0,
+            fz_kn: 0.0,
+        })
+        .unwrap();
+        bus.execute(BimCommand::AddCustomLoad {
+            name: "Slab Live".to_string(),
+            kind: BimCustomLoadKind::AreaFloor,
+            level_id: top_level_id,
+            target_element_id: None,
+            pos_mm: P2(3000.0, 2000.0),
+            fx_kn: 0.0,
+            fy_kn: -4.5,
+            fz_kn: 0.0,
+        })
+        .unwrap();
+
+        let fem = bus.project.to_structural_model();
+        let snap = FemSolver::solve_force_diagrams_for_combination(
+            &fem,
+            LoadCombinationPreset::Lc4_12D10E10L,
+        )
+        .expect("LC4 snapshot should solve");
+        assert!(!snap.applied_loads.is_empty());
+
+        let mesh = build_rtc_load_arrows_mesh(&LoadArrowsGpuInput {
+            snapshot: Some(&snap),
+            project: &bus.project,
+            scale: 1.0,
+            heading_deg: 15.0,
+        });
+        assert!(!mesh.vertices.is_empty());
+        assert!(!mesh.indices.is_empty());
+        assert_eq!(mesh.indices.len() % 3, 0);
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| (v.meta[0] - 43.0).abs() < 1e-4),
+            "All load arrow vertices must carry material_kind = 43.0"
+        );
+
+        let idx_42 = EARTH_WGSL
+            .find("kind >= 42.5")
+            .expect("EARTH_WGSL must handle kind >= 42.5");
+        let idx_41 = EARTH_WGSL
+            .find("kind >= 41.5")
+            .expect("EARTH_WGSL must handle kind >= 41.5");
+        assert!(
+            idx_42 < idx_41,
+            "kind >= 42.5 branch must appear before kind >= 41.5 in EARTH_WGSL::fs_main"
+        );
+    }

@@ -1002,22 +1002,30 @@ impl UniversalCanvasState {
                             self.hit_test_3d_gizmo_axis(hover, rect, bim_project);
                         self.hovered_bim_element =
                             self.pick_bim_element_at_screen(hover, rect, bim_project);
+                        self.hovered_force_station = if self.force_diagram_mode.is_active() {
+                            self.pick_force_station_at_screen(hover, rect)
+                        } else {
+                            None
+                        };
                     } else {
                         self.section_box_hovered_face = SectionBoxFaceHandle::None;
                         self.gizmo_hovered_axis = crate::views::webgpu_earth::GizmoAxis::None;
                         self.hovered_bim_element = None;
+                        self.hovered_force_station = None;
                     }
                 } else {
                     self.hovered_world_building_rel_path = None;
                     self.section_box_hovered_face = SectionBoxFaceHandle::None;
                     self.gizmo_hovered_axis = crate::views::webgpu_earth::GizmoAxis::None;
                     self.hovered_bim_element = None;
+                    self.hovered_force_station = None;
                 }
             } else if !response.dragged() {
                 self.hovered_world_building_rel_path = None;
                 self.section_box_hovered_face = SectionBoxFaceHandle::None;
                 self.gizmo_hovered_axis = crate::views::webgpu_earth::GizmoAxis::None;
                 self.hovered_bim_element = None;
+                self.hovered_force_station = None;
             }
             if self.globe_mode
                 && !ui.ctx().egui_wants_keyboard_input()
@@ -1155,6 +1163,11 @@ impl UniversalCanvasState {
                             self.toggle_bim_selection((kind, id));
                         } else {
                             self.set_single_bim_selection(Some((kind, id)));
+                        }
+                        if self.force_diagram_mode.is_active() {
+                            if let Some((_, t)) = self.pick_force_station_at_screen(pos, rect) {
+                                self.force_station_ratio = t.clamp(0.0, 1.0);
+                            }
                         }
                         self.last_picked_earth_lat_lon = None;
                         self.set_single_selection(None);

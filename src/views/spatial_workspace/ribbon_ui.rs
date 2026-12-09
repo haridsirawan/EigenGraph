@@ -3602,6 +3602,23 @@ impl SpatialWorkspaceState {
                             0.5
                         };
                     }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ArrowDown,
+                        "Loads",
+                        universal_canvas.show_load_arrows,
+                        theme.accent_orange,
+                        "Toggle 3D WebGPU Applied & Custom Structural Load Arrows (/loads)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.show_load_arrows = !universal_canvas.show_load_arrows;
+                        if universal_canvas.show_load_arrows {
+                            universal_canvas
+                                .ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                        }
+                    }
                 });
 
                 Self::ribbon_group(ui, theme, "Datum", |ui| {

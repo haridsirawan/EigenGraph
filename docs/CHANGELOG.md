@@ -7,6 +7,25 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.5 (1/10)]
+
+### Update 1/10 (`v0.9.4.1` -> `v0.9.5`) — Interactive 3D Force Station Inspector, 3D Structural Load Arrows Overlay & Custom Load Authoring
+
+- **Core Solver Station Evaluation & Applied Load Vectors (`src/core/solver.rs`, `src/core/mod.rs`)**:
+  - Added [`MemberForceStation`](src/core/solver.rs) and `MemberForceDiagram::{length_m, evaluate_station, sample_stations, governing_moment_station}` evaluating axial force ($N$), linear shear ($V$), and quadratic Lagrange bending moment ($M$) plus analytical extrema along any member (`0.0 <= x/L <= 1.0`).
+  - Added [`AppliedLoadKind`](src/core/solver.rs), [`AppliedLoadArrow`](src/core/solver.rs), and `StructuralForceDiagramSnapshot::applied_loads` aggregating gravity and lateral nodal load vectors across individual LRFD combinations and governing `EnvelopeMax`.
+- **Custom Structural Load Authoring & 6-DOF FEM Coupling (`src/core/bim.rs`, `src/core/massing_agent.rs`, `src/core/mod.rs`)**:
+  - Added [`BimCustomLoadKind`](src/core/bim.rs) (`PointNodal`, `LineDistributed`, `AreaFloor`), [`BimCustomLoad`](src/core/bim.rs), `BimProject::custom_loads`, and undoable `BimCommand::{AddCustomLoad, RemoveCustomLoad, ClearCustomLoads}` mixed into `content_revision_hash()`.
+  - Implemented `BimProject::apply_custom_loads_to_model` coupled into both `to_structural_model_with_map` and `to_structural_model_with_site_loads_and_ssi`.
+- **Pure WebGPU 3D Structural Load Arrows (`material_kind = 43.0`) & Interactive Station Callouts (`src/views/webgpu_earth/{mesh_builders.rs, mod.rs}`, `src/views/universal_canvas/{mod.rs, interaction.rs}`)**:
+  - Added [`LoadArrowsGpuInput`](src/views/webgpu_earth/mesh_builders.rs) and [`build_rtc_load_arrows_mesh`](src/views/webgpu_earth/mesh_builders.rs) emitting 3D WebGPU force arrows for gravity/lateral nodal loads, custom point loads, 5-arrow line UDL rails, and 3×3 floor area load pads (`EARTH_WGSL` `kind >= 42.5`).
+  - Added `pick_force_station_at_screen` (`22 px` member-axis hover/click station probing) and `paint_force_station_callout_overlay` displaying live `M / V / N` station callout badges and custom load tags.
+- **Smart Inspector Force Station Card, Ribbon Toggle & Slash Commands (`src/views/spatial_workspace/{smart_popup.rs, ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Added `render_member_force_station_inspector_card` inside Smart Inspector (`Calculations` and active-diagram `Properties`) featuring an interactive scrubbable pure-vector `BMD`/`SFD`/`AFD` chart, `x/L` slider (`0%`/`50%`/`Peak`/`100%`), and element-scoped quick load buttons (`+15 kN/m UDL`, `-100 kN Point`, `Clear Loads`).
+  - Added the `"Loads"` tile in the Modeling `Force Diagrams` ribbon group alongside `/loads [on|off|list|clear|add point|add line|add area]` and `/station [0..100|start|mid|end|peak]` slash commands.
+
+---
+
 ## [0.9.4] — 2026-12-08 (10/10 Milestone Release)
 
 ### Update 10/10 (`v0.9.4` Milestone Release) — Full Native/WASM Verification, Version Alignment & Cloudflare Workers Production Deployment

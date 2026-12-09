@@ -81,9 +81,10 @@ pub use model::{
     LoadCombinationPreset, Material, NodalLoad, Node3D, ShellElement4N, StructuralModel,
 };
 pub use solver::{
-    AnalysisResult, EnvelopeAnalysisResult, FemSolver, ForceDiagramKind, MemberEnvelopeResult,
-    MemberForceDiagram, SecondOrderStabilityResult, SecondOrderStabilitySolver,
-    StructuralForceDiagramSnapshot, SupportReactionVector,
+    AnalysisResult, AppliedLoadArrow, AppliedLoadKind, EnvelopeAnalysisResult, FemSolver,
+    ForceDiagramKind, MemberEnvelopeResult, MemberForceDiagram, MemberForceStation,
+    SecondOrderStabilityResult, SecondOrderStabilitySolver, StructuralForceDiagramSnapshot,
+    SupportReactionVector,
 };
 pub use eigengate::{
     apply_eigengate_retrofit_to_bim, EigenGateEngine, EigenGateRetrofitCandidate,
@@ -151,10 +152,10 @@ pub use csg::{
     Aabb3D, Bvh3D, CsgMeter, P3,
 };
 pub use bim::{
-    BimColumn, BimCommand, BimCommandBus, BimDimension, BimElementKind, BimFooting, BimGrid,
-    BimLevel, BimOpening, BimProject, BimRoom, BimRun, BimSlab, BimWall, BuildingPlanShape,
-    BuildingTransformOp, CompoundLayer, DetailedBuildingReport, DetailedBuildingSpec,
-    LayerFunction, MemberRebarAudit, OpeningKind, ParametricBuildingReport,
+    BimColumn, BimCommand, BimCommandBus, BimCustomLoad, BimCustomLoadKind, BimDimension,
+    BimElementKind, BimFooting, BimGrid, BimLevel, BimOpening, BimProject, BimRoom, BimRun,
+    BimSlab, BimWall, BuildingPlanShape, BuildingTransformOp, CompoundLayer, DetailedBuildingReport,
+    DetailedBuildingSpec, LayerFunction, MemberRebarAudit, OpeningKind, ParametricBuildingReport,
     ParametricBuildingSpec, RebarBar, RebarBbsReport, RebarDiameterSummary, RebarPreset,
     RunCategory, RunJustify, SectionCutProjection, SiteLoadSummary, SnapHit, SnapKind, ViewRange,
 };

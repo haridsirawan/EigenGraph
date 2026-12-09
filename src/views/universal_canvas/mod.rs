@@ -116,6 +116,10 @@ pub struct UniversalCanvasState {
     pub force_diagram_scale: f32,
     pub cached_force_diagram_snapshot: Option<crate::core::StructuralForceDiagramSnapshot>,
     cached_force_diagram_key: (u64, crate::core::LoadCombinationPreset),
+    // Update v0.9.5 (1/10): Interactive 3D Force Station Inspector & 3D Load Arrows Overlay
+    pub show_load_arrows: bool,
+    pub force_station_ratio: f32,
+    pub hovered_force_station: Option<(usize, f32)>,
     // Update v0.9.3.2 (2/10 -> v0.9.4): Hardware 2048px Depth Shadow Mapping + 9-Tap PCF Self-Shadows
     pub hardware_shadows_enabled: bool,
     // Update v0.9.3.9 (9/10 -> v0.9.4): Saved Camera Presets / Viewpoint Bookmarks Sync
@@ -418,6 +422,9 @@ impl Default for UniversalCanvasState {
             force_diagram_scale: 1.0,
             cached_force_diagram_snapshot: None,
             cached_force_diagram_key: (0, crate::core::LoadCombinationPreset::EnvelopeMax),
+            show_load_arrows: false,
+            force_station_ratio: 0.5,
+            hovered_force_station: None,
             hardware_shadows_enabled: true,
             saved_camera_presets: Vec::new(),
             active_saved_camera_id: None,
@@ -613,6 +620,8 @@ impl UniversalCanvasState {
         self.concrete_xray_mode = false;
         self.force_diagram_mode = crate::core::ForceDiagramKind::Off;
         self.cached_force_diagram_snapshot = None;
+        self.show_load_arrows = false;
+        self.hovered_force_station = None;
         self.selected_bim_elements.clear();
         self.box_select_mode = false;
         self.marquee_start_screen = None;
@@ -2222,6 +2231,196 @@ impl UniversalCanvasState {
                         );
                         clip.galley(r.min + egui::vec2(6.0, 2.5), gal, preview_col);
                     }
+                }
+            }
+        }
+    }
+
+    /// Picks the closest structural member and normalized station ratio `t in [0.0, 1.0]`
+    /// along its 3D axis under `cursor` within `22.0 px` when force diagrams are active.
+    pub fn pick_force_station_at_screen(&self, cursor: Pos2, rect: Rect) -> Option<(usize, f32)> {
+        if !self.force_diagram_mode.is_active() || !rect.contains(cursor) {
+            return None;
+        }
+        let xform = self.last_globe_xform.as_ref()?;
+        let snap = self.cached_force_diagram_snapshot.as_ref()?;
+        let heading_deg = self
+            .active_world_project_rel_path
+            .as_deref()
+            .and_then(|r| self.world_index.get(r))
+            .map(|b| b.heading_deg)
+            .unwrap_or(0.0);
+        let rad = heading_deg.to_radians();
+        let (sr, cr) = (rad.sin(), rad.cos());
+        let model_to_enu = |p: [f64; 3]| -> [f32; 3] {
+            let ex = p[0] * cr - p[2] * sr;
+            let ey = p[0] * sr + p[2] * cr;
+            [ex as f32, ey as f32, p[1] as f32]
+        };
+
+        let mut best: Option<(f32, usize, f32)> = None;
+        for m in &snap.members {
+            let Some(sa) = self.project_site_enu_m(xform, model_to_enu(m.start_pos_m)) else {
+                continue;
+            };
+            let Some(sb) = self.project_site_enu_m(xform, model_to_enu(m.end_pos_m)) else {
+                continue;
+            };
+            let dx = sb.x - sa.x;
+            let dy = sb.y - sa.y;
+            let len_sq = dx * dx + dy * dy;
+            if len_sq < 4.0 {
+                continue;
+            }
+            let t = (((cursor.x - sa.x) * dx + (cursor.y - sa.y) * dy) / len_sq).clamp(0.0, 1.0);
+            let proj = Pos2::new(sa.x + dx * t, sa.y + dy * t);
+            let dist = cursor.distance(proj);
+            if dist <= 22.0 && best.is_none_or(|(bd, _, _)| dist < bd) {
+                best = Some((dist, m.element_id, t));
+            }
+        }
+        best.map(|(_, eid, t)| (eid, t))
+    }
+
+    /// Renders screen-space 3D force station probe reticles/callouts and custom load tags.
+    pub fn paint_force_station_callout_overlay(
+        &self,
+        painter: &egui::Painter,
+        xform: &crate::core::gis::GlobeScreenTransform,
+        theme: &MacTheme,
+        bim_project: &BimProject,
+    ) {
+        let heading_deg = self
+            .active_world_project_rel_path
+            .as_deref()
+            .and_then(|r| self.world_index.get(r))
+            .map(|b| b.heading_deg)
+            .unwrap_or(0.0);
+        let rad = heading_deg.to_radians();
+        let (sr, cr) = (rad.sin(), rad.cos());
+        let model_to_enu = |p: [f64; 3]| -> [f32; 3] {
+            let ex = p[0] * cr - p[2] * sr;
+            let ey = p[0] * sr + p[2] * cr;
+            [ex as f32, ey as f32, p[1] as f32]
+        };
+
+        let clip = painter.with_clip_rect(xform.rect);
+        let bg = theme.bg_card.gamma_multiply(0.92);
+
+        if self.force_diagram_mode.is_active() {
+            if let Some(ref snap) = self.cached_force_diagram_snapshot {
+                let target_pair = self.hovered_force_station.or_else(|| {
+                    self.highlighted_bim_element.and_then(|(k, bid)| {
+                        self.earth_fem_cache
+                            .fem_id(k, bid)
+                            .or_else(|| bim_project.fem_id_for_bim_element(k, bid))
+                            .map(|fid| (fid, self.force_station_ratio))
+                    })
+                });
+                if let Some((fid, ratio)) = target_pair {
+                    if let Some(member) = snap.members.iter().find(|m| m.element_id == fid) {
+                        let st = member.evaluate_station(ratio as f64);
+                        if let Some(sp) = self.project_site_enu_m(xform, model_to_enu(st.pos_model_m)) {
+                            if xform.rect.expand(24.0).contains(sp) {
+                                let accent = Color32::from_rgb(250, 173, 36);
+                                clip.circle_stroke(sp, 6.5, Stroke::new(1.8, accent));
+                                clip.circle_filled(sp, 3.0, Color32::WHITE);
+                                let text = format!(
+                                    "{} @ {:.2}m ({:.0}%) | M {:+.1} kN·m · V {:+.1} kN · N {:+.1} kN",
+                                    member.element_name,
+                                    st.distance_m,
+                                    st.ratio * 100.0,
+                                    st.moment_knm,
+                                    st.shear_kn,
+                                    st.axial_kn
+                                );
+                                let gal = painter.layout_no_wrap(
+                                    text,
+                                    egui::FontId::monospace(9.8),
+                                    theme.text_primary,
+                                );
+                                let sz = gal.size() + egui::vec2(14.0, 6.0);
+                                let pos = Pos2::new(
+                                    (sp.x - sz.x * 0.5).clamp(
+                                        xform.rect.left() + 8.0,
+                                        (xform.rect.right() - sz.x - 8.0)
+                                            .max(xform.rect.left() + 8.0),
+                                    ),
+                                    (sp.y - sz.y - 12.0).clamp(
+                                        xform.rect.top() + 8.0,
+                                        (xform.rect.bottom() - sz.y - 8.0)
+                                            .max(xform.rect.top() + 8.0),
+                                    ),
+                                );
+                                let r = Rect::from_min_size(pos, sz);
+                                clip.rect(
+                                    r,
+                                    CornerRadius::same(7),
+                                    bg,
+                                    Stroke::new(1.2, accent),
+                                    egui::StrokeKind::Inside,
+                                );
+                                clip.galley(r.min + egui::vec2(7.0, 3.0), gal, theme.text_primary);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if self.show_load_arrows && !bim_project.custom_loads.is_empty() {
+            for cl in &bim_project.custom_loads {
+                let elev_m = bim_project.level_elevation(cl.level_id) * 1e-3;
+                let mut anchor_model = [cl.pos_mm.0 * 1e-3, elev_m + 1.15, cl.pos_mm.1 * 1e-3];
+                if cl.kind == crate::core::BimCustomLoadKind::LineDistributed {
+                    if let Some(tid) = cl.target_element_id {
+                        if let Some(run) = bim_project.runs.iter().find(|r| r.id == tid) {
+                            let r_elev_m = bim_project.level_elevation(run.level_id) * 1e-3;
+                            anchor_model = [
+                                (run.start.0 + run.end.0) * 0.5 * 1e-3,
+                                r_elev_m + 1.15,
+                                (run.start.1 + run.end.1) * 0.5 * 1e-3,
+                            ];
+                        }
+                    }
+                }
+                if let Some(sp) = self.project_site_enu_m(xform, model_to_enu(anchor_model)) {
+                    if !xform.rect.expand(20.0).contains(sp) {
+                        continue;
+                    }
+                    let (tag_col, unit) = match cl.kind {
+                        crate::core::BimCustomLoadKind::PointNodal => {
+                            (Color32::from_rgb(245, 92, 220), "kN")
+                        }
+                        crate::core::BimCustomLoadKind::LineDistributed => {
+                            (Color32::from_rgb(194, 108, 252), "kN/m")
+                        }
+                        crate::core::BimCustomLoadKind::AreaFloor => {
+                            (Color32::from_rgb(245, 184, 46), "kN/m²")
+                        }
+                    };
+                    let text = format!("{}: Fy {:+.1} {unit}", cl.name, cl.fy_kn);
+                    let gal = painter.layout_no_wrap(text, egui::FontId::monospace(9.4), tag_col);
+                    let sz = gal.size() + egui::vec2(10.0, 4.0);
+                    let pos = Pos2::new(
+                        (sp.x - sz.x * 0.5).clamp(
+                            xform.rect.left() + 6.0,
+                            (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0),
+                        ),
+                        (sp.y - sz.y - 6.0).clamp(
+                            xform.rect.top() + 6.0,
+                            (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0),
+                        ),
+                    );
+                    let r = Rect::from_min_size(pos, sz);
+                    clip.rect(
+                        r,
+                        CornerRadius::same(5),
+                        bg,
+                        Stroke::new(1.0, tag_col.gamma_multiply(0.85)),
+                        egui::StrokeKind::Inside,
+                    );
+                    clip.galley(r.min + egui::vec2(5.0, 2.0), gal, tag_col);
                 }
             }
         }
@@ -5603,7 +5802,7 @@ impl UniversalCanvasState {
                     self.refresh_district_hazard(bim_project);
                 }
             }
-            let force_diagram_snap = if self.force_diagram_mode.is_active() {
+            let force_diagram_snap = if self.force_diagram_mode.is_active() || self.show_load_arrows {
                 self.ensure_force_diagram_snapshot(bim_project).cloned()
             } else {
                 None
@@ -6119,6 +6318,8 @@ impl UniversalCanvasState {
             self.webgpu_earth.concrete_xray_mode = self.concrete_xray_mode;
             self.webgpu_earth.force_diagram_mode = self.force_diagram_mode;
             self.webgpu_earth.force_diagram_scale = self.force_diagram_scale;
+            self.webgpu_earth.show_load_arrows = self.show_load_arrows;
+            self.webgpu_earth.load_arrows_scale = self.force_diagram_scale;
             self.webgpu_earth.hardware_shadows_enabled = self.hardware_shadows_enabled;
             self.webgpu_earth.section_box_hovered_face = self.section_box_hovered_face;
             self.webgpu_earth.section_box_active_face = self.section_box_active_face;
@@ -6336,6 +6537,7 @@ impl UniversalCanvasState {
                 self.paint_zone_parcel_preview(&painter, xform);
                 self.paint_section_box_wireframe_overlay(&painter, xform);
                 self.paint_3d_measurements_overlay(&painter, xform, theme);
+                self.paint_force_station_callout_overlay(&painter, xform, theme, bim_project);
             }
             self.paint_planetary_world_buildings(&painter, rect, theme);
             if self.show_neighborhood_hazards {

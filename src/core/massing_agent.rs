@@ -1299,6 +1299,7 @@ pub fn convert_massing_option_to_bim(
         rooms: Vec::new(),
         dimensions: Vec::new(),
         rebars: Vec::new(),
+        custom_loads: Vec::new(),
         view_range: ViewRange::default(),
         section_line: (
             P2(base_min_m[0] * 1000.0 - 2000.0, 0.0),

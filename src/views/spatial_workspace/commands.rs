@@ -4498,6 +4498,334 @@ impl SpatialWorkspaceState {
                         );
                     }
                 }
+                "/loads" => {
+                    use crate::core::{BimCommand, BimCustomLoadKind, P2};
+                    let parts: Vec<&str> = arg.split_whitespace().collect();
+                    let sub = parts.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    let top_level_id = build_view
+                        .bim_bus
+                        .project
+                        .levels
+                        .iter()
+                        .max_by(|a, b| {
+                            a.elevation_mm
+                                .partial_cmp(&b.elevation_mm)
+                                .unwrap_or(std::cmp::Ordering::Equal)
+                        })
+                        .map(|l| l.id)
+                        .unwrap_or(1);
+
+                    match sub.as_str() {
+                        "" | "on" | "off" => {
+                            let enable = match sub.as_str() {
+                                "on" => true,
+                                "off" => false,
+                                _ => !universal_canvas.show_load_arrows,
+                            };
+                            universal_canvas.show_load_arrows = enable;
+                            if enable {
+                                universal_canvas
+                                    .ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                                let auto_cnt = universal_canvas
+                                    .cached_force_diagram_snapshot
+                                    .as_ref()
+                                    .map(|s| s.applied_loads.len())
+                                    .unwrap_or(0);
+                                let custom_cnt = build_view.bim_bus.project.custom_loads.len();
+                                self.push_trace(
+                                    format!(
+                                        "3D WebGPU Load Arrows ON ({auto_cnt} FEM nodal + {custom_cnt} custom loads)"
+                                    ),
+                                    true,
+                                );
+                            } else {
+                                self.push_trace("3D WebGPU Load Arrows OFF".to_string(), true);
+                            }
+                        }
+                        "list" => {
+                            universal_canvas
+                                .ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                            let auto_cnt = universal_canvas
+                                .cached_force_diagram_snapshot
+                                .as_ref()
+                                .map(|s| s.applied_loads.len())
+                                .unwrap_or(0);
+                            let custom_cnt = build_view.bim_bus.project.custom_loads.len();
+                            self.push_trace(
+                                format!(
+                                    "Structural Loads: {auto_cnt} coupled FEM nodal vectors, {custom_cnt} custom loads"
+                                ),
+                                true,
+                            );
+                        }
+                        "clear" => {
+                            match build_view.bim_bus.execute(BimCommand::ClearCustomLoads) {
+                                Ok(msg) => {
+                                    actions.sync_fem_and_earth = true;
+                                    universal_canvas
+                                        .ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                                    self.push_trace(msg, true);
+                                }
+                                Err(e) => self.push_trace(e, false),
+                            }
+                        }
+                        "add" => {
+                            let kind_tok =
+                                parts.get(1).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                            match kind_tok.as_str() {
+                                "point" => {
+                                    let fy_kn = parts
+                                        .get(2)
+                                        .and_then(|s| s.parse::<f64>().ok())
+                                        .unwrap_or(-100.0);
+                                    let fx_kn = parts
+                                        .get(3)
+                                        .and_then(|s| s.parse::<f64>().ok())
+                                        .unwrap_or(0.0);
+                                    let fz_kn = parts
+                                        .get(4)
+                                        .and_then(|s| s.parse::<f64>().ok())
+                                        .unwrap_or(0.0);
+                                    let (lvl_id, pos_mm, target_id) = match self.selected_target {
+                                        Some(SmartSelectionTarget::Column(cid)) => build_view
+                                            .bim_bus
+                                            .project
+                                            .columns
+                                            .iter()
+                                            .find(|c| c.id == cid)
+                                            .map(|c| (c.top_level_id, c.pos, Some(cid)))
+                                            .unwrap_or((top_level_id, P2(0.0, 0.0), None)),
+                                        Some(SmartSelectionTarget::Beam(rid)) => build_view
+                                            .bim_bus
+                                            .project
+                                            .runs
+                                            .iter()
+                                            .find(|r| r.id == rid)
+                                            .map(|r| {
+                                                (
+                                                    r.level_id,
+                                                    P2(
+                                                        (r.start.0 + r.end.0) * 0.5,
+                                                        (r.start.1 + r.end.1) * 0.5,
+                                                    ),
+                                                    Some(rid),
+                                                )
+                                            })
+                                            .unwrap_or((top_level_id, P2(0.0, 0.0), None)),
+                                        _ => {
+                                            let centroid = build_view
+                                                .bim_bus
+                                                .project
+                                                .columns
+                                                .first()
+                                                .map(|c| c.pos)
+                                                .unwrap_or(P2(0.0, 0.0));
+                                            (top_level_id, centroid, None)
+                                        }
+                                    };
+                                    match build_view.bim_bus.execute(BimCommand::AddCustomLoad {
+                                        name: String::new(),
+                                        kind: BimCustomLoadKind::PointNodal,
+                                        level_id: lvl_id,
+                                        target_element_id: target_id,
+                                        pos_mm,
+                                        fx_kn,
+                                        fy_kn,
+                                        fz_kn,
+                                    }) {
+                                        Ok(msg) => {
+                                            universal_canvas.show_load_arrows = true;
+                                            actions.sync_fem_and_earth = true;
+                                            universal_canvas.ensure_force_diagram_snapshot(
+                                                &build_view.bim_bus.project,
+                                            );
+                                            self.push_trace(msg, true);
+                                        }
+                                        Err(e) => self.push_trace(e, false),
+                                    }
+                                }
+                                "line" => {
+                                    let w_kn_m = parts
+                                        .get(2)
+                                        .and_then(|s| s.parse::<f64>().ok())
+                                        .unwrap_or(-15.0);
+                                    let (lvl_id, pos_mm, target_id) = match self.selected_target {
+                                        Some(SmartSelectionTarget::Beam(rid)) => build_view
+                                            .bim_bus
+                                            .project
+                                            .runs
+                                            .iter()
+                                            .find(|r| r.id == rid)
+                                            .map(|r| {
+                                                (
+                                                    r.level_id,
+                                                    P2(
+                                                        (r.start.0 + r.end.0) * 0.5,
+                                                        (r.start.1 + r.end.1) * 0.5,
+                                                    ),
+                                                    Some(rid),
+                                                )
+                                            })
+                                            .unwrap_or((top_level_id, P2(0.0, 0.0), None)),
+                                        _ => (top_level_id, P2(0.0, 0.0), None),
+                                    };
+                                    match build_view.bim_bus.execute(BimCommand::AddCustomLoad {
+                                        name: String::new(),
+                                        kind: BimCustomLoadKind::LineDistributed,
+                                        level_id: lvl_id,
+                                        target_element_id: target_id,
+                                        pos_mm,
+                                        fx_kn: 0.0,
+                                        fy_kn: w_kn_m,
+                                        fz_kn: 0.0,
+                                    }) {
+                                        Ok(msg) => {
+                                            universal_canvas.show_load_arrows = true;
+                                            actions.sync_fem_and_earth = true;
+                                            universal_canvas.ensure_force_diagram_snapshot(
+                                                &build_view.bim_bus.project,
+                                            );
+                                            self.push_trace(msg, true);
+                                        }
+                                        Err(e) => self.push_trace(e, false),
+                                    }
+                                }
+                                "area" => {
+                                    let q_kn_m2 = parts
+                                        .get(2)
+                                        .and_then(|s| s.parse::<f64>().ok())
+                                        .unwrap_or(-4.5);
+                                    let target_slab = build_view
+                                        .bim_bus
+                                        .project
+                                        .slabs
+                                        .iter()
+                                        .find(|s| s.level_id == top_level_id)
+                                        .map(|s| s.id);
+                                    match build_view.bim_bus.execute(BimCommand::AddCustomLoad {
+                                        name: String::new(),
+                                        kind: BimCustomLoadKind::AreaFloor,
+                                        level_id: top_level_id,
+                                        target_element_id: target_slab,
+                                        pos_mm: P2(0.0, 0.0),
+                                        fx_kn: 0.0,
+                                        fy_kn: q_kn_m2,
+                                        fz_kn: 0.0,
+                                    }) {
+                                        Ok(msg) => {
+                                            universal_canvas.show_load_arrows = true;
+                                            actions.sync_fem_and_earth = true;
+                                            universal_canvas.ensure_force_diagram_snapshot(
+                                                &build_view.bim_bus.project,
+                                            );
+                                            self.push_trace(msg, true);
+                                        }
+                                        Err(e) => self.push_trace(e, false),
+                                    }
+                                }
+                                _ => {
+                                    self.push_trace(
+                                        "Usage: /loads [on|off|list|clear|add point <Fy_kN>|add line <w_kN_m>|add area <q_kN_m2>]"
+                                            .to_string(),
+                                        false,
+                                    );
+                                }
+                            }
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /loads [on|off|list|clear|add point <Fy_kN>|add line <w_kN_m>|add area <q_kN_m2>]"
+                                    .to_string(),
+                                false,
+                            );
+                        }
+                    }
+                }
+                "/station" => {
+                    let arg_trim = arg.trim().to_ascii_lowercase();
+                    let snap = universal_canvas
+                        .ensure_force_diagram_snapshot(&build_view.bim_bus.project)
+                        .cloned();
+                    let selected_fem = match self.selected_target {
+                        Some(SmartSelectionTarget::Column(cid)) => universal_canvas
+                            .earth_fem_cache
+                            .fem_id(crate::core::BimElementKind::Column, cid)
+                            .or_else(|| {
+                                build_view.bim_bus.project.fem_id_for_bim_element(
+                                    crate::core::BimElementKind::Column,
+                                    cid,
+                                )
+                            }),
+                        Some(SmartSelectionTarget::Beam(rid)) => universal_canvas
+                            .earth_fem_cache
+                            .fem_id(crate::core::BimElementKind::Run, rid)
+                            .or_else(|| {
+                                build_view.bim_bus.project.fem_id_for_bim_element(
+                                    crate::core::BimElementKind::Run,
+                                    rid,
+                                )
+                            }),
+                        _ => None,
+                    };
+                    let member_opt = snap.as_ref().and_then(|s| {
+                        selected_fem
+                            .and_then(|fid| s.members.iter().find(|m| m.element_id == fid))
+                            .or_else(|| {
+                                s.members.iter().max_by(|a, b| {
+                                    a.max_abs_moment_nm
+                                        .partial_cmp(&b.max_abs_moment_nm)
+                                        .unwrap_or(std::cmp::Ordering::Equal)
+                                })
+                            })
+                    });
+
+                    let ratio = match arg_trim.as_str() {
+                        "" => universal_canvas.force_station_ratio,
+                        "start" | "0" | "0%" => 0.0,
+                        "mid" | "50" | "50%" => 0.5,
+                        "end" | "100" | "100%" => 1.0,
+                        "peak" => member_opt
+                            .map(|m| m.governing_moment_station().ratio as f32)
+                            .unwrap_or(0.5),
+                        other => {
+                            let num_str = other.trim_end_matches('%');
+                            if let Ok(v) = num_str.parse::<f32>() {
+                                if other.ends_with('%') || v > 1.0 {
+                                    (v / 100.0).clamp(0.0, 1.0)
+                                } else {
+                                    v.clamp(0.0, 1.0)
+                                }
+                            } else {
+                                self.push_trace(
+                                    "Usage: /station [0..100|start|mid|end|peak]".to_string(),
+                                    false,
+                                );
+                                return actions;
+                            }
+                        }
+                    };
+                    universal_canvas.force_station_ratio = ratio;
+                    if let Some(m) = member_opt {
+                        let st = m.evaluate_station(ratio as f64);
+                        self.push_trace(
+                            format!(
+                                "Station {} @ {:.2}m ({:.0}%): M = {:+.2} kN·m · V = {:+.2} kN · N = {:+.2} kN",
+                                m.element_name,
+                                st.distance_m,
+                                st.ratio * 100.0,
+                                st.moment_knm,
+                                st.shear_kn,
+                                st.axial_kn
+                            ),
+                            true,
+                        );
+                    } else {
+                        self.push_trace(
+                            format!("Force station ratio set to {:.0}%", ratio * 100.0),
+                            true,
+                        );
+                    }
+                }
                 "/select" => {
                     let filter = if arg.trim().is_empty() {
                         if universal_canvas.selected_bim_elements.is_empty() {

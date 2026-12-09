@@ -488,6 +488,39 @@ impl BimDimension {
     }
 }
 
+/// Classification for user-authored structural loads stored in `BimProject`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BimCustomLoadKind {
+    PointNodal,
+    LineDistributed,
+    AreaFloor,
+}
+
+impl BimCustomLoadKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PointNodal => "Point Load",
+            Self::LineDistributed => "Line UDL",
+            Self::AreaFloor => "Area Load",
+        }
+    }
+}
+
+/// User-authored custom structural load (`kN`, `kN/m`, or `kN/m^2`) coupled into 6-DOF FEM.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BimCustomLoad {
+    pub id: usize,
+    pub name: String,
+    pub kind: BimCustomLoadKind,
+    pub level_id: usize,
+    #[serde(default)]
+    pub target_element_id: Option<usize>,
+    pub pos_mm: P2,
+    pub fx_kn: f64,
+    pub fy_kn: f64,
+    pub fz_kn: f64,
+}
+
 /// A single 3D reinforcing steel bar (`IfcReinforcingBar`) inside a concrete host.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RebarBar {
@@ -817,6 +850,20 @@ pub enum BimCommand {
     AutoDetectRooms {
         level_id: usize,
     },
+    AddCustomLoad {
+        name: String,
+        kind: BimCustomLoadKind,
+        level_id: usize,
+        target_element_id: Option<usize>,
+        pos_mm: P2,
+        fx_kn: f64,
+        fy_kn: f64,
+        fz_kn: f64,
+    },
+    RemoveCustomLoad {
+        load_id: usize,
+    },
+    ClearCustomLoads,
 }
 
 /// Physical BIM element classification used for bidirectional spatial picking and FEM linkage.
@@ -856,6 +903,8 @@ pub struct BimProject {
     pub rooms: Vec<BimRoom>,
     pub dimensions: Vec<BimDimension>,
     pub rebars: Vec<RebarBar>,
+    #[serde(default)]
+    pub custom_loads: Vec<BimCustomLoad>,
     pub view_range: ViewRange,
     pub section_line: (P2, P2),
 }
@@ -886,6 +935,7 @@ impl BimProject {
             rooms: Vec::new(),
             dimensions: Vec::new(),
             rebars: Vec::new(),
+            custom_loads: Vec::new(),
             view_range: ViewRange::default(),
             section_line: (P2(-5000.0, 0.0), P2(5000.0, 0.0)),
         }
@@ -973,6 +1023,18 @@ impl BimProject {
             mix(&mut h, sl.boundary.len() as u64);
             mix(&mut h, sl.openings.len() as u64);
         }
+        mix(&mut h, self.custom_loads.len() as u64);
+        for cl in &self.custom_loads {
+            mix(&mut h, cl.id as u64);
+            mix(&mut h, cl.kind as u64);
+            mix(&mut h, cl.level_id as u64);
+            mix(&mut h, cl.target_element_id.unwrap_or(0) as u64);
+            mix(&mut h, cl.pos_mm.0.to_bits());
+            mix(&mut h, cl.pos_mm.1.to_bits());
+            mix(&mut h, cl.fx_kn.to_bits());
+            mix(&mut h, cl.fy_kn.to_bits());
+            mix(&mut h, cl.fz_kn.to_bits());
+        }
         h
     }
 
@@ -992,6 +1054,7 @@ impl BimProject {
             rooms: Vec::new(),
             dimensions: Vec::new(),
             rebars: Vec::new(),
+            custom_loads: Vec::new(),
             view_range: ViewRange::default(),
             section_line: (P2(-1000.0, 4500.0), P2(13000.0, 4500.0)),
         };
@@ -2464,7 +2527,197 @@ impl BimProject {
             });
         }
 
+        self.apply_custom_loads_to_model(&mut model);
         (model, fem_map)
+    }
+
+    /// Maps user-authored `custom_loads` (`PointNodal`, `LineDistributed`, `AreaFloor`) into
+    /// nodal force equivalents (`N`) on the 6-DOF `StructuralModel`.
+    pub fn apply_custom_loads_to_model(&self, model: &mut StructuralModel) {
+        if self.custom_loads.is_empty() || model.nodes.is_empty() {
+            return;
+        }
+        let nearest_node = |nodes: &[crate::core::model::Node3D],
+                            target: [f64; 3],
+                            prefer_elevated: bool|
+         -> Option<usize> {
+            let candidates: Vec<&crate::core::model::Node3D> = if prefer_elevated {
+                let elev: Vec<_> = nodes.iter().filter(|n| n.y > 0.2).collect();
+                if elev.is_empty() {
+                    nodes.iter().collect()
+                } else {
+                    elev
+                }
+            } else {
+                nodes.iter().collect()
+            };
+            candidates
+                .into_iter()
+                .min_by(|a, b| {
+                    let da = (a.x - target[0]).powi(2)
+                        + (a.y - target[1]).powi(2)
+                        + (a.z - target[2]).powi(2);
+                    let db = (b.x - target[0]).powi(2)
+                        + (b.y - target[1]).powi(2)
+                        + (b.z - target[2]).powi(2);
+                    da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|n| n.id)
+        };
+
+        let mut new_loads: Vec<NodalLoad> = Vec::new();
+        for cl in &self.custom_loads {
+            let elev_m = self.level_elevation(cl.level_id) * 1e-3;
+            match cl.kind {
+                BimCustomLoadKind::PointNodal => {
+                    let target = [cl.pos_mm.0 * 1e-3, elev_m, cl.pos_mm.1 * 1e-3];
+                    if let Some(nid) = nearest_node(&model.nodes, target, elev_m > 0.2) {
+                        new_loads.push(NodalLoad {
+                            node_id: nid,
+                            fx: cl.fx_kn * 1000.0,
+                            fy: cl.fy_kn * 1000.0,
+                            fz: cl.fz_kn * 1000.0,
+                            mx: 0.0,
+                            my: 0.0,
+                            mz: 0.0,
+                        });
+                    }
+                }
+                BimCustomLoadKind::LineDistributed => {
+                    let mut target_runs: Vec<&BimRun> = if let Some(tid) = cl.target_element_id {
+                        self.runs.iter().filter(|r| r.id == tid).collect()
+                    } else {
+                        self.runs
+                            .iter()
+                            .filter(|r| {
+                                r.level_id == cl.level_id
+                                    && matches!(
+                                        r.category,
+                                        RunCategory::StructuralBeam | RunCategory::StructuralBrace
+                                    )
+                            })
+                            .collect()
+                    };
+                    if target_runs.is_empty() && cl.target_element_id.is_none() {
+                        target_runs = self
+                            .runs
+                            .iter()
+                            .filter(|r| {
+                                matches!(
+                                    r.category,
+                                    RunCategory::StructuralBeam | RunCategory::StructuralBrace
+                                )
+                            })
+                            .collect();
+                    }
+                    if target_runs.is_empty() {
+                        let target = [cl.pos_mm.0 * 1e-3, elev_m, cl.pos_mm.1 * 1e-3];
+                        if let Some(nid) = nearest_node(&model.nodes, target, elev_m > 0.2) {
+                            new_loads.push(NodalLoad {
+                                node_id: nid,
+                                fx: cl.fx_kn * 4000.0,
+                                fy: cl.fy_kn * 4000.0,
+                                fz: cl.fz_kn * 4000.0,
+                                mx: 0.0,
+                                my: 0.0,
+                                mz: 0.0,
+                            });
+                        }
+                    } else {
+                        for r in target_runs {
+                            let r_elev_m = self.level_elevation(r.level_id) * 1e-3;
+                            let span_m = (r.start.dist(r.end) * 1e-3).max(0.5);
+                            let p1 = [
+                                r.start.0 * 1e-3,
+                                r_elev_m + r.start_offset_mm * 1e-3,
+                                r.start.1 * 1e-3,
+                            ];
+                            let p2 = [
+                                r.end.0 * 1e-3,
+                                r_elev_m + r.end_offset_mm * 1e-3,
+                                r.end.1 * 1e-3,
+                            ];
+                            if let Some(n1) = nearest_node(&model.nodes, p1, false) {
+                                new_loads.push(NodalLoad {
+                                    node_id: n1,
+                                    fx: cl.fx_kn * span_m * 500.0,
+                                    fy: cl.fy_kn * span_m * 500.0,
+                                    fz: cl.fz_kn * span_m * 500.0,
+                                    mx: 0.0,
+                                    my: 0.0,
+                                    mz: 0.0,
+                                });
+                            }
+                            if let Some(n2) = nearest_node(&model.nodes, p2, false) {
+                                new_loads.push(NodalLoad {
+                                    node_id: n2,
+                                    fx: cl.fx_kn * span_m * 500.0,
+                                    fy: cl.fy_kn * span_m * 500.0,
+                                    fz: cl.fz_kn * span_m * 500.0,
+                                    mx: 0.0,
+                                    my: 0.0,
+                                    mz: 0.0,
+                                });
+                            }
+                        }
+                    }
+                }
+                BimCustomLoadKind::AreaFloor => {
+                    let area_m2 = if let Some(tid) = cl.target_element_id {
+                        self.slabs
+                            .iter()
+                            .find(|s| s.id == tid)
+                            .map(|s| s.net_area_m2())
+                            .unwrap_or(36.0)
+                    } else {
+                        let level_area: f64 = self
+                            .slabs
+                            .iter()
+                            .filter(|s| s.level_id == cl.level_id)
+                            .map(|s| s.net_area_m2())
+                            .sum();
+                        if level_area > 0.5 {
+                            level_area
+                        } else {
+                            36.0
+                        }
+                    };
+                    let mut level_nodes: Vec<usize> = model
+                        .nodes
+                        .iter()
+                        .filter(|n| (n.y - elev_m).abs() <= 0.4)
+                        .map(|n| n.id)
+                        .collect();
+                    if level_nodes.is_empty() {
+                        level_nodes = model
+                            .nodes
+                            .iter()
+                            .filter(|n| n.y > 0.2)
+                            .map(|n| n.id)
+                            .collect();
+                    }
+                    if level_nodes.is_empty() {
+                        level_nodes = model.nodes.iter().map(|n| n.id).collect();
+                    }
+                    let count = level_nodes.len().max(1) as f64;
+                    let fx_each = cl.fx_kn * area_m2 * 1000.0 / count;
+                    let fy_each = cl.fy_kn * area_m2 * 1000.0 / count;
+                    let fz_each = cl.fz_kn * area_m2 * 1000.0 / count;
+                    for nid in level_nodes {
+                        new_loads.push(NodalLoad {
+                            node_id: nid,
+                            fx: fx_each,
+                            fy: fy_each,
+                            fz: fz_each,
+                            mx: 0.0,
+                            my: 0.0,
+                            mz: 0.0,
+                        });
+                    }
+                }
+            }
+        }
+        model.loads.extend(new_loads);
     }
 
     pub fn to_structural_model(&self) -> StructuralModel {
@@ -2890,6 +3143,7 @@ impl BimProject {
             });
         }
 
+        self.apply_custom_loads_to_model(&mut model);
         let summary = SiteLoadSummary {
             total_gravity_kn,
             seismic_base_shear_kn: seismic_base_shear_n / 1000.0,
@@ -4876,6 +5130,55 @@ impl BimCommandBus {
                 Ok(format!(
                     "Deleted {deleted} BIM elements and hosted openings/rebars"
                 ))
+            }
+            BimCommand::AddCustomLoad {
+                name,
+                kind,
+                level_id,
+                target_element_id,
+                pos_mm,
+                fx_kn,
+                fy_kn,
+                fz_kn,
+            } => {
+                let id = self.project.alloc_id();
+                let load_name = if name.trim().is_empty() {
+                    format!("{} #{id}", kind.label())
+                } else {
+                    name
+                };
+                self.project.custom_loads.push(BimCustomLoad {
+                    id,
+                    name: load_name.clone(),
+                    kind,
+                    level_id,
+                    target_element_id,
+                    pos_mm,
+                    fx_kn,
+                    fy_kn,
+                    fz_kn,
+                });
+                Ok(format!(
+                    "Added custom {} '{}' (Fx={:.1}, Fy={:.1}, Fz={:.1})",
+                    kind.label(),
+                    load_name,
+                    fx_kn,
+                    fy_kn,
+                    fz_kn
+                ))
+            }
+            BimCommand::RemoveCustomLoad { load_id } => {
+                let before = self.project.custom_loads.len();
+                self.project.custom_loads.retain(|l| l.id != load_id);
+                if self.project.custom_loads.len() == before {
+                    return Err(format!("Custom load #{load_id} not found"));
+                }
+                Ok(format!("Removed custom structural load #{load_id}"))
+            }
+            BimCommand::ClearCustomLoads => {
+                let cnt = self.project.custom_loads.len();
+                self.project.custom_loads.clear();
+                Ok(format!("Cleared {cnt} custom structural loads"))
             }
         }
     }
@@ -6971,5 +7274,55 @@ mod tests {
         bus.undo().expect("Undo batch delete should restore both elements");
         assert_eq!(bus.project.columns.len(), init_cols);
         assert_eq!(bus.project.runs.len(), init_runs);
+    }
+
+    #[test]
+    fn test_v0941_custom_loads_commands_and_fem_coupling() {
+        let mut bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let base_model = bus.project.to_structural_model();
+        let base_fy_sum: f64 = base_model.loads.iter().map(|l| l.fy).sum();
+        let base_hash = bus.project.content_revision_hash();
+
+        let top_level_id = bus.project.levels.last().map(|l| l.id).unwrap_or(1);
+        let run_id = bus.project.runs[0].id;
+        let run_mid = P2(
+            (bus.project.runs[0].start.0 + bus.project.runs[0].end.0) * 0.5,
+            (bus.project.runs[0].start.1 + bus.project.runs[0].end.1) * 0.5,
+        );
+
+        let msg_add = bus
+            .execute(BimCommand::AddCustomLoad {
+                name: "Live UDL".to_string(),
+                kind: BimCustomLoadKind::LineDistributed,
+                level_id: top_level_id,
+                target_element_id: Some(run_id),
+                pos_mm: run_mid,
+                fx_kn: 0.0,
+                fy_kn: -20.0,
+                fz_kn: 0.0,
+            })
+            .expect("AddCustomLoad should succeed");
+        assert!(msg_add.contains("Line UDL"));
+        assert_eq!(bus.project.custom_loads.len(), 1);
+        assert_ne!(bus.project.content_revision_hash(), base_hash);
+
+        let loaded_model = bus.project.to_structural_model();
+        let loaded_fy_sum: f64 = loaded_model.loads.iter().map(|l| l.fy).sum();
+        assert!(
+            loaded_fy_sum < base_fy_sum - 10_000.0,
+            "Custom line load should increase downward nodal load (base {base_fy_sum:.0} vs loaded {loaded_fy_sum:.0})"
+        );
+
+        let cl_id = bus.project.custom_loads[0].id;
+        bus.execute(BimCommand::RemoveCustomLoad { load_id: cl_id })
+            .expect("RemoveCustomLoad should succeed");
+        assert!(bus.project.custom_loads.is_empty());
+
+        bus.undo().expect("Undo RemoveCustomLoad should restore load");
+        assert_eq!(bus.project.custom_loads.len(), 1);
+
+        bus.execute(BimCommand::ClearCustomLoads)
+            .expect("ClearCustomLoads should succeed");
+        assert!(bus.project.custom_loads.is_empty());
     }
 }

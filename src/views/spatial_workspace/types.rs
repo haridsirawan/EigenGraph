@@ -2341,6 +2341,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {
+        cmd: "/loads",
+        category: "Analysis",
+        description: "Toggle 3D load arrows or add/clear custom loads [on|off|add point|add line|add area|clear|list]",
+        icon: AppIcon::ArrowDown,
+    },
+    SlashCommandSpec {
+        cmd: "/station",
+        category: "Analysis",
+        description: "Evaluate member internal force station [0..100|start|mid|end|peak]",
+        icon: AppIcon::SlidersPanel,
+    },
+    SlashCommandSpec {
         cmd: "/select",
         category: "Modeling",
         description: "Select multiple 3D BIM elements [all|columns|beams|walls|footings|slabs|clear]",

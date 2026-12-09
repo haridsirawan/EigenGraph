@@ -8202,5 +8202,364 @@ pub fn build_rtc_measure_3d_mesh(input: &Measure3DOverlayGpuInput<'_>) -> GpuMes
     }
 }
 
+/// GPU input payload for Update `v0.9.5 (1/10)` 3D WebGPU Structural Load Arrows Overlay
+/// (`material_kind = 43.0`) visualizing gravity, lateral, and custom point/line/area loads.
+#[derive(Debug, Clone)]
+pub struct LoadArrowsGpuInput<'a> {
+    pub snapshot: Option<&'a crate::core::StructuralForceDiagramSnapshot>,
+    pub project: &'a crate::core::BimProject,
+    pub scale: f32,
+    pub heading_deg: f64,
+}
+
+/// Builds 3D Pure WebGPU structural load arrows (`material_kind = 43.0`) for applied
+/// gravity/lateral nodal loads and user-authored `BimCustomLoad` overlays in ENU coordinates.
+pub fn build_rtc_load_arrows_mesh(input: &LoadArrowsGpuInput<'_>) -> GpuMeshPayload {
+    use crate::core::{AppliedLoadKind, BimCustomLoadKind, RunCategory};
+
+    let rad = input.heading_deg.to_radians();
+    let (sr, cr) = (rad.sin(), rad.cos());
+    let model_to_enu = |p: [f64; 3]| -> [f32; 3] {
+        let ex = p[0] * cr - p[2] * sr;
+        let ey = p[0] * sr + p[2] * cr;
+        [ex as f32, ey as f32, p[1] as f32]
+    };
+    let dir_to_enu = |d: [f64; 3]| -> [f32; 3] {
+        let ex = d[0] * cr - d[2] * sr;
+        let ey = d[0] * sr + d[2] * cr;
+        let dz = d[1];
+        let len = (ex * ex + ey * ey + dz * dz).sqrt().max(1e-6);
+        [(ex / len) as f32, (ey / len) as f32, (dz / len) as f32]
+    };
+    let mm_to_enu = |x_mm: f64, y_mm: f64, elev_m: f64| -> [f32; 3] {
+        model_to_enu([x_mm * 1e-3, elev_m, y_mm * 1e-3])
+    };
+
+    let scale = input.scale.clamp(0.25, 3.0);
+    let mut verts: Vec<GpuEarthVertex> = Vec::new();
+    let mut idxs: Vec<u32> = Vec::new();
+
+    let push_3d_arrow = |verts: &mut Vec<GpuEarthVertex>,
+                         idxs: &mut Vec<u32>,
+                         tip_enu: [f32; 3],
+                         dir_enu: [f32; 3],
+                         len_m: f32,
+                         shaft_r: f32,
+                         head_len: f32,
+                         head_r: f32,
+                         col: [f32; 4],
+                         phase: f32| {
+        let dl = (dir_enu[0] * dir_enu[0] + dir_enu[1] * dir_enu[1] + dir_enu[2] * dir_enu[2])
+            .sqrt();
+        if dl < 1e-5 || len_m <= 1e-4 {
+            return;
+        }
+        let u = [dir_enu[0] / dl, dir_enu[1] / dl, dir_enu[2] / dl];
+        let hl = head_len.min(len_m * 0.45).max(0.12);
+        let tail = [
+            tip_enu[0] - u[0] * len_m,
+            tip_enu[1] - u[1] * len_m,
+            tip_enu[2] - u[2] * len_m,
+        ];
+        let neck = [
+            tip_enu[0] - u[0] * hl,
+            tip_enu[1] - u[1] * hl,
+            tip_enu[2] - u[2] * hl,
+        ];
+        push_rtc_tube_prism(verts, idxs, tail, neck, shaft_r, col, 43.0, phase * 0.55);
+
+        let up_ref = if u[2].abs() < 0.90 {
+            [0.0_f32, 0.0, 1.0]
+        } else {
+            [1.0_f32, 0.0, 0.0]
+        };
+        let mut s1 = [
+            u[1] * up_ref[2] - u[2] * up_ref[1],
+            u[2] * up_ref[0] - u[0] * up_ref[2],
+            u[0] * up_ref[1] - u[1] * up_ref[0],
+        ];
+        let s1_len = (s1[0] * s1[0] + s1[1] * s1[1] + s1[2] * s1[2]).sqrt().max(1e-6);
+        s1 = [s1[0] / s1_len, s1[1] / s1_len, s1[2] / s1_len];
+        let s2 = [
+            u[1] * s1[2] - u[2] * s1[1],
+            u[2] * s1[0] - u[0] * s1[2],
+            u[0] * s1[1] - u[1] * s1[0],
+        ];
+
+        let ring = [
+            [neck[0] + s1[0] * head_r, neck[1] + s1[1] * head_r, neck[2] + s1[2] * head_r],
+            [neck[0] + s2[0] * head_r, neck[1] + s2[1] * head_r, neck[2] + s2[2] * head_r],
+            [neck[0] - s1[0] * head_r, neck[1] - s1[1] * head_r, neck[2] - s1[2] * head_r],
+            [neck[0] - s2[0] * head_r, neck[1] - s2[1] * head_r, neck[2] - s2[2] * head_r],
+        ];
+        for i in 0..4 {
+            let p_a = ring[i];
+            let p_b = ring[(i + 1) % 4];
+            let e1 = [p_b[0] - p_a[0], p_b[1] - p_a[1], p_b[2] - p_a[2]];
+            let e2 = [tip_enu[0] - p_a[0], tip_enu[1] - p_a[1], tip_enu[2] - p_a[2]];
+            let mut face_n = [
+                e1[1] * e2[2] - e1[2] * e2[1],
+                e1[2] * e2[0] - e1[0] * e2[2],
+                e1[0] * e2[1] - e1[1] * e2[0],
+            ];
+            let face_n_len =
+                (face_n[0] * face_n[0] + face_n[1] * face_n[1] + face_n[2] * face_n[2])
+                    .sqrt()
+                    .max(1e-6);
+            face_n = [
+                face_n[0] / face_n_len,
+                face_n[1] / face_n_len,
+                face_n[2] / face_n_len,
+            ];
+            let tb = verts.len() as u32;
+            for p in [p_a, p_b, tip_enu] {
+                verts.push(GpuEarthVertex {
+                    pos: p,
+                    normal: face_n,
+                    color: col,
+                    meta: [43.0, 0.0, 1.0, phase],
+                });
+            }
+            idxs.extend_from_slice(&[tb, tb + 1, tb + 2]);
+        }
+        let cap_b = verts.len() as u32;
+        let back_n = [-u[0], -u[1], -u[2]];
+        for p in ring {
+            verts.push(GpuEarthVertex {
+                pos: p,
+                normal: back_n,
+                color: col,
+                meta: [43.0, 0.0, 1.0, phase * 0.65],
+            });
+        }
+        idxs.extend_from_slice(&[cap_b, cap_b + 2, cap_b + 1, cap_b, cap_b + 3, cap_b + 2]);
+    };
+
+    // 1. Auto-coupled FEM nodal gravity & lateral arrows from StructuralForceDiagramSnapshot
+    if let Some(snap) = input.snapshot {
+        let max_mag = snap
+            .applied_loads
+            .iter()
+            .map(|a| a.magnitude_kn)
+            .fold(1.0_f64, f64::max);
+        for ld in &snap.applied_loads {
+            let tip = model_to_enu(ld.pos_model_m);
+            let dir = dir_to_enu(ld.force_kn);
+            let frac = (ld.magnitude_kn / max_mag).clamp(0.25, 1.0) as f32;
+            let len_m = (0.75 + 1.35 * frac) * scale;
+            let col = match ld.kind {
+                AppliedLoadKind::GravityPoint => [0.98_f32, 0.65, 0.20, 0.92],
+                AppliedLoadKind::LateralPoint => [0.18_f32, 0.78, 0.98, 0.92],
+                _ => [0.96_f32, 0.36, 0.86, 0.95],
+            };
+            push_3d_arrow(
+                &mut verts,
+                &mut idxs,
+                tip,
+                dir,
+                len_m,
+                0.042,
+                0.32,
+                0.125,
+                col,
+                0.85,
+            );
+        }
+    }
+
+    // 2. User-authored BimCustomLoad overlays (PointNodal, LineDistributed, AreaFloor)
+    for cl in &input.project.custom_loads {
+        let elev_m = input.project.level_elevation(cl.level_id) * 1e-3;
+        let vec_len = (cl.fx_kn * cl.fx_kn + cl.fy_kn * cl.fy_kn + cl.fz_kn * cl.fz_kn).sqrt();
+        let force_dir = if vec_len > 1e-4 {
+            dir_to_enu([cl.fx_kn, cl.fy_kn, cl.fz_kn])
+        } else {
+            [0.0, 0.0, -1.0]
+        };
+
+        match cl.kind {
+            BimCustomLoadKind::PointNodal => {
+                let tip = mm_to_enu(cl.pos_mm.0, cl.pos_mm.1, elev_m);
+                let len_m = (1.15 + (vec_len / 120.0).clamp(0.0, 1.2) as f32) * scale;
+                push_3d_arrow(
+                    &mut verts,
+                    &mut idxs,
+                    tip,
+                    force_dir,
+                    len_m,
+                    0.058,
+                    0.38,
+                    0.16,
+                    [0.96_f32, 0.36, 0.86, 0.96],
+                    0.98,
+                );
+            }
+            BimCustomLoadKind::LineDistributed => {
+                let col = [0.76_f32, 0.42, 0.99, 0.94];
+                let mut target_runs: Vec<&crate::core::BimRun> = if let Some(tid) = cl.target_element_id {
+                    input.project.runs.iter().filter(|r| r.id == tid).collect()
+                } else {
+                    input
+                        .project
+                        .runs
+                        .iter()
+                        .filter(|r| {
+                            r.level_id == cl.level_id
+                                && matches!(
+                                    r.category,
+                                    RunCategory::StructuralBeam | RunCategory::StructuralBrace
+                                )
+                        })
+                        .collect()
+                };
+                if target_runs.is_empty() && cl.target_element_id.is_none() {
+                    target_runs = input
+                        .project
+                        .runs
+                        .iter()
+                        .filter(|r| {
+                            matches!(
+                                r.category,
+                                RunCategory::StructuralBeam | RunCategory::StructuralBrace
+                            )
+                        })
+                        .collect();
+                }
+                let len_m = (0.95 + (vec_len / 35.0).clamp(0.0, 1.0) as f32) * scale;
+                if target_runs.is_empty() {
+                    let tip = mm_to_enu(cl.pos_mm.0, cl.pos_mm.1, elev_m);
+                    push_3d_arrow(
+                        &mut verts,
+                        &mut idxs,
+                        tip,
+                        force_dir,
+                        len_m,
+                        0.050,
+                        0.32,
+                        0.135,
+                        col,
+                        0.95,
+                    );
+                } else {
+                    for r in target_runs {
+                        let r_elev_m = input.project.level_elevation(r.level_id) * 1e-3;
+                        let p0 = mm_to_enu(r.start.0, r.start.1, r_elev_m + r.start_offset_mm * 1e-3);
+                        let p1 = mm_to_enu(r.end.0, r.end.1, r_elev_m + r.end_offset_mm * 1e-3);
+                        let mut rail_pts = Vec::with_capacity(5);
+                        for k in 0..5 {
+                            let t = k as f32 / 4.0;
+                            let tip = [
+                                p0[0] + (p1[0] - p0[0]) * t,
+                                p0[1] + (p1[1] - p0[1]) * t,
+                                p0[2] + (p1[2] - p0[2]) * t,
+                            ];
+                            let tail = [
+                                tip[0] - force_dir[0] * len_m,
+                                tip[1] - force_dir[1] * len_m,
+                                tip[2] - force_dir[2] * len_m,
+                            ];
+                            rail_pts.push(tail);
+                            push_3d_arrow(
+                                &mut verts,
+                                &mut idxs,
+                                tip,
+                                force_dir,
+                                len_m,
+                                0.036,
+                                0.28,
+                                0.11,
+                                col,
+                                0.92,
+                            );
+                        }
+                        if let (Some(&ra), Some(&rb)) = (rail_pts.first(), rail_pts.last()) {
+                            push_rtc_tube_prism(&mut verts, &mut idxs, ra, rb, 0.038, col, 43.0, 0.85);
+                        }
+                    }
+                }
+            }
+            BimCustomLoadKind::AreaFloor => {
+                let arrow_col = [0.96_f32, 0.72, 0.18, 0.94];
+                let pad_col = [0.96_f32, 0.72, 0.18, 0.26];
+                let mut min_x = f64::INFINITY;
+                let mut max_x = f64::NEG_INFINITY;
+                let mut min_y = f64::INFINITY;
+                let mut max_y = f64::NEG_INFINITY;
+                if let Some(tid) = cl.target_element_id {
+                    if let Some(sl) = input.project.slabs.iter().find(|s| s.id == tid) {
+                        for p in &sl.boundary {
+                            min_x = min_x.min(p.0);
+                            max_x = max_x.max(p.0);
+                            min_y = min_y.min(p.1);
+                            max_y = max_y.max(p.1);
+                        }
+                    }
+                } else {
+                    for sl in input.project.slabs.iter().filter(|s| s.level_id == cl.level_id) {
+                        for p in &sl.boundary {
+                            min_x = min_x.min(p.0);
+                            max_x = max_x.max(p.0);
+                            min_y = min_y.min(p.1);
+                            max_y = max_y.max(p.1);
+                        }
+                    }
+                }
+                if !min_x.is_finite() {
+                    min_x = cl.pos_mm.0 - 3000.0;
+                    max_x = cl.pos_mm.0 + 3000.0;
+                    min_y = cl.pos_mm.1 - 3000.0;
+                    max_y = cl.pos_mm.1 + 3000.0;
+                }
+                let pad_z = elev_m + 0.15;
+                let c0 = mm_to_enu(min_x, min_y, pad_z);
+                let c1 = mm_to_enu(max_x, min_y, pad_z);
+                let c2 = mm_to_enu(max_x, max_y, pad_z);
+                let c3 = mm_to_enu(min_x, max_y, pad_z);
+                let base = verts.len() as u32;
+                for p in [c0, c1, c2, c3] {
+                    verts.push(GpuEarthVertex {
+                        pos: p,
+                        normal: [0.0, 0.0, 1.0],
+                        color: pad_col,
+                        meta: [43.0, 0.0, 1.0, 0.35],
+                    });
+                }
+                idxs.extend_from_slice(&[
+                    base, base + 1, base + 2, base, base + 2, base + 3,
+                    base, base + 2, base + 1, base, base + 3, base + 2,
+                ]);
+
+                let len_m = (0.85 + (vec_len / 12.0).clamp(0.0, 0.9) as f32) * scale;
+                for ix in 0..3 {
+                    let fx = 0.20 + 0.30 * ix as f64;
+                    let x_mm = min_x + (max_x - min_x) * fx;
+                    for iy in 0..3 {
+                        let fy = 0.20 + 0.30 * iy as f64;
+                        let y_mm = min_y + (max_y - min_y) * fy;
+                        let tip = mm_to_enu(x_mm, y_mm, pad_z);
+                        push_3d_arrow(
+                            &mut verts,
+                            &mut idxs,
+                            tip,
+                            force_dir,
+                            len_m,
+                            0.036,
+                            0.26,
+                            0.11,
+                            arrow_col,
+                            0.88,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
 
 

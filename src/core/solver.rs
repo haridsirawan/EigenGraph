@@ -742,6 +742,38 @@ impl FemSolver {
             });
         }
 
+        let mut applied_loads = Vec::new();
+        for (idx, node) in scaled.nodes.iter().enumerate() {
+            let fx = f_global[idx * 6];
+            let fy = f_global[idx * 6 + 1];
+            let fz = f_global[idx * 6 + 2];
+            if fy.abs() > 100.0 {
+                applied_loads.push(AppliedLoadArrow {
+                    id: node.id,
+                    label: format!("DL/LL {:.1} kN", fy * 0.001),
+                    kind: AppliedLoadKind::GravityPoint,
+                    pos_model_m: [node.x, node.y, node.z],
+                    end_pos_model_m: None,
+                    force_kn: [0.0, fy * 0.001, 0.0],
+                    magnitude_kn: (fy * 0.001).abs(),
+                    is_custom: false,
+                });
+            }
+            let lat = fx.hypot(fz);
+            if lat > 100.0 {
+                applied_loads.push(AppliedLoadArrow {
+                    id: node.id,
+                    label: format!("Lat {:.1} kN", lat * 0.001),
+                    kind: AppliedLoadKind::LateralPoint,
+                    pos_model_m: [node.x, node.y, node.z],
+                    end_pos_model_m: None,
+                    force_kn: [fx * 0.001, 0.0, fz * 0.001],
+                    magnitude_kn: lat * 0.001,
+                    is_custom: false,
+                });
+            }
+        }
+
         Ok(StructuralForceDiagramSnapshot {
             combination: combo,
             combination_label: combo.label().to_string(),
@@ -752,6 +784,7 @@ impl FemSolver {
             peak_axial_kn: peak_axial_n * 0.001,
             total_vertical_reaction_kn,
             total_base_shear_kn,
+            applied_loads,
         })
     }
 
@@ -766,8 +799,10 @@ impl FemSolver {
         }
 
         let mut env_snap: Option<StructuralForceDiagramSnapshot> = None;
+        let mut best_load_sum = -1.0_f64;
         for &c in LoadCombinationPreset::INDIVIDUAL {
             let cur = Self::solve_single_combo_force_diagrams(model, c)?;
+            let cur_load_sum: f64 = cur.applied_loads.iter().map(|l| l.magnitude_kn).sum();
             if let Some(ref mut best) = env_snap {
                 best.peak_moment_knm = best.peak_moment_knm.max(cur.peak_moment_knm);
                 best.peak_shear_kn = best.peak_shear_kn.max(cur.peak_shear_kn);
@@ -777,6 +812,10 @@ impl FemSolver {
                     .abs()
                     .max(cur.total_vertical_reaction_kn.abs());
                 best.total_base_shear_kn = best.total_base_shear_kn.max(cur.total_base_shear_kn);
+                if cur_load_sum > best_load_sum {
+                    best.applied_loads = cur.applied_loads.clone();
+                    best_load_sum = cur_load_sum;
+                }
 
                 for (bm, cm) in best.members.iter_mut().zip(cur.members.iter()) {
                     if cm.max_abs_axial_n > bm.max_abs_axial_n {
@@ -802,6 +841,7 @@ impl FemSolver {
                     }
                 }
             } else {
+                best_load_sum = cur_load_sum;
                 env_snap = Some(cur);
             }
         }
@@ -868,6 +908,18 @@ impl ForceDiagramKind {
     }
 }
 
+/// Evaluated internal force sample at normalized station `ratio in [0.0, 1.0]` along a member.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemberForceStation {
+    pub ratio: f64,
+    pub distance_m: f64,
+    pub length_m: f64,
+    pub pos_model_m: [f64; 3],
+    pub axial_kn: f64,
+    pub shear_kn: f64,
+    pub moment_knm: f64,
+}
+
 /// Signed internal force diagram profile for a single 3D frame or truss member.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MemberForceDiagram {
@@ -885,6 +937,97 @@ pub struct MemberForceDiagram {
     pub max_abs_axial_n: f64,
     pub max_abs_shear_n: f64,
     pub max_abs_moment_nm: f64,
+}
+
+impl MemberForceDiagram {
+    /// Returns member geometric span in meters.
+    pub fn length_m(&self) -> f64 {
+        let dx = self.end_pos_m[0] - self.start_pos_m[0];
+        let dy = self.end_pos_m[1] - self.start_pos_m[1];
+        let dz = self.end_pos_m[2] - self.start_pos_m[2];
+        (dx * dx + dy * dy + dz * dz).sqrt()
+    }
+
+    /// Evaluates axial force, shear force, and quadratic bending moment at normalized station `ratio`.
+    pub fn evaluate_station(&self, ratio: f64) -> MemberForceStation {
+        let t = ratio.clamp(0.0, 1.0);
+        let length_m = self.length_m();
+        let pos_model_m = [
+            self.start_pos_m[0] + (self.end_pos_m[0] - self.start_pos_m[0]) * t,
+            self.start_pos_m[1] + (self.end_pos_m[1] - self.start_pos_m[1]) * t,
+            self.start_pos_m[2] + (self.end_pos_m[2] - self.start_pos_m[2]) * t,
+        ];
+        let axial_kn = self.axial_n * 0.001;
+        let shear_kn = (self.shear_start_n * (1.0 - t) + self.shear_end_n * t) * 0.001;
+        let l0 = (1.0 - t) * (1.0 - 2.0 * t);
+        let l1 = 4.0 * t * (1.0 - t);
+        let l2 = t * (2.0 * t - 1.0);
+        let moment_knm =
+            (l0 * self.moment_start_nm + l1 * self.moment_mid_nm + l2 * self.moment_end_nm) * 0.001;
+
+        MemberForceStation {
+            ratio: t,
+            distance_m: length_m * t,
+            length_m,
+            pos_model_m,
+            axial_kn,
+            shear_kn,
+            moment_knm,
+        }
+    }
+
+    /// Samples uniformly spaced force stations along the member (`steps.max(2)` points).
+    pub fn sample_stations(&self, steps: usize) -> Vec<MemberForceStation> {
+        let n = steps.max(2);
+        (0..=n)
+            .map(|i| self.evaluate_station(i as f64 / n as f64))
+            .collect()
+    }
+
+    /// Returns the station along the member where `|M(x)|` attains its governing peak.
+    pub fn governing_moment_station(&self) -> MemberForceStation {
+        let mut best = self.evaluate_station(0.0);
+        let end_st = self.evaluate_station(1.0);
+        if end_st.moment_knm.abs() > best.moment_knm.abs() {
+            best = end_st;
+        }
+        let denom = self.moment_start_nm - 2.0 * self.moment_mid_nm + self.moment_end_nm;
+        if denom.abs() > 1e-6 {
+            let t_star =
+                (3.0 * self.moment_start_nm - 4.0 * self.moment_mid_nm + self.moment_end_nm)
+                    / (4.0 * denom);
+            if t_star > 0.0 && t_star < 1.0 {
+                let mid_st = self.evaluate_station(t_star);
+                if mid_st.moment_knm.abs() > best.moment_knm.abs() {
+                    best = mid_st;
+                }
+            }
+        }
+        best
+    }
+}
+
+/// Classification for 3D structural load arrows rendered over the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AppliedLoadKind {
+    GravityPoint,
+    LateralPoint,
+    CustomPoint,
+    CustomLine,
+    CustomArea,
+}
+
+/// Applied structural load vector in StructuralModel Y-up coordinates (kN).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppliedLoadArrow {
+    pub id: usize,
+    pub label: String,
+    pub kind: AppliedLoadKind,
+    pub pos_model_m: [f64; 3],
+    pub end_pos_model_m: Option<[f64; 3]>,
+    pub force_kn: [f64; 3],
+    pub magnitude_kn: f64,
+    pub is_custom: bool,
 }
 
 /// Nodal support reaction force & moment vector in StructuralModel Y-up coordinates.
@@ -909,6 +1052,8 @@ pub struct StructuralForceDiagramSnapshot {
     pub peak_axial_kn: f64,
     pub total_vertical_reaction_kn: f64,
     pub total_base_shear_kn: f64,
+    #[serde(default)]
+    pub applied_loads: Vec<AppliedLoadArrow>,
 }
 
 /// Result of Second-Order P-Delta & Elastic Stability Analysis
@@ -1216,5 +1361,74 @@ mod tests {
         assert!(env.peak_moment_knm + 1e-6 >= lc4.peak_moment_knm);
         assert!(env.peak_shear_kn + 1e-6 >= lc4.peak_shear_kn);
         assert!(env.peak_axial_kn + 1e-6 >= lc1.peak_axial_kn);
+    }
+
+    #[test]
+    fn test_v0941_member_force_station_and_applied_loads() {
+        let diag = MemberForceDiagram {
+            element_id: 1,
+            element_name: "B1".to_string(),
+            start_pos_m: [0.0, 3.5, 0.0],
+            end_pos_m: [6.0, 3.5, 0.0],
+            axial_n: -45_000.0,
+            shear_start_n: 60_000.0,
+            shear_end_n: -60_000.0,
+            moment_start_nm: -40_000.0,
+            moment_mid_nm: 80_000.0,
+            moment_end_nm: -40_000.0,
+            diagram_axis_model: [0.0, 1.0, 0.0],
+            max_abs_axial_n: 45_000.0,
+            max_abs_shear_n: 60_000.0,
+            max_abs_moment_nm: 80_000.0,
+        };
+        assert!((diag.length_m() - 6.0).abs() < 1e-9);
+        let s0 = diag.evaluate_station(0.0);
+        let s25 = diag.evaluate_station(0.25);
+        let s50 = diag.evaluate_station(0.5);
+        let s100 = diag.evaluate_station(1.0);
+        assert!((s0.moment_knm + 40.0).abs() < 1e-6);
+        assert!((s50.moment_knm - 80.0).abs() < 1e-6);
+        assert!((s100.moment_knm + 40.0).abs() < 1e-6);
+        // Quadratic parabola: -40 + 480*0.25*(0.75) -> -40 + 90 = +50 kN.m
+        assert!((s25.moment_knm - 50.0).abs() < 1e-6);
+        assert!((s25.shear_kn - 30.0).abs() < 1e-6);
+        assert!((s50.axial_kn + 45.0).abs() < 1e-6);
+
+        let peak = diag.governing_moment_station();
+        assert!((peak.ratio - 0.5).abs() < 1e-6);
+        assert!((peak.moment_knm - 80.0).abs() < 1e-6);
+        assert_eq!(diag.sample_stations(16).len(), 17);
+
+        // Verify applied_loads population in snapshot
+        let mut model = StructuralModel::new("Load Arrow Frame");
+        let rc = Material::reinforced_concrete_fc30();
+        let sec = CrossSection::rectangular_rc("300x500", 0.30, 0.50, 0.70);
+        model.add_node(Node3D::new(0, 0.0, 0.0, 0.0).with_fixity(BoundaryFixity::fixed()));
+        model.add_node(Node3D::new(1, 0.0, 3.5, 0.0));
+        model.add_element(
+            Element3D::new(1, "C1", 0, 1)
+                .with_type(ElementType::Frame3D)
+                .with_section(sec)
+                .with_material(rc),
+        );
+        model.add_load(NodalLoad::new(1, 20_000.0, -80_000.0, 0.0, 0.0, 0.0, 0.0));
+
+        let snap = FemSolver::solve_force_diagrams_for_combination(
+            &model,
+            LoadCombinationPreset::Lc4_12D10E10L,
+        )
+        .expect("LC4 solve should succeed");
+        assert!(
+            snap.applied_loads
+                .iter()
+                .any(|a| a.kind == AppliedLoadKind::GravityPoint && a.magnitude_kn > 50.0),
+            "Expected GravityPoint load arrow"
+        );
+        assert!(
+            snap.applied_loads
+                .iter()
+                .any(|a| a.kind == AppliedLoadKind::LateralPoint && a.magnitude_kn > 10.0),
+            "Expected LateralPoint load arrow"
+        );
     }
 }

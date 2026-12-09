@@ -1212,6 +1212,19 @@ impl SpatialWorkspaceState {
                             );
                         }
                         ui.add_space(4.0);
+                        if universal_canvas.force_diagram_mode.is_active() {
+                            self.render_member_force_station_inspector_card(
+                                ui,
+                                theme,
+                                BimElementKind::Column,
+                                col_id,
+                                fem_id,
+                                universal_canvas,
+                                build_view,
+                                &mut actions,
+                            );
+                            ui.add_space(4.0);
+                        }
                         self.render_eigen_fusion_quick_retrofit_card(
                             ui,
                             theme,
@@ -1396,6 +1409,17 @@ impl SpatialWorkspaceState {
                                 }
                             }
                         });
+                        ui.add_space(6.0);
+                        self.render_member_force_station_inspector_card(
+                            ui,
+                            theme,
+                            BimElementKind::Column,
+                            col_id,
+                            fem_id,
+                            universal_canvas,
+                            build_view,
+                            &mut actions,
+                        );
                     }
                     SmartPopupTab::Lifecycle5D6D => {
                         let vol_m3 = (col.width_mm * 0.001) * (col.depth_mm * 0.001) * height_m;
@@ -1567,6 +1591,19 @@ impl SpatialWorkspaceState {
                             );
                         }
                         ui.add_space(4.0);
+                        if universal_canvas.force_diagram_mode.is_active() {
+                            self.render_member_force_station_inspector_card(
+                                ui,
+                                theme,
+                                BimElementKind::Run,
+                                run_id,
+                                fem_id,
+                                universal_canvas,
+                                build_view,
+                                &mut actions,
+                            );
+                            ui.add_space(4.0);
+                        }
                         self.render_eigen_fusion_quick_retrofit_card(
                             ui,
                             theme,
@@ -1650,6 +1687,17 @@ impl SpatialWorkspaceState {
                                 actions.toggle_n1_member = Some(fid);
                             }
                         }
+                        ui.add_space(6.0);
+                        self.render_member_force_station_inspector_card(
+                            ui,
+                            theme,
+                            BimElementKind::Run,
+                            run_id,
+                            fem_id,
+                            universal_canvas,
+                            build_view,
+                            &mut actions,
+                        );
                     }
                     SmartPopupTab::Lifecycle5D6D => {
                         let vol_m3 = len_m * (run.width_mm * 0.001) * (run.depth_mm * 0.001);
@@ -2131,6 +2179,347 @@ impl SpatialWorkspaceState {
         }
 
         actions
+    }
+
+    /// Renders an interactive pure-vector internal force diagram (`BMD`/`SFD`/`AFD`) card
+    /// with draggable station probe (`x/L`) and quick element-scoped custom load controls.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_member_force_station_inspector_card(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        kind: BimElementKind,
+        element_id: usize,
+        fem_id: Option<usize>,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+    ) {
+        use crate::core::{BimCustomLoadKind, ForceDiagramKind};
+
+        let Some(fid) = fem_id else {
+            return;
+        };
+        let member_opt = universal_canvas
+            .ensure_force_diagram_snapshot(&build_view.bim_bus.project)
+            .and_then(|snap| snap.members.iter().find(|m| m.element_id == fid).cloned());
+        let combo_label = universal_canvas.force_diagram_combo.short_label();
+
+        Frame::new()
+            .fill(theme.bg_card)
+            .corner_radius(CornerRadius::same(8))
+            .stroke(Stroke::new(1.0, theme.border_subtle))
+            .inner_margin(Margin::same(8))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new("Force Station")
+                            .size(10.5)
+                            .strong()
+                            .color(theme.text_primary),
+                    );
+                    ui.label(
+                        RichText::new(format!("[{combo_label}]"))
+                            .size(9.5)
+                            .monospace()
+                            .color(theme.accent_orange),
+                    );
+                    for (mode, lbl) in [
+                        (ForceDiagramKind::BendingMoment, "BMD"),
+                        (ForceDiagramKind::ShearForce, "SFD"),
+                        (ForceDiagramKind::AxialForce, "AFD"),
+                    ] {
+                        let active = universal_canvas.force_diagram_mode == mode;
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(lbl).size(9.0).color(if active {
+                                    Color32::WHITE
+                                } else {
+                                    theme.text_secondary
+                                }))
+                                .fill(if active {
+                                    theme.accent_blue
+                                } else {
+                                    theme.bg_card_hover
+                                })
+                                .corner_radius(CornerRadius::same(5)),
+                            )
+                            .clicked()
+                        {
+                            universal_canvas.force_diagram_mode = if active {
+                                ForceDiagramKind::Off
+                            } else {
+                                mode
+                            };
+                        }
+                    }
+                    let loads_on = universal_canvas.show_load_arrows;
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Loads").size(9.0).color(if loads_on {
+                                Color32::WHITE
+                            } else {
+                                theme.text_secondary
+                            }))
+                            .fill(if loads_on {
+                                theme.accent_orange
+                            } else {
+                                theme.bg_card_hover
+                            })
+                            .corner_radius(CornerRadius::same(5)),
+                        )
+                        .clicked()
+                    {
+                        universal_canvas.show_load_arrows = !loads_on;
+                    }
+                });
+
+                let Some(member) = member_opt else {
+                    ui.label(
+                        RichText::new("No solved member force profile available.")
+                            .size(9.8)
+                            .color(theme.text_muted),
+                    );
+                    return;
+                };
+
+                let plot_mode = match universal_canvas.force_diagram_mode {
+                    ForceDiagramKind::ShearForce => ForceDiagramKind::ShearForce,
+                    ForceDiagramKind::AxialForce => ForceDiagramKind::AxialForce,
+                    _ => ForceDiagramKind::BendingMoment,
+                };
+                let stations = member.sample_stations(16);
+                let val_for = |st: &crate::core::MemberForceStation| -> f64 {
+                    match plot_mode {
+                        ForceDiagramKind::ShearForce => st.shear_kn,
+                        ForceDiagramKind::AxialForce => st.axial_kn,
+                        _ => st.moment_knm,
+                    }
+                };
+                let max_abs = stations
+                    .iter()
+                    .map(|s| val_for(s).abs())
+                    .fold(1.0_f64, f64::max);
+
+                ui.add_space(4.0);
+                let chart_w = ui.available_width().max(140.0);
+                let (chart_rect, chart_resp) =
+                    ui.allocate_exact_size(Vec2::new(chart_w, 68.0), egui::Sense::click_and_drag());
+                if chart_resp.dragged() || chart_resp.clicked() {
+                    if let Some(pos) = chart_resp.interact_pointer_pos() {
+                        let t = ((pos.x - chart_rect.left()) / chart_rect.width().max(1.0))
+                            .clamp(0.0, 1.0);
+                        universal_canvas.force_station_ratio = t;
+                    }
+                }
+
+                let p = ui.painter_at(chart_rect);
+                p.rect(
+                    chart_rect,
+                    CornerRadius::same(6),
+                    theme.chart_surface_fill(),
+                    Stroke::new(1.0, theme.border_subtle),
+                    egui::StrokeKind::Inside,
+                );
+                let pad_x = 8.0_f32;
+                let pad_y = 8.0_f32;
+                let inner_w = (chart_rect.width() - pad_x * 2.0).max(20.0);
+                let mid_y = chart_rect.center().y;
+                let half_h = ((chart_rect.height() - pad_y * 2.0) * 0.5).max(8.0);
+                p.line_segment(
+                    [
+                        egui::Pos2::new(chart_rect.left() + pad_x, mid_y),
+                        egui::Pos2::new(chart_rect.right() - pad_x, mid_y),
+                    ],
+                    Stroke::new(1.0, theme.text_muted.gamma_multiply(0.45)),
+                );
+
+                let pos_col = Color32::from_rgb(56, 189, 248);
+                let neg_col = Color32::from_rgb(249, 115, 22);
+                let mut curve_pts = Vec::with_capacity(stations.len());
+                for st in &stations {
+                    let x = chart_rect.left() + pad_x + (st.ratio as f32) * inner_w;
+                    let norm = (val_for(st) / max_abs).clamp(-1.0, 1.0) as f32;
+                    let y = mid_y - norm * half_h;
+                    curve_pts.push(egui::Pos2::new(x, y));
+                }
+                for w in curve_pts.windows(2) {
+                    let mid_val_y = 0.5 * (w[0].y + w[1].y);
+                    let fill = if mid_val_y <= mid_y {
+                        pos_col.gamma_multiply(0.28)
+                    } else {
+                        neg_col.gamma_multiply(0.28)
+                    };
+                    let stroke_col = if mid_val_y <= mid_y { pos_col } else { neg_col };
+                    p.add(egui::Shape::convex_polygon(
+                        vec![
+                            egui::Pos2::new(w[0].x, mid_y),
+                            w[0],
+                            w[1],
+                            egui::Pos2::new(w[1].x, mid_y),
+                        ],
+                        fill,
+                        Stroke::NONE,
+                    ));
+                    p.line_segment([w[0], w[1]], Stroke::new(1.8, stroke_col));
+                }
+
+                let cur_t = universal_canvas.force_station_ratio.clamp(0.0, 1.0);
+                let cur_st = member.evaluate_station(cur_t as f64);
+                let probe_x = chart_rect.left() + pad_x + cur_t * inner_w;
+                let probe_y =
+                    mid_y - ((val_for(&cur_st) / max_abs).clamp(-1.0, 1.0) as f32) * half_h;
+                let probe_col = Color32::from_rgb(250, 173, 36);
+                p.line_segment(
+                    [
+                        egui::Pos2::new(probe_x, chart_rect.top() + 3.0),
+                        egui::Pos2::new(probe_x, chart_rect.bottom() - 3.0),
+                    ],
+                    Stroke::new(1.2, probe_col),
+                );
+                p.circle_filled(egui::Pos2::new(probe_x, probe_y), 3.5, probe_col);
+
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("x/L:").size(9.8).color(theme.text_secondary));
+                    ui.add(
+                        egui::Slider::new(&mut universal_canvas.force_station_ratio, 0.0..=1.0)
+                            .show_value(false),
+                    );
+                    for (lbl, r_val) in [("0%", 0.0_f32), ("50%", 0.5), ("100%", 1.0)] {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(lbl).size(8.8))
+                                    .corner_radius(CornerRadius::same(4)),
+                            )
+                            .clicked()
+                        {
+                            universal_canvas.force_station_ratio = r_val;
+                        }
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Peak").size(8.8))
+                                .corner_radius(CornerRadius::same(4)),
+                        )
+                        .clicked()
+                    {
+                        universal_canvas.force_station_ratio =
+                            member.governing_moment_station().ratio as f32;
+                    }
+                });
+
+                let cur_st = member.evaluate_station(universal_canvas.force_station_ratio as f64);
+                ui.label(
+                    RichText::new(format!(
+                        "x={:.2}m/{:.2}m | M={:+.2} kN·m · V={:+.2} kN · N={:+.2} kN",
+                        cur_st.distance_m,
+                        cur_st.length_m,
+                        cur_st.moment_knm,
+                        cur_st.shear_kn,
+                        cur_st.axial_kn
+                    ))
+                    .size(9.5)
+                    .monospace()
+                    .color(theme.text_primary),
+                );
+
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    match kind {
+                        BimElementKind::Run => {
+                            if let Some(run) =
+                                build_view.bim_bus.project.runs.iter().find(|r| r.id == element_id).cloned()
+                            {
+                                if ui
+                                    .add(
+                                        egui::Button::new(RichText::new("+15 kN/m UDL").size(9.4))
+                                            .corner_radius(CornerRadius::same(5)),
+                                    )
+                                    .clicked()
+                                {
+                                    let mid = crate::core::P2(
+                                        (run.start.0 + run.end.0) * 0.5,
+                                        (run.start.1 + run.end.1) * 0.5,
+                                    );
+                                    if let Ok(msg) = build_view.bim_bus.execute(BimCommand::AddCustomLoad {
+                                        name: format!("UDL {}", run.name),
+                                        kind: BimCustomLoadKind::LineDistributed,
+                                        level_id: run.level_id,
+                                        target_element_id: Some(element_id),
+                                        pos_mm: mid,
+                                        fx_kn: 0.0,
+                                        fy_kn: -15.0,
+                                        fz_kn: 0.0,
+                                    }) {
+                                        universal_canvas.show_load_arrows = true;
+                                        actions.sync_fem_and_earth = true;
+                                        universal_canvas.ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                                        self.push_trace(msg, true);
+                                    }
+                                }
+                            }
+                        }
+                        BimElementKind::Column => {
+                            if let Some(col) = build_view
+                                .bim_bus
+                                .project
+                                .columns
+                                .iter()
+                                .find(|c| c.id == element_id)
+                                .cloned()
+                            {
+                                if ui
+                                    .add(
+                                        egui::Button::new(RichText::new("-100 kN Point").size(9.4))
+                                            .corner_radius(CornerRadius::same(5)),
+                                    )
+                                    .clicked()
+                                {
+                                    if let Ok(msg) = build_view.bim_bus.execute(BimCommand::AddCustomLoad {
+                                        name: format!("Pt {}", col.name),
+                                        kind: BimCustomLoadKind::PointNodal,
+                                        level_id: col.top_level_id,
+                                        target_element_id: Some(element_id),
+                                        pos_mm: col.pos,
+                                        fx_kn: 0.0,
+                                        fy_kn: -100.0,
+                                        fz_kn: 0.0,
+                                    }) {
+                                        universal_canvas.show_load_arrows = true;
+                                        actions.sync_fem_and_earth = true;
+                                        universal_canvas.ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                                        self.push_trace(msg, true);
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                    if !build_view.bim_bus.project.custom_loads.is_empty()
+                        && ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(format!(
+                                        "Clear Loads ({})",
+                                        build_view.bim_bus.project.custom_loads.len()
+                                    ))
+                                    .size(9.4)
+                                    .color(theme.accent_red),
+                                )
+                                .corner_radius(CornerRadius::same(5)),
+                            )
+                            .clicked()
+                    {
+                        if let Ok(msg) = build_view.bim_bus.execute(BimCommand::ClearCustomLoads) {
+                            actions.sync_fem_and_earth = true;
+                            universal_canvas
+                                .ensure_force_diagram_snapshot(&build_view.bim_bus.project);
+                            self.push_trace(msg, true);
+                        }
+                    }
+                });
+            });
     }
 
     #[allow(clippy::too_many_arguments)]
