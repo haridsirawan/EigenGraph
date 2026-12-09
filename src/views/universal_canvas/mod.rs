@@ -125,6 +125,9 @@ pub struct UniversalCanvasState {
     pub story_drift_config: crate::core::StoryDriftConfig,
     pub cached_story_drift_report: Option<crate::core::StoryDriftAuditReport>,
     cached_story_drift_key: (u64, crate::core::DriftRiskCategory, u64, crate::core::LoadCombinationPreset),
+    // Update v0.9.5 (3/10): Interactive 3D Structural Grid Bubbles & Level Elevation Handles
+    pub show_3d_datum_overlay: bool,
+    pub active_datum_story_idx: usize,
     // Update v0.9.3.2 (2/10 -> v0.9.4): Hardware 2048px Depth Shadow Mapping + 9-Tap PCF Self-Shadows
     pub hardware_shadows_enabled: bool,
     // Update v0.9.3.9 (9/10 -> v0.9.4): Saved Camera Presets / Viewpoint Bookmarks Sync
@@ -439,6 +442,8 @@ impl Default for UniversalCanvasState {
                 5.5_f64.to_bits(),
                 crate::core::LoadCombinationPreset::Lc4_12D10E10L,
             ),
+            show_3d_datum_overlay: false,
+            active_datum_story_idx: 0,
             hardware_shadows_enabled: true,
             saved_camera_presets: Vec::new(),
             active_saved_camera_id: None,
@@ -638,6 +643,8 @@ impl UniversalCanvasState {
         self.hovered_force_station = None;
         self.show_story_drift_overlay = false;
         self.cached_story_drift_report = None;
+        self.show_3d_datum_overlay = false;
+        self.active_datum_story_idx = 0;
         self.selected_bim_elements.clear();
         self.box_select_mode = false;
         self.marquee_start_screen = None;
@@ -2559,6 +2566,124 @@ impl UniversalCanvasState {
                 egui::StrokeKind::Inside,
             );
             clip.galley(r.min + egui::vec2(6.0, 2.5), gal, col);
+        }
+    }
+
+    /// Renders crisp 3D screen-space structural grid bubbles (`A, B, 1, 2...`) and
+    /// parametric level elevation datum flags (`L0 +0.00m`, `L1 +4.00m`, ...) over the 3D scene.
+    pub fn paint_3d_grid_and_level_bubbles_overlay(
+        &self,
+        painter: &egui::Painter,
+        xform: &crate::core::gis::GlobeScreenTransform,
+        theme: &MacTheme,
+        bim_project: &BimProject,
+    ) {
+        if !self.show_3d_datum_overlay {
+            return;
+        }
+        let heading_deg = self
+            .active_world_project_rel_path
+            .as_deref()
+            .and_then(|r| self.world_index.get(r))
+            .map(|b| b.heading_deg)
+            .unwrap_or(0.0);
+        let rad = heading_deg.to_radians();
+        let (sr, cr) = (rad.sin(), rad.cos());
+        let mm_to_enu = |x_mm: f64, y_mm: f64, elev_m: f64| -> [f32; 3] {
+            let xm = x_mm * 1e-3;
+            let zm = y_mm * 1e-3;
+            let ex = xm * cr - zm * sr;
+            let ey = xm * sr + zm * cr;
+            [ex as f32, ey as f32, elev_m as f32]
+        };
+
+        let clip = painter.with_clip_rect(xform.rect);
+        let bg = theme.bg_card.gamma_multiply(0.92);
+
+        if self.visibility_graphics.bim.show_grid_and_axes {
+            let grid_col = Color32::from_rgb(56, 189, 248);
+            for g in &bim_project.grids {
+                for pt in [g.start, g.end] {
+                    let enu = mm_to_enu(pt.0, pt.1, 0.06);
+                    let Some(sp) = self.project_site_enu_m(xform, enu) else {
+                        continue;
+                    };
+                    if !xform.rect.expand(24.0).contains(sp) {
+                        continue;
+                    }
+                    clip.circle_filled(sp, 10.5, bg);
+                    clip.circle_stroke(sp, 10.5, Stroke::new(1.4, grid_col));
+                    clip.text(
+                        sp,
+                        egui::Align2::CENTER_CENTER,
+                        &g.label,
+                        egui::FontId::monospace(9.5),
+                        grid_col,
+                    );
+                }
+            }
+        }
+
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for g in &bim_project.grids {
+            max_x = max_x.max(g.start.0).max(g.end.0);
+            max_y = max_y.max(g.start.1).max(g.end.1);
+        }
+        for c in &bim_project.columns {
+            max_x = max_x.max(c.pos.0);
+            max_y = max_y.max(c.pos.1);
+        }
+        for r in &bim_project.runs {
+            max_x = max_x.max(r.start.0).max(r.end.0);
+            max_y = max_y.max(r.start.1).max(r.end.1);
+        }
+        for w in &bim_project.walls {
+            max_x = max_x.max(w.start.0).max(w.end.0);
+            max_y = max_y.max(w.start.1).max(w.end.1);
+        }
+        if !max_x.is_finite() {
+            max_x = 9000.0;
+            max_y = 9000.0;
+        }
+
+        for (idx, lvl) in bim_project.levels.iter().enumerate() {
+            let enu = mm_to_enu(max_x + 2100.0, max_y + 1250.0, lvl.elevation_mm * 1e-3);
+            let Some(sp) = self.project_site_enu_m(xform, enu) else {
+                continue;
+            };
+            if !xform.rect.expand(24.0).contains(sp) {
+                continue;
+            }
+            let is_active = idx == self.active_datum_story_idx;
+            let col = if is_active {
+                Color32::from_rgb(244, 129, 32)
+            } else {
+                Color32::from_rgb(148, 194, 230)
+            };
+            let text = format!("L{idx} {:+.2}m", lvl.elevation_mm * 1e-3);
+            let gal = painter.layout_no_wrap(text, egui::FontId::monospace(9.2), col);
+            let sz = gal.size() + egui::vec2(10.0, 4.0);
+            let pos = Pos2::new(
+                sp.x.clamp(
+                    xform.rect.left() + 6.0,
+                    (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0),
+                ),
+                (sp.y - sz.y * 0.5).clamp(
+                    xform.rect.top() + 6.0,
+                    (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0),
+                ),
+            );
+            let r = Rect::from_min_size(pos, sz);
+            clip.circle_filled(sp, 2.8, col);
+            clip.rect(
+                r,
+                CornerRadius::same(5),
+                bg,
+                Stroke::new(if is_active { 1.4 } else { 1.0 }, col),
+                egui::StrokeKind::Inside,
+            );
+            clip.galley(r.min + egui::vec2(5.0, 2.0), gal, col);
         }
     }
 
@@ -6463,6 +6588,8 @@ impl UniversalCanvasState {
             self.webgpu_earth.load_arrows_scale = self.force_diagram_scale;
             self.webgpu_earth.show_story_drift = self.show_story_drift_overlay;
             self.webgpu_earth.active_story_drift_report = story_drift_snap;
+            self.webgpu_earth.show_3d_grid_datum = self.show_3d_datum_overlay;
+            self.webgpu_earth.active_datum_story_idx = self.active_datum_story_idx;
             self.webgpu_earth.hardware_shadows_enabled = self.hardware_shadows_enabled;
             self.webgpu_earth.section_box_hovered_face = self.section_box_hovered_face;
             self.webgpu_earth.section_box_active_face = self.section_box_active_face;
@@ -6682,6 +6809,7 @@ impl UniversalCanvasState {
                 self.paint_3d_measurements_overlay(&painter, xform, theme);
                 self.paint_force_station_callout_overlay(&painter, xform, theme, bim_project);
                 self.paint_story_drift_badges_overlay(&painter, xform, theme);
+                self.paint_3d_grid_and_level_bubbles_overlay(&painter, xform, theme, bim_project);
             }
             self.paint_planetary_world_buildings(&painter, rect, theme);
             if self.show_neighborhood_hazards {

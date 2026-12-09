@@ -4912,3 +4912,35 @@ use crate::core::ifcx::IfcxDocument;
             "kind >= 43.5 branch must appear before kind >= 42.5 in EARTH_WGSL::fs_main"
         );
     }
+
+    #[test]
+    fn test_v0943_grid_datum_webgpu_mesh_and_shader() {
+        let proj = BimProject::sample_bimcraft_building();
+        let mesh = build_rtc_grid_datum_mesh(&GridDatumGpuInput {
+            project: &proj,
+            active_story_idx: 1,
+            show_grids: true,
+            show_levels: true,
+            heading_deg: 25.0,
+        });
+        assert!(!mesh.vertices.is_empty());
+        assert!(!mesh.indices.is_empty());
+        assert_eq!(mesh.indices.len() % 3, 0);
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| (v.meta[0] - 45.0).abs() < 1e-4),
+            "All 3D grid & level datum vertices must carry material_kind = 45.0"
+        );
+
+        let idx_44 = EARTH_WGSL
+            .find("kind >= 44.5")
+            .expect("EARTH_WGSL must handle kind >= 44.5");
+        let idx_43 = EARTH_WGSL
+            .find("kind >= 43.5")
+            .expect("EARTH_WGSL must handle kind >= 43.5");
+        assert!(
+            idx_44 < idx_43,
+            "kind >= 44.5 branch must appear before kind >= 43.5 in EARTH_WGSL::fs_main"
+        );
+    }

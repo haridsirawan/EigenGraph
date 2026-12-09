@@ -1886,6 +1886,7 @@ impl SpatialWorkspaceState {
                 || self.utilities_drawer_open
                 || self.city_hub_drawer_open
                 || self.story_drift_drawer_open
+                || self.datum_drawer_open
                 || self.project_browser_drawer_open
                 || self.properties_drawer_open,
         );
@@ -1967,10 +1968,10 @@ impl SpatialWorkspaceState {
                                     icons::icon_label(
                                         ui,
                                         panel_icon,
-                                        15.0,
+                                        13.5,
                                         frame_theme.accent_blue,
                                         panel_title,
-                                        13.0,
+                                        10.8,
                                         frame_theme.text_primary,
                                         true,
                                     );
@@ -2011,7 +2012,7 @@ impl SpatialWorkspaceState {
                                     });
                                 });
                                 ui.separator();
-                                ui.add_space(6.0);
+                                ui.add_space(4.0);
                                 ScrollArea::vertical()
                                     .id_salt(("dynamic_island_embedded_panel_scroll", panel_title))
                                     .max_width(pw)
@@ -2043,6 +2044,7 @@ impl SpatialWorkspaceState {
                     let active_ctx_tool =
                         self.active_contextual_tool_info(build_view, universal_canvas);
                     self.contextual_tool_layer_active = active_ctx_tool.is_some();
+                    universal_canvas.active_datum_story_idx = self.active_story_idx;
 
                     if !has_embedded_panel {
                     if let Some((layer_title, layer_icon)) = focus_layer_info {
@@ -3258,6 +3260,21 @@ impl SpatialWorkspaceState {
                                 theme,
                                 universal_canvas,
                                 build_view,
+                                tray_w,
+                                is_mobile,
+                            );
+                        });
+                        ui.separator();
+                    }
+
+                    if self.datum_drawer_open {
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_datum_grid_levels_drawer(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                build_view,
+                                &mut actions,
                                 tray_w,
                                 is_mobile,
                             );

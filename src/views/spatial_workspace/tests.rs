@@ -15000,3 +15000,169 @@ use crate::theme::MacTheme;
         assert!(!spatial.story_drift_drawer_open);
         assert!(!canvas.show_story_drift_overlay);
     }
+
+    #[test]
+    fn test_v0943_datum_commands_drawer_and_settings_glass_zero_overflow() {
+        for cmd in ["/datum", "/level"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "SLASH_COMMANDS missing {cmd}"
+            );
+        }
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            crate::core::BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        let theme = crate::theme::MacTheme::default();
+
+        // 1. /datum opens drawer + 3D datum overlay
+        let _ = spatial.execute_spatial_input(
+            "/datum",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(spatial.datum_drawer_open);
+        assert!(canvas.show_3d_datum_overlay);
+
+        let init_grids = build.bim_bus.project.grids.len();
+        let act_add = spatial.execute_spatial_input(
+            "/datum add-x 18",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_add.sync_fem_and_earth);
+        assert_eq!(build.bim_bus.project.grids.len(), init_grids + 1);
+
+        let g1_x0 = build.bim_bus.project.grids[0].start.0;
+        let act_mv = spatial.execute_spatial_input(
+            "/datum move 1 0.5",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_mv.sync_fem_and_earth);
+        assert!((build.bim_bus.project.grids[0].start.0 - (g1_x0 + 500.0)).abs() < 1e-6);
+
+        let l2_old = build.bim_bus.project.levels[1].elevation_mm;
+        let act_lvl = spatial.execute_spatial_input(
+            "/level shift 2 0.25",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_lvl.sync_fem_and_earth);
+        assert!((build.bim_bus.project.levels[1].elevation_mm - (l2_old + 250.0)).abs() < 1e-6);
+
+        // 2. Render open Datum Drawer inside Dynamic Island across Desktop, Tablet, and Mobile
+        for win_w in [1280.0_f32, 768.0, 390.0] {
+            let ctx = egui::Context::default();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, 844.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                },
+            );
+            out.textures_delta.clear();
+            assert_eq!(spatial.hud_rects.len(), 1);
+            let r = spatial.hud_rects[0];
+            assert!(
+                r.right() <= win_w + 1.0 && r.left() >= -1.0,
+                "Datum Dynamic Island overflowed viewport {win_w}: {r:?}"
+            );
+        }
+
+        // 3. /datum off closes drawer & overlay
+        let _ = spatial.execute_spatial_input(
+            "/datum off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!spatial.datum_drawer_open);
+        assert!(!canvas.show_3d_datum_overlay);
+
+        // 4. Unified Dynamic Island Settings UI renders cleanly in both ProDark & EngineeringLight across Desktop & Mobile
+        let mut settings = crate::views::SettingsView::default();
+        let vars = Vec::new();
+        let mut reg = crate::features::FeatureRegistry::default();
+        let mut pillar = crate::models::NavigationPillar::MyLibrary;
+        let mut ai_vis = false;
+        for mode in [
+            crate::theme::ThemeMode::ProDark,
+            crate::theme::ThemeMode::EngineeringLight,
+        ] {
+            let mut st_theme = crate::theme::MacTheme::for_mode(mode);
+            for subtab in [
+                crate::views::settings::SettingsSubTab::WorkspaceSettings,
+                crate::views::settings::SettingsSubTab::About,
+            ] {
+                settings.active_subtab = subtab;
+                for win_w in [1280.0_f32, 390.0] {
+                    let ctx = egui::Context::default();
+                    let mut out = ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                Vec2::new(win_w, 844.0),
+                            )),
+                            ..Default::default()
+                        },
+                        |ui| {
+                            let _ = settings.show_with_scroll(
+                                ui,
+                                &mut st_theme,
+                                &mut canvas,
+                                &mut ai_vis,
+                                &build.bim_bus.project,
+                                &members,
+                                &vars,
+                                &mut reg,
+                                &mut pillar,
+                                false,
+                            );
+                        },
+                    );
+                    out.textures_delta.clear();
+                }
+            }
+        }
+    }

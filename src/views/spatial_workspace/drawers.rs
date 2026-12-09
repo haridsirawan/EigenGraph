@@ -11974,4 +11974,314 @@ impl SpatialWorkspaceState {
                 });
         });
     }
+
+    /// Renders Update `v0.9.5 (3/10)` 3D Structural Grid Bubbles & Parametric Level Elevation Handles
+    /// inside the Dynamic Island Layer-2 frosted drawer tray.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_datum_grid_levels_drawer(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+        deck_w: f32,
+        is_mobile: bool,
+    ) {
+        use crate::core::{BimCommand, P2};
+
+        let avail = deck_w.max(160.0);
+        let two_col = !is_mobile && avail >= 560.0;
+        ui.set_max_width(avail);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+
+        let compute_bounds = |proj: &crate::core::BimProject| -> (f64, f64, f64, f64) {
+            let (mut min_x, mut max_x, mut min_y, mut max_y) =
+                (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+            for g in &proj.grids {
+                min_x = min_x.min(g.start.0).min(g.end.0);
+                max_x = max_x.max(g.start.0).max(g.end.0);
+                min_y = min_y.min(g.start.1).min(g.end.1);
+                max_y = max_y.max(g.start.1).max(g.end.1);
+            }
+            for c in &proj.columns {
+                min_x = min_x.min(c.pos.0);
+                max_x = max_x.max(c.pos.0);
+                min_y = min_y.min(c.pos.1);
+                max_y = max_y.max(c.pos.1);
+            }
+            if !min_x.is_finite() {
+                (-1500.0, 9000.0, -1500.0, 9000.0)
+            } else {
+                (min_x, max_x, min_y, max_y)
+            }
+        };
+
+        ui.horizontal_wrapped(|ui| {
+            ui.set_max_width(avail);
+            ui.label(
+                RichText::new("3D Structural Grids & Level Elevations")
+                    .size(10.5)
+                    .strong()
+                    .color(theme.text_primary),
+            );
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Grid),
+                if universal_canvas.show_3d_datum_overlay {
+                    "3D Datum ON"
+                } else {
+                    "3D Datum"
+                },
+                universal_canvas.show_3d_datum_overlay,
+                theme.accent_blue,
+                "Toggle 3D WebGPU structural grid bubbles & level elevation flags",
+            )
+            .clicked()
+            {
+                universal_canvas.show_3d_datum_overlay = !universal_canvas.show_3d_datum_overlay;
+            }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Plus),
+                "+ Grid X",
+                false,
+                theme.accent_green,
+                "Append vertical X-axis structural grid (+5.0 m beyond max X)",
+            )
+            .clicked()
+            {
+                let (_, max_x, min_y, max_y) = compute_bounds(&build_view.bim_bus.project);
+                let next_x = ((max_x / 1000.0).ceil() * 1000.0) + 5000.0;
+                let lbl = format!("{}", build_view.bim_bus.project.grids.len() + 1);
+                if let Ok(msg) = build_view.bim_bus.execute(BimCommand::AddGridLine {
+                    label: lbl,
+                    start: P2(next_x, min_y - 1500.0),
+                    end: P2(next_x, max_y + 1500.0),
+                }) {
+                    universal_canvas.show_3d_datum_overlay = true;
+                    actions.sync_fem_and_earth = true;
+                    self.push_trace(msg, true);
+                }
+            }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Plus),
+                "+ Grid Y",
+                false,
+                theme.accent_green,
+                "Append horizontal Y-axis structural grid (+5.0 m beyond max Y)",
+            )
+            .clicked()
+            {
+                let (min_x, max_x, _, max_y) = compute_bounds(&build_view.bim_bus.project);
+                let next_y = ((max_y / 1000.0).ceil() * 1000.0) + 5000.0;
+                let ch = (b'A' + (build_view.bim_bus.project.grids.len() % 26) as u8) as char;
+                if let Ok(msg) = build_view.bim_bus.execute(BimCommand::AddGridLine {
+                    label: ch.to_string(),
+                    start: P2(min_x - 1500.0, next_y),
+                    end: P2(max_x + 1500.0, next_y),
+                }) {
+                    universal_canvas.show_3d_datum_overlay = true;
+                    actions.sync_fem_and_earth = true;
+                    self.push_trace(msg, true);
+                }
+            }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Plus),
+                "+ Story (+3.5m)",
+                false,
+                theme.accent_orange,
+                "Add upper level story (+3.50 m above top floor)",
+            )
+            .clicked()
+                && self.add_story_above_top(build_view).is_ok()
+            {
+                universal_canvas.show_3d_datum_overlay = true;
+                actions.sync_fem_and_earth = true;
+            }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Close),
+                "Close",
+                false,
+                theme.accent_red,
+                "Close Grids & Levels Drawer",
+            )
+            .clicked()
+            {
+                self.datum_drawer_open = false;
+            }
+        });
+
+        ui.add_space(4.0);
+        Self::width_first_pair(ui, avail, two_col, |ui, is_left, col_w| {
+            theme.glass_subpill_frame(8, Margin::symmetric(8, 6)).show(ui, |ui| {
+                let inner_w = (col_w - 20.0).max(140.0);
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
+                ui.vertical(|ui| {
+                    ui.set_max_width(inner_w);
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                    if is_left {
+                        ui.label(
+                            RichText::new(format!(
+                                "Structural Grid Axes ({})",
+                                build_view.bim_bus.project.grids.len()
+                            ))
+                            .size(9.6)
+                            .strong()
+                            .color(theme.text_primary),
+                        );
+                        ui.add_space(2.0);
+                        let grids_snap = build_view.bim_bus.project.grids.clone();
+                        if grids_snap.is_empty() {
+                            ui.label(
+                                RichText::new("No structural grids yet. Click + Grid X / + Grid Y or run /grid.")
+                                    .size(9.0)
+                                    .color(theme.text_muted),
+                            );
+                        } else {
+                            for g in &grids_snap {
+                                let is_vert = (g.end.0 - g.start.0).abs() <= (g.end.1 - g.start.1).abs();
+                                let coord_m = if is_vert {
+                                    0.5 * (g.start.0 + g.end.0) * 1e-3
+                                } else {
+                                    0.5 * (g.start.1 + g.end.1) * 1e-3
+                                };
+                                let axis_tag = if is_vert { "X" } else { "Y" };
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.set_max_width(inner_w);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "[{}] {axis_tag}={coord_m:+.2}m",
+                                            g.label
+                                        ))
+                                        .size(9.0)
+                                        .monospace()
+                                        .color(theme.accent_blue),
+                                    );
+                                    for (lbl, delta_mm) in [("-0.5m", -500.0_f64), ("+0.5m", 500.0)] {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(RichText::new(lbl).size(8.4))
+                                                    .corner_radius(CornerRadius::same(4)),
+                                            )
+                                            .clicked()
+                                        {
+                                            if let Ok(msg) = build_view.bim_bus.execute(
+                                                BimCommand::MoveGridLine {
+                                                    grid_id: g.id,
+                                                    delta_mm,
+                                                    sync_hosted_elements: true,
+                                                },
+                                            ) {
+                                                actions.sync_fem_and_earth = true;
+                                                self.push_trace(msg, true);
+                                            }
+                                        }
+                                    }
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new("×")
+                                                    .size(8.6)
+                                                    .color(theme.accent_red),
+                                            )
+                                            .corner_radius(CornerRadius::same(4)),
+                                        )
+                                        .clicked()
+                                    {
+                                        if let Ok(msg) = build_view.bim_bus.execute(
+                                            BimCommand::DeleteGridLine { grid_id: g.id },
+                                        ) {
+                                            actions.sync_fem_and_earth = true;
+                                            self.push_trace(msg, true);
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new(format!(
+                                "Level Elevation Handles ({})",
+                                build_view.bim_bus.project.levels.len()
+                            ))
+                            .size(9.6)
+                            .strong()
+                            .color(theme.text_primary),
+                        );
+                        ui.add_space(2.0);
+                        let levels_snap = build_view.bim_bus.project.levels.clone();
+                        for (idx, lvl) in levels_snap.iter().enumerate().rev() {
+                            let is_active = idx == self.active_story_idx;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.set_max_width(inner_w);
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    None,
+                                    &format!("L{idx}"),
+                                    is_active,
+                                    theme.accent_orange,
+                                    "Set active datum level",
+                                )
+                                .clicked()
+                                {
+                                    self.active_story_idx = idx;
+                                    universal_canvas.active_datum_story_idx = idx;
+                                }
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{:+.2}m ({})",
+                                        lvl.elevation_mm * 1e-3,
+                                        lvl.name
+                                    ))
+                                    .size(8.9)
+                                    .monospace()
+                                    .color(if is_active {
+                                        theme.accent_orange
+                                    } else {
+                                        theme.text_primary
+                                    }),
+                                );
+                                for (lbl, dz_mm) in [
+                                    ("-0.5m", -500.0_f64),
+                                    ("-0.25m", -250.0),
+                                    ("+0.25m", 250.0),
+                                    ("+0.5m", 500.0),
+                                ] {
+                                    if ui
+                                        .add(
+                                            egui::Button::new(RichText::new(lbl).size(8.3))
+                                                .corner_radius(CornerRadius::same(4)),
+                                        )
+                                        .clicked()
+                                    {
+                                        if let Ok(msg) = build_view.bim_bus.execute(
+                                            BimCommand::ShiftLevelStoryHeight {
+                                                level_id: lvl.id,
+                                                new_elevation_mm: lvl.elevation_mm + dz_mm,
+                                                cascade_upper_levels: true,
+                                            },
+                                        ) {
+                                            actions.sync_fem_and_earth = true;
+                                            self.push_trace(msg, true);
+                                        }
+                                    }
+                                }
+                            });
+                        }
+                    }
+                });
+            });
+        });
+    }
 }

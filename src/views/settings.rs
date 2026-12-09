@@ -4,7 +4,6 @@ use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Scroll
 use crate::features::FeatureRegistry;
 use crate::models::NavigationPillar;
 use crate::theme::MacTheme;
-use crate::ui_kit;
 
 use crate::core::BimProject;
 use crate::models::{ParametricVariable, StructuralMember};
@@ -356,7 +355,7 @@ impl SettingsView {
         *ai_copilot_visible = settings.show_ai_copilot;
     }
 
-    /// Renders Consolidated Workspace Settings & About.
+    /// Renders Consolidated Workspace Settings & About inside a self-contained vertical scroll.
     #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
@@ -367,47 +366,129 @@ impl SettingsView {
         bim_project: &BimProject,
         members: &[StructuralMember],
         variables: &[ParametricVariable],
-        _registry: &mut FeatureRegistry,
-        _active_pillar: &mut NavigationPillar,
+        registry: &mut FeatureRegistry,
+        active_pillar: &mut NavigationPillar,
     ) -> bool {
-        let avail_w = (ui.available_width() - 18.0).max(200.0);
-        ui.set_max_width(avail_w);
-
-        ui_kit::subtab_bar(
+        self.show_with_scroll(
             ui,
             theme,
-            "settings_subtabs",
-            &mut self.active_subtab,
-            &[
-                (SettingsSubTab::WorkspaceSettings, "Workspace"),
-                (SettingsSubTab::About, "About EigenGraph"),
-            ],
-        );
+            universal_canvas,
+            ai_copilot_visible,
+            bim_project,
+            members,
+            variables,
+            registry,
+            active_pillar,
+            true,
+        )
+    }
+
+    /// Renders Consolidated Workspace Settings & About using Dynamic Island Liquid Glass chrome,
+    /// optionally wrapping contents in a vertical scroll (`wrap_scroll = false` when hosted
+    /// inside `SpatialIslandHost` which already owns the outer scroll region).
+    #[allow(clippy::too_many_arguments)]
+    pub fn show_with_scroll(
+        &mut self,
+        ui: &mut Ui,
+        theme: &mut MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        ai_copilot_visible: &mut bool,
+        bim_project: &BimProject,
+        members: &[StructuralMember],
+        variables: &[ParametricVariable],
+        _registry: &mut FeatureRegistry,
+        _active_pillar: &mut NavigationPillar,
+        wrap_scroll: bool,
+    ) -> bool {
+        let avail_w = (ui.available_width() - 6.0).max(160.0);
+        ui.set_max_width(avail_w);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+
+        // Dynamic Island-consistent segmented glass subtab bar
+        theme
+            .glass_subpill_frame(9, Margin::symmetric(6, 4))
+            .show(ui, |ui| {
+                let bar_w = (avail_w - 16.0).max(140.0);
+                ui.set_max_width(bar_w);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    for (tab, icon, label) in [
+                        (
+                            SettingsSubTab::WorkspaceSettings,
+                            crate::icons::AppIcon::SettingsGear,
+                            "Workspace",
+                        ),
+                        (
+                            SettingsSubTab::About,
+                            crate::icons::AppIcon::Info,
+                            "About EigenGraph",
+                        ),
+                    ] {
+                        let active = self.active_subtab == tab;
+                        let (fg, bg, stroke) = theme.glass_chip_style(active, theme.accent_blue);
+                        if crate::icons::icon_button(
+                            ui,
+                            icon,
+                            label,
+                            10.0,
+                            fg,
+                            bg,
+                            stroke,
+                            CornerRadius::same(7),
+                            Vec2::new(0.0, 24.0),
+                        )
+                        .clicked()
+                        {
+                            self.active_subtab = tab;
+                        }
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "v{} • {} Solvers",
+                                env!("CARGO_PKG_VERSION"),
+                                crate::core::registered_tool_names().len()
+                            ))
+                            .size(9.2)
+                            .monospace()
+                            .color(theme.text_muted),
+                        );
+                    });
+                });
+            });
         ui.add_space(6.0);
 
-        ScrollArea::vertical()
-            .id_salt("settings_scroll_body")
-            .max_width(avail_w)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.set_max_width(avail_w);
-                match self.active_subtab {
-                    SettingsSubTab::WorkspaceSettings => {
-                        self.render_preferences(
-                            ui,
-                            theme,
-                            universal_canvas,
-                            ai_copilot_visible,
-                            bim_project,
-                            members,
-                            variables,
-                        );
-                    }
-                    SettingsSubTab::About => {
-                        self.render_about(ui, theme);
-                    }
+        let mut render_body = |ui: &mut Ui| {
+            ui.set_max_width(avail_w);
+            match self.active_subtab {
+                SettingsSubTab::WorkspaceSettings => {
+                    self.render_preferences(
+                        ui,
+                        theme,
+                        universal_canvas,
+                        ai_copilot_visible,
+                        bim_project,
+                        members,
+                        variables,
+                    );
                 }
-            });
+                SettingsSubTab::About => {
+                    self.render_about(ui, theme);
+                }
+            }
+        };
+
+        if wrap_scroll {
+            ScrollArea::vertical()
+                .id_salt("settings_scroll_body")
+                .max_width(avail_w)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    render_body(ui);
+                });
+        } else {
+            render_body(ui);
+        }
 
         false
     }
@@ -421,15 +502,14 @@ impl SettingsView {
         crate::icons::icon_label(
             ui,
             icon,
-            13.0,
+            12.5,
             theme.accent_blue,
             title,
-            10.8,
-            theme.accent_blue,
+            9.8,
+            theme.text_primary,
             true,
         );
-        ui.separator();
-        ui.add_space(6.0);
+        ui.add_space(4.0);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -445,16 +525,16 @@ impl SettingsView {
     ) {
         use crate::icons::AppIcon;
 
-        let avail_w = (ui.available_width() - 18.0).max(200.0);
+        let avail_w = (ui.available_width() - 4.0).max(160.0);
         ui.set_max_width(avail_w);
         let two_col = avail_w >= 620.0;
-        let col_gap = 10.0_f32;
+        let col_gap = 8.0_f32;
         let col_w = if two_col {
-            ((avail_w - col_gap - 6.0) * 0.5).floor().max(240.0)
+            ((avail_w - col_gap - 4.0) * 0.5).floor().max(220.0)
         } else {
-            (avail_w - 4.0).max(200.0)
+            avail_w.max(160.0)
         };
-        let card_inner_w = |w: f32| (w - 36.0).max(140.0);
+        let card_inner_w = (col_w - 22.0).max(140.0);
 
         let mut pending_theme_mode: Option<ThemeMode> = None;
 
@@ -546,9 +626,9 @@ impl SettingsView {
             };
             use crate::icons;
 
-            ui.add_space(10.0);
-            let inner_w = card_inner_w(col_w);
-            theme.card_frame().show(ui, |ui| {
+            ui.add_space(8.0);
+            let inner_w = card_inner_w;
+            theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
                 ui.set_width(inner_w);
                 ui.set_max_width(inner_w);
                 Self::settings_card_header(ui, theme, AppIcon::Bot, "EIGENTHINK AI ASSISTANT");
@@ -653,8 +733,8 @@ impl SettingsView {
         }
 
         // Row 3: Full-Width Engineering Vault Card
-        ui.add_space(10.0);
-        let vault_w = (avail_w - 4.0).max(200.0);
+        ui.add_space(8.0);
+        let vault_w = avail_w.max(160.0);
         ui.allocate_ui_with_layout(
             Vec2::new(vault_w, 0.0),
             Layout::top_down(Align::Min),
@@ -678,47 +758,33 @@ impl SettingsView {
     ) -> Option<ThemeMode> {
         use crate::icons::AppIcon;
         let mut pending = None;
-        let inner_w = (w - 36.0).max(140.0);
-        theme.card_frame().show(ui, |ui| {
+        let inner_w = (w - 22.0).max(140.0);
+        theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
             ui.set_width(inner_w);
             ui.set_max_width(inner_w);
             Self::settings_card_header(ui, theme, AppIcon::Sun, "APPEARANCE & COPILOT");
             ui.label(
                 RichText::new("Workspace Theme Mode")
-                    .size(11.0)
+                    .size(9.8)
                     .strong()
-                    .color(theme.text_primary),
+                    .color(theme.text_secondary),
             );
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(inner_w);
                 for mode in [ThemeMode::ProDark, ThemeMode::EngineeringLight] {
                     let is_active = theme.mode == mode;
+                    let (fg, bg, stroke) = theme.glass_chip_style(is_active, theme.accent_blue);
                     if crate::icons::icon_button(
                         ui,
                         mode.app_icon(),
                         mode.label(),
-                        11.0,
-                        if is_active {
-                            Color32::WHITE
-                        } else {
-                            theme.text_primary
-                        },
-                        if is_active {
-                            theme.accent_blue
-                        } else {
-                            theme.bg_sidebar
-                        },
-                        Stroke::new(
-                            1.0,
-                            if is_active {
-                                theme.accent_blue
-                            } else {
-                                theme.border_subtle
-                            },
-                        ),
+                        9.6,
+                        fg,
+                        bg,
+                        stroke,
                         CornerRadius::same(7),
-                        Vec2::ZERO,
+                        Vec2::new(0.0, 22.0),
                     )
                     .clicked()
                     {
@@ -726,11 +792,11 @@ impl SettingsView {
                     }
                 }
             });
-            ui.add_space(8.0);
+            ui.add_space(6.0);
             ui.checkbox(
                 ai_copilot_visible,
                 RichText::new("Show Floating AI Copilot Pill (Cmd+K)")
-                    .size(11.0)
+                    .size(9.8)
                     .color(theme.text_primary),
             );
         });
@@ -739,9 +805,9 @@ impl SettingsView {
 
     fn render_units_card(&mut self, ui: &mut Ui, theme: &MacTheme, w: f32) {
         use crate::icons::AppIcon;
-        let inner_w = (w - 36.0).max(140.0);
+        let inner_w = (w - 22.0).max(140.0);
         let combo_w = (inner_w - 8.0).clamp(120.0, 290.0);
-        theme.card_frame().show(ui, |ui| {
+        theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
             ui.set_width(inner_w);
             ui.set_max_width(inner_w);
             Self::settings_card_header(
@@ -752,9 +818,9 @@ impl SettingsView {
             );
             ui.label(
                 RichText::new("Active Unit System")
-                    .size(11.0)
+                    .size(9.8)
                     .strong()
-                    .color(theme.text_primary),
+                    .color(theme.text_secondary),
             );
             egui::ComboBox::from_id_salt("settings_unit_system")
                 .selected_text(&self.unit_system)
@@ -768,12 +834,12 @@ impl SettingsView {
                         ui.selectable_value(&mut self.unit_system, opt.to_string(), opt);
                     }
                 });
-            ui.add_space(6.0);
+            ui.add_space(5.0);
             ui.label(
                 RichText::new("Design Standard")
-                    .size(11.0)
+                    .size(9.8)
                     .strong()
-                    .color(theme.text_primary),
+                    .color(theme.text_secondary),
             );
             egui::ComboBox::from_id_salt("settings_design_standard")
                 .selected_text(&self.design_standard)
@@ -798,8 +864,8 @@ impl SettingsView {
         w: f32,
     ) {
         use crate::icons::AppIcon;
-        let inner_w = (w - 36.0).max(140.0);
-        theme.card_frame().show(ui, |ui| {
+        let inner_w = (w - 22.0).max(140.0);
+        theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
             ui.set_width(inner_w);
             ui.set_max_width(inner_w);
             Self::settings_card_header(ui, theme, AppIcon::Grid, "CANVAS & GRID DEFAULTS");
@@ -808,7 +874,7 @@ impl SettingsView {
                 ui.set_max_width(inner_w);
                 ui.label(
                     RichText::new("Height Ratio:")
-                        .size(11.0)
+                        .size(9.8)
                         .color(theme.text_primary),
                 );
                 ui.add(
@@ -824,7 +890,7 @@ impl SettingsView {
                 .checkbox(
                     &mut self.freeze_by_default,
                     RichText::new("Freeze Canvas by Default")
-                        .size(11.0)
+                        .size(9.8)
                         .color(theme.text_primary),
                 )
                 .changed()
@@ -834,35 +900,35 @@ impl SettingsView {
             ui.checkbox(
                 &mut universal_canvas.sync_all_layers,
                 RichText::new("Sync Drawings Across 15 Modules")
-                    .size(11.0)
+                    .size(9.8)
                     .color(theme.text_primary),
             );
             ui.checkbox(
                 &mut universal_canvas.show_bim_base_layer,
                 RichText::new("Show BIM Base Plan Underlay")
-                    .size(11.0)
+                    .size(9.8)
                     .color(theme.text_primary),
             );
             ui.checkbox(
                 &mut universal_canvas.show_domain_overlay,
                 RichText::new("Show Telemetry HUD Overlay")
-                    .size(11.0)
+                    .size(9.8)
                     .color(theme.text_primary),
             );
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(inner_w);
                 ui.checkbox(
                     &mut universal_canvas.show_grid,
-                    RichText::new("Grid").size(11.0).color(theme.text_primary),
+                    RichText::new("Grid").size(9.8).color(theme.text_primary),
                 );
                 ui.checkbox(
                     &mut universal_canvas.snap_to_grid,
-                    RichText::new("Snap").size(11.0).color(theme.text_primary),
+                    RichText::new("Snap").size(9.8).color(theme.text_primary),
                 );
                 ui.checkbox(
                     &mut universal_canvas.inspector_open,
                     RichText::new("Inspector")
-                        .size(11.0)
+                        .size(9.8)
                         .color(theme.text_primary),
                 );
             });
@@ -871,7 +937,7 @@ impl SettingsView {
                 ui.set_max_width(inner_w);
                 ui.label(
                     RichText::new("Grid Spacing:")
-                        .size(11.0)
+                        .size(9.8)
                         .color(theme.text_primary),
                 );
                 egui::ComboBox::from_id_salt("settings_canvas_grid_spacing")
@@ -892,8 +958,8 @@ impl SettingsView {
 
     fn render_solver_card(&mut self, ui: &mut Ui, theme: &MacTheme, w: f32) {
         use crate::icons::AppIcon;
-        let inner_w = (w - 36.0).max(140.0);
-        theme.card_frame().show(ui, |ui| {
+        let inner_w = (w - 22.0).max(140.0);
+        theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
             ui.set_width(inner_w);
             ui.set_max_width(inner_w);
             Self::settings_card_header(ui, theme, AppIcon::Shield, "SOLVER SAFEGUARDS");
@@ -901,24 +967,24 @@ impl SettingsView {
             ui.checkbox(
                 &mut self.enable_svd_guard,
                 RichText::new("SVD Kinematic Guard")
-                    .size(11.0)
+                    .size(9.8)
                     .color(theme.text_primary),
             );
             ui.label(
                 RichText::new("Detects N-1 mechanism onset rapidly.")
-                    .size(10.0)
+                    .size(9.0)
                     .color(theme.text_muted),
             );
             ui.add_space(4.0);
             ui.checkbox(
                 &mut self.enable_anti_leakage,
                 RichText::new("Strict Pre-Analysis Protocol")
-                    .size(11.0)
+                    .size(9.8)
                     .color(theme.text_primary),
             );
             ui.label(
                 RichText::new("Leakage-free screening on intact model.")
-                    .size(10.0)
+                    .size(9.0)
                     .color(theme.text_muted),
             );
             ui.add_space(4.0);
@@ -926,7 +992,7 @@ impl SettingsView {
                 ui.set_max_width(inner_w);
                 ui.label(
                     RichText::new("Threads:")
-                        .size(11.0)
+                        .size(9.8)
                         .color(theme.text_primary),
                 );
                 ui.add(egui::Slider::new(&mut self.solver_threads, 1..=32));
@@ -947,8 +1013,8 @@ impl SettingsView {
         w: f32,
     ) {
         use crate::icons::AppIcon;
-        let inner_w = (w - 36.0).max(140.0);
-        theme.card_frame().show(ui, |ui| {
+        let inner_w = (w - 22.0).max(140.0);
+        theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
             ui.set_width(inner_w);
             ui.set_max_width(inner_w);
             Self::settings_card_header(
@@ -967,22 +1033,23 @@ impl SettingsView {
                         + bim_project.columns.len()
                         + bim_project.runs.len(),
                 ))
-                .size(11.0)
+                .size(9.6)
                 .color(theme.text_secondary),
             );
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(inner_w);
+                let (fg_exp, bg_exp, st_exp) = theme.glass_chip_style(true, theme.accent_blue);
                 if crate::icons::icon_button(
                     ui,
                     AppIcon::SaveDisk,
                     "Export .eigen.json",
-                    11.0,
-                    Color32::WHITE,
-                    theme.accent_blue,
-                    Stroke::NONE,
+                    9.6,
+                    fg_exp,
+                    bg_exp,
+                    st_exp,
                     CornerRadius::same(7),
-                    Vec2::ZERO,
+                    Vec2::new(0.0, 22.0),
                 )
                 .clicked()
                 {
@@ -994,16 +1061,17 @@ impl SettingsView {
                     universal_canvas.export_unified_file(bim_project, members, variables, snap);
                 }
 
+                let (fg_imp, bg_imp, st_imp) = theme.glass_chip_style(false, theme.accent_blue);
                 if crate::icons::icon_button(
                     ui,
                     AppIcon::UploadImport,
                     "Import .eigen.json",
-                    11.0,
-                    theme.text_primary,
-                    theme.bg_sidebar,
-                    Stroke::new(1.0, theme.border_subtle),
+                    9.6,
+                    fg_imp,
+                    bg_imp,
+                    st_imp,
                     CornerRadius::same(7),
-                    Vec2::ZERO,
+                    Vec2::new(0.0, 22.0),
                 )
                 .clicked()
                 {
@@ -1014,7 +1082,7 @@ impl SettingsView {
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(status)
-                        .size(10.5)
+                        .size(9.4)
                         .color(theme.accent_green),
                 );
             }
@@ -1037,8 +1105,8 @@ impl SettingsView {
             0
         };
 
-        let inner_card_w = (card_w - 36.0).max(160.0);
-        theme.card_frame().show(ui, |ui| {
+        let inner_card_w = (card_w - 22.0).max(150.0);
+        theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
             ui.set_width(inner_card_w);
             ui.set_max_width(inner_card_w);
             ui.horizontal_wrapped(|ui| {
@@ -1046,11 +1114,11 @@ impl SettingsView {
                 icons::icon_label(
                     ui,
                     AppIcon::Database,
-                    13.0,
+                    12.5,
                     theme.accent_blue,
                     "ENGINEERING VAULT",
-                    11.0,
-                    theme.accent_blue,
+                    9.8,
+                    theme.text_primary,
                     true,
                 );
                 let (badge_txt, badge_col) = if status.connected && status.needs_permission {
@@ -1068,11 +1136,10 @@ impl SettingsView {
                     .corner_radius(CornerRadius::same(6))
                     .inner_margin(Margin::symmetric(6, 2))
                     .show(ui, |ui| {
-                        ui.label(RichText::new(badge_txt).size(9.5).strong().color(badge_col));
+                        ui.label(RichText::new(badge_txt).size(8.8).strong().color(badge_col));
                     });
             });
-            ui.separator();
-            ui.add_space(6.0);
+            ui.add_space(4.0);
 
             let backend_label = match status.backend {
                 VaultBackendKind::LocalFilesystem => "Local Disk Directory",
@@ -1082,43 +1149,43 @@ impl SettingsView {
             };
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(inner_card_w);
-                ui.label(RichText::new("Backend:").size(11.2).strong().color(theme.text_secondary));
-                ui.label(RichText::new(backend_label).size(11.2).color(theme.text_primary));
+                ui.label(RichText::new("Backend:").size(9.8).strong().color(theme.text_secondary));
+                ui.label(RichText::new(backend_label).size(9.8).color(theme.text_primary));
                 if status.connected {
                     ui.label(
                         RichText::new(format!(
                             "• {} Projects • {} Folders",
                             projects_count, categories_count
                         ))
-                        .size(11.2)
+                        .size(9.8)
                         .color(theme.accent_blue),
                     );
                 }
             });
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(inner_card_w);
-                icons::draw_icon(ui, AppIcon::Folder, 12.5, theme.accent_blue);
+                icons::draw_icon(ui, AppIcon::Folder, 12.0, theme.accent_blue);
                 ui.label(
                     RichText::new(&status.location_label)
-                        .size(10.8)
+                        .size(9.4)
                         .monospace()
                         .color(theme.text_secondary),
                 );
             });
 
             if !status.status_msg.is_empty() {
-                ui.label(RichText::new(&status.status_msg).size(10.3).color(theme.text_muted));
+                ui.label(RichText::new(&status.status_msg).size(9.2).color(theme.text_muted));
             }
             if !status.error_msg.is_empty() {
-                ui.label(RichText::new(&status.error_msg).size(10.3).color(theme.accent_red));
+                ui.label(RichText::new(&status.error_msg).size(9.2).color(theme.accent_red));
             }
             if let Some(ref fb) = self.export_feedback {
-                ui.label(RichText::new(fb).size(10.8).color(theme.accent_green));
+                ui.label(RichText::new(fb).size(9.6).color(theme.accent_green));
             }
 
-            ui.add_space(8.0);
+            ui.add_space(6.0);
 
-            let vault_panel_w = (inner_card_w - 30.0).max(120.0);
+            let vault_panel_w = (inner_card_w - 8.0).max(120.0);
             let compact_vault = card_w < 500.0;
             let mut outcome = crate::ui_kit::ObsidianVaultOutcome::default();
             ui.allocate_ui_with_layout(
@@ -1151,25 +1218,25 @@ impl SettingsView {
     }
 
     fn render_about(&mut self, ui: &mut Ui, theme: &MacTheme) {
-        let avail_w = (ui.available_width() - 18.0).max(200.0);
+        let avail_w = (ui.available_width() - 4.0).max(160.0);
         ui.set_max_width(avail_w);
-        let full_card_w = (avail_w - 4.0).max(200.0);
-        let hero_inner_w = (full_card_w - 36.0).max(160.0);
+        let full_card_w = avail_w.max(160.0);
+        let hero_inner_w = (full_card_w - 22.0).max(140.0);
 
-        // 1. Clean Hero Identity Card
-        theme.card_frame().show(ui, |ui| {
+        // 1. Clean Hero Identity Card (Dynamic Island Liquid Glass surface)
+        theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
             ui.set_width(hero_inner_w);
             ui.set_max_width(hero_inner_w);
             ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(hero_inner_w);
-                ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
                 crate::icons::icon_label(
                     ui,
                     crate::icons::AppIcon::Cube3D,
-                    18.0,
+                    16.0,
                     theme.accent_blue,
                     "EigenGraph",
-                    14.5,
+                    13.0,
                     theme.text_primary,
                     true,
                 );
@@ -1177,11 +1244,11 @@ impl SettingsView {
                     .fill(theme.accent_blue.gamma_multiply(0.16))
                     .stroke(Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.45)))
                     .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::symmetric(7, 2))
+                    .inner_margin(Margin::symmetric(6, 2))
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-                                .size(10.2)
+                                .size(9.5)
                                 .strong()
                                 .color(theme.accent_blue),
                         );
@@ -1190,14 +1257,15 @@ impl SettingsView {
                     .fill(theme.accent_green.gamma_multiply(0.16))
                     .stroke(Stroke::new(1.0, theme.accent_green.gamma_multiply(0.45)))
                     .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::symmetric(7, 2))
+                    .inner_margin(Margin::symmetric(6, 2))
                     .show(ui, |ui| {
                         ui.label(
                             RichText::new(format!(
-                                "{} Core Engines • 32 AI Tools",
-                                ENGINEERING_MATH_CATALOG.len()
+                                "{} Core Engines • {} AI Tools",
+                                ENGINEERING_MATH_CATALOG.len(),
+                                crate::core::registered_tool_names().len()
                             ))
-                            .size(10.2)
+                            .size(9.5)
                             .strong()
                             .color(theme.accent_green),
                         );
@@ -1211,10 +1279,10 @@ impl SettingsView {
                 } else {
                     "EigenGraph Native & Web Engine (wgpu / WGSL)"
                 };
-                ui.label(RichText::new(runtime).size(10.8).color(theme.text_secondary));
+                ui.label(RichText::new(runtime).size(9.6).color(theme.text_secondary));
                 ui.label(
                     RichText::new("•  IFCX 5 ECS  •  NIST FIPS 180-4 SHA-256  •  ")
-                        .size(10.4)
+                        .size(9.2)
                         .color(theme.text_muted),
                 );
                 ui.hyperlink_to(
@@ -1224,7 +1292,7 @@ impl SettingsView {
             });
         });
 
-        ui.add_space(8.0);
+        ui.add_space(6.0);
 
         // 2. Search & Category Filter Toolbar
         let q = self.about_search_query.trim().to_ascii_lowercase();
@@ -1242,97 +1310,76 @@ impl SettingsView {
             })
             .collect();
 
-        let toolbar_inner_w = (full_card_w - 28.0).max(160.0);
-        Frame::new()
-            .fill(theme.ribbon_tray_fill())
-            .stroke(Stroke::new(1.0, theme.border_subtle))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::symmetric(12, 9))
-            .show(ui, |ui| {
-                ui.set_width(toolbar_inner_w);
+        let toolbar_inner_w = (full_card_w - 22.0).max(140.0);
+        theme.glass_subpill_frame(8, Margin::symmetric(10, 7)).show(ui, |ui| {
+            ui.set_width(toolbar_inner_w);
+            ui.set_max_width(toolbar_inner_w);
+            ui.horizontal_wrapped(|ui| {
                 ui.set_max_width(toolbar_inner_w);
-                ui.horizontal_wrapped(|ui| {
-                    ui.set_max_width(toolbar_inner_w);
-                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                    let _ = crate::icons::draw_icon(
-                        ui,
-                        crate::icons::AppIcon::Search,
-                        13.0,
-                        theme.accent_blue,
-                    );
-                    let search_w = (toolbar_inner_w - 155.0).clamp(110.0, 340.0);
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.about_search_query)
-                            .desired_width(search_w)
-                            .hint_text("Search engines, codes, equations (Woodbury, OTTV, Fusion)..."),
-                    );
-                    if !self.about_search_query.is_empty() && ui.button("Clear").clicked() {
-                        self.about_search_query.clear();
-                    }
-                    ui.label(
-                        RichText::new(format!(
-                            "Showing {} / {}",
-                            filtered_entries.len(),
-                            ENGINEERING_MATH_CATALOG.len()
-                        ))
-                        .size(10.2)
-                        .strong()
-                        .color(theme.text_secondary),
-                    );
-                });
-
-                ui.add_space(6.0);
-                ui.horizontal_wrapped(|ui| {
-                    ui.set_max_width(toolbar_inner_w);
-                    ui.spacing_mut().item_spacing = Vec2::new(5.0, 5.0);
-                    for (idx, cat_lbl) in ABOUT_MATH_CATEGORIES.iter().enumerate() {
-                        let active = self.about_category_filter == idx;
-                        let fill = if active {
-                            theme.accent_blue
-                        } else {
-                            theme.bg_card
-                        };
-                        let text_col = if active {
-                            Color32::WHITE
-                        } else {
-                            theme.text_primary
-                        };
-                        let stroke = Stroke::new(
-                            1.0,
-                            if active {
-                                theme.accent_blue
-                            } else {
-                                theme.border_subtle
-                            },
-                        );
-                        if ui
-                            .add(
-                                egui::Button::new(
-                                    RichText::new(*cat_lbl).size(10.0).strong().color(text_col),
-                                )
-                                .fill(fill)
-                                .stroke(stroke)
-                                .corner_radius(CornerRadius::same(7)),
-                            )
-                            .clicked()
-                        {
-                            self.about_category_filter = idx;
-                        }
-                    }
-                });
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                let _ = crate::icons::draw_icon(
+                    ui,
+                    crate::icons::AppIcon::Search,
+                    12.5,
+                    theme.accent_blue,
+                );
+                let search_w = (toolbar_inner_w - 155.0).clamp(110.0, 340.0);
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.about_search_query)
+                        .desired_width(search_w)
+                        .hint_text("Search engines, codes, equations (Woodbury, OTTV, Fusion)..."),
+                );
+                if !self.about_search_query.is_empty() && ui.button("Clear").clicked() {
+                    self.about_search_query.clear();
+                }
+                ui.label(
+                    RichText::new(format!(
+                        "Showing {} / {}",
+                        filtered_entries.len(),
+                        ENGINEERING_MATH_CATALOG.len()
+                    ))
+                    .size(9.4)
+                    .strong()
+                    .color(theme.text_secondary),
+                );
             });
 
-        ui.add_space(8.0);
+            ui.add_space(5.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(toolbar_inner_w);
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                for (idx, cat_lbl) in ABOUT_MATH_CATEGORIES.iter().enumerate() {
+                    let active = self.about_category_filter == idx;
+                    let (text_col, fill, stroke) =
+                        theme.glass_chip_style(active, theme.accent_blue);
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(*cat_lbl).size(9.2).strong().color(text_col),
+                            )
+                            .fill(fill)
+                            .stroke(stroke)
+                            .corner_radius(CornerRadius::same(7)),
+                        )
+                        .clicked()
+                    {
+                        self.about_category_filter = idx;
+                    }
+                }
+            });
+        });
+
+        ui.add_space(6.0);
 
         // 3. Responsive 2-Column Engine Catalog Grid (vertical flow, zero horizontal scrolling)
         if filtered_entries.is_empty() {
-            theme.card_frame().show(ui, |ui| {
+            theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
                 ui.set_width(hero_inner_w);
                 ui.set_max_width(hero_inner_w);
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
                         RichText::new("No matching feature or mathematical formulation found.")
-                            .size(11.0)
+                            .size(9.8)
                             .color(theme.text_muted),
                     );
                     if ui.button("Reset Filter").clicked() {
@@ -1343,81 +1390,76 @@ impl SettingsView {
             });
         } else {
             let two_col = avail_w >= 680.0;
-            let col_gap = 10.0_f32;
+            let col_gap = 8.0_f32;
             let card_w = if two_col {
-                ((avail_w - col_gap - 6.0) * 0.5).floor().max(260.0)
+                ((avail_w - col_gap - 4.0) * 0.5).floor().max(240.0)
             } else {
                 full_card_w
             };
-            let entry_inner_w = (card_w - 28.0).max(160.0);
+            let entry_inner_w = (card_w - 22.0).max(140.0);
 
             let render_entry_card = |ui: &mut Ui, idx: usize, entry: &AboutFeatureMathSpec| {
-                Frame::new()
-                    .fill(theme.bg_card)
-                    .stroke(Stroke::new(1.0, theme.border_subtle))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(12, 10))
-                    .show(ui, |ui| {
-                        ui.set_width(entry_inner_w);
+                theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
+                    ui.set_width(entry_inner_w);
+                    ui.set_max_width(entry_inner_w);
+                    ui.horizontal_wrapped(|ui| {
                         ui.set_max_width(entry_inner_w);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.set_max_width(entry_inner_w);
-                            Frame::new()
-                                .fill(theme.accent_blue.gamma_multiply(0.16))
-                                .corner_radius(CornerRadius::same(5))
-                                .inner_margin(Margin::symmetric(6, 2))
-                                .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(entry.category_badge)
-                                            .size(9.4)
-                                            .strong()
-                                            .color(theme.accent_blue),
-                                    );
-                                });
-                            ui.label(
-                                RichText::new(format!("#{:02}", idx + 1))
-                                    .size(9.5)
-                                    .monospace()
-                                    .color(theme.text_muted),
-                            );
-                        });
-                        ui.add_space(3.0);
-                        ui.label(
-                            RichText::new(entry.title)
-                                .size(11.4)
-                                .strong()
-                                .color(theme.text_primary),
-                        );
-                        ui.label(
-                            RichText::new(entry.modules_and_codes)
-                                .size(9.8)
-                                .monospace()
-                                .color(theme.accent_orange),
-                        );
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(entry.capabilities)
-                                .size(10.3)
-                                .color(theme.text_secondary),
-                        );
-                        ui.add_space(5.0);
                         Frame::new()
-                            .fill(theme.chart_surface_fill())
-                            .stroke(Stroke::new(1.0, theme.border_subtle))
-                            .corner_radius(CornerRadius::same(6))
-                            .inner_margin(Margin::symmetric(8, 6))
+                            .fill(theme.accent_blue.gamma_multiply(0.16))
+                            .corner_radius(CornerRadius::same(5))
+                            .inner_margin(Margin::symmetric(6, 2))
                             .show(ui, |ui| {
-                                let math_w = (entry_inner_w - 20.0).max(140.0);
-                                ui.set_width(math_w);
-                                ui.set_max_width(math_w);
                                 ui.label(
-                                    RichText::new(entry.math_logic)
-                                        .size(9.6)
-                                        .monospace()
-                                        .color(theme.text_primary),
+                                    RichText::new(entry.category_badge)
+                                        .size(8.8)
+                                        .strong()
+                                        .color(theme.accent_blue),
                                 );
                             });
+                        ui.label(
+                            RichText::new(format!("#{:02}", idx + 1))
+                                .size(8.9)
+                                .monospace()
+                                .color(theme.text_muted),
+                        );
                     });
+                    ui.add_space(3.0);
+                    ui.label(
+                        RichText::new(entry.title)
+                            .size(10.2)
+                            .strong()
+                            .color(theme.text_primary),
+                    );
+                    ui.label(
+                        RichText::new(entry.modules_and_codes)
+                            .size(9.0)
+                            .monospace()
+                            .color(theme.accent_orange),
+                    );
+                    ui.add_space(3.0);
+                    ui.label(
+                        RichText::new(entry.capabilities)
+                            .size(9.4)
+                            .color(theme.text_secondary),
+                    );
+                    ui.add_space(4.0);
+                    Frame::new()
+                        .fill(theme.chart_surface_fill())
+                        .stroke(Stroke::new(0.85, theme.border_subtle))
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(8, 5))
+                        .show(ui, |ui| {
+                            let math_w = (entry_inner_w - 18.0).max(130.0);
+                            ui.set_width(math_w);
+                            ui.set_max_width(math_w);
+                            ui.label(
+                                RichText::new(entry.math_logic)
+                                    .size(9.0)
+                                    .monospace()
+                                    .color(theme.text_primary),
+                            );
+                        });
+                });
             };
 
             let chunk_size = if two_col { 2 } else { 1 };

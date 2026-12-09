@@ -2353,6 +2353,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::SlidersPanel,
     },
     SlashCommandSpec {
+        cmd: "/datum",
+        category: "Modeling",
+        description: "3D Structural Grid Bubbles & Level Datum Overlay [on|off|add-x <m>|add-y <m>|move <lbl> <dm>]",
+        icon: AppIcon::Grid,
+    },
+    SlashCommandSpec {
+        cmd: "/level",
+        category: "Modeling",
+        description: "Manage parametric story levels & elevations [add [h_m]|set <idx> <elev_m>|shift <idx> <dm>]",
+        icon: AppIcon::Layers,
+    },
+    SlashCommandSpec {
         cmd: "/drift",
         category: "Analysis",
         description: "SNI 1726 / ASCE 7 Story Drift, Torsion & Soft-Story Audit [on|off|overlay|cat2|cat3|cat4|cd <val>]",

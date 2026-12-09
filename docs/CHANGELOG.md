@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.5 (2/10)]
+## [Unreleased — Next: v0.9.5 (3/10)]
+
+### Update 3/10 (`v0.9.4.3` -> `v0.9.5`) — Interactive 3D Structural Grid Bubbles, Parametric Level Elevation Handles & Unified Dynamic Island Settings UI
+
+- **Parametric Grid & Level Elevation `BimCommand`s (`src/core/bim.rs`)**:
+  - Added undoable `AddGridLine`, `MoveGridLine` (synchronizing aligned columns, footings, beams, and walls), `DeleteGridLine`, and `ShiftLevelStoryHeight` (with optional upper-story cascade and automatic elevation suffix updates), plus `BimProject::grids` hashing in `content_revision_hash()`.
+- **Pure WebGPU 3D Structural Grid Lines & Level Datum Frames (`material_kind = 45.0`) (`src/views/webgpu_earth/{mesh_builders.rs, mod.rs}`, `src/views/universal_canvas/mod.rs`)**:
+  - Added [`GridDatumGpuInput`](src/views/webgpu_earth/mesh_builders.rs), [`build_rtc_grid_datum_mesh`](src/views/webgpu_earth/mesh_builders.rs), `EARTH_WGSL` `kind >= 44.5`, and `grid_datum` GPU slot rendering ground-plane/active-level grid axes and active-story highlighted datum frames.
+  - Added `paint_3d_grid_and_level_bubbles_overlay` on `UniversalCanvasState` rendering 3D screen-space circular grid bubbles (`1, 2, ...`, `A, B, ...`) and level elevation flags (`L0 +0.00m`, ...).
+- **Dynamic Island `"Grid & Levels"` Drawer, Ribbon Tile & `/datum` / `/level` (`src/views/spatial_workspace/{mod.rs, island_ui.rs, drawers.rs, ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Added `render_datum_grid_levels_drawer` for interactive grid addition/shifting/deletion and parametric level story-height shifting inside the Layer-2 frosted tray, plus the `"Grids/Lvls"` ribbon tile and `/datum` & `/level` slash commands.
+- **Unified Dynamic Island Liquid Glass Settings UI (`src/views/settings.rs`, `src/app.rs`, `src/views/spatial_workspace/island_ui.rs`)**:
+  - Restyled `SettingsView` (`Workspace` and `About EigenGraph`) to use the exact `glass_subpill_frame`, `glass_chip_style`, segmented glass subtab bar, compact typography, and dynamic tool count (`34 AI Tools`) of the main Dynamic Island, added `show_with_scroll(..., false)` inside `SpatialIslandHost` to eliminate nested double scrollbars, and aligned Classic modal chrome with `glass_capsule_frame`.
 
 ### Update 2/10 (`v0.9.4.2` -> `v0.9.5`) — 3D Story Drift, Torsional Irregularity, Soft-Story & P-Delta Audit (SNI 1726 / ASCE 7)
 

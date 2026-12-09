@@ -5366,6 +5366,213 @@ impl SpatialWorkspaceState {
                         );
                     }
                 }
+                "/datum" => {
+                    use crate::core::{BimCommand, P2};
+                    let parts: Vec<&str> = arg.split_whitespace().collect();
+                    let sub = parts.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    let (mut min_x, mut max_x, mut min_y, mut max_y) =
+                        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+                    for g in &build_view.bim_bus.project.grids {
+                        min_x = min_x.min(g.start.0).min(g.end.0);
+                        max_x = max_x.max(g.start.0).max(g.end.0);
+                        min_y = min_y.min(g.start.1).min(g.end.1);
+                        max_y = max_y.max(g.start.1).max(g.end.1);
+                    }
+                    for c in &build_view.bim_bus.project.columns {
+                        min_x = min_x.min(c.pos.0);
+                        max_x = max_x.max(c.pos.0);
+                        min_y = min_y.min(c.pos.1);
+                        max_y = max_y.max(c.pos.1);
+                    }
+                    if !min_x.is_finite() {
+                        min_x = -1500.0;
+                        max_x = 9000.0;
+                        min_y = -1500.0;
+                        max_y = 9000.0;
+                    }
+                    match sub.as_str() {
+                        "off" => {
+                            universal_canvas.show_3d_datum_overlay = false;
+                            self.datum_drawer_open = false;
+                            self.push_trace("3D Grid & Level Datum Overlay OFF".to_string(), true);
+                        }
+                        "" | "on" => {
+                            universal_canvas.show_3d_datum_overlay = true;
+                            self.open_datum_drawer();
+                            self.push_trace(
+                                format!(
+                                    "3D Structural Datum ON ({} grids, {} levels)",
+                                    build_view.bim_bus.project.grids.len(),
+                                    build_view.bim_bus.project.levels.len()
+                                ),
+                                true,
+                            );
+                        }
+                        "add-x" | "add-y" => {
+                            let coord_m = parts
+                                .get(1)
+                                .and_then(|s| s.parse::<f64>().ok())
+                                .unwrap_or(12.0);
+                            let coord_mm = coord_m * 1000.0;
+                            let (lbl, start, end) = if sub == "add-x" {
+                                let lbl = format!("{}", build_view.bim_bus.project.grids.len() + 1);
+                                (lbl, P2(coord_mm, min_y - 1500.0), P2(coord_mm, max_y + 1500.0))
+                            } else {
+                                let ch = (b'A'
+                                    + (build_view.bim_bus.project.grids.len() % 26) as u8)
+                                    as char;
+                                (
+                                    ch.to_string(),
+                                    P2(min_x - 1500.0, coord_mm),
+                                    P2(max_x + 1500.0, coord_mm),
+                                )
+                            };
+                            match build_view.bim_bus.execute(BimCommand::AddGridLine {
+                                label: lbl,
+                                start,
+                                end,
+                            }) {
+                                Ok(msg) => {
+                                    universal_canvas.show_3d_datum_overlay = true;
+                                    actions.sync_fem_and_earth = true;
+                                    self.push_trace(msg, true);
+                                }
+                                Err(e) => self.push_trace(e, false),
+                            }
+                        }
+                        "move" => {
+                            let target_lbl = parts.get(1).copied().unwrap_or("");
+                            let delta_m = parts
+                                .get(2)
+                                .and_then(|s| s.parse::<f64>().ok())
+                                .unwrap_or(0.5);
+                            if let Some(gid) = build_view
+                                .bim_bus
+                                .project
+                                .grids
+                                .iter()
+                                .find(|g| g.label.eq_ignore_ascii_case(target_lbl))
+                                .map(|g| g.id)
+                            {
+                                match build_view.bim_bus.execute(BimCommand::MoveGridLine {
+                                    grid_id: gid,
+                                    delta_mm: delta_m * 1000.0,
+                                    sync_hosted_elements: true,
+                                }) {
+                                    Ok(msg) => {
+                                        universal_canvas.show_3d_datum_overlay = true;
+                                        actions.sync_fem_and_earth = true;
+                                        self.push_trace(msg, true);
+                                    }
+                                    Err(e) => self.push_trace(e, false),
+                                }
+                            } else {
+                                self.push_trace(
+                                    format!("Grid '{target_lbl}' not found"),
+                                    false,
+                                );
+                            }
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /datum [on|off|add-x <m>|add-y <m>|move <label> <delta_m>]"
+                                    .to_string(),
+                                false,
+                            );
+                        }
+                    }
+                }
+                "/level" => {
+                    use crate::core::BimCommand;
+                    let parts: Vec<&str> = arg.split_whitespace().collect();
+                    let sub = parts.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    match sub.as_str() {
+                        "" => {
+                            universal_canvas.show_3d_datum_overlay = true;
+                            self.open_datum_drawer();
+                            self.push_trace(
+                                format!(
+                                    "Opened Level Elevation Editor ({} levels)",
+                                    build_view.bim_bus.project.levels.len()
+                                ),
+                                true,
+                            );
+                        }
+                        "add" => {
+                            let h_m = parts
+                                .get(1)
+                                .and_then(|s| s.parse::<f64>().ok())
+                                .unwrap_or(3.5)
+                                .clamp(2.0, 12.0);
+                            let top_mm = build_view
+                                .bim_bus
+                                .project
+                                .levels
+                                .iter()
+                                .map(|l| l.elevation_mm)
+                                .fold(0.0_f64, f64::max);
+                            let next_mm = top_mm + h_m * 1000.0;
+                            let next_idx = build_view.bim_bus.project.levels.len() + 1;
+                            match build_view.bim_bus.execute(BimCommand::AddLevel {
+                                name: format!("Level {next_idx} ({:+.2}m)", next_mm * 1e-3),
+                                elevation_mm: next_mm,
+                            }) {
+                                Ok(msg) => {
+                                    universal_canvas.show_3d_datum_overlay = true;
+                                    actions.sync_fem_and_earth = true;
+                                    self.push_trace(msg, true);
+                                }
+                                Err(e) => self.push_trace(e, false),
+                            }
+                        }
+                        "set" | "shift" => {
+                            let idx1 = parts
+                                .get(1)
+                                .and_then(|s| s.parse::<usize>().ok())
+                                .unwrap_or(2);
+                            let val_m = parts
+                                .get(2)
+                                .and_then(|s| s.parse::<f64>().ok())
+                                .unwrap_or(0.5);
+                            if let Some(lvl) = build_view
+                                .bim_bus
+                                .project
+                                .levels
+                                .get(idx1.saturating_sub(1))
+                                .cloned()
+                            {
+                                let new_elev_mm = if sub == "set" {
+                                    val_m * 1000.0
+                                } else {
+                                    lvl.elevation_mm + val_m * 1000.0
+                                };
+                                match build_view.bim_bus.execute(
+                                    BimCommand::ShiftLevelStoryHeight {
+                                        level_id: lvl.id,
+                                        new_elevation_mm: new_elev_mm,
+                                        cascade_upper_levels: true,
+                                    },
+                                ) {
+                                    Ok(msg) => {
+                                        universal_canvas.show_3d_datum_overlay = true;
+                                        actions.sync_fem_and_earth = true;
+                                        self.push_trace(msg, true);
+                                    }
+                                    Err(e) => self.push_trace(e, false),
+                                }
+                            } else {
+                                self.push_trace(format!("Level #{idx1} not found"), false);
+                            }
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /level [add [h_m]|set <idx> <elev_m>|shift <idx> <delta_m>]"
+                                    .to_string(),
+                                false,
+                            );
+                        }
+                    }
+                }
                 "/modal" | "/eigen" | "/vibrate" => {
                     if let Ok(m_num) = arg.trim().parse::<usize>() {
                         universal_canvas.earth_bim_author.active_modal_mode =

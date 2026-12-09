@@ -3682,6 +3682,26 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::Grid,
+                        "Grids/Lvls",
+                        universal_canvas.show_3d_datum_overlay || self.datum_drawer_open,
+                        theme.accent_blue,
+                        "Open 3D Structural Grid Bubbles & Parametric Level Elevation Editor (/datum)",
+                    )
+                    .clicked()
+                    {
+                        let next_open = !self.datum_drawer_open;
+                        if next_open {
+                            self.open_datum_drawer();
+                            universal_canvas.show_3d_datum_overlay = true;
+                        } else {
+                            self.datum_drawer_open = false;
+                            universal_canvas.show_3d_datum_overlay = false;
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::ZoomFit,
                         "Fit View",
                         false,

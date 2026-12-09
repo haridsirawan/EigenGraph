@@ -864,6 +864,24 @@ pub enum BimCommand {
         load_id: usize,
     },
     ClearCustomLoads,
+    AddGridLine {
+        label: String,
+        start: P2,
+        end: P2,
+    },
+    MoveGridLine {
+        grid_id: usize,
+        delta_mm: f64,
+        sync_hosted_elements: bool,
+    },
+    DeleteGridLine {
+        grid_id: usize,
+    },
+    ShiftLevelStoryHeight {
+        level_id: usize,
+        new_elevation_mm: f64,
+        cascade_upper_levels: bool,
+    },
 }
 
 /// Physical BIM element classification used for bidirectional spatial picking and FEM linkage.
@@ -975,6 +993,14 @@ impl BimProject {
         for lvl in &self.levels {
             mix(&mut h, lvl.id as u64);
             mix(&mut h, lvl.elevation_mm.to_bits());
+        }
+        for g in &self.grids {
+            mix(&mut h, g.id as u64);
+            mix(&mut h, g.label.len() as u64);
+            mix(&mut h, g.start.0.to_bits());
+            mix(&mut h, g.start.1.to_bits());
+            mix(&mut h, g.end.0.to_bits());
+            mix(&mut h, g.end.1.to_bits());
         }
         for col in &self.columns {
             mix(&mut h, col.id as u64);
@@ -5180,6 +5206,186 @@ impl BimCommandBus {
                 self.project.custom_loads.clear();
                 Ok(format!("Cleared {cnt} custom structural loads"))
             }
+            BimCommand::AddGridLine { label, start, end } => {
+                if start.dist(end) < 500.0 {
+                    return Err("Grid line must span at least 500 mm".to_string());
+                }
+                let id = self.project.alloc_id();
+                let lbl = if label.trim().is_empty() {
+                    format!("G{id}")
+                } else {
+                    label.trim().to_string()
+                };
+                self.project.grids.push(BimGrid {
+                    id,
+                    label: lbl.clone(),
+                    start,
+                    end,
+                });
+                Ok(format!("Added structural grid axis '{lbl}'"))
+            }
+            BimCommand::MoveGridLine {
+                grid_id,
+                delta_mm,
+                sync_hosted_elements,
+            } => {
+                let (is_vertical_x, axis_coord, grid_label) = {
+                    let g = self
+                        .project
+                        .grids
+                        .iter_mut()
+                        .find(|g| g.id == grid_id)
+                        .ok_or_else(|| format!("Grid #{grid_id} not found"))?;
+                    let is_vert = (g.end.0 - g.start.0).abs() <= (g.end.1 - g.start.1).abs();
+                    let coord = if is_vert {
+                        let c = 0.5 * (g.start.0 + g.end.0);
+                        g.start.0 += delta_mm;
+                        g.end.0 += delta_mm;
+                        c
+                    } else {
+                        let c = 0.5 * (g.start.1 + g.end.1);
+                        g.start.1 += delta_mm;
+                        g.end.1 += delta_mm;
+                        c
+                    };
+                    (is_vert, coord, g.label.clone())
+                };
+                let mut synced = 0usize;
+                if sync_hosted_elements && delta_mm.abs() > 1e-6 {
+                    let tol = 150.0_f64;
+                    for c in &mut self.project.columns {
+                        let coord = if is_vertical_x { c.pos.0 } else { c.pos.1 };
+                        if (coord - axis_coord).abs() <= tol {
+                            if is_vertical_x {
+                                c.pos.0 += delta_mm;
+                            } else {
+                                c.pos.1 += delta_mm;
+                            }
+                            synced += 1;
+                        }
+                    }
+                    for f in &mut self.project.footings {
+                        let coord = if is_vertical_x { f.pos.0 } else { f.pos.1 };
+                        if (coord - axis_coord).abs() <= tol {
+                            if is_vertical_x {
+                                f.pos.0 += delta_mm;
+                            } else {
+                                f.pos.1 += delta_mm;
+                            }
+                            synced += 1;
+                        }
+                    }
+                    for r in &mut self.project.runs {
+                        let mut hit = false;
+                        if is_vertical_x {
+                            if (r.start.0 - axis_coord).abs() <= tol {
+                                r.start.0 += delta_mm;
+                                hit = true;
+                            }
+                            if (r.end.0 - axis_coord).abs() <= tol {
+                                r.end.0 += delta_mm;
+                                hit = true;
+                            }
+                        } else {
+                            if (r.start.1 - axis_coord).abs() <= tol {
+                                r.start.1 += delta_mm;
+                                hit = true;
+                            }
+                            if (r.end.1 - axis_coord).abs() <= tol {
+                                r.end.1 += delta_mm;
+                                hit = true;
+                            }
+                        }
+                        if hit {
+                            synced += 1;
+                        }
+                    }
+                    for w in &mut self.project.walls {
+                        let mut hit = false;
+                        if is_vertical_x {
+                            if (w.start.0 - axis_coord).abs() <= tol {
+                                w.start.0 += delta_mm;
+                                hit = true;
+                            }
+                            if (w.end.0 - axis_coord).abs() <= tol {
+                                w.end.0 += delta_mm;
+                                hit = true;
+                            }
+                        } else {
+                            if (w.start.1 - axis_coord).abs() <= tol {
+                                w.start.1 += delta_mm;
+                                hit = true;
+                            }
+                            if (w.end.1 - axis_coord).abs() <= tol {
+                                w.end.1 += delta_mm;
+                                hit = true;
+                            }
+                        }
+                        if hit {
+                            synced += 1;
+                        }
+                    }
+                }
+                Ok(format!(
+                    "Shifted Grid '{}' by {:+.2} m (synced {synced} hosted elements)",
+                    grid_label,
+                    delta_mm * 1e-3
+                ))
+            }
+            BimCommand::DeleteGridLine { grid_id } => {
+                let before = self.project.grids.len();
+                self.project.grids.retain(|g| g.id != grid_id);
+                if self.project.grids.len() == before {
+                    return Err(format!("Grid #{grid_id} not found"));
+                }
+                Ok(format!("Deleted structural grid #{grid_id}"))
+            }
+            BimCommand::ShiftLevelStoryHeight {
+                level_id,
+                new_elevation_mm,
+                cascade_upper_levels,
+            } => {
+                let clamped = new_elevation_mm.clamp(-20_000.0, 400_000.0);
+                let (old_elev, lvl_name) = {
+                    let lvl = self
+                        .project
+                        .levels
+                        .iter_mut()
+                        .find(|l| l.id == level_id)
+                        .ok_or_else(|| format!("Level #{level_id} not found"))?;
+                    let old = lvl.elevation_mm;
+                    lvl.elevation_mm = clamped;
+                    (old, lvl.name.clone())
+                };
+                let delta_z = clamped - old_elev;
+                let update_elev_suffix = |name: &mut String, elev_mm: f64| {
+                    if let Some(start) = name.find("(+").or_else(|| name.find("(-")) {
+                        if let Some(rel_end) = name[start..].find("m)") {
+                            let end = start + rel_end + 2;
+                            let repl = format!("({:+.2}m)", elev_mm * 1e-3);
+                            name.replace_range(start..end, &repl);
+                        }
+                    }
+                };
+                let mut cascaded = 0usize;
+                for l in &mut self.project.levels {
+                    if l.id == level_id {
+                        update_elev_suffix(&mut l.name, l.elevation_mm);
+                    } else if cascade_upper_levels && l.elevation_mm > old_elev + 1.0 {
+                        l.elevation_mm = (l.elevation_mm + delta_z).clamp(-20_000.0, 400_000.0);
+                        update_elev_suffix(&mut l.name, l.elevation_mm);
+                        cascaded += 1;
+                    }
+                }
+                self.project
+                    .levels
+                    .sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+                Ok(format!(
+                    "Set '{}' elevation to {:+.2} m (cascaded {cascaded} upper levels)",
+                    lvl_name,
+                    clamped * 1e-3
+                ))
+            }
         }
     }
 
@@ -7324,5 +7530,74 @@ mod tests {
         bus.execute(BimCommand::ClearCustomLoads)
             .expect("ClearCustomLoads should succeed");
         assert!(bus.project.custom_loads.is_empty());
+    }
+
+    #[test]
+    fn test_v0943_parametric_grid_move_and_level_shift_undo() {
+        let mut bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let h0 = bus.project.content_revision_hash();
+
+        // 1. AddGridLine
+        let add_msg = bus
+            .execute(BimCommand::AddGridLine {
+                label: "4".to_string(),
+                start: P2(18000.0, -1500.0),
+                end: P2(18000.0, 10500.0),
+            })
+            .expect("AddGridLine should succeed");
+        assert!(add_msg.contains("'4'"));
+        let h1 = bus.project.content_revision_hash();
+        assert_ne!(h0, h1);
+        let added_gid = bus.project.grids.last().unwrap().id;
+
+        // 2. MoveGridLine on Grid 1 (x = 0.0) should shift aligned columns/footings/beams
+        let g1_id = bus.project.grids[0].id;
+        let g1_x0 = bus.project.grids[0].start.0;
+        let aligned_col_idx = bus
+            .project
+            .columns
+            .iter()
+            .position(|c| (c.pos.0 - g1_x0).abs() <= 150.0)
+            .expect("Sample building has columns on Grid 1");
+        let col_x0 = bus.project.columns[aligned_col_idx].pos.0;
+
+        let mv_msg = bus
+            .execute(BimCommand::MoveGridLine {
+                grid_id: g1_id,
+                delta_mm: 500.0,
+                sync_hosted_elements: true,
+            })
+            .expect("MoveGridLine should succeed");
+        assert!(mv_msg.contains("synced"));
+        assert!((bus.project.grids[0].start.0 - (g1_x0 + 500.0)).abs() < 1e-6);
+        assert!((bus.project.columns[aligned_col_idx].pos.0 - (col_x0 + 500.0)).abs() < 1e-6);
+
+        bus.undo().expect("Undo MoveGridLine should revert grid & column");
+        assert!((bus.project.grids[0].start.0 - g1_x0).abs() < 1e-6);
+        assert!((bus.project.columns[aligned_col_idx].pos.0 - col_x0).abs() < 1e-6);
+
+        // 3. ShiftLevelStoryHeight with cascade_upper_levels = true
+        let l2_id = bus.project.levels[1].id;
+        let l2_old = bus.project.levels[1].elevation_mm;
+        let l3_old = bus.project.levels[2].elevation_mm;
+        let sh_msg = bus
+            .execute(BimCommand::ShiftLevelStoryHeight {
+                level_id: l2_id,
+                new_elevation_mm: l2_old + 500.0,
+                cascade_upper_levels: true,
+            })
+            .expect("ShiftLevelStoryHeight should succeed");
+        assert!(sh_msg.contains("cascaded"));
+        assert!((bus.project.levels[1].elevation_mm - (l2_old + 500.0)).abs() < 1e-6);
+        assert!((bus.project.levels[2].elevation_mm - (l3_old + 500.0)).abs() < 1e-6);
+
+        bus.undo().expect("Undo ShiftLevelStoryHeight should revert");
+        assert!((bus.project.levels[1].elevation_mm - l2_old).abs() < 1e-6);
+        assert!((bus.project.levels[2].elevation_mm - l3_old).abs() < 1e-6);
+
+        // 4. DeleteGridLine
+        bus.execute(BimCommand::DeleteGridLine { grid_id: added_gid })
+            .expect("DeleteGridLine should succeed");
+        assert!(!bus.project.grids.iter().any(|g| g.id == added_gid));
     }
 }

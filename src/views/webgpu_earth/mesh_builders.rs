@@ -8733,5 +8733,136 @@ pub fn build_rtc_story_drift_mesh(input: &StoryDriftGpuInput<'_>) -> GpuMeshPayl
     }
 }
 
+/// GPU input payload for Update `v0.9.5 (3/10)` 3D Structural Grid Lines & Level Datum Handles
+/// (`material_kind = 45.0`).
+#[derive(Debug, Clone)]
+pub struct GridDatumGpuInput<'a> {
+    pub project: &'a crate::core::BimProject,
+    pub active_story_idx: usize,
+    pub show_grids: bool,
+    pub show_levels: bool,
+    pub heading_deg: f64,
+}
+
+/// Builds 3D Pure WebGPU structural grid axes (`BimGrid`) and parametric level datum frames
+/// (`BimLevel`) with end bubble anchors and elevation tick handles (`material_kind = 45.0`).
+pub fn build_rtc_grid_datum_mesh(input: &GridDatumGpuInput<'_>) -> GpuMeshPayload {
+    if (!input.show_grids && !input.show_levels)
+        || (input.project.grids.is_empty() && input.project.levels.is_empty())
+    {
+        return GpuMeshPayload::default();
+    }
+
+    let rad = input.heading_deg.to_radians();
+    let (sr, cr) = (rad.sin(), rad.cos());
+    let mm_to_enu = |x_mm: f64, y_mm: f64, elev_m: f64| -> [f32; 3] {
+        let xm = x_mm * 1e-3;
+        let zm = y_mm * 1e-3;
+        let ex = xm * cr - zm * sr;
+        let ey = xm * sr + zm * cr;
+        [ex as f32, ey as f32, elev_m as f32]
+    };
+
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for g in &input.project.grids {
+        min_x = min_x.min(g.start.0).min(g.end.0);
+        max_x = max_x.max(g.start.0).max(g.end.0);
+        min_y = min_y.min(g.start.1).min(g.end.1);
+        max_y = max_y.max(g.start.1).max(g.end.1);
+    }
+    for c in &input.project.columns {
+        min_x = min_x.min(c.pos.0);
+        max_x = max_x.max(c.pos.0);
+        min_y = min_y.min(c.pos.1);
+        max_y = max_y.max(c.pos.1);
+    }
+    for r in &input.project.runs {
+        min_x = min_x.min(r.start.0).min(r.end.0);
+        max_x = max_x.max(r.start.0).max(r.end.0);
+        min_y = min_y.min(r.start.1).min(r.end.1);
+        max_y = max_y.max(r.start.1).max(r.end.1);
+    }
+    for w in &input.project.walls {
+        min_x = min_x.min(w.start.0).min(w.end.0);
+        max_x = max_x.max(w.start.0).max(w.end.0);
+        min_y = min_y.min(w.start.1).min(w.end.1);
+        max_y = max_y.max(w.start.1).max(w.end.1);
+    }
+    if !min_x.is_finite() {
+        min_x = -3000.0;
+        max_x = 9000.0;
+        min_y = -3000.0;
+        max_y = 9000.0;
+    }
+
+    let active_z_m = input
+        .project
+        .levels
+        .get(input.active_story_idx)
+        .map(|l| l.elevation_mm * 1e-3)
+        .unwrap_or(0.0);
+
+    let mut verts: Vec<GpuEarthVertex> = Vec::with_capacity(512);
+    let mut idxs: Vec<u32> = Vec::with_capacity(768);
+
+    if input.show_grids {
+        let grid_col = [0.22_f32, 0.82, 0.96, 0.88];
+        let pin_col = [0.28_f32, 0.88, 1.00, 0.94];
+        let ref_col = [0.22_f32, 0.82, 0.96, 0.44];
+        for g in &input.project.grids {
+            let p0 = mm_to_enu(g.start.0, g.start.1, 0.05);
+            let p1 = mm_to_enu(g.end.0, g.end.1, 0.05);
+            push_rtc_tube_prism(&mut verts, &mut idxs, p0, p1, 0.024, grid_col, 45.0, 0.72);
+            push_rtc_pin_cube(&mut verts, &mut idxs, p0, 0.11, pin_col, 45.0, 0.95);
+            push_rtc_pin_cube(&mut verts, &mut idxs, p1, 0.11, pin_col, 45.0, 0.95);
+
+            if active_z_m > 0.25 {
+                let q0 = mm_to_enu(g.start.0, g.start.1, active_z_m + 0.03);
+                let q1 = mm_to_enu(g.end.0, g.end.1, active_z_m + 0.03);
+                push_rtc_tube_prism(&mut verts, &mut idxs, q0, q1, 0.015, ref_col, 45.0, 0.40);
+            }
+        }
+    }
+
+    if input.show_levels {
+        let bx0 = min_x - 1250.0;
+        let bx1 = max_x + 1250.0;
+        let by0 = min_y - 1250.0;
+        let by1 = max_y + 1250.0;
+        for (idx, lvl) in input.project.levels.iter().enumerate() {
+            let z = lvl.elevation_mm * 1e-3;
+            let is_active = idx == input.active_story_idx;
+            let col = if is_active {
+                [0.98_f32, 0.74, 0.24, 0.92]
+            } else {
+                [0.55_f32, 0.76, 0.90, 0.48]
+            };
+            let radius = if is_active { 0.022 } else { 0.014 };
+            let c0 = mm_to_enu(bx0, by0, z);
+            let c1 = mm_to_enu(bx1, by0, z);
+            let c2 = mm_to_enu(bx1, by1, z);
+            let c3 = mm_to_enu(bx0, by1, z);
+            let phase = if is_active { 0.85 } else { 0.45 };
+            push_rtc_tube_prism(&mut verts, &mut idxs, c0, c1, radius, col, 45.0, phase);
+            push_rtc_tube_prism(&mut verts, &mut idxs, c1, c2, radius, col, 45.0, phase);
+            push_rtc_tube_prism(&mut verts, &mut idxs, c2, c3, radius, col, 45.0, phase);
+            push_rtc_tube_prism(&mut verts, &mut idxs, c3, c0, radius, col, 45.0, phase);
+
+            let tick_tip = mm_to_enu(bx1 + 850.0, by1, z);
+            push_rtc_tube_prism(&mut verts, &mut idxs, c2, tick_tip, radius * 1.1, col, 45.0, 0.90);
+            let pin_half = if is_active { 0.12 } else { 0.08 };
+            push_rtc_pin_cube(&mut verts, &mut idxs, tick_tip, pin_half, col, 45.0, 0.96);
+        }
+    }
+
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
 
 

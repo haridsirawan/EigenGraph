@@ -1039,11 +1039,8 @@ impl App for EigenGraphApp {
                     .default_size(MacTheme::clamp_modal_size(&ctx, Vec2::new(820.0, 650.0)))
                     .max_size(MacTheme::modal_max_size(&ctx))
                     .frame(
-                        Frame::new()
-                            .fill(self.theme.bg_card)
-                            .stroke(Stroke::new(1.0, self.theme.border_subtle))
-                            .corner_radius(CornerRadius::same(12))
-                            .inner_margin(Margin::same(if is_mobile { 12 } else { 18 })),
+                        self.theme
+                            .glass_capsule_frame(14, Margin::same(if is_mobile { 10 } else { 14 })),
                     )
                     .show(&ctx, |ui| {
                         let active_bim_project =
@@ -1356,7 +1353,7 @@ impl EigenGraphApp {
                         } else {
                             &app.build_view.bim_bus.project
                         };
-                    if app.settings_view.show(
+                    if app.settings_view.show_with_scroll(
                         ui,
                         &mut app.theme,
                         &mut app.universal_canvas,
@@ -1366,6 +1363,7 @@ impl EigenGraphApp {
                         &app.parametric_view.variables,
                         &mut app.feature_registry,
                         &mut app.active_pillar,
+                        false,
                     ) {
                         app.show_settings = false;
                         if app.active_pillar != prev_pillar {
