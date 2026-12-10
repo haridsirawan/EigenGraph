@@ -6497,6 +6497,7 @@ pub enum GizmoAxis {
     AxisY,
     AxisZ,
     PlaneXY,
+    RotZ,
 }
 
 impl GizmoAxis {
@@ -6507,6 +6508,7 @@ impl GizmoAxis {
             Self::AxisY => "Y",
             Self::AxisZ => "Z",
             Self::PlaneXY => "XY",
+            Self::RotZ => "Rot Z",
         }
     }
 }
@@ -6905,6 +6907,66 @@ pub fn build_rtc_direct_manip_mesh(input: &DirectManipGpuInput<'_>) -> GpuMeshPa
                     37.0,
                     0.95,
                 );
+
+                // Horizontal Z-axis Rotate Ring (24-segment Cloudflare Amber/Orange ring + cardinal ticks)
+                let rot_active = input.active_axis == GizmoAxis::RotZ;
+                let rot_col = if rot_active {
+                    [0.96_f32, 0.51, 0.13, 1.0]
+                } else {
+                    [0.98_f32, 0.68, 0.25, 0.90]
+                };
+                let ring_r = 1.25_f64;
+                let ring_w = if rot_active { 0.055_f64 } else { 0.036_f64 };
+                let segs = 24usize;
+                let z_ring_lo = (az - ring_w) as f32;
+                let z_ring_hi = (az + ring_w) as f32;
+                for i in 0..segs {
+                    let a0 = (i as f64) * std::f64::consts::TAU / (segs as f64);
+                    let a1 = ((i + 1) as f64) * std::f64::consts::TAU / (segs as f64);
+                    let (s0, c0) = a0.sin_cos();
+                    let (s1, c1) = a1.sin_cos();
+                    let r_in = ring_r - ring_w;
+                    let r_out = ring_r + ring_w;
+                    let rfp = [
+                        rot_xy(ax + r_in * c0, ay + r_in * s0),
+                        rot_xy(ax + r_out * c0, ay + r_out * s0),
+                        rot_xy(ax + r_out * c1, ay + r_out * s1),
+                        rot_xy(ax + r_in * c1, ay + r_in * s1),
+                    ];
+                    push_box_prism_with_phase(
+                        &mut verts,
+                        &mut idxs,
+                        &rfp,
+                        z_ring_lo,
+                        z_ring_hi,
+                        rot_col,
+                        37.0,
+                        0.95,
+                    );
+                }
+                for deg in [0.0_f64, 90.0, 180.0, 270.0] {
+                    let a = deg.to_radians();
+                    let (sa, ca) = a.sin_cos();
+                    let (nx, ny) = (-sa * 0.045, ca * 0.045);
+                    let p_in = [ax + ring_r * ca, ay + ring_r * sa];
+                    let p_out = [ax + (ring_r + 0.16) * ca, ay + (ring_r + 0.16) * sa];
+                    let tfp = [
+                        rot_xy(p_in[0] - nx, p_in[1] - ny),
+                        rot_xy(p_out[0] - nx, p_out[1] - ny),
+                        rot_xy(p_out[0] + nx, p_out[1] + ny),
+                        rot_xy(p_in[0] + nx, p_in[1] + ny),
+                    ];
+                    push_box_prism_with_phase(
+                        &mut verts,
+                        &mut idxs,
+                        &tfp,
+                        z_ring_lo,
+                        z_ring_hi,
+                        rot_col,
+                        37.0,
+                        0.95,
+                    );
+                }
             }
         }
     }

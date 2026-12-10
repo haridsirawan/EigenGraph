@@ -2377,6 +2377,30 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::SelectArrow,
     },
     SlashCommandSpec {
+        cmd: "/rotate",
+        category: "Modeling",
+        description: "Rotate selected BIM elements by degrees (e.g. /rotate 45)",
+        icon: AppIcon::Compass,
+    },
+    SlashCommandSpec {
+        cmd: "/mirror",
+        category: "Modeling",
+        description: "Mirror selected BIM elements across X, Y, or Grid (e.g. /mirror x copy)",
+        icon: AppIcon::LinkChain,
+    },
+    SlashCommandSpec {
+        cmd: "/split",
+        category: "Modeling",
+        description: "Split selected beam/run at ratio 0.1-0.9 (e.g. /split 0.5)",
+        icon: AppIcon::Scissors,
+    },
+    SlashCommandSpec {
+        cmd: "/brace",
+        category: "Modeling",
+        description: "Add structural diagonal X-brace or single brace (e.g. /brace x 0)",
+        icon: AppIcon::Grid,
+    },
+    SlashCommandSpec {
         cmd: "/copy",
         category: "Modeling",
         description: "Copy selected BIM elements by XY offset in mm (/copy <dx_mm> [dy_mm])",

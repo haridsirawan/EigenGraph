@@ -13139,8 +13139,9 @@ use crate::theme::MacTheme;
             "ICON_GRAPH_EDGES",
             "artFront",
             "artHind",
-            "#ff2414",
-            "#511260",
+            "#F48120",
+            "#FAAD3F",
+            "#404041",
         ] {
             assert!(
                 index_html.contains(req),
@@ -15164,5 +15165,105 @@ use crate::theme::MacTheme;
                     out.textures_delta.clear();
                 }
             }
+        }
+    }
+
+    #[test]
+    fn test_v0944_advanced_bim_commands_and_cloudflare_splash_palette() {
+        for cmd in ["/rotate", "/mirror", "/split", "/brace"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "SLASH_COMMANDS missing {cmd}"
+            );
+        }
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            crate::core::BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // 1. /rotate on selected column
+        let cid = build.bim_bus.project.columns[0].id;
+        let orig_rot = build.bim_bus.project.columns[0].rotation_deg;
+        canvas.set_single_bim_selection(Some((BimElementKind::Column, cid)));
+        let _ = spatial.execute_spatial_input(
+            "/rotate 30",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(
+            (build.bim_bus.project.columns[0].rotation_deg - ((orig_rot + 30.0).rem_euclid(360.0)))
+                .abs()
+                < 1e-6
+        );
+
+        // 2. /mirror x copy
+        let cols_before = build.bim_bus.project.columns.len();
+        let _ = spatial.execute_spatial_input(
+            "/mirror x copy",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(build.bim_bus.project.columns.len(), cols_before + 1);
+
+        // 3. /split 0.5 on selected beam & /brace x
+        let rid = build.bim_bus.project.runs[0].id;
+        spatial.selected_target = Some(SmartSelectionTarget::Beam(rid));
+        let runs_before = build.bim_bus.project.runs.len();
+        let _ = spatial.execute_spatial_input(
+            "/split 0.5",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(build.bim_bus.project.runs.len(), runs_before + 1);
+
+        let _ = spatial.execute_spatial_input(
+            "/brace x 0",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(
+            build
+                .bim_bus
+                .project
+                .runs
+                .iter()
+                .filter(|r| r.category == crate::core::RunCategory::StructuralBrace)
+                .count()
+                >= 2
+        );
+
+        // 4. Cloudflare Color Palette in index.html splash
+        let html = include_str!("../../../index.html");
+        for c in ["#F48120", "#FAAD3F", "#404041"] {
+            assert!(html.contains(c), "index.html missing Cloudflare palette hex {c}");
+        }
+        for legacy in ["#ff2414", "#d9143f", "#511260", "#c084fc"] {
+            assert!(
+                !html.contains(legacy),
+                "index.html should no longer contain legacy splash color {legacy}"
+            );
         }
     }

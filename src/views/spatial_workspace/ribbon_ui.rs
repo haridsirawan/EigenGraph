@@ -3313,6 +3313,73 @@ impl SpatialWorkspaceState {
                         self.open_massing_drawer(0);
                         actions.run_massing_study = true;
                     }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Grid,
+                        "X-Brace",
+                        false,
+                        theme.accent_orange,
+                        "Add structural diagonal X-brace to primary perimeter bay",
+                    )
+                    .clicked()
+                    {
+                        let pref_lvl = universal_canvas.earth_bim_author.base_level_id.max(1);
+                        if let Some((b_id, t_id, s_mm, e_mm)) =
+                            build_view.bim_bus.project.default_bracing_bay(pref_lvl, 0)
+                        {
+                            match build_view.bim_bus.execute(crate::core::BimCommand::AddDiagonalBrace {
+                                base_level_id: b_id,
+                                top_level_id: t_id,
+                                start_mm: s_mm,
+                                end_mm: e_mm,
+                                x_brace: true,
+                                profile_name: "W150x24".to_string(),
+                                width_mm: 150.0,
+                                depth_mm: 150.0,
+                            }) {
+                                Ok(msg) => {
+                                    actions.sync_fem_and_earth = true;
+                                    self.push_trace(msg, true);
+                                }
+                                Err(err) => self.push_trace(err, false),
+                            }
+                        } else {
+                            self.push_trace(
+                                "Need at least 2 story levels before placing diagonal bracing.",
+                                false,
+                            );
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Scissors,
+                        "Split",
+                        matches!(self.selected_target, Some(SmartSelectionTarget::Beam(_))),
+                        theme.accent_green,
+                        "Split selected beam/run cleanly at 50% midpoint",
+                    )
+                    .clicked()
+                    {
+                        if let Some(SmartSelectionTarget::Beam(run_id)) = self.selected_target {
+                            match build_view.bim_bus.execute(crate::core::BimCommand::SplitBeamRun {
+                                run_id,
+                                ratio: 0.5,
+                            }) {
+                                Ok(msg) => {
+                                    actions.sync_fem_and_earth = true;
+                                    self.push_trace(msg, true);
+                                }
+                                Err(err) => self.push_trace(err, false),
+                            }
+                        } else {
+                            self.push_trace(
+                                "Select a beam/run first, then click Split or run /split 0.5.",
+                                false,
+                            );
+                        }
+                    }
                 });
 
                 Self::ribbon_group(ui, theme, "Analysis", |ui| {

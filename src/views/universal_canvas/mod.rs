@@ -106,6 +106,7 @@ pub struct UniversalCanvasState {
     pub gizmo_hovered_axis: crate::views::webgpu_earth::GizmoAxis,
     pub gizmo_drag_start_screen: Option<Pos2>,
     pub gizmo_drag_delta_mm: [f64; 3],
+    pub gizmo_drag_angle_deg: f64,
     pub gizmo_snap_step_mm: f64,
     // Update v0.9.1.8 (8/10 -> v0.9.2): 3D SNI 2847 Rebar Cages & Concrete X-Ray Mode
     pub rebar_3d_visible: bool,
@@ -422,6 +423,7 @@ impl Default for UniversalCanvasState {
             gizmo_hovered_axis: crate::views::webgpu_earth::GizmoAxis::None,
             gizmo_drag_start_screen: None,
             gizmo_drag_delta_mm: [0.0; 3],
+            gizmo_drag_angle_deg: 0.0,
             gizmo_snap_step_mm: 250.0,
             rebar_3d_visible: false,
             concrete_xray_mode: false,
@@ -1319,7 +1321,75 @@ impl UniversalCanvasState {
                 }
             }
         }
+        if best_axis == GizmoAxis::None {
+            let ring_r_mm = 1250.0_f64;
+            let segs = 24usize;
+            for i in 0..segs {
+                let a0 = (i as f64) * std::f64::consts::TAU / (segs as f64);
+                let a1 = ((i + 1) as f64) * std::f64::consts::TAU / (segs as f64);
+                let pa = self.project_active_bim_mm(
+                    &xf,
+                    ax_mm + ring_r_mm * a0.cos(),
+                    ay_mm + ring_r_mm * a0.sin(),
+                    az_m,
+                    lift_scale,
+                );
+                let pb = self.project_active_bim_mm(
+                    &xf,
+                    ax_mm + ring_r_mm * a1.cos(),
+                    ay_mm + ring_r_mm * a1.sin(),
+                    az_m,
+                    lift_scale,
+                );
+                if let (Some(sa), Some(sb)) = (pa, pb) {
+                    if Self::point_to_segment_dist_px(screen_pos, sa, sb) <= 12.0 {
+                        return GizmoAxis::RotZ;
+                    }
+                }
+            }
+        }
         best_axis
+    }
+
+    /// Computes snapped Z-axis rotation angle in degrees from screen drag around the active element pivot.
+    pub fn compute_gizmo_rotate_angle_deg(
+        &self,
+        start_pos: Pos2,
+        cur_pos: Pos2,
+        rect: Rect,
+        bim_project: &BimProject,
+        fine_snap: bool,
+    ) -> f64 {
+        let Some((kind, id)) = self.highlighted_bim_element else {
+            return 0.0;
+        };
+        let Some(([ax_mm, ay_mm], az_m, _)) =
+            self.selected_bim_anchor_mm_and_z_m(bim_project, kind, id)
+        else {
+            return 0.0;
+        };
+        let lift_scale = if self.world_map.zoom_level < 14.5 {
+            8.0
+        } else {
+            1.0
+        };
+        let xf = self.globe_screen_transform_for_rect(rect);
+        let Some(p0) = self.project_active_bim_mm(&xf, ax_mm, ay_mm, az_m, lift_scale) else {
+            return 0.0;
+        };
+        let a0 = (start_pos.y - p0.y).atan2(start_pos.x - p0.x) as f64;
+        let a1 = (cur_pos.y - p0.y).atan2(cur_pos.x - p0.x) as f64;
+        let mut delta = (a1 - a0).to_degrees();
+        while delta > 180.0 {
+            delta -= 360.0;
+        }
+        while delta < -180.0 {
+            delta += 360.0;
+        }
+        // Invert screen-space Y-down angle so dragging CCW produces positive rotation in BIM plan
+        let deg_raw = -delta;
+        let step = if fine_snap { 5.0 } else { 15.0 };
+        (deg_raw / step).round() * step
     }
 
     /// Converts screen-space pointer drag delta into snapped local BIM millimeter delta `[dx, dy, dz]`.
@@ -1395,6 +1465,7 @@ impl UniversalCanvasState {
                     [snap_mm(tx * 1000.0), snap_mm(ty * 1000.0), 0.0]
                 }
             }
+            GizmoAxis::RotZ => [0.0; 3],
         }
     }
 
@@ -1607,6 +1678,22 @@ impl UniversalCanvasState {
             .into_iter()
             .filter(|&(k, _)| !self.visibility_graphics.bim.is_bim_kind_locked(k))
             .collect();
+        if self.gizmo_active_axis == crate::views::webgpu_earth::GizmoAxis::RotZ
+            && self.gizmo_drag_angle_deg.abs() >= 1.0
+            && !targets.is_empty()
+        {
+            let n = targets.len();
+            let ang = self.gizmo_drag_angle_deg;
+            self.pending_earth_bim_commands
+                .push(crate::core::BimCommand::RotateElementsBatch {
+                    targets,
+                    angle_deg: ang,
+                    pivot_mm: None,
+                });
+            let msg = format!("3D Rotate Gizmo rotated {n} element(s) by {ang:+.0}°");
+            self.status_message = Some(msg.clone());
+            return Some(msg);
+        }
         let [dx, dy, dz] = self.gizmo_drag_delta_mm;
         if dx.abs() >= 1.0 || dy.abs() >= 1.0 {
             if targets.len() > 1 {
@@ -1822,6 +1909,18 @@ impl UniversalCanvasState {
                     Color32::from_rgb(59, 130, 246),
                     self.project_active_bim_mm(xform, pos_mm[0], pos_mm[1], elev_m + 1.85, lift_scale),
                 ),
+                (
+                    GizmoAxis::RotZ,
+                    "Rot",
+                    Color32::from_rgb(244, 129, 32),
+                    self.project_active_bim_mm(
+                        xform,
+                        pos_mm[0] + 1250.0,
+                        pos_mm[1] - 320.0,
+                        elev_m,
+                        lift_scale,
+                    ),
+                ),
             ];
             for (ax, lbl, col, tip_opt) in axes {
                 if let Some(tip) = tip_opt {
@@ -1844,20 +1943,27 @@ impl UniversalCanvasState {
             }
 
             if active_or_hover != GizmoAxis::None {
-                let [dx, dy, dz] = self.gizmo_drag_delta_mm;
-                let snap_txt = if self.snap_to_grid {
-                    format!("Snap {:.0}mm", self.gizmo_snap_step_mm)
+                let delta_lbl = if active_or_hover == GizmoAxis::RotZ {
+                    format!(
+                        "Gizmo Rot Z • Δ{:+.0}° • Snap 15° (Shift: 5°)",
+                        self.gizmo_drag_angle_deg
+                    )
                 } else {
-                    "Snap 50mm".to_string()
+                    let [dx, dy, dz] = self.gizmo_drag_delta_mm;
+                    let snap_txt = if self.snap_to_grid {
+                        format!("Snap {:.0}mm", self.gizmo_snap_step_mm)
+                    } else {
+                        "Snap 50mm".to_string()
+                    };
+                    format!(
+                        "Gizmo {} • Δ({:+.0}, {:+.0}, {:+.0}) mm • {}",
+                        active_or_hover.label(),
+                        dx,
+                        dy,
+                        dz,
+                        snap_txt
+                    )
                 };
-                let delta_lbl = format!(
-                    "Gizmo {} • Δ({:+.0}, {:+.0}, {:+.0}) mm • {}",
-                    active_or_hover.label(),
-                    dx,
-                    dy,
-                    dz,
-                    snap_txt
-                );
                 let dcol = Color32::from_rgb(250, 173, 63);
                 let dgal = painter.layout_no_wrap(delta_lbl, egui::FontId::proportional(9.8), dcol);
                 let dsz = dgal.size() + egui::vec2(12.0, 5.0);

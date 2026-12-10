@@ -2883,7 +2883,7 @@ impl SpatialWorkspaceState {
                         {
                             if let Ok(msg) = build_view.bim_bus.execute(
                                 BimCommand::DeleteElementsBatch {
-                                    targets: batch_targets,
+                                    targets: batch_targets.clone(),
                                 },
                             ) {
                                 universal_canvas.clear_bim_selection();
@@ -2894,6 +2894,159 @@ impl SpatialWorkspaceState {
                         }
                     }
                 });
+                if !batch_targets.is_empty() {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for (lbl, ang) in [
+                            ("Rot -15°", -15.0_f64),
+                            ("Rot +15°", 15.0_f64),
+                            ("Rot 90°", 90.0_f64),
+                        ] {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(lbl)
+                                            .size(9.0)
+                                            .strong()
+                                            .color(theme.accent_orange),
+                                    )
+                                    .fill(theme.bg_card)
+                                    .stroke(Stroke::new(
+                                        0.9,
+                                        theme.accent_orange.gamma_multiply(0.55),
+                                    ))
+                                    .corner_radius(CornerRadius::same(5))
+                                    .min_size(Vec2::new(0.0, 20.0)),
+                                )
+                                .on_hover_text("Rotate selected BIM elements around centroid")
+                                .clicked()
+                            {
+                                if let Ok(msg) =
+                                    build_view.bim_bus.execute(BimCommand::RotateElementsBatch {
+                                        targets: batch_targets.clone(),
+                                        angle_deg: ang,
+                                        pivot_mm: None,
+                                    })
+                                {
+                                    actions.sync_fem_and_earth = true;
+                                    self.push_trace(msg, true);
+                                }
+                            }
+                        }
+                        for (lbl, is_x_axis) in [("Mirror X", true), ("Mirror Y", false)] {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new(lbl)
+                                            .size(9.0)
+                                            .strong()
+                                            .color(theme.accent_blue),
+                                    )
+                                    .fill(theme.bg_card)
+                                    .stroke(Stroke::new(
+                                        0.9,
+                                        theme.accent_blue.gamma_multiply(0.55),
+                                    ))
+                                    .corner_radius(CornerRadius::same(5))
+                                    .min_size(Vec2::new(0.0, 20.0)),
+                                )
+                                .on_hover_text("Mirror-copy selected elements across centroid axis")
+                                .clicked()
+                            {
+                                let c = build_view
+                                    .bim_bus
+                                    .project
+                                    .selection_centroid_mm(&batch_targets)
+                                    .unwrap_or(crate::core::P2(0.0, 0.0));
+                                let (axis_a, axis_b) = if is_x_axis {
+                                    (c, crate::core::P2(c.0, c.1 + 1000.0))
+                                } else {
+                                    (c, crate::core::P2(c.0 + 1000.0, c.1))
+                                };
+                                if let Ok(msg) =
+                                    build_view.bim_bus.execute(BimCommand::MirrorElementsBatch {
+                                        targets: batch_targets.clone(),
+                                        axis_a,
+                                        axis_b,
+                                        copy: true,
+                                    })
+                                {
+                                    actions.sync_fem_and_earth = true;
+                                    self.push_trace(msg, true);
+                                }
+                            }
+                        }
+                        if let Some(SmartSelectionTarget::Beam(run_id)) = self.selected_target {
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Split 50%")
+                                            .size(9.0)
+                                            .strong()
+                                            .color(theme.accent_green),
+                                    )
+                                    .fill(theme.bg_card)
+                                    .stroke(Stroke::new(
+                                        0.9,
+                                        theme.accent_green.gamma_multiply(0.55),
+                                    ))
+                                    .corner_radius(CornerRadius::same(5))
+                                    .min_size(Vec2::new(0.0, 20.0)),
+                                )
+                                .on_hover_text("Split selected beam/run cleanly at 50% midpoint")
+                                .clicked()
+                            {
+                                if let Ok(msg) = build_view.bim_bus.execute(BimCommand::SplitBeamRun {
+                                    run_id,
+                                    ratio: 0.5,
+                                }) {
+                                    actions.sync_fem_and_earth = true;
+                                    self.push_trace(msg, true);
+                                }
+                            }
+                        }
+                        if ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new("+X-Brace")
+                                        .size(9.0)
+                                        .strong()
+                                        .color(theme.accent_orange),
+                                )
+                                .fill(theme.bg_card)
+                                .stroke(Stroke::new(
+                                    0.9,
+                                    theme.accent_orange.gamma_multiply(0.55),
+                                ))
+                                .corner_radius(CornerRadius::same(5))
+                                .min_size(Vec2::new(0.0, 20.0)),
+                            )
+                            .on_hover_text("Add structural diagonal X-brace on active perimeter bay")
+                            .clicked()
+                        {
+                            let pref_lvl = universal_canvas.earth_bim_author.base_level_id.max(1);
+                            if let Some((b_id, t_id, s_mm, e_mm)) =
+                                build_view.bim_bus.project.default_bracing_bay(pref_lvl, 0)
+                            {
+                                if let Ok(msg) =
+                                    build_view.bim_bus.execute(BimCommand::AddDiagonalBrace {
+                                        base_level_id: b_id,
+                                        top_level_id: t_id,
+                                        start_mm: s_mm,
+                                        end_mm: e_mm,
+                                        x_brace: true,
+                                        profile_name: "W150x24".to_string(),
+                                        width_mm: 150.0,
+                                        depth_mm: 150.0,
+                                    })
+                                {
+                                    actions.sync_fem_and_earth = true;
+                                    self.push_trace(msg, true);
+                                }
+                            }
+                        }
+                    });
+                }
                 if let Some(audit) = build_view
                     .bim_bus
                     .project

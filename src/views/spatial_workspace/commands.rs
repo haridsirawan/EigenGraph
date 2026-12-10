@@ -4885,6 +4885,159 @@ impl SpatialWorkspaceState {
                         }
                     }
                 }
+                "/rotate" => {
+                    let targets = universal_canvas.active_bim_selection_list();
+                    if targets.is_empty() {
+                        self.push_trace(
+                            "No BIM elements selected for /rotate. Click, Shift+Click, or run /select first.",
+                            false,
+                        );
+                        return actions;
+                    }
+                    let deg = arg
+                        .split_whitespace()
+                        .next()
+                        .and_then(|t| t.trim_end_matches('°').parse::<f64>().ok())
+                        .unwrap_or(90.0);
+                    match build_view.bim_bus.execute(crate::core::BimCommand::RotateElementsBatch {
+                        targets,
+                        angle_deg: deg,
+                        pivot_mm: None,
+                    }) {
+                        Ok(msg) => {
+                            actions.sync_fem_and_earth = true;
+                            self.push_trace(msg, true);
+                        }
+                        Err(err) => self.push_trace(err, false),
+                    }
+                }
+                "/mirror" => {
+                    let targets = universal_canvas.active_bim_selection_list();
+                    if targets.is_empty() {
+                        self.push_trace(
+                            "No BIM elements selected for /mirror. Select elements or run /select first.",
+                            false,
+                        );
+                        return actions;
+                    }
+                    let toks: Vec<&str> = arg.split_whitespace().collect();
+                    let low = arg.to_ascii_lowercase();
+                    let copy = toks.iter().any(|t| {
+                        let tl = t.to_ascii_lowercase();
+                        tl == "copy" || tl == "dup"
+                    });
+                    let centroid = build_view
+                        .bim_bus
+                        .project
+                        .selection_centroid_mm(&targets)
+                        .unwrap_or(crate::core::P2(0.0, 0.0));
+                    let (axis_a, axis_b) = if toks
+                        .first()
+                        .map(|t| t.eq_ignore_ascii_case("grid"))
+                        .unwrap_or(false)
+                    {
+                        let lbl = toks.get(1).copied().unwrap_or("A");
+                        if let Some(g) = build_view
+                            .bim_bus
+                            .project
+                            .grids
+                            .iter()
+                            .find(|g| g.label.eq_ignore_ascii_case(lbl))
+                        {
+                            (g.start, g.end)
+                        } else {
+                            self.push_trace(format!("Grid axis '{lbl}' not found for /mirror."), false);
+                            return actions;
+                        }
+                    } else if low.starts_with("y") {
+                        (centroid, crate::core::P2(centroid.0 + 1000.0, centroid.1))
+                    } else {
+                        (centroid, crate::core::P2(centroid.0, centroid.1 + 1000.0))
+                    };
+                    match build_view.bim_bus.execute(crate::core::BimCommand::MirrorElementsBatch {
+                        targets,
+                        axis_a,
+                        axis_b,
+                        copy,
+                    }) {
+                        Ok(msg) => {
+                            actions.sync_fem_and_earth = true;
+                            self.push_trace(msg, true);
+                        }
+                        Err(err) => self.push_trace(err, false),
+                    }
+                }
+                "/split" => {
+                    let run_id = match self.selected_target {
+                        Some(SmartSelectionTarget::Beam(id)) => Some(id),
+                        _ => universal_canvas
+                            .highlighted_bim_element
+                            .and_then(|(k, id)| {
+                                if k == BimElementKind::Run {
+                                    Some(id)
+                                } else {
+                                    None
+                                }
+                            })
+                            .or_else(|| {
+                                build_view.bim_bus.project.runs.first().map(|r| r.id)
+                            }),
+                    };
+                    let Some(run_id) = run_id else {
+                        self.push_trace("No beam/run available to split.", false);
+                        return actions;
+                    };
+                    let ratio = arg
+                        .split_whitespace()
+                        .next()
+                        .and_then(|t| t.parse::<f64>().ok())
+                        .unwrap_or(0.5);
+                    match build_view.bim_bus.execute(crate::core::BimCommand::SplitBeamRun {
+                        run_id,
+                        ratio,
+                    }) {
+                        Ok(msg) => {
+                            actions.sync_fem_and_earth = true;
+                            self.push_trace(msg, true);
+                        }
+                        Err(err) => self.push_trace(err, false),
+                    }
+                }
+                "/brace" => {
+                    let low = arg.to_ascii_lowercase();
+                    let x_brace = !low.contains("single") && !low.contains("diag");
+                    let bay_idx = arg
+                        .split_whitespace()
+                        .filter_map(|t| t.parse::<usize>().ok())
+                        .next()
+                        .unwrap_or(0);
+                    let pref_lvl = universal_canvas.earth_bim_author.base_level_id.max(1);
+                    if let Some((b_id, t_id, s_mm, e_mm)) =
+                        build_view.bim_bus.project.default_bracing_bay(pref_lvl, bay_idx)
+                    {
+                        match build_view.bim_bus.execute(crate::core::BimCommand::AddDiagonalBrace {
+                            base_level_id: b_id,
+                            top_level_id: t_id,
+                            start_mm: s_mm,
+                            end_mm: e_mm,
+                            x_brace,
+                            profile_name: "W150x24".to_string(),
+                            width_mm: 150.0,
+                            depth_mm: 150.0,
+                        }) {
+                            Ok(msg) => {
+                                actions.sync_fem_and_earth = true;
+                                self.push_trace(msg, true);
+                            }
+                            Err(err) => self.push_trace(err, false),
+                        }
+                    } else {
+                        self.push_trace(
+                            "Need at least 2 story levels before adding diagonal bracing.",
+                            false,
+                        );
+                    }
+                }
                 "/array" => {
                     let targets = universal_canvas.active_bim_selection_list();
                     if targets.is_empty() {
@@ -5815,7 +5968,7 @@ impl SpatialWorkspaceState {
                     universal_canvas.retrofit_strategy = strat;
                     actions.run_structural_retrofit = Some(strat);
                 }
-                "/brb" | "/brace" => {
+                "/brb" => {
                     let strat = crate::core::retrofit::RetrofitStrategy::BrbBracingOnly;
                     universal_canvas.retrofit_strategy = strat;
                     actions.run_structural_retrofit = Some(strat);

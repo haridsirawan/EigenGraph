@@ -882,6 +882,35 @@ pub enum BimCommand {
         new_elevation_mm: f64,
         cascade_upper_levels: bool,
     },
+    RotateElementsBatch {
+        targets: Vec<(BimElementKind, usize)>,
+        angle_deg: f64,
+        pivot_mm: Option<P2>,
+    },
+    MirrorElementsBatch {
+        targets: Vec<(BimElementKind, usize)>,
+        axis_a: P2,
+        axis_b: P2,
+        copy: bool,
+    },
+    SplitBeamRun {
+        run_id: usize,
+        ratio: f64,
+    },
+    JoinBeamRuns {
+        run_a_id: usize,
+        run_b_id: usize,
+    },
+    AddDiagonalBrace {
+        base_level_id: usize,
+        top_level_id: usize,
+        start_mm: P2,
+        end_mm: P2,
+        x_brace: bool,
+        profile_name: String,
+        width_mm: f64,
+        depth_mm: f64,
+    },
 }
 
 /// Physical BIM element classification used for bidirectional spatial picking and FEM linkage.
@@ -1528,6 +1557,108 @@ impl BimProject {
                 Some((BimElementKind::Slab, new_id))
             }
         }
+    }
+
+    /// Computes the arithmetic centroid (mm) across any list of selected BIM elements.
+    pub fn selection_centroid_mm(&self, targets: &[(BimElementKind, usize)]) -> Option<P2> {
+        let mut sum_x = 0.0;
+        let mut sum_y = 0.0;
+        let mut cnt = 0usize;
+        for &(kind, id) in targets {
+            let anchor = match kind {
+                BimElementKind::Column => self.columns.iter().find(|c| c.id == id).map(|c| c.pos),
+                BimElementKind::Footing => self.footings.iter().find(|f| f.id == id).map(|f| f.pos),
+                BimElementKind::Run => self
+                    .runs
+                    .iter()
+                    .find(|r| r.id == id)
+                    .map(|r| P2(0.5 * (r.start.0 + r.end.0), 0.5 * (r.start.1 + r.end.1))),
+                BimElementKind::Wall => self
+                    .walls
+                    .iter()
+                    .find(|w| w.id == id)
+                    .map(|w| P2(0.5 * (w.start.0 + w.end.0), 0.5 * (w.start.1 + w.end.1))),
+                BimElementKind::Slab => self.slabs.iter().find(|s| s.id == id).and_then(|s| {
+                    if s.boundary.is_empty() {
+                        None
+                    } else {
+                        let n = s.boundary.len() as f64;
+                        Some(P2(
+                            s.boundary.iter().map(|p| p.0).sum::<f64>() / n,
+                            s.boundary.iter().map(|p| p.1).sum::<f64>() / n,
+                        ))
+                    }
+                }),
+            };
+            if let Some(a) = anchor {
+                sum_x += a.0;
+                sum_y += a.1;
+                cnt += 1;
+            }
+        }
+        if cnt == 0 {
+            None
+        } else {
+            Some(P2(sum_x / cnt as f64, sum_y / cnt as f64))
+        }
+    }
+
+    /// Resolves `(base_level_id, top_level_id, start_mm, end_mm)` for placing diagonal lateral bracing.
+    pub fn default_bracing_bay(
+        &self,
+        preferred_base_level_id: usize,
+        bay_idx: usize,
+    ) -> Option<(usize, usize, P2, P2)> {
+        let mut lvls = self.levels.clone();
+        lvls.sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+        if lvls.len() < 2 {
+            return None;
+        }
+        let base_pos = lvls
+            .iter()
+            .position(|l| l.id == preferred_base_level_id)
+            .filter(|&idx| idx + 1 < lvls.len())
+            .unwrap_or(0);
+        let base_id = lvls[base_pos].id;
+        let top_id = lvls[base_pos + 1].id;
+
+        let bay_candidates: Vec<(P2, P2)> = self
+            .runs
+            .iter()
+            .filter(|r| {
+                r.level_id == top_id
+                    && r.category != RunCategory::StructuralBrace
+                    && r.start.dist(r.end) >= 1000.0
+            })
+            .map(|r| (r.start, r.end))
+            .collect();
+        if !bay_candidates.is_empty() {
+            let (s, e) = bay_candidates[bay_idx % bay_candidates.len()];
+            return Some((base_id, top_id, s, e));
+        }
+
+        let mut xs: Vec<f64> = self
+            .grids
+            .iter()
+            .filter(|g| (g.end.0 - g.start.0).abs() <= (g.end.1 - g.start.1).abs())
+            .map(|g| 0.5 * (g.start.0 + g.end.0))
+            .collect();
+        xs.sort_by(|a, b| a.total_cmp(b));
+        xs.dedup_by(|a, b| (*a - *b).abs() < 100.0);
+        let mut ys: Vec<f64> = self
+            .grids
+            .iter()
+            .filter(|g| (g.end.1 - g.start.1).abs() < (g.end.0 - g.start.0).abs())
+            .map(|g| 0.5 * (g.start.1 + g.end.1))
+            .collect();
+        ys.sort_by(|a, b| a.total_cmp(b));
+        ys.dedup_by(|a, b| (*a - *b).abs() < 100.0);
+
+        if xs.len() >= 2 && !ys.is_empty() {
+            let idx = bay_idx % (xs.len() - 1);
+            return Some((base_id, top_id, P2(xs[idx], ys[0]), P2(xs[idx + 1], ys[0])));
+        }
+        Some((base_id, top_id, P2(0.0, 0.0), P2(6000.0, 0.0)))
     }
 
     /// Uses the Planar Half-Edge Arrangement (`geom::faces` & `geom::region_in`) to automatically
@@ -5386,6 +5517,378 @@ impl BimCommandBus {
                     clamped * 1e-3
                 ))
             }
+            BimCommand::RotateElementsBatch {
+                targets,
+                angle_deg,
+                pivot_mm,
+            } => {
+                let mut unique: Vec<(BimElementKind, usize)> = Vec::new();
+                for t in targets {
+                    if !unique.contains(&t) {
+                        unique.push(t);
+                    }
+                }
+                if unique.is_empty() {
+                    return Err("No BIM elements selected to rotate".to_string());
+                }
+                let pivot = if let Some(pv) = pivot_mm {
+                    pv
+                } else {
+                    self.project
+                        .selection_centroid_mm(&unique)
+                        .ok_or_else(|| "No matching BIM elements found to rotate".to_string())?
+                };
+                let rad = angle_deg.to_radians();
+                let (s, c) = (rad.sin(), rad.cos());
+                let rot_pt = |p: P2| -> P2 {
+                    let dx = p.0 - pivot.0;
+                    let dy = p.1 - pivot.1;
+                    P2(pivot.0 + dx * c - dy * s, pivot.1 + dx * s + dy * c)
+                };
+                let mut rotated = 0usize;
+                let mut wall_levels: Vec<usize> = Vec::new();
+                for (kind, id) in unique {
+                    match kind {
+                        BimElementKind::Column => {
+                            if let Some(col) = self.project.columns.iter_mut().find(|x| x.id == id) {
+                                col.pos = rot_pt(col.pos);
+                                col.rotation_deg = (col.rotation_deg + angle_deg).rem_euclid(360.0);
+                                rotated += 1;
+                            }
+                        }
+                        BimElementKind::Footing => {
+                            if let Some(ftg) = self.project.footings.iter_mut().find(|x| x.id == id) {
+                                ftg.pos = rot_pt(ftg.pos);
+                                rotated += 1;
+                            }
+                        }
+                        BimElementKind::Run => {
+                            if let Some(run) = self.project.runs.iter_mut().find(|x| x.id == id) {
+                                run.start = rot_pt(run.start);
+                                run.end = rot_pt(run.end);
+                                rotated += 1;
+                            }
+                        }
+                        BimElementKind::Wall => {
+                            if let Some(wall) = self.project.walls.iter_mut().find(|x| x.id == id) {
+                                wall.start = rot_pt(wall.start);
+                                wall.end = rot_pt(wall.end);
+                                if !wall_levels.contains(&wall.base_level_id) {
+                                    wall_levels.push(wall.base_level_id);
+                                }
+                                rotated += 1;
+                            }
+                        }
+                        BimElementKind::Slab => {
+                            if let Some(slab) = self.project.slabs.iter_mut().find(|x| x.id == id) {
+                                for p in &mut slab.boundary {
+                                    *p = rot_pt(*p);
+                                }
+                                for lp in &mut slab.openings {
+                                    for p in lp {
+                                        *p = rot_pt(*p);
+                                    }
+                                }
+                                rotated += 1;
+                            }
+                        }
+                    }
+                }
+                if rotated == 0 {
+                    return Err("No matching BIM elements found to rotate".to_string());
+                }
+                for lvl in wall_levels {
+                    self.project.detect_rooms_on_level(lvl);
+                }
+                Ok(format!(
+                    "Rotated {rotated} BIM element(s) by {angle_deg:+.1}° around ({:.0}, {:.0}) mm",
+                    pivot.0, pivot.1
+                ))
+            }
+            BimCommand::MirrorElementsBatch {
+                targets,
+                axis_a,
+                axis_b,
+                copy,
+            } => {
+                let mut unique: Vec<(BimElementKind, usize)> = Vec::new();
+                for t in targets {
+                    if !unique.contains(&t) {
+                        unique.push(t);
+                    }
+                }
+                if unique.is_empty() {
+                    return Err("No BIM elements selected to mirror".to_string());
+                }
+                let ax = axis_b.0 - axis_a.0;
+                let ay = axis_b.1 - axis_a.1;
+                let len = ax.hypot(ay);
+                if len < 1e-3 {
+                    return Err("Mirror axis endpoints cannot coincide".to_string());
+                }
+                let ux = ax / len;
+                let uy = ay / len;
+                let axis_angle_deg = uy.atan2(ux).to_degrees();
+                let mirror_pt = |p: P2| -> P2 {
+                    let vx = p.0 - axis_a.0;
+                    let vy = p.1 - axis_a.1;
+                    let dot = vx * ux + vy * uy;
+                    P2(axis_a.0 + 2.0 * dot * ux - vx, axis_a.1 + 2.0 * dot * uy - vy)
+                };
+                let op_targets: Vec<(BimElementKind, usize)> = if copy {
+                    let mut cloned = Vec::with_capacity(unique.len());
+                    for (kind, id) in unique {
+                        if let Some(pair) =
+                            self.project
+                                .clone_element_with_offset(kind, id, P2(0.0, 0.0), 0, " (Mirror)")
+                        {
+                            cloned.push(pair);
+                        }
+                    }
+                    cloned
+                } else {
+                    unique
+                };
+                let mut mirrored = 0usize;
+                let mut wall_levels: Vec<usize> = Vec::new();
+                for (kind, id) in op_targets {
+                    match kind {
+                        BimElementKind::Column => {
+                            if let Some(col) = self.project.columns.iter_mut().find(|x| x.id == id) {
+                                col.pos = mirror_pt(col.pos);
+                                col.rotation_deg =
+                                    (2.0 * axis_angle_deg - col.rotation_deg).rem_euclid(360.0);
+                                mirrored += 1;
+                            }
+                        }
+                        BimElementKind::Footing => {
+                            if let Some(ftg) = self.project.footings.iter_mut().find(|x| x.id == id) {
+                                ftg.pos = mirror_pt(ftg.pos);
+                                mirrored += 1;
+                            }
+                        }
+                        BimElementKind::Run => {
+                            if let Some(run) = self.project.runs.iter_mut().find(|x| x.id == id) {
+                                run.start = mirror_pt(run.start);
+                                run.end = mirror_pt(run.end);
+                                mirrored += 1;
+                            }
+                        }
+                        BimElementKind::Wall => {
+                            if let Some(wall) = self.project.walls.iter_mut().find(|x| x.id == id) {
+                                wall.start = mirror_pt(wall.start);
+                                wall.end = mirror_pt(wall.end);
+                                if !wall_levels.contains(&wall.base_level_id) {
+                                    wall_levels.push(wall.base_level_id);
+                                }
+                                mirrored += 1;
+                            }
+                        }
+                        BimElementKind::Slab => {
+                            if let Some(slab) = self.project.slabs.iter_mut().find(|x| x.id == id) {
+                                for p in &mut slab.boundary {
+                                    *p = mirror_pt(*p);
+                                }
+                                slab.boundary.reverse();
+                                for lp in &mut slab.openings {
+                                    for p in &mut *lp {
+                                        *p = mirror_pt(*p);
+                                    }
+                                    lp.reverse();
+                                }
+                                mirrored += 1;
+                            }
+                        }
+                    }
+                }
+                if mirrored == 0 {
+                    return Err("No matching BIM elements found to mirror".to_string());
+                }
+                for lvl in wall_levels {
+                    self.project.detect_rooms_on_level(lvl);
+                }
+                Ok(format!(
+                    "Mirrored {mirrored} BIM element(s){}",
+                    if copy { " (mirrored copy)" } else { "" }
+                ))
+            }
+            BimCommand::SplitBeamRun { run_id, ratio } => {
+                let t = ratio.clamp(0.1, 0.9);
+                let orig = self
+                    .project
+                    .runs
+                    .iter()
+                    .find(|r| r.id == run_id)
+                    .cloned()
+                    .ok_or_else(|| format!("Beam/Run #{run_id} not found"))?;
+                let mid = P2(
+                    orig.start.0 + (orig.end.0 - orig.start.0) * t,
+                    orig.start.1 + (orig.end.1 - orig.start.1) * t,
+                );
+                let mid_off = orig.start_offset_mm + (orig.end_offset_mm - orig.start_offset_mm) * t;
+                if let Some(r_mut) = self.project.runs.iter_mut().find(|r| r.id == run_id) {
+                    r_mut.end = mid;
+                    r_mut.end_offset_mm = mid_off;
+                }
+                let new_id = self.project.alloc_id();
+                self.project.runs.push(BimRun {
+                    id: new_id,
+                    name: format!("{}B", orig.name),
+                    category: orig.category,
+                    level_id: orig.level_id,
+                    start: mid,
+                    end: orig.end,
+                    start_offset_mm: mid_off,
+                    end_offset_mm: orig.end_offset_mm,
+                    justify: orig.justify,
+                    profile_name: orig.profile_name,
+                    width_mm: orig.width_mm,
+                    depth_mm: orig.depth_mm,
+                    is_round: orig.is_round,
+                    is_wf_profile: orig.is_wf_profile,
+                    system_name: orig.system_name,
+                });
+                Ok(format!(
+                    "Split Beam/Run #{run_id} at {:.0}% -> created Beam/Run #{new_id}",
+                    t * 100.0
+                ))
+            }
+            BimCommand::JoinBeamRuns { run_a_id, run_b_id } => {
+                if run_a_id == run_b_id {
+                    return Err("Cannot join a Beam/Run with itself".to_string());
+                }
+                let a = self
+                    .project
+                    .runs
+                    .iter()
+                    .find(|r| r.id == run_a_id)
+                    .cloned()
+                    .ok_or_else(|| format!("Beam/Run #{run_a_id} not found"))?;
+                let b = self
+                    .project
+                    .runs
+                    .iter()
+                    .find(|r| r.id == run_b_id)
+                    .cloned()
+                    .ok_or_else(|| format!("Beam/Run #{run_b_id} not found"))?;
+                if a.level_id != b.level_id {
+                    return Err("Beams must be on the same level to join".to_string());
+                }
+                let da = P2(a.end.0 - a.start.0, a.end.1 - a.start.1);
+                let db = P2(b.end.0 - b.start.0, b.end.1 - b.start.1);
+                let la = da.0.hypot(da.1).max(1e-3);
+                let lb = db.0.hypot(db.1).max(1e-3);
+                let cross = (da.0 * db.1 - da.1 * db.0).abs() / (la * lb);
+                if cross >= 0.08 {
+                    return Err("Beams must be collinear to join".to_string());
+                }
+                let tol = 150.0_f64;
+                let (new_start, new_start_off, new_end, new_end_off) = if a.end.dist(b.start) <= tol {
+                    (a.start, a.start_offset_mm, b.end, b.end_offset_mm)
+                } else if a.end.dist(b.end) <= tol {
+                    (a.start, a.start_offset_mm, b.start, b.start_offset_mm)
+                } else if a.start.dist(b.end) <= tol {
+                    (b.start, b.start_offset_mm, a.end, a.end_offset_mm)
+                } else if a.start.dist(b.start) <= tol {
+                    (b.end, b.end_offset_mm, a.end, a.end_offset_mm)
+                } else {
+                    return Err(
+                        "Beams must share a common endpoint within 150 mm to join".to_string()
+                    );
+                };
+                if let Some(a_mut) = self.project.runs.iter_mut().find(|r| r.id == run_a_id) {
+                    a_mut.start = new_start;
+                    a_mut.start_offset_mm = new_start_off;
+                    a_mut.end = new_end;
+                    a_mut.end_offset_mm = new_end_off;
+                }
+                self.project.runs.retain(|r| r.id != run_b_id);
+                Ok(format!(
+                    "Joined Beam/Run #{run_a_id} and #{run_b_id} into continuous member #{run_a_id}"
+                ))
+            }
+            BimCommand::AddDiagonalBrace {
+                base_level_id,
+                top_level_id,
+                start_mm,
+                end_mm,
+                x_brace,
+                profile_name,
+                width_mm,
+                depth_mm,
+            } => {
+                let base_elev = self
+                    .project
+                    .levels
+                    .iter()
+                    .find(|l| l.id == base_level_id)
+                    .map(|l| l.elevation_mm)
+                    .ok_or_else(|| format!("Base level #{base_level_id} not found"))?;
+                let top_elev = self
+                    .project
+                    .levels
+                    .iter()
+                    .find(|l| l.id == top_level_id)
+                    .map(|l| l.elevation_mm)
+                    .ok_or_else(|| format!("Top level #{top_level_id} not found"))?;
+                let dz = top_elev - base_elev;
+                if dz.abs() < 500.0 {
+                    return Err("Brace base and top levels must differ by at least 500 mm".to_string());
+                }
+                if start_mm.dist(end_mm) < 500.0 {
+                    return Err("Brace plan bay span must be at least 500 mm".to_string());
+                }
+                let is_wf = profile_name.to_uppercase().starts_with('W')
+                    || profile_name.to_uppercase().starts_with('H');
+                let w = width_mm.max(60.0);
+                let d = depth_mm.max(60.0);
+                let id1 = self.project.alloc_id();
+                self.project.runs.push(BimRun {
+                    id: id1,
+                    name: format!("BR-{id1}"),
+                    category: RunCategory::StructuralBrace,
+                    level_id: base_level_id,
+                    start: start_mm,
+                    end: end_mm,
+                    start_offset_mm: 0.0,
+                    end_offset_mm: dz,
+                    justify: RunJustify::Centre,
+                    profile_name: profile_name.clone(),
+                    width_mm: w,
+                    depth_mm: d,
+                    is_round: profile_name.to_uppercase().contains("PIPE")
+                        || profile_name.to_uppercase().contains("CHS"),
+                    is_wf_profile: is_wf,
+                    system_name: "Lateral Bracing".to_string(),
+                });
+                let mut count = 1usize;
+                if x_brace {
+                    let id2 = self.project.alloc_id();
+                    self.project.runs.push(BimRun {
+                        id: id2,
+                        name: format!("BR-{id2}"),
+                        category: RunCategory::StructuralBrace,
+                        level_id: base_level_id,
+                        start: end_mm,
+                        end: start_mm,
+                        start_offset_mm: 0.0,
+                        end_offset_mm: dz,
+                        justify: RunJustify::Centre,
+                        profile_name: profile_name.clone(),
+                        width_mm: w,
+                        depth_mm: d,
+                        is_round: profile_name.to_uppercase().contains("PIPE")
+                            || profile_name.to_uppercase().contains("CHS"),
+                        is_wf_profile: is_wf,
+                        system_name: "Lateral Bracing".to_string(),
+                    });
+                    count = 2;
+                }
+                Ok(format!(
+                    "Added {} diagonal brace(s) [{}] from Level #{base_level_id} to #{top_level_id}",
+                    count, profile_name
+                ))
+            }
         }
     }
 
@@ -7599,5 +8102,101 @@ mod tests {
         bus.execute(BimCommand::DeleteGridLine { grid_id: added_gid })
             .expect("DeleteGridLine should succeed");
         assert!(!bus.project.grids.iter().any(|g| g.id == added_gid));
+    }
+
+    #[test]
+    fn test_v0944_rotate_mirror_split_join_and_diagonal_brace_fem() {
+        let mut bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let first_col_id = bus.project.columns[0].id;
+        let orig_rot = bus.project.columns[0].rotation_deg;
+        let orig_col_cnt = bus.project.columns.len();
+
+        // 1. RotateElementsBatch + Undo
+        let rot_msg = bus
+            .execute(BimCommand::RotateElementsBatch {
+                targets: vec![(BimElementKind::Column, first_col_id)],
+                angle_deg: 45.0,
+                pivot_mm: None,
+            })
+            .expect("RotateElementsBatch should succeed");
+        assert!(rot_msg.contains("Rotated 1"));
+        assert!(
+            (bus.project.columns[0].rotation_deg - ((orig_rot + 45.0).rem_euclid(360.0))).abs()
+                < 1e-6
+        );
+        bus.undo().expect("Undo RotateElementsBatch should succeed");
+        assert!((bus.project.columns[0].rotation_deg - orig_rot).abs() < 1e-6);
+
+        // 2. MirrorElementsBatch (copy = true) + Undo
+        let mir_msg = bus
+            .execute(BimCommand::MirrorElementsBatch {
+                targets: vec![(BimElementKind::Column, first_col_id)],
+                axis_a: P2(12000.0, 0.0),
+                axis_b: P2(12000.0, 6000.0),
+                copy: true,
+            })
+            .expect("MirrorElementsBatch should succeed");
+        assert!(mir_msg.contains("mirrored copy"));
+        assert_eq!(bus.project.columns.len(), orig_col_cnt + 1);
+        bus.undo().expect("Undo MirrorElementsBatch should remove copy");
+        assert_eq!(bus.project.columns.len(), orig_col_cnt);
+
+        // 3. SplitBeamRun + JoinBeamRuns round-trip
+        let first_run = bus.project.runs[0].clone();
+        let runs_before_split = bus.project.runs.len();
+        let split_msg = bus
+            .execute(BimCommand::SplitBeamRun {
+                run_id: first_run.id,
+                ratio: 0.5,
+            })
+            .expect("SplitBeamRun should succeed");
+        assert!(split_msg.contains("Split Beam/Run"));
+        assert_eq!(bus.project.runs.len(), runs_before_split + 1);
+        let second_run_id = bus.project.runs.last().unwrap().id;
+        assert!(
+            bus.project.runs[0]
+                .end
+                .dist(bus.project.runs.last().unwrap().start)
+                < 1e-3
+        );
+
+        let join_msg = bus
+            .execute(BimCommand::JoinBeamRuns {
+                run_a_id: first_run.id,
+                run_b_id: second_run_id,
+            })
+            .expect("JoinBeamRuns should succeed");
+        assert!(join_msg.contains("Joined Beam/Run"));
+        assert_eq!(bus.project.runs.len(), runs_before_split);
+        assert!(bus.project.runs[0].end.dist(first_run.end) < 1e-3);
+
+        // 4. AddDiagonalBrace (X-Brace) couples into StructuralModel FEM elements
+        let fem_before = bus.project.to_structural_model().elements.len();
+        let (b_lvl, t_lvl, s_pt, e_pt) = bus
+            .project
+            .default_bracing_bay(1, 0)
+            .expect("sample building has 2+ levels for bracing");
+        let brace_msg = bus
+            .execute(BimCommand::AddDiagonalBrace {
+                base_level_id: b_lvl,
+                top_level_id: t_lvl,
+                start_mm: s_pt,
+                end_mm: e_pt,
+                x_brace: true,
+                profile_name: "W150x24".to_string(),
+                width_mm: 150.0,
+                depth_mm: 150.0,
+            })
+            .expect("AddDiagonalBrace should succeed");
+        assert!(brace_msg.contains("2 diagonal brace"));
+        let brace_runs: Vec<&BimRun> = bus
+            .project
+            .runs
+            .iter()
+            .filter(|r| r.category == RunCategory::StructuralBrace)
+            .collect();
+        assert_eq!(brace_runs.len(), 2);
+        let fem_after = bus.project.to_structural_model().elements.len();
+        assert_eq!(fem_after, fem_before + 2);
     }
 }

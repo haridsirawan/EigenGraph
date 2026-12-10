@@ -1060,6 +1060,7 @@ impl UniversalCanvasState {
                         self.gizmo_active_axis = hit;
                         self.gizmo_drag_start_screen = Some(pos);
                         self.gizmo_drag_delta_mm = [0.0; 3];
+                        self.gizmo_drag_angle_deg = 0.0;
                     } else if shift_held || self.box_select_mode {
                         self.marquee_start_screen = Some(pos);
                         self.marquee_current_screen = Some(pos);
@@ -1092,13 +1093,23 @@ impl UniversalCanvasState {
                         self.gizmo_drag_start_screen,
                         response.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos()),
                     ) {
-                        let drag_px = cur_pos - start_pos;
-                        self.gizmo_drag_delta_mm = self.compute_gizmo_drag_delta_mm(
-                            self.gizmo_active_axis,
-                            drag_px,
-                            rect,
-                            bim_project,
-                        );
+                        if self.gizmo_active_axis == crate::views::webgpu_earth::GizmoAxis::RotZ {
+                            self.gizmo_drag_angle_deg = self.compute_gizmo_rotate_angle_deg(
+                                start_pos,
+                                cur_pos,
+                                rect,
+                                bim_project,
+                                shift_held,
+                            );
+                        } else {
+                            let drag_px = cur_pos - start_pos;
+                            self.gizmo_drag_delta_mm = self.compute_gizmo_drag_delta_mm(
+                                self.gizmo_active_axis,
+                                drag_px,
+                                rect,
+                                bim_project,
+                            );
+                        }
                     }
                 } else if self.marquee_start_screen.is_some() {
                     if let Some(cur_pos) =
@@ -1136,6 +1147,7 @@ impl UniversalCanvasState {
                 self.gizmo_active_axis = crate::views::webgpu_earth::GizmoAxis::None;
                 self.gizmo_drag_start_screen = None;
                 self.gizmo_drag_delta_mm = [0.0; 3];
+                self.gizmo_drag_angle_deg = 0.0;
             } else if response.drag_stopped_by(egui::PointerButton::Primary)
                 && self.marquee_start_screen.is_some()
             {

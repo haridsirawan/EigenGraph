@@ -4944,3 +4944,39 @@ use crate::core::ifcx::IfcxDocument;
             "kind >= 44.5 branch must appear before kind >= 43.5 in EARTH_WGSL::fs_main"
         );
     }
+
+    #[test]
+    fn test_v0944_direct_manip_rotate_ring_gizmo_mesh() {
+        let proj = BimProject::sample_bimcraft_building();
+        let first_col_id = proj.columns[0].id;
+        let base = build_rtc_direct_manip_mesh(&DirectManipGpuInput {
+            project: &proj,
+            selected: Some((crate::core::BimElementKind::Column, first_col_id)),
+            extra_selected: &[],
+            hovered: None,
+            active_axis: GizmoAxis::None,
+            drag_preview_delta_mm: [0.0; 3],
+            heading_deg: 0.0,
+            show_gizmo: false,
+        });
+        let with_gizmo = build_rtc_direct_manip_mesh(&DirectManipGpuInput {
+            project: &proj,
+            selected: Some((crate::core::BimElementKind::Column, first_col_id)),
+            extra_selected: &[],
+            hovered: None,
+            active_axis: GizmoAxis::RotZ,
+            drag_preview_delta_mm: [0.0; 3],
+            heading_deg: 0.0,
+            show_gizmo: true,
+        });
+        assert!(
+            with_gizmo.vertices.len() > base.vertices.len() + 400,
+            "Rotate Ring + XYZ gizmo must emit 24-segment ring geometry"
+        );
+        assert_eq!(with_gizmo.indices.len() % 3, 0);
+        assert!(with_gizmo
+            .vertices
+            .iter()
+            .all(|v| (v.meta[0] - 37.0).abs() < 1e-4));
+        assert_eq!(GizmoAxis::RotZ.label(), "Rot Z");
+    }

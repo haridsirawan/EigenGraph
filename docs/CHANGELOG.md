@@ -7,7 +7,20 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.5 (3/10)]
+## [Unreleased — Next: v0.9.5 (4/10)]
+
+### Update 4/10 (`v0.9.4.4` -> `v0.9.5`) — Advanced 3D BIM Manipulation (Rotate/Mirror Gizmo, Split/Join Beam & Diagonal Bracing) + Cloudflare-Palette Loading Splash
+
+- **Parametric 3D Manipulation & Bracing `BimCommand`s (`src/core/bim.rs`)**:
+  - Added undoable `RotateElementsBatch` (updating column orientation angles and rotating element endpoints/polygons about selection centroid or custom pivot), `MirrorElementsBatch` (reflecting elements across X, Y, or arbitrary structural grid axes with optional mirror-copy and slab winding reversal), `SplitBeamRun` (0.1–0.9 ratio interpolation), `JoinBeamRuns` (collinear same-level merge within 150 mm tolerance), and `AddDiagonalBrace` (single diagonal or crossing `RunCategory::StructuralBrace` X-bracing automatically coupled into the 6-DOF FEM solver).
+  - Added shared `BimProject::selection_centroid_mm` and `BimProject::default_bracing_bay` helpers.
+- **Pure WebGPU 3D Rotate Ring Gizmo (`GizmoAxis::RotZ`) (`src/views/webgpu_earth/mesh_builders.rs`, `src/views/universal_canvas/{mod.rs, interaction.rs}`)**:
+  - Added `GizmoAxis::RotZ` and a 24-segment horizontal Cloudflare Amber/Orange 3D rotation ring with cardinal ticks inside `build_rtc_direct_manip_mesh` (`material_kind = 37.0`).
+  - Extended `hit_test_3d_gizmo_axis`, `compute_gizmo_rotate_angle_deg` (`15°` snap, `5°` with Shift), HUD delta telemetry, and `commit_gizmo_drag_to_bim_commands`.
+- **Smart Inspector Controls, Modeling Ribbon Tiles & Slash Commands (`src/views/spatial_workspace/{smart_popup.rs, ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Added `Rot -15°`, `Rot +15°`, `Rot 90°`, `Mirror X`, `Mirror Y`, `Split 50%`, and `+X-Brace` controls to Smart Inspector, `"X-Brace"` & `"Split"` tiles to the Modeling Ribbon, and `/rotate`, `/mirror`, `/split`, `/brace` slash commands.
+- **Cloudflare-Palette Initial Loading Splash (`index.html`)**:
+  - Restyled `#loading_overlay`, CSS tokens, hero pills, boot dock stepper, progress bar, feature billboards, structural skyline parallax, highway, and galloping wireframe horse renderer using the `#F48120` (Orange), `#FAAD3F` (Amber), and `#404041` (Charcoal Slate) palette.
 
 ### Update 3/10 (`v0.9.4.3` -> `v0.9.5`) — Interactive 3D Structural Grid Bubbles, Parametric Level Elevation Handles & Unified Dynamic Island Settings UI
 
