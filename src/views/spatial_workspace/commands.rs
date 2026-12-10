@@ -3741,6 +3741,106 @@ impl SpatialWorkspaceState {
                         }
                     }
                 }
+                "/outlines" => {
+                    let sub = arg.trim().to_ascii_lowercase();
+                    let next = match sub.as_str() {
+                        "" => {
+                            if universal_canvas.earth_world.camera.edge_outline_strength > 0.05 {
+                                0.0
+                            } else {
+                                0.48
+                            }
+                        }
+                        "off" | "false" | "hide" => 0.0,
+                        "on" | "true" | "show" => 0.48,
+                        _ => sub.parse::<f32>().unwrap_or(0.48).clamp(0.0, 1.0),
+                    };
+                    universal_canvas
+                        .earth_world
+                        .camera
+                        .set_edge_outline_strength(next);
+                    self.push_trace(
+                        format!(
+                            "WebGPU Architectural Edge/Crease Outlines -> {:.0}%",
+                            next * 100.0
+                        ),
+                        true,
+                    );
+                }
+                "/timelapse" => {
+                    let parts: Vec<&str> = arg.split_whitespace().collect();
+                    let sub = parts.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    match sub.as_str() {
+                        "off" | "stop" | "pause" => {
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_sun_timelapse(false, None);
+                            self.push_trace("Paused 3D Sun-Path Timelapse", true);
+                        }
+                        "speed" => {
+                            let spd = parts.get(1).and_then(|t| t.parse::<f32>().ok()).unwrap_or(2.0);
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_sun_timelapse(true, Some(spd));
+                            self.push_trace(
+                                format!("Started Sun-Path Timelapse ({spd:.2} hrs/s)"),
+                                true,
+                            );
+                        }
+                        "on" | "start" | "play" => {
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_sun_timelapse(true, None);
+                            self.push_trace("Started 06:00-18:30 Sun-Path Timelapse", true);
+                        }
+                        _ => {
+                            let next = !universal_canvas.earth_world.camera.sun_timelapse_playing;
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_sun_timelapse(next, None);
+                            self.push_trace(
+                                if next {
+                                    "Started 06:00-18:30 Sun-Path Timelapse"
+                                } else {
+                                    "Paused 3D Sun-Path Timelapse"
+                                },
+                                true,
+                            );
+                        }
+                    }
+                }
+                "/tour" => {
+                    let parts: Vec<&str> = arg.split_whitespace().collect();
+                    let sub = parts.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    match sub.as_str() {
+                        "off" | "stop" | "pause" => {
+                            universal_canvas.stop_camera_tour();
+                            self.push_trace("Stopped 3D Camera Flythrough Tour", true);
+                        }
+                        "speed" | "secs" => {
+                            let secs = parts.get(1).and_then(|t| t.parse::<f32>().ok()).unwrap_or(3.5);
+                            let msg = universal_canvas.start_camera_tour(Some(secs));
+                            self.push_trace(msg, true);
+                        }
+                        "on" | "start" | "play" => {
+                            let msg = universal_canvas.start_camera_tour(None);
+                            self.push_trace(msg, true);
+                        }
+                        _ => {
+                            if universal_canvas.camera_tour_playing {
+                                universal_canvas.stop_camera_tour();
+                                self.push_trace("Stopped 3D Camera Flythrough Tour", true);
+                            } else {
+                                let msg = universal_canvas.start_camera_tour(None);
+                                self.push_trace(msg, true);
+                            }
+                        }
+                    }
+                }
                 "/export-city" => {
                     match universal_canvas
                         .export_living_city_ifcx_bundle(&build_view.bim_bus.project)

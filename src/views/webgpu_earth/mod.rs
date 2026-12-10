@@ -167,6 +167,7 @@ pub struct RtcCameraUniforms {
     pub shadow_half_extent_m: f32,
     pub glazing_reflectivity: f32,
     pub sky_dome_intensity: f32,
+    pub edge_outline_strength: f32,
 }
 
 impl RtcCameraUniforms {
@@ -375,6 +376,7 @@ impl RtcCameraUniforms {
             shadow_half_extent_m: 64.0,
             glazing_reflectivity: camera.glazing_reflectivity.clamp(0.2, 2.0),
             sky_dome_intensity: camera.sky_dome_intensity.clamp(0.35, 1.8),
+            edge_outline_strength: camera.edge_outline_strength.clamp(0.0, 1.0),
         }
     }
 
@@ -460,7 +462,7 @@ impl RtcCameraUniforms {
                 self.golden_mix,
                 self.glazing_reflectivity,
                 self.sky_dome_intensity,
-                0.0,
+                self.edge_outline_strength,
             ],
             clip_min_and_mode: [0.0; 4],
             clip_max_and_band: [0.0; 4],
@@ -509,7 +511,7 @@ impl RtcCameraUniforms {
                 self.golden_mix,
                 self.glazing_reflectivity,
                 self.sky_dome_intensity,
-                0.0,
+                self.edge_outline_strength,
             ],
             clip_min_and_mode: [
                 self.section_clip_min_enu[0],
@@ -806,6 +808,9 @@ fn vs_main(v_in: VertexIn) -> VertexOut {
 
 @fragment
 fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(0) vec4<f32> {
+    let dn_x = dpdx(f_in.normal);
+    let dn_y = dpdy(f_in.normal);
+    let crease_raw = length(dn_x) + length(dn_y);
     var n = select(vec3<f32>(0.0, 0.0, 1.0), normalize(f_in.normal), dot(f_in.normal, f_in.normal) > 1e-8);
     let sun_raw = u.sun_and_lit.xyz;
     let l = select(vec3<f32>(0.0, 0.0, 1.0), normalize(sun_raw), dot(sun_raw, sun_raw) > 1e-8);
@@ -839,6 +844,7 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
     let u_gold = u.golden_pad.x;
     let u_glaze_refl = clamp(u.golden_pad.y, 0.2, 2.0);
     let u_sky_int = clamp(u.golden_pad.z, 0.35, 1.8);
+    let u_edge_outline = clamp(u.golden_pad.w, 0.0, 1.0);
     let u_lit = u.sun_and_lit.w;
     let u_fog_d = u.eye_and_fog_d.w;
     let u_fog_c = u.fog_and_time.xyz;
@@ -1337,6 +1343,14 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
         let fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.2);
         let ground_shadow = mix(0.42, 1.0, shadow_vis);
         col = mix(col * relief * ground_shadow, vec3<f32>(0.96, 0.98, 1.0), cloud) + u_atmo * (fresnel * 0.24);
+    }
+
+    if (u_edge_outline > 0.01 && is_front && ((kind > 1.5 && kind < 3.5) || (kind >= 33.5 && kind < 38.5))) {
+        let crease = smoothstep(0.14, 0.62, crease_raw);
+        let silhouette = pow(1.0 - max(abs(dot(n, v)), 0.0), 4.5) * 0.24;
+        let edge_k = clamp((crease * 0.88 + silhouette) * u_edge_outline, 0.0, 0.76);
+        let ink_col = mix(vec3<f32>(0.05, 0.06, 0.08), vec3<f32>(0.02, 0.03, 0.05), u_night);
+        col = mix(col, ink_col, edge_k);
     }
 
     if (u_fog_d > 0.0) {

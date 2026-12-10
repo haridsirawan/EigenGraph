@@ -15354,3 +15354,106 @@ use crate::theme::MacTheme;
         assert!(!canvas.show_slab_audit_overlay);
         assert!(!spatial.slab_audit_drawer_open);
     }
+
+    #[test]
+    fn test_v0946_timelapse_tour_and_polish_slash_commands() {
+        for cmd in ["/outlines", "/timelapse", "/tour"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "SLASH_COMMANDS missing {cmd}"
+            );
+        }
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // 1. /outlines 0.8 -> off
+        let _ = spatial.execute_spatial_input(
+            "/outlines 0.8",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((canvas.earth_world.camera.edge_outline_strength - 0.8).abs() < 1e-5);
+        let _ = spatial.execute_spatial_input(
+            "/outlines off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.earth_world.camera.edge_outline_strength.abs() < 1e-5);
+
+        // 2. /timelapse speed 3.0 sweeps daylight hours smoothly & wraps
+        let _ = spatial.execute_spatial_input(
+            "/timelapse speed 3.0",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.earth_world.camera.sun_timelapse_playing);
+        let h0 = canvas.earth_world.camera.sun_time_of_day;
+        assert!(canvas.earth_world.camera.step_sun_timelapse(0.2, 106.84));
+        assert!(canvas.earth_world.camera.sun_time_of_day != h0);
+
+        // 3. /tour auto-seeds presets and smoothly interpolates viewpoints
+        let _ = spatial.execute_spatial_input(
+            "/tour start",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.camera_tour_playing);
+        assert!(canvas.saved_camera_presets.len() >= 2);
+        assert!(canvas.tick_camera_tour(0.1));
+
+        // 4. Layer-2 View Modes deck zero-overflow across Desktop, Tablet, Mobile
+        let theme = MacTheme::default();
+        for win_w in [1280.0_f32, 768.0, 390.0] {
+            let deck_w = if win_w < 640.0 { win_w - 32.0 } else { (win_w * 0.72).min(900.0) };
+            let ctx = egui::Context::default();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, 844.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_max_width(deck_w);
+                    let mut actions = SpatialHudActions::default();
+                    spatial.render_view_modes_layer2_deck(
+                        ui,
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut actions,
+                        deck_w,
+                    );
+                    assert!(
+                        ui.min_rect().right() <= win_w + 0.5,
+                        "View Modes deck overflowed {win_w}px viewport (right={})",
+                        ui.min_rect().right()
+                    );
+                },
+            );
+            out.textures_delta.clear();
+        }
+    }

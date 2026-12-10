@@ -733,6 +733,50 @@ impl SpatialWorkspaceState {
                                     .set_glazing_and_sky(refl, sky);
                             }
                         });
+                        ui.horizontal(|ui| {
+                            let mut edge_s = universal_canvas.earth_world.camera.edge_outline_strength;
+                            ui.label(
+                                egui::RichText::new(format!("Edges {:.0}%", edge_s * 100.0))
+                                    .size(8.6)
+                                    .color(theme.text_secondary),
+                            );
+                            if ui
+                                .add_sized(
+                                    [48.0, 16.0],
+                                    egui::Slider::new(&mut edge_s, 0.0..=1.0).show_value(false),
+                                )
+                                .on_hover_text("Crisp WebGPU architectural edge & crease outlines")
+                                .changed()
+                            {
+                                universal_canvas
+                                    .earth_world
+                                    .camera
+                                    .set_edge_outline_strength(edge_s);
+                            }
+                            let playing = universal_canvas.earth_world.camera.sun_timelapse_playing;
+                            let hr = universal_canvas.earth_world.camera.sun_time_of_day;
+                            let tl_lbl = if playing {
+                                format!("Stop {:02}:{:02}", hr.floor() as u32 % 24, ((hr.fract()) * 60.0) as u32 % 60)
+                            } else {
+                                "Timelapse".to_string()
+                            };
+                            if Self::glass_pill_button(
+                                ui,
+                                theme,
+                                Some(if playing { AppIcon::Pause } else { AppIcon::Play }),
+                                &tl_lbl,
+                                playing,
+                                theme.accent_orange,
+                                "Animate 06:00-18:00 solar timelapse with 2048px PCF shadows (/timelapse)",
+                            )
+                            .clicked()
+                            {
+                                universal_canvas
+                                    .earth_world
+                                    .camera
+                                    .set_sun_timelapse(!playing, None);
+                            }
+                        });
                     });
                 });
                 Self::ribbon_group(ui, theme, "Saved Views", |ui| {
@@ -752,6 +796,26 @@ impl SpatialWorkspaceState {
                             format!("Saved 3D Camera View '{}' (#{})", preset.name, preset.id),
                             true,
                         );
+                    }
+                    let tour_on = universal_canvas.camera_tour_playing;
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        if tour_on { AppIcon::Pause } else { AppIcon::Play },
+                        if tour_on { "Stop Tour" } else { "Tour" },
+                        tour_on,
+                        theme.accent_orange,
+                        "Smoothly fly through saved camera viewpoints (/tour)",
+                    )
+                    .clicked()
+                    {
+                        if tour_on {
+                            universal_canvas.stop_camera_tour();
+                            self.push_trace("Stopped 3D Camera Flythrough Tour", true);
+                        } else {
+                            let msg = universal_canvas.start_camera_tour(None);
+                            self.push_trace(msg, true);
+                        }
                     }
                     let presets = universal_canvas.saved_camera_presets.clone();
                     for preset in &presets {

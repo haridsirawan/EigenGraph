@@ -5011,3 +5011,48 @@ use crate::core::ifcx::IfcxDocument;
             "kind >= 45.5 branch must appear before kind >= 44.5 in EARTH_WGSL::fs_main"
         );
     }
+
+    #[test]
+    fn test_v0946_architectural_edge_outlines_uniform_and_wgsl_derivatives() {
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(1280.0, 720.0));
+        let mut cam = GlobeCamera::default();
+        assert!((cam.edge_outline_strength - 0.42).abs() < 1e-5);
+        assert!(!cam.sun_timelapse_playing);
+        cam.set_edge_outline_strength(0.75);
+        let xf = GlobeScreenTransform::from_view(rect, -6.2088, 106.8456, 17.5, &cam);
+        let u = RtcCameraUniforms::from_globe_xform(
+            &xf,
+            VectorEarthTheme::CityDaylight,
+            &cam,
+            (-6.2088, 106.8456),
+            1.0,
+            true,
+        );
+        let pass = u.to_site_pass_uniforms();
+        assert!((pass.golden_pad[3] - 0.75).abs() < 1e-5);
+
+        let dp_pos = EARTH_WGSL
+            .find("dpdx(f_in.normal)")
+            .expect("EARTH_WGSL must compute dpdx(f_in.normal) for crease outlines");
+        let discard_pos = EARTH_WGSL
+            .find("discard;")
+            .expect("EARTH_WGSL has section-box discard");
+        assert!(
+            dp_pos < discard_pos,
+            "dpdx/dpdy must execute in uniform control flow BEFORE section-box discard"
+        );
+
+        let legacy_json = r#"{
+            "tilt_deg": 40.0,
+            "heading_deg": 15.0,
+            "auto_spin": false,
+            "spin_deg_per_sec": 4.5,
+            "angular_vel_lat": 0.0,
+            "angular_vel_lon": 0.0,
+            "day_night_lighting": true,
+            "sun_lon_deg": 118.0
+        }"#;
+        let restored: GlobeCamera = serde_json::from_str(legacy_json).unwrap();
+        assert!((restored.edge_outline_strength - 0.42).abs() < 1e-5);
+        assert!(!restored.sun_timelapse_playing);
+    }

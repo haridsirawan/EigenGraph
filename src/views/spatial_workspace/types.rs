@@ -2173,6 +2173,24 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Compass,
     },
     SlashCommandSpec {
+        cmd: "/outlines",
+        category: "View",
+        description: "Toggle or set WebGPU architectural edge/crease outlines [on|off|0.0..1.0]",
+        icon: AppIcon::Wireframe,
+    },
+    SlashCommandSpec {
+        cmd: "/timelapse",
+        category: "View",
+        description: "Animate real-time 06:00-18:00 sun-path timelapse with PCF shadows [on|off|speed <hrs/s>]",
+        icon: AppIcon::Sun,
+    },
+    SlashCommandSpec {
+        cmd: "/tour",
+        category: "View",
+        description: "Start or stop smooth camera flythrough tour across saved views [start|stop|speed <sec>]",
+        icon: AppIcon::Play,
+    },
+    SlashCommandSpec {
         cmd: "/export-city",
         category: "Ambience",
         description: "Export unified Living City IFCX bundle (roads, bridges, zones, buildings & terrain)",

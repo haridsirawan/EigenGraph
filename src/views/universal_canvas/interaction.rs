@@ -80,6 +80,7 @@ impl UniversalCanvasState {
 
     pub(super) fn orbit_globe_by_pixels(&mut self, rect: Rect, delta: Vec2, alt_held: bool, dt: f32) {
         self.earth_world.camera.fly_to = None;
+        self.camera_tour_playing = false;
         if alt_held {
             self.earth_world.camera.tilt_deg =
                 (self.earth_world.camera.tilt_deg - delta.y * 0.30).clamp(0.0, 65.0);

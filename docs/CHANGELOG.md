@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.5 (5/10)]
+## [Unreleased — Next: v0.9.5 (6/10)]
+
+### Update 6/10 (`v0.9.4.6` -> `v0.9.5`) — WebGPU Crisp Architectural Polish (Edge Crease Outlines, Sun-Path Timelapse & Camera Flythrough Tour)
+
+- **WGSL Screen-Space Architectural Edge/Crease Outlines (`src/views/webgpu_earth/mod.rs`, `src/core/gis/earth_globe.rs`)**:
+  - Added `edge_outline_strength` (`0.0..=1.0`, default `0.42`) to `GlobeCamera` and `RtcCameraUniforms` packed cleanly into `golden_pad[3]`.
+  - Evaluated uniform-control-flow `dpdx`/`dpdy` normal crease derivatives at the entry of `EARTH_WGSL::fs_main` (before `discard;`) and composited subtle crisp architectural ink outlines along building facades, BIM structural frames, glazing, and rebar edges.
+- **Real-Time 06:00–18:30 Sun-Path Timelapse & Smooth Camera Flythrough Tour (`src/core/gis/earth_globe.rs`, `src/views/universal_canvas/{mod.rs, interaction.rs}`)**:
+  - Added `GlobeCamera::set_sun_timelapse` and `step_sun_timelapse` driving live 2048px PCF hardware shadows across daylight hours.
+  - Added `UniversalCanvasState::{start_camera_tour, stop_camera_tour, tick_camera_tour}` smoothly interpolating saved viewpoint presets (`lat`, shortest-arc `lon`, `zoom`, `tilt`, `heading`, optics, and solar time), auto-seeding 3 orbit presets if fewer than 2 exist, and cancelling automatically on manual orbit drag.
+- **Layer-2 `View Modes` Controls & Slash Commands (`src/views/spatial_workspace/{ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Added `Edges` slider & `Timelapse` toggle pill in `Sun & Glaze`, `"Tour"` play/pause tile in `Saved Views`, and `/outlines`, `/timelapse`, and `/tour` slash commands.
 
 ### Update 5/10 (`v0.9.4.5` -> `v0.9.5`) — 3D Slab Deflection, Crack-Width & Punching-Shear Perimeter Contours (SNI 2847 / ACI 318)
 

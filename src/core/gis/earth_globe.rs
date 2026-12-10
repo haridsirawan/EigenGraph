@@ -321,6 +321,14 @@ fn default_sky_dome_intensity() -> f32 {
     1.0
 }
 
+fn default_edge_outline_strength() -> f32 {
+    0.42
+}
+
+fn default_sun_timelapse_speed() -> f32 {
+    1.25
+}
+
 /// 3D Google Earth-style orbital camera orientation and atmospheric lighting controls.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GlobeCamera {
@@ -350,6 +358,15 @@ pub struct GlobeCamera {
     /// Multiplier for WebGPU sky dome IBL and horizon backdrop brightness (`0.35..=1.8`).
     #[serde(default = "default_sky_dome_intensity")]
     pub sky_dome_intensity: f32,
+    /// Strength of crisp WGSL screen-space architectural edge/crease outlines (`0.0..=1.0`).
+    #[serde(default = "default_edge_outline_strength")]
+    pub edge_outline_strength: f32,
+    /// When true, smoothly sweeps solar time across daylight hours (`06:00..=18:30`) for shadow study.
+    #[serde(default)]
+    pub sun_timelapse_playing: bool,
+    /// Speed of the sun-path timelapse in solar hours per second (`0.2..=6.0`).
+    #[serde(default = "default_sun_timelapse_speed")]
+    pub sun_timelapse_speed_hrs_per_sec: f32,
     #[serde(skip)]
     pub fly_to: Option<GlobeFlyTarget>,
 }
@@ -371,6 +388,9 @@ impl Default for GlobeCamera {
             sun_altitude_deg: default_sun_altitude_deg(),
             glazing_reflectivity: default_glazing_reflectivity(),
             sky_dome_intensity: default_sky_dome_intensity(),
+            edge_outline_strength: default_edge_outline_strength(),
+            sun_timelapse_playing: false,
+            sun_timelapse_speed_hrs_per_sec: default_sun_timelapse_speed(),
             fly_to: None,
         }
     }
@@ -431,6 +451,41 @@ impl GlobeCamera {
     pub fn set_glazing_and_sky(&mut self, glazing_reflectivity: f32, sky_dome_intensity: f32) {
         self.glazing_reflectivity = glazing_reflectivity.clamp(0.2, 2.0);
         self.sky_dome_intensity = sky_dome_intensity.clamp(0.35, 1.8);
+    }
+
+    /// Sets crisp architectural edge/crease outline strength (`0.0..=1.0`).
+    pub fn set_edge_outline_strength(&mut self, strength: f32) {
+        self.edge_outline_strength = strength.clamp(0.0, 1.0);
+    }
+
+    /// Enables or pauses smooth 06:00..18:30 sun-path timelapse with optional speed in hours/sec.
+    pub fn set_sun_timelapse(&mut self, playing: bool, speed_hrs_per_sec: Option<f32>) {
+        if let Some(spd) = speed_hrs_per_sec {
+            self.sun_timelapse_speed_hrs_per_sec = spd.clamp(0.2, 6.0);
+        }
+        self.sun_timelapse_playing = playing;
+        if playing {
+            self.day_night_lighting = true;
+            self.sun_manual_override = false;
+            let h = self.sun_time_of_day.rem_euclid(24.0);
+            if !(6.0..=18.5).contains(&h) {
+                self.sun_time_of_day = 6.0;
+            }
+        }
+    }
+
+    /// Advances active sun-path timelapse by `dt_secs` and updates solar direction/PCF shadows.
+    pub fn step_sun_timelapse(&mut self, dt_secs: f32, center_lon_deg: f64) -> bool {
+        if !self.sun_timelapse_playing {
+            return false;
+        }
+        let spd = self.sun_timelapse_speed_hrs_per_sec.clamp(0.2, 6.0);
+        let mut next_h = self.sun_time_of_day + dt_secs.clamp(0.0, 0.25) * spd;
+        if !(6.0..=18.5).contains(&next_h) {
+            next_h = 6.0;
+        }
+        self.set_local_sun_hour(next_h, center_lon_deg);
+        true
     }
 
     /// Short label for the active solar lighting regime (`Day`, `Dusk`, or `Night`).
@@ -1378,6 +1433,10 @@ impl PlanetaryWorldState {
                 self.camera.angular_vel_lat = 0.0;
                 self.camera.angular_vel_lon = 0.0;
             }
+        }
+
+        if self.camera.step_sun_timelapse(dt, world_map.center_lat_lon.1) {
+            need_repaint = true;
         }
 
         if self.sim_playing {

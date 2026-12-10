@@ -139,6 +139,11 @@ pub struct UniversalCanvasState {
     // Update v0.9.3.9 (9/10 -> v0.9.4): Saved Camera Presets / Viewpoint Bookmarks Sync
     pub saved_camera_presets: Vec<SavedCameraPreset>,
     pub active_saved_camera_id: Option<usize>,
+    // Update v0.9.5 (6/10): Smooth Camera Flythrough Tour across Saved Presets
+    pub camera_tour_playing: bool,
+    pub camera_tour_segment_idx: usize,
+    pub camera_tour_segment_t: f32,
+    pub camera_tour_leg_secs: f32,
     // Phase 55: Direct BIM authoring & command emission straight onto Earth 3D
     pub earth_bim_author: EarthBimAuthorConfig,
     pub pending_earth_bim_commands: Vec<crate::core::BimCommand>,
@@ -463,6 +468,10 @@ impl Default for UniversalCanvasState {
             hardware_shadows_enabled: true,
             saved_camera_presets: Vec::new(),
             active_saved_camera_id: None,
+            camera_tour_playing: false,
+            camera_tour_segment_idx: 0,
+            camera_tour_segment_t: 0.0,
+            camera_tour_leg_secs: 4.0,
             earth_bim_author: EarthBimAuthorConfig::default(),
             pending_earth_bim_commands: Vec::new(),
             world_index: crate::core::gis::WorldSpatialIndex::default(),
@@ -3506,6 +3515,118 @@ impl UniversalCanvasState {
         Some(removed)
     }
 
+    /// Starts a continuous smoothstep camera flythrough tour cycling across saved presets
+    /// (auto-seeding 3 architectural orbit viewpoints if fewer than 2 presets exist).
+    pub fn start_camera_tour(&mut self, leg_secs: Option<f32>) -> String {
+        if let Some(secs) = leg_secs {
+            self.camera_tour_leg_secs = secs.clamp(1.5, 15.0);
+        }
+        if self.saved_camera_presets.len() < 2 {
+            let (lat, lon) = self.world_map.center_lat_lon;
+            let zoom = self.world_map.zoom_level.clamp(12.0, 19.0);
+            let cam_refl = self.earth_world.camera.glazing_reflectivity;
+            let cam_sky = self.earth_world.camera.sky_dome_intensity;
+            let sbox = self.section_box.enabled;
+            self.saved_camera_presets.clear();
+            for (idx, (name, d_zoom, tilt, hdg, hr)) in [
+                ("Hero SE", 0.0_f32, 52.0_f32, 35.0_f32, 9.5_f32),
+                ("Aerial NW", -0.4, 62.0, 155.0, 13.5),
+                ("Street SW", 0.3, 68.0, 265.0, 16.8),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                self.saved_camera_presets.push(SavedCameraPreset {
+                    id: idx + 1,
+                    name: name.to_string(),
+                    lat_deg: lat,
+                    lon_deg: lon,
+                    zoom_level: (zoom + d_zoom).clamp(1.0, 19.0),
+                    tilt_deg: tilt,
+                    heading_deg: hdg,
+                    sun_manual_override: false,
+                    sun_azimuth_deg: 135.0,
+                    sun_altitude_deg: 48.0,
+                    sun_time_of_day: hr,
+                    glazing_reflectivity: cam_refl,
+                    sky_dome_intensity: cam_sky,
+                    section_box_enabled: sbox,
+                });
+            }
+        }
+        self.globe_mode = true;
+        self.earth_world.camera.fly_to = None;
+        self.camera_tour_playing = true;
+        self.camera_tour_segment_idx = 0;
+        self.camera_tour_segment_t = 0.0;
+        format!(
+            "Started 3D Camera Flythrough Tour across {} viewpoints ({:.1}s/leg)",
+            self.saved_camera_presets.len(),
+            self.camera_tour_leg_secs
+        )
+    }
+
+    /// Stops any active 3D camera flythrough tour.
+    pub fn stop_camera_tour(&mut self) {
+        self.camera_tour_playing = false;
+    }
+
+    /// Advances active camera flythrough tour by `dt_secs`, smoothly interpolating camera & optics.
+    pub fn tick_camera_tour(&mut self, dt_secs: f32) -> bool {
+        let n = self.saved_camera_presets.len();
+        if !self.camera_tour_playing || n < 2 {
+            return false;
+        }
+        let leg = self.camera_tour_leg_secs.clamp(1.5, 15.0);
+        self.camera_tour_segment_t += dt_secs.clamp(0.0, 0.1) / leg;
+        while self.camera_tour_segment_t >= 1.0 {
+            self.camera_tour_segment_t -= 1.0;
+            self.camera_tour_segment_idx = (self.camera_tour_segment_idx + 1) % n;
+        }
+        let i0 = self.camera_tour_segment_idx % n;
+        let i1 = (i0 + 1) % n;
+        let t = self.camera_tour_segment_t.clamp(0.0, 1.0);
+        let s = t * t * (3.0 - 2.0 * t);
+
+        let a = &self.saved_camera_presets[i0];
+        let b = &self.saved_camera_presets[i1];
+        let lat = a.lat_deg + (b.lat_deg - a.lat_deg) * s as f64;
+        let mut dlon = b.lon_deg - a.lon_deg;
+        if dlon > 180.0 {
+            dlon -= 360.0;
+        } else if dlon < -180.0 {
+            dlon += 360.0;
+        }
+        let lon = a.lon_deg + dlon * s as f64;
+        let zoom = a.zoom_level + (b.zoom_level - a.zoom_level) * s;
+        let tilt = a.tilt_deg + (b.tilt_deg - a.tilt_deg) * s;
+        let mut dhdg = b.heading_deg - a.heading_deg;
+        if dhdg > 180.0 {
+            dhdg -= 360.0;
+        } else if dhdg < -180.0 {
+            dhdg += 360.0;
+        }
+        let hdg = (a.heading_deg + dhdg * s).rem_euclid(360.0);
+        let refl = a.glazing_reflectivity + (b.glazing_reflectivity - a.glazing_reflectivity) * s;
+        let sky = a.sky_dome_intensity + (b.sky_dome_intensity - a.sky_dome_intensity) * s;
+        let hr = a.sun_time_of_day + (b.sun_time_of_day - a.sun_time_of_day) * s;
+        let target_id = b.id;
+
+        self.world_map.set_center(lat, lon);
+        self.world_map.zoom_level = zoom;
+        {
+            let cam = &mut self.earth_world.camera;
+            cam.tilt_deg = tilt;
+            cam.heading_deg = hdg;
+            cam.set_glazing_and_sky(refl, sky);
+            if !cam.sun_timelapse_playing {
+                cam.set_local_sun_hour(hr, lon);
+            }
+        }
+        self.active_saved_camera_id = Some(target_id);
+        true
+    }
+
     /// Exports the unified Living Earth City IFCX bundle (`IfcSite` terraform + curved `IfcRoad` +
     /// coastal `IfcBridge` + road-snapped `IfcSpatialZone` + procedural `IfcBuilding` + active BIM)
     /// sealed with a NIST FIPS 180-4 SHA-256 digest.
@@ -6235,9 +6356,13 @@ impl UniversalCanvasState {
         // Apply CAD Keyboard Shortcuts (Space freeze, Esc, Del, Ctrl+Z/Y, F8 Ortho, F3 Snap, single keys, G Globe, [ / ] Tilt)
         self.handle_universal_shortcuts(ui.ctx(), bim_project);
 
-        // Step Earth animations (smooth auto-spin, inertia, Google Earth fly-to, planetary sim years)
+        // Step Earth animations (smooth auto-spin, inertia, Google Earth fly-to, sun timelapse, camera tour)
         if self.globe_mode && !self.is_frozen {
             self.earth_world.step_animations(ui.ctx(), &mut self.world_map);
+            let tour_dt = ui.ctx().input(|i| i.unstable_dt).clamp(0.001, 0.05);
+            if self.tick_camera_tour(tour_dt) {
+                ui.ctx().request_repaint();
+            }
         }
 
         // 1. Main Interactive Drawing Viewport
