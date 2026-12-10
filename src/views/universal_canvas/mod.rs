@@ -129,6 +129,11 @@ pub struct UniversalCanvasState {
     // Update v0.9.5 (3/10): Interactive 3D Structural Grid Bubbles & Level Elevation Handles
     pub show_3d_datum_overlay: bool,
     pub active_datum_story_idx: usize,
+    // Update v0.9.5 (5/10): 3D Slab Deflection, Crack-Width & Punching-Shear Perimeter Contours
+    pub show_slab_audit_overlay: bool,
+    pub slab_audit_config: crate::core::SlabAuditConfig,
+    pub cached_slab_audit_report: Option<crate::core::SlabAuditReport>,
+    cached_slab_audit_key: (u64, crate::core::SlabContourMetric, u64, u64),
     // Update v0.9.3.2 (2/10 -> v0.9.4): Hardware 2048px Depth Shadow Mapping + 9-Tap PCF Self-Shadows
     pub hardware_shadows_enabled: bool,
     // Update v0.9.3.9 (9/10 -> v0.9.4): Saved Camera Presets / Viewpoint Bookmarks Sync
@@ -446,6 +451,15 @@ impl Default for UniversalCanvasState {
             ),
             show_3d_datum_overlay: false,
             active_datum_story_idx: 0,
+            show_slab_audit_overlay: false,
+            slab_audit_config: crate::core::SlabAuditConfig::default(),
+            cached_slab_audit_report: None,
+            cached_slab_audit_key: (
+                0,
+                crate::core::SlabContourMetric::Deflection,
+                30.0_f64.to_bits(),
+                240.0_f64.to_bits(),
+            ),
             hardware_shadows_enabled: true,
             saved_camera_presets: Vec::new(),
             active_saved_camera_id: None,
@@ -737,6 +751,32 @@ impl UniversalCanvasState {
             self.cached_story_drift_key = key;
         }
         self.cached_story_drift_report.as_ref()
+    }
+
+    /// Computes or returns the O(1)-cached SNI 2847 / ACI 318 3D slab deflection,
+    /// crack-width, and two-way punching-shear (`b0`) audit report for `slab_audit_config`.
+    pub fn ensure_slab_audit_report(
+        &mut self,
+        bim_project: &BimProject,
+    ) -> Option<&crate::core::SlabAuditReport> {
+        let rev = bim_project.content_revision_hash();
+        let key = (
+            rev,
+            self.slab_audit_config.metric,
+            self.slab_audit_config.fc_mpa.to_bits(),
+            self.slab_audit_config.deflection_limit_ratio.to_bits(),
+        );
+        if self.cached_slab_audit_key == key && self.cached_slab_audit_report.is_some() {
+            return self.cached_slab_audit_report.as_ref();
+        }
+        if bim_project.slabs.is_empty() && bim_project.footings.is_empty() {
+            self.cached_slab_audit_report = None;
+            return None;
+        }
+        let rep = crate::core::evaluate_slab_audit(bim_project, self.slab_audit_config);
+        self.cached_slab_audit_report = Some(rep);
+        self.cached_slab_audit_key = key;
+        self.cached_slab_audit_report.as_ref()
     }
     /// Initializes native Pure WebGPU (`wgpu` + WGSL) 3D Vector Earth pipelines from `egui_wgpu::RenderState`.
     pub fn init_webgpu_earth(&mut self, render_state: &egui_wgpu::RenderState) {
@@ -2672,6 +2712,102 @@ impl UniversalCanvasState {
                 egui::StrokeKind::Inside,
             );
             clip.galley(r.min + egui::vec2(6.0, 2.5), gal, col);
+        }
+    }
+
+    /// Renders 3D screen-space punching-shear critical perimeter (`b0`) DCR badges and peak
+    /// slab deflection callouts over the WebGPU 3D slab contour overlay.
+    pub fn paint_slab_audit_badges_overlay(
+        &self,
+        painter: &egui::Painter,
+        xform: &crate::core::gis::GlobeScreenTransform,
+        theme: &MacTheme,
+    ) {
+        if !self.show_slab_audit_overlay {
+            return;
+        }
+        let Some(ref rep) = self.cached_slab_audit_report else {
+            return;
+        };
+        let heading_deg = self
+            .active_world_project_rel_path
+            .as_deref()
+            .and_then(|r| self.world_index.get(r))
+            .map(|b| b.heading_deg)
+            .unwrap_or(0.0);
+        let rad = heading_deg.to_radians();
+        let (sr, cr) = (rad.sin(), rad.cos());
+        let enu_of = |x_m: f64, y_m: f64, z_m: f64| -> [f32; 3] {
+            [(x_m * cr - y_m * sr) as f32, (x_m * sr + y_m * cr) as f32, z_m as f32]
+        };
+        let clip = painter.with_clip_rect(xform.rect);
+        let bg = theme.bg_card.gamma_multiply(0.92);
+
+        let mut zones = rep.punching_zones.clone();
+        zones.sort_by(|a, b| b.dcr.total_cmp(&a.dcr));
+        for z in zones.into_iter().take(8) {
+            let Some(sp) = self.project_site_enu_m(xform, enu_of(z.center_xy_m[0], z.center_xy_m[1], z.z_m + 0.22)) else {
+                continue;
+            };
+            if !xform.rect.expand(24.0).contains(sp) {
+                continue;
+            }
+            let col = match z.status {
+                crate::core::SlabComplianceStatus::Pass => Color32::from_rgb(52, 211, 153),
+                crate::core::SlabComplianceStatus::Warning => Color32::from_rgb(250, 173, 36),
+                crate::core::SlabComplianceStatus::Fail => Color32::from_rgb(244, 63, 94),
+            };
+            let text = format!("{} • b0 {:.2} [{}]", z.support_name, z.dcr, z.status.label());
+            let gal = painter.layout_no_wrap(text, egui::FontId::monospace(9.2), col);
+            let sz = gal.size() + egui::vec2(10.0, 4.0);
+            let pos = Pos2::new(
+                (sp.x - sz.x * 0.5).clamp(
+                    xform.rect.left() + 6.0,
+                    (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0),
+                ),
+                (sp.y - sz.y - 4.0).clamp(
+                    xform.rect.top() + 6.0,
+                    (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0),
+                ),
+            );
+            let r = Rect::from_min_size(pos, sz);
+            clip.circle_filled(sp, 2.8, col);
+            clip.rect(
+                r,
+                CornerRadius::same(5),
+                bg,
+                Stroke::new(1.0, col.gamma_multiply(0.88)),
+                egui::StrokeKind::Inside,
+            );
+            clip.galley(r.min + egui::vec2(5.0, 2.0), gal, col);
+        }
+
+        if let Some(top_panel) = rep.panels.last() {
+            if let Some(cell) = rep.cells.iter().find(|c| c.slab_id == top_panel.slab_id) {
+                if let Some(sp) = self.project_site_enu_m(xform, enu_of(cell.x_m, cell.y_m, cell.z_m + 0.14)) {
+                    if xform.rect.expand(24.0).contains(sp) {
+                        let col = Color32::from_rgb(244, 129, 32);
+                        let lbl = format!(
+                            "{} • δ={:.1}mm (L/{:.0}) • wk={:.2}mm",
+                            top_panel.slab_name,
+                            top_panel.max_deflection_mm,
+                            top_panel.span_over_deflection.min(9999.0),
+                            top_panel.max_crack_width_mm
+                        );
+                        let gal = painter.layout_no_wrap(lbl, egui::FontId::monospace(9.4), col);
+                        let sz = gal.size() + egui::vec2(10.0, 4.5);
+                        let r = Rect::from_min_size(
+                            Pos2::new(
+                                sp.x.clamp(xform.rect.left() + 6.0, (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0)),
+                                sp.y.clamp(xform.rect.top() + 6.0, (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0)),
+                            ),
+                            sz,
+                        );
+                        clip.rect(r, CornerRadius::same(5), bg, Stroke::new(1.0, col), egui::StrokeKind::Inside);
+                        clip.galley(r.min + egui::vec2(5.0, 2.2), gal, col);
+                    }
+                }
+            }
         }
     }
 
@@ -6179,6 +6315,11 @@ impl UniversalCanvasState {
             } else {
                 None
             };
+            let slab_audit_snap = if self.show_slab_audit_overlay {
+                self.ensure_slab_audit_report(bim_project).cloned()
+            } else {
+                None
+            };
             let active_bldg_h_m = bim_project
                 .levels
                 .iter()
@@ -6696,6 +6837,8 @@ impl UniversalCanvasState {
             self.webgpu_earth.active_story_drift_report = story_drift_snap;
             self.webgpu_earth.show_3d_grid_datum = self.show_3d_datum_overlay;
             self.webgpu_earth.active_datum_story_idx = self.active_datum_story_idx;
+            self.webgpu_earth.show_slab_audit = self.show_slab_audit_overlay;
+            self.webgpu_earth.active_slab_audit_report = slab_audit_snap;
             self.webgpu_earth.hardware_shadows_enabled = self.hardware_shadows_enabled;
             self.webgpu_earth.section_box_hovered_face = self.section_box_hovered_face;
             self.webgpu_earth.section_box_active_face = self.section_box_active_face;
@@ -6916,6 +7059,7 @@ impl UniversalCanvasState {
                 self.paint_force_station_callout_overlay(&painter, xform, theme, bim_project);
                 self.paint_story_drift_badges_overlay(&painter, xform, theme);
                 self.paint_3d_grid_and_level_bubbles_overlay(&painter, xform, theme, bim_project);
+                self.paint_slab_audit_badges_overlay(&painter, xform, theme);
             }
             self.paint_planetary_world_buildings(&painter, rect, theme);
             if self.show_neighborhood_hazards {

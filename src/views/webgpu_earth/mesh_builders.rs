@@ -8926,5 +8926,136 @@ pub fn build_rtc_grid_datum_mesh(input: &GridDatumGpuInput<'_>) -> GpuMeshPayloa
     }
 }
 
+/// GPU input payload for Update `v0.9.5` (5/10) 3D Slab Deflection, Crack-Width
+/// and Critical Two-Way Punching-Shear Perimeter (`b0`) Contours (`material_kind = 46.0`).
+pub struct SlabAuditGpuInput<'a> {
+    pub project: &'a BimProject,
+    pub report: &'a crate::core::SlabAuditReport,
+    pub heading_deg: f64,
+}
+
+/// Builds 3D Pure WebGPU slab surface contours (`material_kind = 46.0`, `phase = 0.30`)
+/// and SNI 2847 / ACI 318 two-way punching-shear critical perimeters (`b0` at `d/2`, `phase = 0.92`).
+pub fn build_rtc_slab_audit_mesh(input: &SlabAuditGpuInput<'_>) -> GpuMeshPayload {
+    use crate::core::SlabComplianceStatus;
+
+    let mut verts = Vec::with_capacity(input.report.cells.len() * 24 + input.report.punching_zones.len() * 96);
+    let mut idxs = Vec::with_capacity(input.report.cells.len() * 36 + input.report.punching_zones.len() * 144);
+    if input.report.cells.is_empty() && input.report.punching_zones.is_empty() {
+        return GpuMeshPayload::default();
+    }
+
+    let rad = input.heading_deg.to_radians();
+    let (sr, cr) = (rad.sin(), rad.cos());
+    let rot_xy = |x_m: f64, y_m: f64| -> [f64; 2] { [x_m * cr - y_m * sr, x_m * sr + y_m * cr] };
+
+    let contour_ramp = |ratio: f64| -> [f32; 4] {
+        let t = ratio.clamp(0.0, 1.25);
+        if t < 0.45 {
+            let k = (t / 0.45) as f32;
+            [
+                0.16 + (0.18 - 0.16) * k,
+                0.68 + (0.80 - 0.68) * k,
+                0.92 + (0.48 - 0.92) * k,
+                0.68,
+            ]
+        } else if t < 0.80 {
+            let k = ((t - 0.45) / 0.35) as f32;
+            [
+                0.18 + (0.98 - 0.18) * k,
+                0.80 + (0.68 - 0.80) * k,
+                0.48 + (0.25 - 0.48) * k,
+                0.76,
+            ]
+        } else if t < 1.00 {
+            let k = ((t - 0.80) / 0.20) as f32;
+            [
+                0.98 + (0.96 - 0.98) * k,
+                0.68 + (0.51 - 0.68) * k,
+                0.25 + (0.13 - 0.25) * k,
+                0.84,
+            ]
+        } else {
+            [0.94, 0.24, 0.28, 0.90]
+        }
+    };
+
+    for cell in &input.report.cells {
+        let ratio = input.report.cell_active_ratio(cell);
+        let col = contour_ramp(ratio);
+        let hx = (cell.dx_m * 0.485).max(0.08);
+        let hy = (cell.dy_m * 0.485).max(0.08);
+        let fp = [
+            rot_xy(cell.x_m - hx, cell.y_m - hy),
+            rot_xy(cell.x_m + hx, cell.y_m - hy),
+            rot_xy(cell.x_m + hx, cell.y_m + hy),
+            rot_xy(cell.x_m - hx, cell.y_m + hy),
+        ];
+        push_box_prism_with_phase(
+            &mut verts,
+            &mut idxs,
+            &fp,
+            (cell.z_m + 0.030) as f32,
+            (cell.z_m + 0.056) as f32,
+            col,
+            46.0,
+            0.30,
+        );
+    }
+
+    for zone in &input.report.punching_zones {
+        let col = match zone.status {
+            SlabComplianceStatus::Pass => [0.16_f32, 0.82, 0.48, 0.92],
+            SlabComplianceStatus::Warning => [0.98_f32, 0.68, 0.25, 0.95],
+            SlabComplianceStatus::Fail => [0.96_f32, 0.22, 0.26, 0.96],
+        };
+        let hx = ((zone.c1_mm + zone.eff_depth_d_mm) * 0.0005).max(0.18);
+        let hy = ((zone.c2_mm + zone.eff_depth_d_mm) * 0.0005).max(0.18);
+        let [cx, cy] = zone.center_xy_m;
+        let corners = [
+            [cx - hx, cy - hy],
+            [cx + hx, cy - hy],
+            [cx + hx, cy + hy],
+            [cx - hx, cy + hy],
+        ];
+        let z0 = (zone.z_m + 0.055) as f32;
+        let z1 = (zone.z_m + 0.19) as f32;
+        for edge in 0..4 {
+            let a = corners[edge];
+            let b = corners[(edge + 1) % 4];
+            let dx = b[0] - a[0];
+            let dy = b[1] - a[1];
+            let len = dx.hypot(dy).max(0.05);
+            let hw = 0.045_f64;
+            let nx = -dy / len * hw;
+            let ny = dx / len * hw;
+            let fp = [
+                rot_xy(a[0] - nx, a[1] - ny),
+                rot_xy(b[0] - nx, b[1] - ny),
+                rot_xy(b[0] + nx, b[1] + ny),
+                rot_xy(a[0] + nx, a[1] + ny),
+            ];
+            push_box_prism_with_phase(&mut verts, &mut idxs, &fp, z0, z1, col, 46.0, 0.92);
+        }
+        // Corner vertical pin ticks at critical b0 corners
+        for c_pt in corners {
+            let pw = 0.065_f64;
+            let pfp = [
+                rot_xy(c_pt[0] - pw, c_pt[1] - pw),
+                rot_xy(c_pt[0] + pw, c_pt[1] - pw),
+                rot_xy(c_pt[0] + pw, c_pt[1] + pw),
+                rot_xy(c_pt[0] - pw, c_pt[1] + pw),
+            ];
+            push_box_prism_with_phase(&mut verts, &mut idxs, &pfp, z0, z1 + 0.09, col, 46.0, 0.96);
+        }
+    }
+
+    let _ = input.project;
+    GpuMeshPayload {
+        vertices: verts,
+        indices: idxs,
+    }
+}
+
 
 

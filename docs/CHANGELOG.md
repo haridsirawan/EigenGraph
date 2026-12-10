@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.5 (4/10)]
+## [Unreleased — Next: v0.9.5 (5/10)]
+
+### Update 5/10 (`v0.9.4.5` -> `v0.9.5`) — 3D Slab Deflection, Crack-Width & Punching-Shear Perimeter Contours (SNI 2847 / ACI 318)
+
+- **Core Slab Serviceability & Punching-Shear Engine (`src/core/slab_audit.rs`, `src/core/mod.rs`)**:
+  - Added [`SlabContourMetric`](src/core/slab_audit.rs) (`Deflection`, `CrackWidth`, `PunchingShear`), [`SlabComplianceStatus`](src/core/slab_audit.rs) (`Pass` / `Warning` / `Fail`), [`SlabAuditConfig`](src/core/slab_audit.rs), [`SlabContourCell`](src/core/slab_audit.rs), [`PunchingShearZone`](src/core/slab_audit.rs), [`SlabPanelSummary`](src/core/slab_audit.rs), [`SlabAuditReport`](src/core/slab_audit.rs), and [`evaluate_slab_audit`](src/core/slab_audit.rs) computing Branson's $I_e$ service deflection (`L/240` & `L/360`), Gergely–Lutz flexural crack widths ($w_k$), and SNI 2847 §22.6.5.2 / ACI 318 critical `b0` (`d/2`) two-way punching-shear DCR across floor slabs and foundation footings.
+- **Pure WebGPU 3D Slab Contours & Critical `b0` Rings (`material_kind = 46.0`) (`src/views/webgpu_earth/{mesh_builders.rs, mod.rs}`, `src/views/universal_canvas/mod.rs`)**:
+  - Added [`SlabAuditGpuInput`](src/views/webgpu_earth/mesh_builders.rs), [`build_rtc_slab_audit_mesh`](src/views/webgpu_earth/mesh_builders.rs), `EARTH_WGSL` `kind >= 45.5`, and `slab_audit` GPU slot rendering interior slab contour grids and raised `b0` punching perimeters, plus O(1)-cached `ensure_slab_audit_report` and `paint_slab_audit_badges_overlay` screen-space DCR/deflection flags.
+- **Dynamic Island Slab Audit Drawer, Ribbon Tile & `/slab-audit` Command (`src/views/spatial_workspace/{mod.rs, island_ui.rs, drawers.rs, ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Added `render_slab_audit_drawer` with metric selector, `L/240`/`L/360` limit toggles, concrete strength `f'c` presets, and horizontally scrollable panel & punching-shear audit tables, plus `"Slab"` Modeling Ribbon tile and `/slab-audit [on|off|deflection|crack|punching|l240|l360|fc <mpa>]`.
 
 ### Update 4/10 (`v0.9.4.4` -> `v0.9.5`) — Advanced 3D BIM Manipulation (Rotate/Mirror Gizmo, Split/Join Beam & Diagonal Bracing) + Cloudflare-Palette Loading Splash
 

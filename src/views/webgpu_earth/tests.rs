@@ -4980,3 +4980,34 @@ use crate::core::ifcx::IfcxDocument;
             .all(|v| (v.meta[0] - 37.0).abs() < 1e-4));
         assert_eq!(GizmoAxis::RotZ.label(), "Rot Z");
     }
+
+    #[test]
+    fn test_v0945_slab_audit_webgpu_mesh_and_shader() {
+        let proj = BimProject::sample_bimcraft_building();
+        let rep = crate::core::evaluate_slab_audit(&proj, crate::core::SlabAuditConfig::default());
+        let mesh = build_rtc_slab_audit_mesh(&SlabAuditGpuInput {
+            project: &proj,
+            report: &rep,
+            heading_deg: 15.0,
+        });
+        assert!(!mesh.vertices.is_empty());
+        assert!(!mesh.indices.is_empty());
+        assert_eq!(mesh.indices.len() % 3, 0);
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| (v.meta[0] - 46.0).abs() < 1e-4),
+            "All 3D slab contour & punching perimeter vertices must carry material_kind = 46.0"
+        );
+
+        let idx_45 = EARTH_WGSL
+            .find("kind >= 45.5")
+            .expect("EARTH_WGSL must handle kind >= 45.5");
+        let idx_44 = EARTH_WGSL
+            .find("kind >= 44.5")
+            .expect("EARTH_WGSL must handle kind >= 44.5");
+        assert!(
+            idx_45 < idx_44,
+            "kind >= 45.5 branch must appear before kind >= 44.5 in EARTH_WGSL::fs_main"
+        );
+    }

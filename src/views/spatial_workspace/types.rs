@@ -2371,6 +2371,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Pulse,
     },
     SlashCommandSpec {
+        cmd: "/slab-audit",
+        category: "Analysis",
+        description: "SNI 2847 / ACI 318 3D Slab Deflection, Crack-Width & Punching b0 Contours [on|off|deflection|crack|punching|l240|l360|fc <mpa>]",
+        icon: AppIcon::Slab,
+    },
+    SlashCommandSpec {
         cmd: "/select",
         category: "Modeling",
         description: "Select multiple 3D BIM elements [all|columns|beams|walls|footings|slabs|clear]",

@@ -15267,3 +15267,90 @@ use crate::theme::MacTheme;
             );
         }
     }
+
+    #[test]
+    fn test_v0945_slab_audit_slash_command_and_responsive_drawer() {
+        assert!(
+            SLASH_COMMANDS.iter().any(|s| s.cmd == "/slab-audit"),
+            "SLASH_COMMANDS missing /slab-audit"
+        );
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            crate::core::BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for (cmd, metric, limit, fc) in [
+            ("/slab-audit on", crate::core::SlabContourMetric::Deflection, 240.0, 30.0),
+            ("/slab-audit crack", crate::core::SlabContourMetric::CrackWidth, 240.0, 30.0),
+            ("/slab-audit punching", crate::core::SlabContourMetric::PunchingShear, 240.0, 30.0),
+            ("/slab-audit l360", crate::core::SlabContourMetric::PunchingShear, 360.0, 30.0),
+            ("/slab-audit fc 35", crate::core::SlabContourMetric::PunchingShear, 360.0, 35.0),
+        ] {
+            let _ = spatial.execute_spatial_input(
+                cmd,
+                &mut canvas,
+                &mut build,
+                &mut ai,
+                &members,
+                &projects,
+                &mut db_components,
+            );
+            assert!(canvas.show_slab_audit_overlay);
+            assert!(spatial.slab_audit_drawer_open);
+            assert_eq!(canvas.slab_audit_config.metric, metric);
+            assert!((canvas.slab_audit_config.deflection_limit_ratio - limit).abs() < 1e-6);
+            assert!((canvas.slab_audit_config.fc_mpa - fc).abs() < 1e-6);
+        }
+
+        // Responsive check across Desktop (1280px), Tablet (768px), Mobile (390px)
+        let theme = MacTheme::default();
+        for win_w in [1280.0_f32, 768.0, 390.0] {
+            let tray_w = if win_w < 640.0 { win_w - 32.0 } else { (win_w * 0.72).min(900.0) };
+            let ctx = egui::Context::default();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, 844.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_max_width(tray_w);
+                    spatial.render_slab_audit_drawer(
+                        ui,
+                        &theme,
+                        &mut canvas,
+                        &build,
+                        tray_w,
+                        win_w < 640.0,
+                    );
+                    assert!(
+                        ui.min_rect().right() <= win_w + 0.5,
+                        "Slab audit drawer overflowed {win_w}px viewport (right={})",
+                        ui.min_rect().right()
+                    );
+                },
+            );
+            out.textures_delta.clear();
+        }
+
+        let _ = spatial.execute_spatial_input(
+            "/slab-audit off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.show_slab_audit_overlay);
+        assert!(!spatial.slab_audit_drawer_open);
+    }

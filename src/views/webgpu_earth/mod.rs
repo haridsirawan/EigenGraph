@@ -912,6 +912,13 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
         let win_glow = mix(vec3<f32>(1.0, 0.84, 0.52), vec3<f32>(0.52, 0.88, 1.0), step(0.78, lit_hash));
         let night_strength = max(u_night, u_gold * 0.45);
         col = filmic_aces_soft(col + win_glow * (glass_mask * lit_on * night_strength * 0.82));
+    } else if (kind >= 45.5) {
+        // Update v0.9.5 (5/10): 3D Slab Deflection, Crack-Width & Punching-Shear b0 Contours
+        let is_b0 = smoothstep(0.60, 0.95, phase);
+        let ndotl_sl = max(abs(dot(n, l)), 0.28);
+        let pulse = 0.94 + 0.06 * sin(u_time * 3.0 + f_in.world_pos.x * 0.6 + f_in.world_pos.y * 0.6);
+        col = f_in.color.rgb * mix(0.88 + 0.18 * ndotl_sl, pulse * 1.12, is_b0);
+        out_alpha = clamp(f_in.color.a, 0.22, 0.96);
     } else if (kind >= 44.5) {
         // Update v0.9.5 (3/10): 3D Structural Grid Lines & Parametric Level Datum Handles
         let is_pin = smoothstep(0.65, 0.95, phase);
@@ -1537,6 +1544,7 @@ pub struct WebGpuEarthResources {
     load_arrows: GpuMeshSlot,
     story_drift: GpuMeshSlot,
     grid_datum: GpuMeshSlot,
+    slab_audit: GpuMeshSlot,
     section_box_gizmo: GpuMeshSlot,
     measure_3d: GpuMeshSlot,
     shadow_pipeline: wgpu::RenderPipeline,
@@ -1919,6 +1927,7 @@ impl WebGpuEarthResources {
             load_arrows: GpuMeshSlot::default(),
             story_drift: GpuMeshSlot::default(),
             grid_datum: GpuMeshSlot::default(),
+            slab_audit: GpuMeshSlot::default(),
             section_box_gizmo: GpuMeshSlot::default(),
             measure_3d: GpuMeshSlot::default(),
             shadow_pipeline,
@@ -2080,6 +2089,7 @@ impl WebGpuEarthResources {
             || self.load_arrows.index_count > 0
             || self.story_drift.index_count > 0
             || self.grid_datum.index_count > 0
+            || self.slab_audit.index_count > 0
             || self.section_box_gizmo.index_count > 0
             || self.measure_3d.index_count > 0
             || self.bim.index_count > 0
@@ -2197,6 +2207,7 @@ impl WebGpuEarthResources {
             self.load_arrows.draw(&mut pass);
             self.story_drift.draw(&mut pass);
             self.grid_datum.draw(&mut pass);
+            self.slab_audit.draw(&mut pass);
             self.hinges.draw(&mut pass);
             self.subsurface.draw(&mut pass);
             self.risk_heatmap.draw(&mut pass);
@@ -2260,6 +2271,7 @@ struct WebGpuEarthPaintCallback {
     pending_load_arrows: Option<(u64, GpuMeshPayload)>,
     pending_story_drift: Option<(u64, GpuMeshPayload)>,
     pending_grid_datum: Option<(u64, GpuMeshPayload)>,
+    pending_slab_audit: Option<(u64, GpuMeshPayload)>,
     pending_section_box_gizmo: Option<(u64, GpuMeshPayload)>,
     pending_measure_3d: Option<(u64, GpuMeshPayload)>,
     pending_rebar_cages: Option<(u64, GpuMeshPayload)>,
@@ -2357,6 +2369,12 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
             if res.grid_datum.revision_uploaded != rev {
                 res.grid_datum
                     .upload(device, queue, "grid_datum_mesh", rev, mesh);
+            }
+        }
+        if let Some((rev, ref mesh)) = self.pending_slab_audit {
+            if res.slab_audit.revision_uploaded != rev {
+                res.slab_audit
+                    .upload(device, queue, "slab_audit_mesh", rev, mesh);
             }
         }
         if let Some((rev, ref mesh)) = self.pending_section_box_gizmo {
@@ -2704,6 +2722,7 @@ pub struct WebGpuEarthState {
     cached_load_arrows_hash: u64,
     cached_story_drift_hash: u64,
     cached_grid_datum_hash: u64,
+    cached_slab_audit_hash: u64,
     cached_section_box_gizmo_hash: u64,
     cached_rebar_cages_hash: u64,
     cached_hazard_hash: u64,
@@ -2747,6 +2766,7 @@ pub struct WebGpuEarthState {
     pub last_load_arrows_tris: usize,
     pub last_story_drift_tris: usize,
     pub last_grid_datum_tris: usize,
+    pub last_slab_audit_tris: usize,
     pub last_section_box_gizmo_tris: usize,
     pub last_measure_3d_tris: usize,
     pub last_rebar_cages_tris: usize,
@@ -2796,6 +2816,8 @@ pub struct WebGpuEarthState {
     pub active_story_drift_report: Option<crate::core::StoryDriftAuditReport>,
     pub show_3d_grid_datum: bool,
     pub active_datum_story_idx: usize,
+    pub show_slab_audit: bool,
+    pub active_slab_audit_report: Option<crate::core::SlabAuditReport>,
     pub hardware_shadows_enabled: bool,
     pub rebar_3d_visible: bool,
     pub concrete_xray_mode: bool,
@@ -2821,6 +2843,7 @@ impl Default for WebGpuEarthState {
             cached_load_arrows_hash: 0,
             cached_story_drift_hash: 0,
             cached_grid_datum_hash: 0,
+            cached_slab_audit_hash: 0,
             cached_section_box_gizmo_hash: 0,
             cached_measure_3d_hash: 0,
             cached_rebar_cages_hash: 0,
@@ -2864,6 +2887,7 @@ impl Default for WebGpuEarthState {
             last_load_arrows_tris: 0,
             last_story_drift_tris: 0,
             last_grid_datum_tris: 0,
+            last_slab_audit_tris: 0,
             last_section_box_gizmo_tris: 0,
             last_measure_3d_tris: 0,
             last_rebar_cages_tris: 0,
@@ -2913,6 +2937,8 @@ impl Default for WebGpuEarthState {
             active_story_drift_report: None,
             show_3d_grid_datum: false,
             active_datum_story_idx: 0,
+            show_slab_audit: false,
+            active_slab_audit_report: None,
             hardware_shadows_enabled: true,
             rebar_3d_visible: false,
             concrete_xray_mode: false,
@@ -3606,6 +3632,44 @@ impl WebGpuEarthState {
         } else if self.cached_grid_datum_hash != 0 {
             self.cached_grid_datum_hash = 0;
             self.last_grid_datum_tris = 0;
+            Some((0, GpuMeshPayload::default()))
+        } else {
+            None
+        };
+
+        let pending_slab_audit = if render_site_pass && self.show_slab_audit {
+            if let (Some(ref rep), Some(ref bim_in)) = (&self.active_slab_audit_report, &active_bim) {
+                let heading_deg = bim_in.heading_deg;
+                let mut rev: u64 = bim_in.project.content_revision_hash()
+                    ^ ((rep.config.metric as u64) + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                    ^ rep.config.fc_mpa.to_bits().rotate_left(17)
+                    ^ rep.config.deflection_limit_ratio.to_bits().rotate_left(29)
+                    ^ heading_deg.to_bits().rotate_left(9);
+                if rev == 0 {
+                    rev = 1;
+                }
+                if rev != self.cached_slab_audit_hash {
+                    let mesh = build_rtc_slab_audit_mesh(&SlabAuditGpuInput {
+                        project: &bim_in.project,
+                        report: rep,
+                        heading_deg,
+                    });
+                    self.last_slab_audit_tris = mesh.indices.len() / 3;
+                    self.cached_slab_audit_hash = rev;
+                    Some((rev, mesh))
+                } else {
+                    None
+                }
+            } else if self.cached_slab_audit_hash != 0 {
+                self.cached_slab_audit_hash = 0;
+                self.last_slab_audit_tris = 0;
+                Some((0, GpuMeshPayload::default()))
+            } else {
+                None
+            }
+        } else if self.cached_slab_audit_hash != 0 {
+            self.cached_slab_audit_hash = 0;
+            self.last_slab_audit_tris = 0;
             Some((0, GpuMeshPayload::default()))
         } else {
             None
@@ -4839,6 +4903,7 @@ impl WebGpuEarthState {
                 pending_load_arrows,
                 pending_story_drift,
                 pending_grid_datum,
+                pending_slab_audit,
                 pending_section_box_gizmo,
                 pending_measure_3d,
                 pending_rebar_cages,

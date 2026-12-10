@@ -75,6 +75,7 @@ pub mod clash_engine;
 pub mod eigen_fusion;
 pub mod eigen_pipeline;
 pub mod story_drift;
+pub mod slab_audit;
 
 pub use linalg::{CsrMatrix, Matrix};
 pub use model::{
@@ -91,6 +92,10 @@ pub use story_drift::{
     evaluate_story_drift_and_irregularity, DriftRiskCategory, PDeltaStatus, SoftStoryStatus,
     StoryComplianceStatus, StoryDriftAuditReport, StoryDriftConfig, StoryDriftEntry,
     TorsionalIrregularityStatus,
+};
+pub use slab_audit::{
+    evaluate_slab_audit, PunchingShearZone, SlabAuditConfig, SlabAuditReport,
+    SlabComplianceStatus, SlabContourCell, SlabContourMetric, SlabPanelSummary,
 };
 pub use eigengate::{
     apply_eigengate_retrofit_to_bim, EigenGateEngine, EigenGateRetrofitCandidate,

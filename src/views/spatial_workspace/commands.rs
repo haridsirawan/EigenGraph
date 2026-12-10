@@ -5519,6 +5519,82 @@ impl SpatialWorkspaceState {
                         );
                     }
                 }
+                "/slab-audit" => {
+                    use crate::core::SlabContourMetric;
+                    let parts: Vec<&str> = arg.split_whitespace().collect();
+                    let sub = parts.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    match sub.as_str() {
+                        "off" | "hide" => {
+                            universal_canvas.show_slab_audit_overlay = false;
+                            self.slab_audit_drawer_open = false;
+                            self.push_trace("3D Slab Deflection & Punching Contour Overlay OFF", true);
+                            return actions;
+                        }
+                        "deflection" | "defl" => {
+                            universal_canvas.slab_audit_config.metric = SlabContourMetric::Deflection;
+                            universal_canvas.show_slab_audit_overlay = true;
+                            self.open_slab_audit_drawer();
+                        }
+                        "crack" | "wk" => {
+                            universal_canvas.slab_audit_config.metric = SlabContourMetric::CrackWidth;
+                            universal_canvas.show_slab_audit_overlay = true;
+                            self.open_slab_audit_drawer();
+                        }
+                        "punching" | "b0" => {
+                            universal_canvas.slab_audit_config.metric = SlabContourMetric::PunchingShear;
+                            universal_canvas.show_slab_audit_overlay = true;
+                            self.open_slab_audit_drawer();
+                        }
+                        "l240" => {
+                            universal_canvas.slab_audit_config.deflection_limit_ratio = 240.0;
+                            universal_canvas.show_slab_audit_overlay = true;
+                            self.open_slab_audit_drawer();
+                        }
+                        "l360" => {
+                            universal_canvas.slab_audit_config.deflection_limit_ratio = 360.0;
+                            universal_canvas.show_slab_audit_overlay = true;
+                            self.open_slab_audit_drawer();
+                        }
+                        "fc" => {
+                            if let Some(val) = parts.get(1).and_then(|s| s.parse::<f64>().ok()) {
+                                if val.is_finite() {
+                                    universal_canvas.slab_audit_config.fc_mpa = val.clamp(17.0, 90.0);
+                                }
+                            }
+                            universal_canvas.show_slab_audit_overlay = true;
+                            self.open_slab_audit_drawer();
+                        }
+                        "" | "on" => {
+                            universal_canvas.show_slab_audit_overlay = true;
+                            self.open_slab_audit_drawer();
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /slab-audit [on|off|deflection|crack|punching|l240|l360|fc <mpa>]".to_string(),
+                                false,
+                            );
+                            return actions;
+                        }
+                    }
+                    if let Some(rep) = universal_canvas
+                        .ensure_slab_audit_report(&build_view.bim_bus.project)
+                        .cloned()
+                    {
+                        self.push_trace(
+                            format!(
+                                "Slab Audit [{} | f'c {:.0} MPa]: Max δ={:.1} mm · wk={:.2} mm · b0 DCR={:.2}",
+                                rep.governing_status.label(),
+                                rep.config.fc_mpa,
+                                rep.max_deflection_mm,
+                                rep.max_crack_width_mm,
+                                rep.max_punching_dcr
+                            ),
+                            rep.fail_count == 0,
+                        );
+                    } else {
+                        self.push_trace("Slab Audit ON (add slabs/footings to evaluate contours)", true);
+                    }
+                }
                 "/datum" => {
                     use crate::core::{BimCommand, P2};
                     let parts: Vec<&str> = arg.split_whitespace().collect();

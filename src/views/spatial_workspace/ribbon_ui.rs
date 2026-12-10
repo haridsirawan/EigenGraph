@@ -3708,6 +3708,28 @@ impl SpatialWorkspaceState {
                             universal_canvas.show_story_drift_overlay = false;
                         }
                     }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Slab,
+                        "Slab",
+                        universal_canvas.show_slab_audit_overlay || self.slab_audit_drawer_open,
+                        theme.accent_orange,
+                        "SNI 2847 / ACI 318 3D Slab Deflection, Crack-Width & Punching b0 Contours (/slab-audit)",
+                    )
+                    .clicked()
+                    {
+                        let next_open = !self.slab_audit_drawer_open;
+                        if next_open {
+                            self.open_slab_audit_drawer();
+                            universal_canvas.show_slab_audit_overlay = true;
+                            universal_canvas
+                                .ensure_slab_audit_report(&build_view.bim_bus.project);
+                        } else {
+                            self.slab_audit_drawer_open = false;
+                            universal_canvas.show_slab_audit_overlay = false;
+                        }
+                    }
                 });
 
                 Self::ribbon_group(ui, theme, "Datum", |ui| {

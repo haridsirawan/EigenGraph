@@ -12284,4 +12284,239 @@ impl SpatialWorkspaceState {
             });
         });
     }
+
+    /// Renders Update `v0.9.5 (5/10)` SNI 2847 / ACI 318 3D Slab Deflection, Crack-Width &
+    /// Two-Way Punching-Shear (`b0`) Audit inside the Dynamic Island Layer-2 frosted tray.
+    pub(super) fn render_slab_audit_drawer(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &BuildView,
+        deck_w: f32,
+        is_mobile: bool,
+    ) {
+        use crate::core::{SlabComplianceStatus, SlabContourMetric};
+
+        let _ = is_mobile;
+        let avail = deck_w.max(160.0);
+        ui.set_max_width(avail);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+
+        ui.horizontal_wrapped(|ui| {
+            ui.set_max_width(avail);
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Slab),
+                if universal_canvas.show_slab_audit_overlay {
+                    "3D Contours ON"
+                } else {
+                    "3D Contours"
+                },
+                universal_canvas.show_slab_audit_overlay,
+                theme.accent_orange,
+                "Toggle 3D WebGPU slab contour map & critical b0 punching rings",
+            )
+            .clicked()
+            {
+                universal_canvas.show_slab_audit_overlay = !universal_canvas.show_slab_audit_overlay;
+            }
+            for (metric, lbl) in [
+                (SlabContourMetric::Deflection, "Deflection"),
+                (SlabContourMetric::CrackWidth, "Crack Width"),
+                (SlabContourMetric::PunchingShear, "Punching b0"),
+            ] {
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    None,
+                    lbl,
+                    universal_canvas.slab_audit_config.metric == metric,
+                    theme.accent_blue,
+                    "Switch 3D WebGPU contour scalar metric",
+                )
+                .clicked()
+                {
+                    universal_canvas.slab_audit_config.metric = metric;
+                    universal_canvas.show_slab_audit_overlay = true;
+                }
+            }
+            for (limit, lbl) in [(240.0_f64, "L/240"), (360.0, "L/360")] {
+                let active = (universal_canvas.slab_audit_config.deflection_limit_ratio - limit).abs() < 1.0;
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    None,
+                    lbl,
+                    active,
+                    theme.accent_green,
+                    "Select SNI 2847 / ACI 318 allowable deflection ratio",
+                )
+                .clicked()
+                {
+                    universal_canvas.slab_audit_config.deflection_limit_ratio = limit;
+                }
+            }
+            for fc in [25.0_f64, 30.0, 35.0, 40.0] {
+                let active = (universal_canvas.slab_audit_config.fc_mpa - fc).abs() < 0.5;
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    None,
+                    &format!("f'c {fc:.0}"),
+                    active,
+                    theme.accent_orange,
+                    "Concrete compressive strength (MPa)",
+                )
+                .clicked()
+                {
+                    universal_canvas.slab_audit_config.fc_mpa = fc;
+                }
+            }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Close),
+                "Close",
+                false,
+                theme.accent_red,
+                "Close Slab Audit Drawer",
+            )
+            .clicked()
+            {
+                self.slab_audit_drawer_open = false;
+            }
+        });
+
+        ui.add_space(4.0);
+        let Some(rep) = universal_canvas
+            .ensure_slab_audit_report(&build_view.bim_bus.project)
+            .cloned()
+        else {
+            theme.glass_subpill_frame(8, Margin::symmetric(10, 8)).show(ui, |ui| {
+                ui.label(
+                    RichText::new("No floor slabs or footings found in the active BIM project.")
+                        .size(9.5)
+                        .color(theme.text_muted),
+                );
+            });
+            return;
+        };
+
+        let status_col = match rep.governing_status {
+            SlabComplianceStatus::Pass => theme.accent_green,
+            SlabComplianceStatus::Warning => theme.accent_orange,
+            SlabComplianceStatus::Fail => theme.accent_red,
+        };
+        theme.glass_subpill_frame(8, Margin::symmetric(8, 6)).show(ui, |ui| {
+            let inner_w = (avail - 16.0).max(140.0);
+            ui.set_max_width(inner_w);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(format!("Status: {}", rep.governing_status.label()))
+                        .size(9.8)
+                        .strong()
+                        .color(status_col),
+                );
+                ui.label(
+                    RichText::new(format!("Max δ: {:.1} mm", rep.max_deflection_mm))
+                        .size(9.5)
+                        .monospace()
+                        .color(theme.text_primary),
+                );
+                ui.label(
+                    RichText::new(format!("Max wk: {:.2} mm", rep.max_crack_width_mm))
+                        .size(9.5)
+                        .monospace()
+                        .color(theme.text_primary),
+                );
+                ui.label(
+                    RichText::new(format!("Max b0 DCR: {:.2}", rep.max_punching_dcr))
+                        .size(9.5)
+                        .monospace()
+                        .color(status_col),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "Panels: {}P / {}W / {}F",
+                        rep.pass_count, rep.warning_count, rep.fail_count
+                    ))
+                    .size(9.2)
+                    .color(theme.text_secondary),
+                );
+            });
+        });
+
+        ui.add_space(4.0);
+        theme.glass_subpill_frame(8, Margin::same(6)).show(ui, |ui| {
+            let inner_w = (avail - 16.0).max(140.0);
+            ui.set_max_width(inner_w);
+            egui::ScrollArea::horizontal()
+                .id_salt("slab_audit_panels_hscroll")
+                .max_width(inner_w)
+                .show(ui, |ui| {
+                    egui::Grid::new("slab_audit_panels_grid")
+                        .striped(true)
+                        .spacing([10.0, 4.0])
+                        .show(ui, |ui| {
+                            for h in ["Slab", "h(mm)", "Span(m)", "δ(mm)", "L/δ", "wk(mm)", "b0 DCR", "Status"] {
+                                ui.label(RichText::new(h).size(8.8).strong().color(theme.text_secondary));
+                            }
+                            ui.end_row();
+                            for pan in &rep.panels {
+                                let col = match pan.status {
+                                    SlabComplianceStatus::Pass => theme.accent_green,
+                                    SlabComplianceStatus::Warning => theme.accent_orange,
+                                    SlabComplianceStatus::Fail => theme.accent_red,
+                                };
+                                ui.label(RichText::new(&pan.slab_name).size(8.8).color(theme.text_primary));
+                                ui.label(RichText::new(format!("{:.0}", pan.thickness_mm)).size(8.8).monospace());
+                                ui.label(RichText::new(format!("{:.1}x{:.1}", pan.span_x_m, pan.span_y_m)).size(8.8).monospace());
+                                ui.label(RichText::new(format!("{:.1}", pan.max_deflection_mm)).size(8.8).monospace().color(col));
+                                ui.label(RichText::new(format!("L/{:.0}", pan.span_over_deflection.min(9999.0))).size(8.8).monospace());
+                                ui.label(RichText::new(format!("{:.2}", pan.max_crack_width_mm)).size(8.8).monospace());
+                                ui.label(RichText::new(format!("{:.2}", pan.max_punching_dcr)).size(8.8).monospace().color(col));
+                                ui.label(RichText::new(pan.status.label()).size(8.8).strong().color(col));
+                                ui.end_row();
+                            }
+                        });
+                });
+
+            if !rep.punching_zones.is_empty() {
+                ui.add_space(4.0);
+                let mut sorted_zones = rep.punching_zones.clone();
+                sorted_zones.sort_by(|a, b| b.dcr.total_cmp(&a.dcr));
+                egui::ScrollArea::horizontal()
+                    .id_salt("slab_audit_punching_hscroll")
+                    .max_width(inner_w)
+                    .show(ui, |ui| {
+                        egui::Grid::new("slab_audit_punching_grid")
+                            .striped(true)
+                            .spacing([10.0, 4.0])
+                            .show(ui, |ui| {
+                                for h in ["Support", "Kind", "b0(mm)", "Vu(kN)", "φVc(kN)", "DCR", "Status"] {
+                                    ui.label(RichText::new(h).size(8.8).strong().color(theme.text_secondary));
+                                }
+                                ui.end_row();
+                                for z in sorted_zones.iter().take(10) {
+                                    let col = match z.status {
+                                        SlabComplianceStatus::Pass => theme.accent_green,
+                                        SlabComplianceStatus::Warning => theme.accent_orange,
+                                        SlabComplianceStatus::Fail => theme.accent_red,
+                                    };
+                                    ui.label(RichText::new(&z.support_name).size(8.8).color(theme.text_primary));
+                                    ui.label(RichText::new(&z.support_kind).size(8.8).color(theme.text_secondary));
+                                    ui.label(RichText::new(format!("{:.0}", z.b0_mm)).size(8.8).monospace());
+                                    ui.label(RichText::new(format!("{:.1}", z.vu_kn)).size(8.8).monospace());
+                                    ui.label(RichText::new(format!("{:.1}", z.phi_vc_kn)).size(8.8).monospace());
+                                    ui.label(RichText::new(format!("{:.2}", z.dcr)).size(8.8).monospace().color(col));
+                                    ui.label(RichText::new(z.status.label()).size(8.8).strong().color(col));
+                                    ui.end_row();
+                                }
+                            });
+                    });
+            }
+        });
+    }
 }

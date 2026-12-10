@@ -213,6 +213,8 @@ pub struct SpatialWorkspaceState {
     pub story_drift_drawer_open: bool,
     // Update v0.9.5 (3/10): 3D Structural Grids & Parametric Level Elevations Drawer
     pub datum_drawer_open: bool,
+    // Update v0.9.5 (5/10): 3D Slab Deflection, Crack-Width & Punching-Shear Audit Drawer
+    pub slab_audit_drawer_open: bool,
     // Update v0.8.8.1 (1/10 -> v0.8.9): Row A Project Browser & Properties Quick Pills + Unified Layers/VG
     pub project_browser_drawer_open: bool,
     pub project_browser_tab: usize,
@@ -411,6 +413,7 @@ impl Default for SpatialWorkspaceState {
             city_hub_drawer_tab: 0,
             story_drift_drawer_open: false,
             datum_drawer_open: false,
+            slab_audit_drawer_open: false,
             project_browser_drawer_open: false,
             project_browser_tab: 0,
             project_browser_search: String::new(),
@@ -536,6 +539,7 @@ impl SpatialWorkspaceState {
             || self.city_hub_drawer_open
             || self.story_drift_drawer_open
             || self.datum_drawer_open
+            || self.slab_audit_drawer_open
             || self.project_browser_drawer_open
             || self.properties_drawer_open
             || self.gemini_inflight_req_id.is_some()
@@ -588,6 +592,7 @@ impl SpatialWorkspaceState {
         self.city_hub_drawer_open = false;
         self.story_drift_drawer_open = false;
         self.datum_drawer_open = false;
+        self.slab_audit_drawer_open = false;
         self.project_browser_drawer_open = false;
         self.properties_drawer_open = false;
         self.mobile_deck_pinned = false;
@@ -773,6 +778,11 @@ impl SpatialWorkspaceState {
             self.datum_drawer_open = false;
         } else {
             self.datum_drawer_open = !self.datum_drawer_open;
+        }
+        if drawer != "slab_audit" {
+            self.slab_audit_drawer_open = false;
+        } else {
+            self.slab_audit_drawer_open = !self.slab_audit_drawer_open;
         }
         if drawer != "project_browser" {
             self.project_browser_drawer_open = false;
@@ -1003,6 +1013,12 @@ impl SpatialWorkspaceState {
         self.datum_drawer_open = true;
     }
 
+    /// Idempotently opens the Update `v0.9.5 (5/10)` 3D Slab Deflection, Crack-Width & Punching-Shear drawer.
+    pub fn open_slab_audit_drawer(&mut self) {
+        self.toggle_exclusive_drawer("__none");
+        self.slab_audit_drawer_open = true;
+    }
+
     /// Idempotently opens the Unified `Project Browser` drawer (`0` = Model Tree, `1` = Layers / VG, `2` = IFCX Stack, `3` = Vault).
     pub fn open_project_browser_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
@@ -1056,6 +1072,8 @@ impl SpatialWorkspaceState {
             Some(("Story Drift & Irregularity Audit", AppIcon::Pulse))
         } else if self.datum_drawer_open {
             Some(("3D Grids & Level Elevations", AppIcon::Grid))
+        } else if self.slab_audit_drawer_open {
+            Some(("Slab Deflection & Punching Audit", AppIcon::Slab))
         } else if self.design_agent_drawer_open {
             Some(("AI Design Agent", AppIcon::Sparkles))
         } else if self.massing_drawer_open {
