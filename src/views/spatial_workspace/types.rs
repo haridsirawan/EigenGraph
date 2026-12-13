@@ -3091,6 +3091,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Printer,
     },
     SlashCommandSpec {
+        cmd: "/binder",
+        category: "Export",
+        description: "Export Unified Multi-Sheet Dossier Binder (S-000 + active sheets, print-ready A3 HTML/SVG)",
+        icon: AppIcon::Book,
+    },
+    SlashCommandSpec {
         cmd: "/portfolio",
         category: "AI",
         description: "Run autonomous multi-building district EigenGate retrofit Pareto optimization",
@@ -4415,6 +4421,8 @@ pub struct SpatialHudActions {
     // Update v0.9.5 (7/10): Sheet S-122 Drift & Slab Audit + 3D BCF Review Pins IFCX Overlay
     pub export_sheet_s122_drift_slab: bool,
     pub export_review_pins_ifcx: bool,
+    // Update v0.9.5 (9/10): Unified Multi-Sheet Dossier Binder (S-000 + active sheets A3 HTML/SVG)
+    pub export_unified_dossier_binder: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4946,5 +4954,6 @@ impl SpatialHudActions {
         self.export_measurements_3d_ifcx |= other.export_measurements_3d_ifcx;
         self.export_sheet_s122_drift_slab |= other.export_sheet_s122_drift_slab;
         self.export_review_pins_ifcx |= other.export_review_pins_ifcx;
+        self.export_unified_dossier_binder |= other.export_unified_dossier_binder;
     }
 }

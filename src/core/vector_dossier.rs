@@ -7852,6 +7852,297 @@ pub fn build_master_dossier_index_svg(
     }
 }
 
+/// Single pure-vector archival sheet entry included in a Unified Multi-Sheet Dossier Binder.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DossierBinderSheet {
+    pub sheet_code: String,
+    pub title: String,
+    pub category: String,
+    pub svg_content: String,
+    pub sha256_seal: String,
+}
+
+impl DossierBinderSheet {
+    pub fn from_export(
+        sheet_code: impl Into<String>,
+        title: impl Into<String>,
+        category: impl Into<String>,
+        export: VectorDossierExport,
+    ) -> Self {
+        Self {
+            sheet_code: sheet_code.into(),
+            title: title.into(),
+            category: category.into(),
+            svg_content: export.svg_content,
+            sha256_seal: export.sha256_seal,
+        }
+    }
+}
+
+/// Self-contained pure-vector multi-sheet A3 archival binder export (`S-000` + active sheets).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnifiedDossierBinderExport {
+    pub html_content: String,
+    pub binder_sha256: String,
+    pub sheet_codes: Vec<String>,
+    pub sheet_count: usize,
+    pub summary: String,
+}
+
+/// Combines multiple SHA-256 sealed pure-vector A3 SVG sheets into a single offline, print-ready
+/// (`@page { size: A3 landscape; margin: 0; }`) multi-sheet HTML5/SVG engineering dossier binder.
+pub fn build_unified_dossier_binder_html(
+    project_name: &str,
+    sheets: &[DossierBinderSheet],
+    checkpoint_hash: Option<&str>,
+) -> UnifiedDossierBinderExport {
+    let mut seal_payload = String::with_capacity(512);
+    seal_payload.push_str(project_name);
+    if let Some(cp) = checkpoint_hash {
+        let _ = write!(seal_payload, "|CP:{cp}");
+    }
+    let mut sheet_codes: Vec<String> = Vec::with_capacity(sheets.len());
+    for sheet in sheets {
+        sheet_codes.push(sheet.sheet_code.clone());
+        let _ = write!(
+            seal_payload,
+            "|{}:{}:{}",
+            sheet.sheet_code,
+            sheet.sha256_seal,
+            sheet.svg_content.len()
+        );
+    }
+    let digest = Sha256Hasher::digest(seal_payload.as_bytes());
+    let binder_sha256: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let short_binder = &binder_sha256[..12.min(binder_sha256.len())];
+    let escaped_proj = escape_xml(project_name);
+    let escaped_cp = checkpoint_hash.map(escape_xml);
+
+    let mut html = String::with_capacity(sheets.len() * 24_576 + 8_192);
+    let _ = write!(
+        html,
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{escaped_proj} — EigenGraph Unified Multi-Sheet Dossier Binder ({short_binder})</title>
+<style>
+  @page {{ size: A3 landscape; margin: 0; }}
+  * {{ box-sizing: border-box; }}
+  html, body {{
+    margin: 0;
+    padding: 0;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }}
+  .binder-bar {{
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding: 10px 18px;
+    background: rgba(15, 23, 42, 0.92);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(244, 129, 32, 0.35);
+  }}
+  .binder-title {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }}
+  .binder-badge {{
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(244, 129, 32, 0.18);
+    color: #faad3f;
+    border: 1px solid rgba(244, 129, 32, 0.45);
+  }}
+  .binder-nav {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }}
+  .binder-nav a {{
+    text-decoration: none;
+    color: #cbd5e1;
+    background: rgba(30, 41, 59, 0.9);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+  }}
+  .binder-nav a:hover {{
+    border-color: #f48120;
+    color: #ffffff;
+  }}
+  .binder-print-btn {{
+    border: 1px solid #f48120;
+    background: linear-gradient(135deg, #f48120, #d97706);
+    color: #ffffff;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }}
+  .binder-pages {{
+    max-width: 1640px;
+    margin: 18px auto 36px auto;
+    padding: 0 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }}
+  .binder-sheet {{
+    background: #ffffff;
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 18px 42px rgba(2, 6, 23, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+  }}
+  .sheet-caption {{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 14px;
+    background: #1e293b;
+    color: #e2e8f0;
+    font-size: 11.5px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  }}
+  .sheet-svg-wrap {{
+    width: 100%;
+    background: #ffffff;
+  }}
+  .sheet-svg-wrap svg {{
+    width: 100%;
+    height: auto;
+    display: block;
+  }}
+  @media print {{
+    html, body {{
+      background: #ffffff;
+    }}
+    .binder-bar, .sheet-caption {{
+      display: none !important;
+    }}
+    .binder-pages {{
+      max-width: none;
+      margin: 0;
+      padding: 0;
+      gap: 0;
+    }}
+    .binder-sheet {{
+      border: none;
+      border-radius: 0;
+      box-shadow: none;
+      page-break-after: always;
+      break-after: page;
+    }}
+    .binder-sheet:last-child {{
+      page-break-after: auto;
+      break-after: auto;
+    }}
+    .sheet-svg-wrap svg {{
+      width: 420mm;
+      height: 297mm;
+    }}
+  }}
+</style>
+</head>
+<body>
+<header class="binder-bar">
+  <div class="binder-title">
+    <span>{escaped_proj}</span>
+    <span class="binder-badge">{} A3 Vector Sheets</span>
+    <span class="binder-badge">Binder SHA-256: {short_binder}</span>
+"#,
+        sheets.len()
+    );
+    if let Some(cp) = escaped_cp.as_deref() {
+        let _ = write!(html, r#"    <span class="binder-badge">IFCX CP: {cp}</span>"#);
+    }
+    html.push_str(
+        r#"  </div>
+  <nav class="binder-nav">
+"#,
+    );
+    for sheet in sheets {
+        let code_esc = escape_xml(&sheet.sheet_code);
+        let title_esc = escape_xml(&sheet.title);
+        let _ = writeln!(
+            html,
+            r##"    <a href="#sheet-{code_esc}" title="{title_esc}">{code_esc}</a>"##
+        );
+    }
+    html.push_str(
+        r#"    <button type="button" class="binder-print-btn" onclick="window.print()">Print / Save A3 PDF</button>
+  </nav>
+</header>
+<main class="binder-pages">
+"#,
+    );
+
+    for (idx, sheet) in sheets.iter().enumerate() {
+        let code_esc = escape_xml(&sheet.sheet_code);
+        let title_esc = escape_xml(&sheet.title);
+        let cat_esc = escape_xml(&sheet.category);
+        let seal_short = if sheet.sha256_seal.len() >= 12 {
+            &sheet.sha256_seal[..12]
+        } else {
+            sheet.sha256_seal.as_str()
+        };
+        let _ = writeln!(
+            html,
+            r#"  <section class="binder-sheet" id="sheet-{code_esc}">
+    <div class="sheet-caption">
+      <span><strong>{code_esc}</strong> — {title_esc} ({cat_esc})</span>
+      <span>Page {}/{} · Sheet SHA-256: {seal_short}</span>
+    </div>
+    <div class="sheet-svg-wrap">
+{}
+    </div>
+  </section>"#,
+            idx + 1,
+            sheets.len(),
+            sheet.svg_content
+        );
+    }
+
+    html.push_str("</main>\n</body>\n</html>\n");
+
+    let summary = format!(
+        "Exported Unified Dossier Binder ({} sheets: {}, SHA-256 {}...)",
+        sheets.len(),
+        sheet_codes.join(", "),
+        short_binder
+    );
+
+    UnifiedDossierBinderExport {
+        html_content: html,
+        binder_sha256,
+        sheet_codes,
+        sheet_count: sheets.len(),
+        summary,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -8455,5 +8746,77 @@ mod tests {
         assert!(s118.svg_content.contains("SHEET S-118"));
         assert!(!s118.svg_content.contains("<image"));
         assert_eq!(s118.sha256_seal.len(), 64);
+    }
+
+    #[test]
+    fn test_v0949_unified_multi_sheet_dossier_binder_pure_vector_and_sha256() {
+        let mut proj = BimProject::sample_bimcraft_building();
+        proj.project_name = "EigenTower <Binder>".to_string();
+        let site = SiteEnvironmentalCoupling::default();
+
+        let entries = evaluate_master_dossier_entries(
+            &proj,
+            Some(&site),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        let s000 = build_master_dossier_index_svg(&proj.project_name, &entries, Some("cp949"));
+        let s120 = build_rebar_bbs_dossier_svg(&proj, Some("cp949"));
+        let fem = proj.to_structural_model();
+        let force_snap = crate::core::FemSolver::solve_force_diagrams_for_combination(
+            &fem,
+            crate::core::LoadCombinationPreset::EnvelopeMax,
+        )
+        .expect("force snapshot");
+        let s121 = build_force_diagrams_dossier_svg(&proj, &force_snap, Some("cp949"));
+        let drift_rep = crate::core::evaluate_story_drift_and_irregularity(
+            &fem,
+            Some(&proj),
+            crate::core::StoryDriftConfig::default(),
+        )
+        .expect("drift report");
+        let slab_rep =
+            crate::core::evaluate_slab_audit(&proj, crate::core::SlabAuditConfig::default());
+        let s122 =
+            build_drift_and_slab_audit_dossier_svg(&proj, &drift_rep, &slab_rep, Some("cp949"));
+
+        let sheets = vec![
+            DossierBinderSheet::from_export("S-000", "Master Dossier Index", "Index", s000),
+            DossierBinderSheet::from_export("S-120", "SNI 2847 Rebar BBS", "Detailing", s120),
+            DossierBinderSheet::from_export("S-121", "3D Force Diagrams & Reactions", "FEM", s121),
+            DossierBinderSheet::from_export(
+                "S-122",
+                "Story Drift & Slab Punching Audit",
+                "Code Audit",
+                s122,
+            ),
+        ];
+
+        let binder = build_unified_dossier_binder_html(&proj.project_name, &sheets, Some("cp949"));
+        assert_eq!(binder.sheet_count, 4);
+        assert_eq!(binder.sheet_codes, vec!["S-000", "S-120", "S-121", "S-122"]);
+        assert_eq!(binder.binder_sha256.len(), 64);
+        assert!(binder.html_content.contains("@page { size: A3 landscape; margin: 0; }"));
+        assert!(binder.html_content.contains("window.print()"));
+        assert!(!binder.html_content.contains("<image"));
+        assert!(!binder.html_content.contains("EigenTower <Binder>"));
+        assert!(binder.html_content.contains("EigenTower &lt;Binder&gt;"));
+        for code in ["sheet-S-000", "sheet-S-120", "sheet-S-121", "sheet-S-122"] {
+            assert!(binder.html_content.contains(code), "Missing {code}");
+        }
     }
 }

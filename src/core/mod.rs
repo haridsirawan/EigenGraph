@@ -272,9 +272,9 @@ pub use vector_dossier::{
     build_pure_vector_engineering_dossier_svg, build_rebar_bbs_dossier_svg,
     build_reliability_form_annex_svg, build_seismic_isolation_annex_svg,
     build_shear_wall_annex_svg, build_steel_connection_annex_svg, build_eigen_fusion_proof_svg,
-    build_urban_utilities_intersections_annex_svg, build_wind_aero_annex_svg,
-    evaluate_master_dossier_entries, MasterDossierSheetEntry, VectorDossierExport,
-    VectorDossierInput,
+    build_unified_dossier_binder_html, build_urban_utilities_intersections_annex_svg,
+    build_wind_aero_annex_svg, evaluate_master_dossier_entries, DossierBinderSheet,
+    MasterDossierSheetEntry, UnifiedDossierBinderExport, VectorDossierExport, VectorDossierInput,
 };
 pub use portfolio_retrofit::{
     optimize_district_portfolio_retrofit, DistrictPortfolioRetrofitReport,

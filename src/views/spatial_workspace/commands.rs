@@ -5407,6 +5407,13 @@ impl SpatialWorkspaceState {
                         self.push_trace("Sheet S-122 Drift & Slab Audit export queued", true);
                     }
                 }
+                "/binder" | "/dossier-binder" | "/export-binder" => {
+                    actions.export_unified_dossier_binder = true;
+                    self.push_trace(
+                        "Unified Multi-Sheet Dossier Binder export queued (S-000 + active sheets -> A3 HTML/SVG)",
+                        true,
+                    );
+                }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;
                     let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();

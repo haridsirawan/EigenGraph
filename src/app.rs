@@ -3484,11 +3484,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_eigenflow_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_eigenflow_nonlinear_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -3577,11 +3577,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_extreme_events_audit(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_extreme_events_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -3655,11 +3655,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_isolation_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_seismic_isolation_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -3733,11 +3733,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_wind_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_wind_aero_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -3811,11 +3811,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_shear_wall_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_shear_wall_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -3889,11 +3889,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_connection_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_steel_connection_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -3967,11 +3967,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_prestress_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_prestress_tendon_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -4045,11 +4045,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_composite_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_composite_deck_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -4123,11 +4123,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_reliability_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_reliability_form_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -4201,11 +4201,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_foundation_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_deep_foundation_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -4279,11 +4279,11 @@ impl EigenGraphApp {
             let rep = self
                 .universal_canvas
                 .run_construction_lca_studio(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_construction_lca_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &rep,
@@ -4327,11 +4327,11 @@ impl EigenGraphApp {
                 self.universal_canvas.last_urban_utilities_report.as_ref(),
                 self.universal_canvas.last_intersection_report.as_ref(),
             );
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_master_dossier_index_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &entries,
@@ -4750,11 +4750,11 @@ impl EigenGraphApp {
             }
             let raw_name =
                 Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let s120 = crate::core::build_rebar_bbs_dossier_svg(
                 &self.build_view.bim_bus.project,
                 cp_hash.as_deref(),
@@ -4780,11 +4780,11 @@ impl EigenGraphApp {
                 .ensure_force_diagram_snapshot(&self.build_view.bim_bus.project)
                 .cloned()
                 .unwrap_or_default();
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let s121 = crate::core::build_force_diagrams_dossier_svg(
                 &self.build_view.bim_bus.project,
                 &snap,
@@ -4844,11 +4844,11 @@ impl EigenGraphApp {
                 .ensure_slab_audit_report(&self.build_view.bim_bus.project)
                 .cloned()
                 .unwrap_or_default();
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let s122 = crate::core::build_drift_and_slab_audit_dossier_svg(
                 &self.build_view.bim_bus.project,
                 &drift,
@@ -4864,6 +4864,229 @@ impl EigenGraphApp {
                 Ok(_) => {
                     self.universal_canvas.last_vector_dossier_seal = Some(s122.sha256_seal);
                     self.spatial_workspace.push_trace(s122.summary, true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_unified_dossier_binder {
+            use crate::core::DossierBinderSheet;
+
+            let site = self.universal_canvas.active_site_coupling();
+            let lat_lon = if self.universal_canvas.ground_origin_anchored {
+                self.universal_canvas.ground_origin_lat_lon
+            } else {
+                self.universal_canvas.world_map.center_lat_lon
+            };
+            let cp_hash: Option<String> = self
+                .universal_canvas
+                .collab_state
+                .active_checkpoint()
+                .map(|c| c.short_sha256().to_string());
+
+            let entries = crate::core::evaluate_master_dossier_entries(
+                &self.build_view.bim_bus.project,
+                Some(&site),
+                self.universal_canvas.last_isolation_report.as_ref(),
+                self.universal_canvas.last_wind_report.as_ref(),
+                self.universal_canvas.last_shear_wall_report.as_ref(),
+                self.universal_canvas.last_connection_report.as_ref(),
+                self.universal_canvas.last_prestress_report.as_ref(),
+                self.universal_canvas.last_composite_report.as_ref(),
+                self.universal_canvas.last_reliability_report.as_ref(),
+                self.universal_canvas.last_foundation_report.as_ref(),
+                self.universal_canvas.last_construction_lca_report.as_ref(),
+                self.universal_canvas.last_zoning_report.as_ref(),
+                self.universal_canvas.last_program_report.as_ref(),
+                self.universal_canvas.last_massing_report.as_ref(),
+                self.universal_canvas.last_mep_report.as_ref(),
+                self.universal_canvas.last_clash_report.as_ref(),
+                self.universal_canvas.last_urban_utilities_report.as_ref(),
+                self.universal_canvas.last_intersection_report.as_ref(),
+            );
+            let s000 = crate::core::build_master_dossier_index_svg(
+                &self.build_view.bim_bus.project.project_name,
+                &entries,
+                cp_hash.as_deref(),
+            );
+            let haz_opt = self
+                .universal_canvas
+                .district_hazard
+                .any_active()
+                .then_some(&self.universal_canvas.district_hazard_report);
+            let s100 = crate::core::build_pure_vector_engineering_dossier_svg(
+                &crate::core::VectorDossierInput {
+                    project: &self.build_view.bim_bus.project,
+                    members: &self.members,
+                    site: &site,
+                    lat_lon,
+                    retrofit_report: self.universal_canvas.last_retrofit_report.as_ref(),
+                    crc_report: self.universal_canvas.last_crc_cascade_report.as_ref(),
+                    ssi_report: self.universal_canvas.last_subsurface_ssi_report.as_ref(),
+                    hazard_report: haz_opt,
+                    diff_report: self.universal_canvas.last_ifcx_visual_diff.as_ref(),
+                    portfolio_report: self
+                        .universal_canvas
+                        .last_portfolio_retrofit_report
+                        .as_ref(),
+                    replay_report: self
+                        .universal_canvas
+                        .last_ground_motion_replay_report
+                        .as_ref(),
+                    shm_report: self.universal_canvas.last_shm_twin_report.as_ref(),
+                    evacuation_report: self.universal_canvas.last_evacuation_report.as_ref(),
+                    watchdog_state: (self.universal_canvas.shm_watchdog.total_packets_ingested > 0)
+                        .then_some(&self.universal_canvas.shm_watchdog),
+                    monte_carlo_report: self.universal_canvas.last_monte_carlo_report.as_ref(),
+                    collab_state: Some(&self.universal_canvas.collab_state),
+                    sheet_code: "S-100",
+                    revision: "REV 01",
+                },
+            );
+
+            let mut sheets = vec![
+                DossierBinderSheet::from_export(
+                    "S-000",
+                    "Master Engineering Dossier Index",
+                    "Index",
+                    s000,
+                ),
+                DossierBinderSheet::from_export(
+                    "S-100",
+                    "General Structural Calculation Dossier",
+                    "Primary Analysis",
+                    s100,
+                ),
+            ];
+
+            if let Some(ref mep) = self.universal_canvas.last_mep_report {
+                let s116 = crate::core::build_mep_systems_annex_svg(
+                    &self.build_view.bim_bus.project.project_name,
+                    mep,
+                    "S-116",
+                    cp_hash.as_deref(),
+                );
+                sheets.push(DossierBinderSheet::from_export(
+                    "S-116",
+                    "Building MEP Systems Annex",
+                    "MEP",
+                    s116,
+                ));
+            }
+            if let Some(ref clash) = self.universal_canvas.last_clash_report {
+                let s117 = crate::core::build_clash_bcf_annex_svg(
+                    &self.build_view.bim_bus.project.project_name,
+                    clash,
+                    "S-117",
+                    cp_hash.as_deref(),
+                );
+                sheets.push(DossierBinderSheet::from_export(
+                    "S-117",
+                    "3D Clash & BCF 2.1 Coordination Annex",
+                    "Coordination",
+                    s117,
+                ));
+            }
+            if let (Some(ref util), Some(ref inter)) = (
+                &self.universal_canvas.last_urban_utilities_report,
+                &self.universal_canvas.last_intersection_report,
+            ) {
+                let s118 = crate::core::build_urban_utilities_intersections_annex_svg(
+                    &self.build_view.bim_bus.project.project_name,
+                    util,
+                    inter,
+                    self.universal_canvas.last_promotion_summary.as_ref(),
+                    "S-118",
+                    cp_hash.as_deref(),
+                );
+                sheets.push(DossierBinderSheet::from_export(
+                    "S-118",
+                    "Urban Utilities & Intersections Annex",
+                    "Infrastructure",
+                    s118,
+                ));
+            }
+            if let Some(ref fusion) = self.universal_canvas.last_eigen_fusion_report {
+                let s119 = crate::core::build_eigen_fusion_proof_svg(
+                    &self.build_view.bim_bus.project.project_name,
+                    fusion,
+                    cp_hash.as_deref(),
+                );
+                sheets.push(DossierBinderSheet::from_export(
+                    "S-119",
+                    "Eigen-Fusion 4-Pillar Convergence Proof",
+                    "Dissertation Proof",
+                    s119,
+                ));
+            }
+
+            let s120 = crate::core::build_rebar_bbs_dossier_svg(
+                &self.build_view.bim_bus.project,
+                cp_hash.as_deref(),
+            );
+            sheets.push(DossierBinderSheet::from_export(
+                "S-120",
+                "SNI 2847 Rebar BBS & Cut-List Audit",
+                "Detailing",
+                s120,
+            ));
+
+            let snap = self
+                .universal_canvas
+                .ensure_force_diagram_snapshot(&self.build_view.bim_bus.project)
+                .cloned()
+                .unwrap_or_default();
+            let s121 = crate::core::build_force_diagrams_dossier_svg(
+                &self.build_view.bim_bus.project,
+                &snap,
+                cp_hash.as_deref(),
+            );
+            sheets.push(DossierBinderSheet::from_export(
+                "S-121",
+                "3D Force Diagrams (BMD/SFD/AFD) & Reactions",
+                "FEM Internal Forces",
+                s121,
+            ));
+
+            let drift = self
+                .universal_canvas
+                .ensure_story_drift_report(&self.build_view.bim_bus.project)
+                .cloned()
+                .unwrap_or_default();
+            let slab = self
+                .universal_canvas
+                .ensure_slab_audit_report(&self.build_view.bim_bus.project)
+                .cloned()
+                .unwrap_or_default();
+            let s122 = crate::core::build_drift_and_slab_audit_dossier_svg(
+                &self.build_view.bim_bus.project,
+                &drift,
+                &slab,
+                cp_hash.as_deref(),
+            );
+            sheets.push(DossierBinderSheet::from_export(
+                "S-122",
+                "Story Drift, Irregularity & Slab Punching Audit",
+                "Seismic & Serviceability",
+                s122,
+            ));
+
+            let binder = crate::core::build_unified_dossier_binder_html(
+                &self.build_view.bim_bus.project.project_name,
+                &sheets,
+                cp_hash.as_deref(),
+            );
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_unified_dossier_binder.html");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &binder.html_content,
+                "text/html;charset=utf-8",
+            ) {
+                Ok(_) => {
+                    self.universal_canvas.last_vector_dossier_seal =
+                        Some(binder.binder_sha256.clone());
+                    self.spatial_workspace.push_trace(binder.summary, true);
                 }
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
@@ -5110,11 +5333,11 @@ impl EigenGraphApp {
             let massing = self
                 .universal_canvas
                 .run_massing_study(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_feasibility_brief_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &zoning,
@@ -5579,11 +5802,11 @@ impl EigenGraphApp {
             let mep = self
                 .universal_canvas
                 .run_mep_systems(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_mep_systems_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &mep,
@@ -5609,11 +5832,11 @@ impl EigenGraphApp {
             let clash = self
                 .universal_canvas
                 .run_clash_guardrail(&self.build_view.bim_bus.project);
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_clash_bcf_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &clash,
@@ -5640,11 +5863,11 @@ impl EigenGraphApp {
                 .universal_canvas
                 .run_urban_utilities(&self.build_view.bim_bus.project);
             let inter = self.universal_canvas.run_road_intersections();
-            let cp_hash = self
+            let cp_hash: Option<String> = self
                 .universal_canvas
                 .collab_state
                 .active_checkpoint()
-                .map(|c| c.short_sha256());
+                .map(|c| c.short_sha256().to_string());
             let annex = crate::core::build_urban_utilities_intersections_annex_svg(
                 &self.build_view.bim_bus.project.project_name,
                 &utilities,

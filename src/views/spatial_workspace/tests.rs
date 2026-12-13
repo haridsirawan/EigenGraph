@@ -15741,3 +15741,130 @@ use crate::theme::MacTheme;
         assert!(eval_py.contains("len(REGISTERED_TOOLS) == 37"));
         assert!(train_py.contains("Qwen/Qwen3.5-4B"));
     }
+
+    #[test]
+    fn test_v0949_unified_dossier_binder_and_readme_sync() {
+        use crate::core::{
+            build_drift_and_slab_audit_dossier_svg, build_force_diagrams_dossier_svg,
+            build_master_dossier_index_svg, build_pure_vector_engineering_dossier_svg,
+            build_rebar_bbs_dossier_svg, build_unified_dossier_binder_html,
+            evaluate_master_dossier_entries, evaluate_slab_audit,
+            evaluate_story_drift_and_irregularity, BimProject, DossierBinderSheet, FemSolver,
+            LoadCombinationPreset, SiteEnvironmentalCoupling, SlabAuditConfig, StoryDriftConfig,
+            VectorDossierInput,
+        };
+
+        // 1. /binder slash command registration & HUD action trigger
+        assert!(
+            SLASH_COMMANDS.iter().any(|s| s.cmd == "/binder"),
+            "SLASH_COMMANDS missing /binder"
+        );
+        let proj = BimProject::sample_bimcraft_building();
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(proj.clone());
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let act = spatial.execute_spatial_input(
+            "/binder",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act.export_unified_dossier_binder);
+
+        // 2. Unified Multi-Sheet Dossier Binder (S-000, S-100, S-120, S-121, S-122)
+        let site = SiteEnvironmentalCoupling::default();
+        let entries = evaluate_master_dossier_entries(
+            &proj,
+            Some(&site),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        let s000 = build_master_dossier_index_svg(&proj.project_name, &entries, Some("seal949"));
+        let s100 = build_pure_vector_engineering_dossier_svg(&VectorDossierInput {
+            project: &proj,
+            members: &members,
+            site: &site,
+            lat_lon: (-6.2088, 106.8456),
+            retrofit_report: None,
+            crc_report: None,
+            ssi_report: None,
+            hazard_report: None,
+            diff_report: None,
+            portfolio_report: None,
+            replay_report: None,
+            shm_report: None,
+            evacuation_report: None,
+            watchdog_state: None,
+            monte_carlo_report: None,
+            collab_state: None,
+            sheet_code: "S-100",
+            revision: "REV 01",
+        });
+        let s120 = build_rebar_bbs_dossier_svg(&proj, Some("seal949"));
+        let fem = proj.to_structural_model();
+        let snap =
+            FemSolver::solve_force_diagrams_for_combination(&fem, LoadCombinationPreset::EnvelopeMax)
+                .expect("force snapshot");
+        let s121 = build_force_diagrams_dossier_svg(&proj, &snap, Some("seal949"));
+        let drift = evaluate_story_drift_and_irregularity(
+            &fem,
+            Some(&proj),
+            StoryDriftConfig::default(),
+        )
+        .expect("drift");
+        let slab = evaluate_slab_audit(&proj, SlabAuditConfig::default());
+        let s122 = build_drift_and_slab_audit_dossier_svg(&proj, &drift, &slab, Some("seal949"));
+
+        let sheets = vec![
+            DossierBinderSheet::from_export("S-000", "Master Index", "Index", s000),
+            DossierBinderSheet::from_export("S-100", "General Calc", "Analysis", s100),
+            DossierBinderSheet::from_export("S-120", "Rebar BBS", "Detailing", s120),
+            DossierBinderSheet::from_export("S-121", "Force Diagrams", "FEM", s121),
+            DossierBinderSheet::from_export("S-122", "Drift & Slab Audit", "Audit", s122),
+        ];
+        let binder =
+            build_unified_dossier_binder_html(&proj.project_name, &sheets, Some("seal949"));
+        assert_eq!(binder.sheet_count, 5);
+        assert_eq!(binder.binder_sha256.len(), 64);
+        assert!(binder.html_content.contains("@page { size: A3 landscape"));
+        assert!(!binder.html_content.contains("<image"));
+        for code in ["S-000", "S-100", "S-120", "S-121", "S-122"] {
+            assert!(binder.html_content.contains(code), "Binder missing {code}");
+        }
+
+        // 3. Verify root README.md synced with current capabilities
+        let readme = include_str!("../../../README.md");
+        assert!(!readme.contains("v0.8.8"), "README still references stale v0.8.8");
+        for req in [
+            "EigenThink",
+            "Qwen 3.5 4B",
+            "37",
+            "S-122",
+            "Unified Multi-Sheet Dossier Binder",
+        ] {
+            assert!(readme.contains(req), "README.md missing '{req}'");
+        }
+    }

@@ -7,7 +7,15 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.5 (8/10)]
+## [Unreleased — Next: v0.9.5 (9/10)]
+
+### Update 9/10 (`v0.9.4.9` -> `v0.9.5`) — Unified Multi-Sheet Dossier Binder (`S-000` + Active Sheets) & `README.md` Sync
+
+- **Unified Multi-Sheet Engineering Dossier Binder (`src/core/vector_dossier.rs`, `src/core/mod.rs`, `src/app.rs`, `src/views/spatial_workspace/{types.rs, ribbon_ui.rs, commands.rs}`)**:
+  - Added [`DossierBinderSheet`](src/core/vector_dossier.rs), [`UnifiedDossierBinderExport`](src/core/vector_dossier.rs), and [`build_unified_dossier_binder_html`](src/core/vector_dossier.rs) combining `S-000` Master Index, `S-100` General Calculation, active specialized annexes (`S-116`, `S-117`, `S-118`, `S-119` when evaluated), `S-120` Rebar BBS, `S-121` Force Diagrams, and `S-122` Drift & Slab Punching Audit into a single offline, print-ready (`@page { size: A3 landscape; margin: 0; }`, `0` raster pixels, cryptographic master SHA-256 seal) HTML5/SVG engineering binder.
+  - Added `SpatialHudActions::export_unified_dossier_binder`, `/binder` (`| /dossier-binder | /export-binder`) slash command, Deliverables Ribbon `"Binder"` tile, and live `app.rs` export handler saving `{project}_unified_dossier_binder.html`.
+- **Platform Documentation Sync (`README.md`)**:
+  - Updated [`README.md`](README.md) from `v0.8.8` to `v0.9.4` covering `EigenThink (Qwen 3.5 4B)` (`37` deterministic Rust tools, optional read-only Cloudflare R2 weights, 100% local client-side user data), Pure WebGPU architectural rendering, SNI 1726 drift & SNI 2847 slab punching audits, 3D force diagrams & direct manipulation, `23` sealed sheets (`S-100`–`S-122`), and the Unified Multi-Sheet Dossier Binder.
 
 ### Update 8/10 (`v0.9.4.8` -> `v0.9.5`) — EigenThink `Qwen 3.5 4B` 37-Tool Parity & Bilingual ML / Cloudflare R2 Pipeline Sync
 

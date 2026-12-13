@@ -5034,6 +5034,13 @@ impl SpatialWorkspaceState {
                     for (icon, lbl, accent, tip, sheet_idx) in [
                         (
                             AppIcon::Book,
+                            "Binder",
+                            theme.accent_orange,
+                            "Export Unified Multi-Sheet Dossier Binder (S-000 + active sheets, print-ready A3 HTML/SVG)",
+                            9u8,
+                        ),
+                        (
+                            AppIcon::Book,
                             "Index S-000",
                             theme.accent_green,
                             "Export Master Engineering Dossier Drawing Index S-000 (.svg)",
@@ -5107,7 +5114,8 @@ impl SpatialWorkspaceState {
                                 5 => actions.export_feasibility_s115 = true,
                                 6 => actions.export_mep_s116 = true,
                                 7 => actions.export_clash_s117 = true,
-                                _ => actions.export_city_infra_s118 = true,
+                                8 => actions.export_city_infra_s118 = true,
+                                _ => actions.export_unified_dossier_binder = true,
                             }
                         }
                     }
