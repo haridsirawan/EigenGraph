@@ -13,7 +13,7 @@
 ### Rust + WebGPU + IFCX
 
 [![Live Web App](https://img.shields.io/badge/web%20app-eigengraph.net-0A84FF?style=for-the-badge&logo=cloudflare&logoColor=white)](https://eigengraph.net/)
-[![Version](https://img.shields.io/badge/version-v0.9.4-5B92A5?style=for-the-badge)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v0.9.5-5B92A5?style=for-the-badge)](docs/CHANGELOG.md)
 [![Engine](https://img.shields.io/badge/engine-Rust%20%2B%20Pure%20WebGPU%20(WGSL)-orange?style=for-the-badge&logo=rust&logoColor=white)](https://github.com/haridsirawan/EigenGraph)
 [![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue?style=for-the-badge)](LICENSE)
 
@@ -52,7 +52,7 @@ Rather than relying on purely topological graph metrics, **ARI** combines stiffn
 
 ---
 
-## EigenGraph Computational Platform (`v0.9.4`)
+## EigenGraph Computational Platform (`v0.9.5`)
 
 **EigenGraph** operationalizes the dissertation's **EigenGate** (Linear Pre-Analysis & Gatekeeper, [haridsirawan/EigenGate](https://github.com/haridsirawan/EigenGate)), **EigenFlow** (Non-Linear Woodbury Post-Yield & Pushover, [haridsirawan/EigenFlow](https://github.com/haridsirawan/EigenFlow)), and Spectral Kinematic Guard engines inside a **100% Pure-Rust • 100% Vector • 100% Pure WebGPU (`wgpu` + WGSL + `@compute`) • 100% IFCX (IFC 5 JSON ECS) • 0% WebGL • 0% External Raster • 100% Client-Side User Data** WebAssembly spatial engineering platform deployed to [eigengraph.net](https://eigengraph.net/) (requiring a WebGPU-enabled browser such as Chrome/Edge 113+, Safari 26+, or Firefox 141+ over HTTPS):
 
@@ -90,7 +90,7 @@ trunk build --release --public-url /
 
 ## Documentation & Citation
 
-- [Changelog (`v0.0.1` – `v0.9.4+`)](docs/CHANGELOG.md)
+- [Changelog (`v0.0.1` – `v0.9.5`)](docs/CHANGELOG.md)
 - [IFCX Earth Architecture Roadmap](docs/IFCX%20Earth.md)
 - [Spatial UI Architecture Contract](docs/UI_ARCHITECTURE.md)
 - [Repository Guidelines](AGENTS.md)

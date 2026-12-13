@@ -306,6 +306,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Delivers 3D WebGPU structural force diagrams (BMD/SFD/AFD & support reactions across SNI 1727/ASCE 7 load combos), 2048px hardware depth shadow mapping with 9-tap PCF soft self-shadows, multi-element 3D selection & marquee box-select with atomic batch/array operations, interactive 3D Section-Box face handles with cut-section diagonal hatch fill, unified Layer-2 frosted Studio Drawers & live EigenThink Tool Timeline card, interactive 3D measurement overlays with native IFCX export, pure-vector Archival Sheet S-121, 34-tool EigenThink 9B parity, and PBR Fresnel glazing reflections with real-time sun-angle/sky dome controls & saved camera presets.",
         math_logic: "Depth PCF: 2048x2048 ortho light_vp + 3x3 hardware sampler_comparison | Force Diagrams: M(x), V(x), N(x) + R = K*u - F\nPBR Glazing & Sky Dome: Schlick Fresnel + GGX + eval_sky_ibl(sun_az, sun_alt, sky_int) | 34 Deterministic Tools",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v0.9.5 Release",
+        title: "SNI 1726 Story Drift, SNI 2847 Slab Punching b0, 3D Rotate/Mirror/Brace, Edge Outlines, Sheet S-122 + Binder & EigenThink 4B (37 Tools)",
+        modules_and_codes: "core/{story_drift,slab_audit,vector_dossier,agent_tools}.rs, webgpu_earth/, spatial_workspace/ • SNI 1726 / SNI 2847 / S-122",
+        capabilities: "Delivers interactive 3D Force Station Inspector & custom applied load vectors, SNI 1726 / ASCE 7 3D Story Drift, Torsional Irregularity (1a/1b + Ax), Soft-Story & P-Delta auditing, 3D Parametric Grid & Level Datum editing, advanced 3D Rotate/Mirror/Split/Join/Brace manipulation, SNI 2847 / ACI 318 3D Slab Deflection, Crack-Width & Punching-Shear (b0) contours, WGSL architectural edge/crease outlines, 06:00-18:30 sun timelapse & smooth camera flythrough tours, Sheet S-122 + Unified Multi-Sheet Dossier Binder (/binder), 3D BCF Review Pins IFCX, Cloudflare-palette splash + unified Liquid Glass Settings, and EigenThink Qwen 3.5 4B (37 deterministic tools, optional Cloudflare R2 static model shards, 100% local user data).",
+        math_logic: "Story Drift: Delta_x = Cd*delta_xe/Ie <= Delta_a | Torsion: eta_T = delta_max/delta_avg, Ax = (delta_max/(1.2*delta_avg))^2 | P-Delta: theta = P*Delta/(V*h*Cd)\nSlab Audit: Branson Ie (L/240, L/360), Gergely-Lutz wk, Punching b0 at d/2 (SNI 2847 22.6.5.2) | 37 Deterministic Tools",
+    },
 ];
 
 impl SettingsView {
@@ -1554,7 +1562,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 24);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 25);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -1618,7 +1626,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.5");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

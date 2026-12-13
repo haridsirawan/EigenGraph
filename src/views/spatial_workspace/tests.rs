@@ -9702,7 +9702,7 @@ use crate::theme::MacTheme;
                 .as_array()
                 .map(|a| a.len())
                 .unwrap_or(0),
-            34
+            37
         );
 
         // 2. IFCXQL parser + deterministic query_graph + SHA-256 provenance + CSV
@@ -10927,7 +10927,7 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0910_eigen_fusion_cockpit_ui_and_v091_release_readiness() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.5");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -11657,12 +11657,13 @@ use crate::theme::MacTheme;
             None,
             None,
         );
-        assert_eq!(master_entries.len(), 22);
+        assert_eq!(master_entries.len(), 23);
         let s000 =
             build_master_dossier_index_svg(&bus.project.project_name, &master_entries, Some("seal"));
         assert!(s000.svg_content.contains("S-119"));
         assert!(s000.svg_content.contains("S-120"));
         assert!(s000.svg_content.contains("S-121"));
+        assert!(s000.svg_content.contains("S-122"));
 
         // 4. Slash commands /fusion-3d and /fusion-svg dispatch cleanly
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/fusion-3d"));
@@ -12310,7 +12311,7 @@ use crate::theme::MacTheme;
             None,
             None,
         );
-        assert_eq!(master.len(), 22);
+        assert_eq!(master.len(), 23);
         let s000 = build_master_dossier_index_svg(
             &build.bim_bus.project.project_name,
             &master,
@@ -12318,7 +12319,8 @@ use crate::theme::MacTheme;
         );
         assert!(s000.svg_content.contains("S-120"));
         assert!(s000.svg_content.contains("S-121"));
-        assert!(s000.svg_content.contains("S-100 TO S-121"));
+        assert!(s000.svg_content.contains("S-122"));
+        assert!(s000.svg_content.contains("S-100 TO S-122"));
 
         // Ensure ReinforceAllConcrete can also be invoked repeatedly without panic
         let _ = build.bim_bus.execute(BimCommand::ReinforceAllConcrete {
@@ -12414,7 +12416,7 @@ use crate::theme::MacTheme;
     fn test_v0920_milestone_release_view_mode_switcher_and_version_bump() {
         use crate::views::universal_canvas::UniversalCanvasState;
 
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.5");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -12996,8 +12998,8 @@ use crate::theme::MacTheme;
             "eg-hero-pills",
             "eg-hero-logo-wrap",
             "EigenThink 4B Local AI",
-            "34 deterministic solvers",
-            "S-100 to S-121",
+            "37 deterministic solvers",
+            "S-100 to S-122",
         ] {
             assert!(
                 index_html.contains(req),
@@ -13458,9 +13460,9 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0930_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
-        assert!(include_str!("../../../index.html").contains("v0.9.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v0.9.4-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.5");
+        assert!(include_str!("../../../index.html").contains("v0.9.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v0.9.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.title.contains("Cook-Torrance") || s.capabilities.contains("Cook-Torrance")));
@@ -14378,11 +14380,12 @@ use crate::theme::MacTheme;
             &proj, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None,
         );
-        assert_eq!(master.len(), 22);
+        assert_eq!(master.len(), 23);
         assert!(master.iter().any(|e| e.sheet_code == "S-121"));
         let s000 = build_master_dossier_index_svg(&proj.project_name, &master, Some("v0937idx"));
         assert!(s000.svg_content.contains("S-121"));
-        assert!(s000.svg_content.contains("S-100 TO S-121"));
+        assert!(s000.svg_content.contains("S-122"));
+        assert!(s000.svg_content.contains("S-100 TO S-122"));
 
         // 3. Slash commands /forces-s121, /s121, /measure-ifcx, and /measure export
         let mut spatial = SpatialWorkspaceState::default();
@@ -14777,12 +14780,12 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0940_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.5");
         let index_html = include_str!("../../../index.html");
-        assert!(index_html.contains("v0.9.4"));
-        assert!(index_html.contains("34 deterministic solvers"));
-        assert!(index_html.contains("S-100 to S-121"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v0.9.4-cf1"));
+        assert!(index_html.contains("v0.9.5"));
+        assert!(index_html.contains("37 deterministic solvers"));
+        assert!(index_html.contains("S-100 to S-122"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v0.9.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.4 Release" && s.title.contains("34 Tools")));
@@ -15867,4 +15870,22 @@ use crate::theme::MacTheme;
         ] {
             assert!(readme.contains(req), "README.md missing '{req}'");
         }
+    }
+
+    #[test]
+    fn test_v0950_milestone_release_version_bump_and_capabilities() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.5");
+        let index_html = include_str!("../../../index.html");
+        assert!(index_html.contains("v0.9.5"));
+        assert!(index_html.contains("EigenThink 4B Local AI"));
+        assert!(index_html.contains("37 deterministic solvers"));
+        assert!(index_html.contains("S-100 to S-122"));
+        assert!(!index_html.contains("huggingface.co"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v0.9.5-cf1"));
+        assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
+            .iter()
+            .any(|s| s.category_badge == "v0.9.5 Release" && s.title.contains("37 Tools")));
+        assert_eq!(crate::core::registered_tool_names().len(), 37);
+        assert!(include_str!("../../../README.md").contains("v0.9.5"));
+        assert!(include_str!("../../../docs/IFCX Earth.md").contains("v0.9.5"));
     }

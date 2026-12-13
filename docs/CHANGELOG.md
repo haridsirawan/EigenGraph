@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.5 (9/10)]
+## [v0.9.5] - 2026-12-13
+
+### Update 10/10 (`v0.9.5` Milestone Release) — Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment
+
+- **Release Bump (`v0.9.4` -> `v0.9.5`) (`Cargo.toml`, `index.html`, `sw.js`, `src/views/settings.rs`, `src/core/vector_dossier.rs`, `README.md`, `docs/IFCX Earth.md`)**:
+  - Bumped crate version to `0.9.5`, PWA service worker cache (`eigengraph-pwa-v0.9.5-cf1`), boot splash telemetry pill (`v0.9.5`), feature billboard (`37 deterministic solvers`, `S-100 to S-122`), pure-vector SVG title-block banners (`S-000`, `S-120`), `Settings -> About EigenGraph` (`v0.9.5 Release`), `README.md`, and `docs/IFCX Earth.md` (`Phase 95`).
+- **Full Milestone Verification & Deployment Cleanup**:
+  - Verified full native test suite (`cargo test --lib`), `wasm32-unknown-unknown` debug check (`cargo check --bin eigengraph --target wasm32-unknown-unknown`), and optimized WebAssembly release bundle (`cargo build --bin eigengraph --target wasm32-unknown-unknown --release`), then pushed `main` to deploy Cloudflare Workers (`eigengraph.net` / `www.eigengraph.net`).
 
 ### Update 9/10 (`v0.9.4.9` -> `v0.9.5`) — Unified Multi-Sheet Dossier Binder (`S-000` + Active Sheets) & `README.md` Sync
 
