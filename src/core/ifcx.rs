@@ -110,6 +110,7 @@ pub mod ns {
     pub const EG_GOVERNANCE_SEAL: &str = "eigengraph::governance::checkpoint_seal";
     pub const EG_TRADE_STUDY_MATRIX: &str = "eigengraph::analysis::trade_study_matrix";
     pub const EG_MEASUREMENTS_3D: &str = "eigengraph::annotation::measurements_3d";
+    pub const EG_REVIEW_PINS_BCF: &str = "eigengraph::annotation::review_pins_bcf";
 }
 
 fn default_ifcx_version() -> String {
@@ -800,6 +801,24 @@ impl IfcxDocument {
         serde_json::from_value(val.clone()).ok()
     }
 
+    /// Extracts an embedded [`IfcxReviewPinsOverlay`] (`eigengraph::annotation::review_pins_bcf`).
+    pub fn extract_review_pins_overlay(&self) -> Option<IfcxReviewPinsOverlay> {
+        let candidate = self
+            .data
+            .iter()
+            .find(|n| {
+                n.path == "/earth/annotations/review_pins_bcf"
+                    && n.attributes.contains_key(ns::EG_REVIEW_PINS_BCF)
+            })
+            .or_else(|| {
+                self.data
+                    .iter()
+                    .find(|n| n.attributes.contains_key(ns::EG_REVIEW_PINS_BCF))
+            })?;
+        let val = candidate.attributes.get(ns::EG_REVIEW_PINS_BCF)?;
+        serde_json::from_value(val.clone()).ok()
+    }
+
     /// Extracts an embedded [`IfcxVariantSet`] (`eigengraph::ifcx::variant_set`) from this IFCX graph.
     pub fn extract_variant_set(&self) -> Option<IfcxVariantSet> {
         let candidate = self
@@ -875,6 +894,65 @@ pub struct IfcxMeasurementOverlay {
     pub schema_version: String,
     pub origin_lat_lon: (f64, f64),
     pub annotations: Vec<IfcxMeasurementAnnotation>,
+}
+
+/// BCF Review Pin workflow status for 3D ENU-anchored coordination comments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum IfcxReviewPinStatus {
+    #[default]
+    Open,
+    InReview,
+    Resolved,
+}
+
+impl IfcxReviewPinStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "OPEN",
+            Self::InReview => "IN REVIEW",
+            Self::Resolved => "RESOLVED",
+        }
+    }
+}
+
+/// Severity classification for 3D Review Pins (BCF/IFCX).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum IfcxReviewPinSeverity {
+    Info,
+    #[default]
+    Warning,
+    Critical,
+}
+
+impl IfcxReviewPinSeverity {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Info => "INFO",
+            Self::Warning => "WARN",
+            Self::Critical => "CRITICAL",
+        }
+    }
+}
+
+/// Single 3D ENU-anchored BCF review comment pin serialized inside `eigengraph::annotation::review_pins_bcf`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IfcxReviewPinBcf {
+    pub id: u64,
+    pub title: String,
+    pub comment: String,
+    pub author: String,
+    pub status: IfcxReviewPinStatus,
+    pub severity: IfcxReviewPinSeverity,
+    pub pos_enu_m: [f32; 3],
+    pub linked_element: Option<String>,
+}
+
+/// Non-destructive 3D BCF review pin overlay persisted inside native `.ifcx` documents.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IfcxReviewPinsOverlay {
+    pub schema_version: String,
+    pub origin_lat_lon: (f64, f64),
+    pub pins: Vec<IfcxReviewPinBcf>,
 }
 
 /// IFCX-native 2D drafting shape geometry in world millimetres.
@@ -3869,6 +3947,70 @@ impl IfcxStage {
         });
         let stage = Self::compose(&[base_doc.clone(), ov_doc]);
         stage.to_composed_document(&format!("{}_measurements_3d", base_doc.header.id))
+    }
+
+    /// Composes a base `.ifcx` document with non-destructive 3D BCF review pins (`eigengraph::annotation::review_pins_bcf`).
+    pub fn compose_with_review_pins_overlay(
+        base_doc: &IfcxDocument,
+        overlay: &IfcxReviewPinsOverlay,
+    ) -> IfcxDocument {
+        let mut ov_doc = IfcxDocument::new(&format!("{}_review_pins_bcf", base_doc.header.id));
+        let mut children = BTreeMap::new();
+        for pin in &overlay.pins {
+            let child_key = format!("pin_{}", pin.id);
+            let child_path = format!("/earth/annotations/review_pins_bcf/{child_key}");
+            children.insert(child_key, child_path.clone());
+            let mut c_attrs = BTreeMap::new();
+            c_attrs.insert(
+                ns::BSI_CLASS.to_string(),
+                json!({ "code": "IfcAnnotation", "version": "IFC5-IFCX" }),
+            );
+            c_attrs.insert(
+                ns::BSI_PROP.to_string(),
+                json!({
+                    "id": pin.id,
+                    "title": pin.title,
+                    "comment": pin.comment,
+                    "author": pin.author,
+                    "status": pin.status.label(),
+                    "severity": pin.severity.label(),
+                    "posEnuM": pin.pos_enu_m,
+                    "linkedElement": pin.linked_element,
+                }),
+            );
+            ov_doc.data.push(IfcxNode {
+                path: child_path,
+                children: BTreeMap::new(),
+                inherits: BTreeMap::new(),
+                attributes: c_attrs,
+            });
+        }
+        let mut attrs = BTreeMap::new();
+        attrs.insert(
+            ns::BSI_CLASS.to_string(),
+            json!({ "code": "IfcAnnotation", "version": "IFC5-IFCX" }),
+        );
+        attrs.insert(
+            ns::BSI_PROP.to_string(),
+            json!({
+                "name": "EigenGraph 3D BCF Review Pins Overlay",
+                "pinCount": overlay.pins.len(),
+                "openCount": overlay.pins.iter().filter(|p| p.status != IfcxReviewPinStatus::Resolved).count(),
+                "originLat": overlay.origin_lat_lon.0,
+                "originLon": overlay.origin_lat_lon.1,
+            }),
+        );
+        if let Ok(v) = serde_json::to_value(overlay) {
+            attrs.insert(ns::EG_REVIEW_PINS_BCF.to_string(), v);
+        }
+        ov_doc.data.push(IfcxNode {
+            path: "/earth/annotations/review_pins_bcf".to_string(),
+            children,
+            inherits: BTreeMap::new(),
+            attributes: attrs,
+        });
+        let stage = Self::compose(&[base_doc.clone(), ov_doc]);
+        stage.to_composed_document(&format!("{}_review_pins_bcf", base_doc.header.id))
     }
 
     /// Composes a base `.ifcx` document with the active Visibility/Graphics (VG) & CAD Layer view filter.

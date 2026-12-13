@@ -468,7 +468,7 @@ impl SpatialWorkspaceState {
     /// Returns a human-readable label for the currently selected AI reasoning model.
     pub fn active_model_display_label(&self) -> String {
         if self.agent_model == AgentModelChoice::WebLlmLocal {
-            "EigenThink (Qwen 3.5 9B)".to_string()
+            "EigenThink (Qwen 3.5 4B)".to_string()
         } else {
             let custom = self.custom_gemini_model_id.trim();
             if !custom.is_empty() {

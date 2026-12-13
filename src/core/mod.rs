@@ -230,6 +230,7 @@ pub use ifcx::{
     IfcxClashItem, IfcxClashReport, IfcxClashSeverity, IfcxDiffKind, IfcxDiffLayerFilter,
     IfcxDiffReport, IfcxDocument, IfcxEditSession, IfcxGeoWgs84, IfcxHeader, IfcxHealthReport,
     IfcxImport, IfcxMeasurementAnnotation, IfcxMeasurementOverlay, IfcxNode, IfcxNodeDiff,
+    IfcxReviewPinBcf, IfcxReviewPinSeverity, IfcxReviewPinStatus, IfcxReviewPinsOverlay,
     IfcxStage, IfcxUnits, IfcxVisualDiffEntry, IfcxVisualDiffReport, UsdGeomMesh,
     IFCX_DATA_VERSION, IFCX_SCHEMA_VERSION,
 };
@@ -263,10 +264,10 @@ pub use lifecycle_ops::{
 };
 pub use vector_dossier::{
     build_clash_bcf_annex_svg, build_composite_deck_annex_svg, build_construction_lca_annex_svg,
-    build_deep_foundation_annex_svg, build_eigenflow_nonlinear_annex_svg,
-    build_extreme_events_annex_svg, build_fabrication_bbs_shop_svg,
-    build_feasibility_brief_annex_svg, build_force_diagrams_dossier_svg,
-    build_master_dossier_index_svg, build_mep_systems_annex_svg,
+    build_deep_foundation_annex_svg, build_drift_and_slab_audit_dossier_svg,
+    build_eigenflow_nonlinear_annex_svg, build_extreme_events_annex_svg,
+    build_fabrication_bbs_shop_svg, build_feasibility_brief_annex_svg,
+    build_force_diagrams_dossier_svg, build_master_dossier_index_svg, build_mep_systems_annex_svg,
     build_permit_compliance_annex_svg, build_prestress_tendon_annex_svg,
     build_pure_vector_engineering_dossier_svg, build_rebar_bbs_dossier_svg,
     build_reliability_form_annex_svg, build_seismic_isolation_annex_svg,

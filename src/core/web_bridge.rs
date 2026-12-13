@@ -1685,28 +1685,32 @@ pub fn gemini_poll_responses() -> Vec<GeminiApiReply> {
     }
 }
 
-/// Canonical built-in EigenThink (Qwen 3.5 9B) prebuilt MLC WebGPU identifier.
-pub const EIGENTHINK_MODEL_ID: &str = "Qwen3.5-9B-q4f16_1-MLC";
+/// Canonical built-in EigenThink (Qwen 3.5 4B) prebuilt MLC WebGPU identifier.
+pub const EIGENTHINK_MODEL_ID: &str = "Qwen3.5-4B-q4f16_1-MLC";
 /// Automatic WebGPU fallback identifier for GPUs without `shader-f16` support.
-pub const EIGENTHINK_FALLBACK_F32_MODEL_ID: &str = "Qwen3.5-9B-q4f32_1-MLC";
+pub const EIGENTHINK_FALLBACK_F32_MODEL_ID: &str = "Qwen3.5-4B-q4f32_1-MLC";
 /// Human-readable display name for EigenThink local WebGPU reasoning engine.
-pub const EIGENTHINK_DISPLAY_NAME: &str = "EigenThink (Qwen 3.5 9B • Local WebGPU)";
-/// Optional custom HuggingFace Hub MLC URL override (empty = official prebuilt @mlc-ai/web-llm catalog).
+pub const EIGENTHINK_DISPLAY_NAME: &str = "EigenThink (Qwen 3.5 4B • Local WebGPU)";
+/// Optional custom Cloudflare R2 MLC URL override (empty = official prebuilt @mlc-ai/web-llm catalog).
 pub const EIGENTHINK_HF_MODEL_URL: &str = "";
 /// Optional custom WebGPU `.wasm` library override (empty = official prebuilt @mlc-ai/web-llm runtime).
 pub const EIGENTHINK_HF_WASM_LIB_URL: &str = "";
 /// Hardware/storage summary shown in Settings for the single built-in EigenThink model.
-pub const EIGENTHINK_VRAM_HINT: &str = "~6.0 GB VRAM • Prebuilt MLC WebGPU • IndexedDB Cached";
-/// Canonical fine-tuned EigenThink Qwen 3.5 9B MLC WebGPU model identifier produced by `ml/eigenthink/build_mlc_webgpu_9b.sh`.
-pub const EIGENTHINK_FINETUNED_MODEL_ID: &str = "EigenThink-Qwen3.5-9B-q4f16_1-MLC";
-/// Canonical HuggingFace Hub repository hosting fine-tuned EigenThink MLC WebGPU shards.
-pub const EIGENTHINK_FINETUNED_HF_REPO: &str = "haridsirawan/EigenThink";
-/// Default HuggingFace Hub resolve URL for fine-tuned EigenThink MLC WebGPU weights.
-pub const EIGENTHINK_FINETUNED_DEFAULT_HF_URL: &str =
-    "https://huggingface.co/haridsirawan/EigenThink/resolve/main/";
-/// Default WebGPU `.wasm` shader library URL for fine-tuned EigenThink MLC weights.
+pub const EIGENTHINK_VRAM_HINT: &str = "~3.8 GB VRAM • Cloudflare R2 / Prebuilt MLC WebGPU • IndexedDB Cached";
+/// Canonical fine-tuned EigenThink Qwen 3.5 4B MLC WebGPU model identifier produced by `ml/eigenthink/build_mlc_webgpu_4b.sh`.
+pub const EIGENTHINK_FINETUNED_MODEL_ID: &str = "EigenThink-Qwen3.5-4B-q4f16_1-MLC";
+/// Canonical Cloudflare R2 bucket name hosting EigenThink static model weight shards (no user data).
+pub const EIGENTHINK_R2_BUCKET_NAME: &str = "eigengraph-models";
+/// Canonical repository/bucket identifier retained for compatibility.
+pub const EIGENTHINK_FINETUNED_HF_REPO: &str = "eigengraph-models";
+/// Default Cloudflare R2 public URL for fine-tuned EigenThink MLC WebGPU weights.
+pub const EIGENTHINK_FINETUNED_DEFAULT_R2_URL: &str =
+    "https://models.eigengraph.net/eigenthink-4b/";
+/// Backward-compatible alias pointing to Cloudflare R2 primary model weights URL.
+pub const EIGENTHINK_FINETUNED_DEFAULT_HF_URL: &str = EIGENTHINK_FINETUNED_DEFAULT_R2_URL;
+/// Default WebGPU `.wasm` shader library URL hosted on Cloudflare R2 for fine-tuned EigenThink MLC weights.
 pub const EIGENTHINK_FINETUNED_DEFAULT_WASM_URL: &str =
-    "https://huggingface.co/haridsirawan/EigenThink/resolve/main/EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm";
+    "https://models.eigengraph.net/eigenthink-4b/EigenThink-Qwen3.5-4B-q4f16_1-webgpu.wasm";
 
 /// Resolved WebGPU weight target for EigenThink (either prebuilt catalog or validated custom fine-tuned HTTPS bundle).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1922,7 +1926,7 @@ pub fn webllm_state_snapshot() -> WebLlmEngineSnapshot {
             webgpu_available: false,
             status: "native_stub".to_string(),
             model_id: default_webllm_model_id(),
-            progress_text: "EigenThink (Qwen 3.5 9B) runs locally via Browser WebGPU on eigengraph.net"
+            progress_text: "EigenThink (Qwen 3.5 4B) runs locally via Browser WebGPU on eigengraph.net"
                 .to_string(),
             ..Default::default()
         }

@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.5 (6/10)]
+## [Unreleased — Next: v0.9.5 (7/10)]
+
+### Update 7/10 (`v0.9.4.7` -> `v0.9.5`) — Pure-Vector Archival Sheet `S-122` (Drift & Slab Audit), 3D Review Pins (BCF/IFCX) & EigenThink `Qwen 3.5 4B` + Cloudflare R2 Hosting
+
+- **Pure-Vector Archival Sheet `S-122` & Master Register `S-000` (`S-100`–`S-122`) (`src/core/vector_dossier.rs`, `src/core/mod.rs`)**:
+  - Added [`build_drift_and_slab_audit_dossier_svg`](src/core/vector_dossier.rs) rendering A3 landscape Archival Sheet `S-122` (SNI 1726 / ASCE 7 inter-story drift bar chart + `ηT/Ax` + soft-story + `P-Δ θ` table alongside SNI 2847 slab `L/240`/`L/360` deflection, crack width $w_k$, and critical two-way punching-shear `b0` audit table) sealed with cryptographic SHA-256 (`0` raster pixels).
+  - Registered `S-122` in `evaluate_master_dossier_entries` and updated Master Index `S-000` to register all 23 deliverables (`S-100`–`S-122`).
+- **3D Review Pins (BCF) & Non-Destructive IFCX Layer (`src/core/ifcx.rs`, `src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{types.rs, ribbon_ui.rs, commands.rs}`, `src/app.rs`)**:
+  - Added `ns::EG_REVIEW_PINS_BCF` (`eigengraph::annotation::review_pins_bcf`), [`IfcxReviewPinStatus`](src/core/ifcx.rs), [`IfcxReviewPinSeverity`](src/core/ifcx.rs), [`IfcxReviewPinBcf`](src/core/ifcx.rs), [`IfcxReviewPinsOverlay`](src/core/ifcx.rs), `IfcxStage::compose_with_review_pins_overlay`, and `IfcxDocument::extract_review_pins_overlay`.
+  - Added ENU-projected 3D BCF review pin stems and status badges (`paint_review_pins_3d_overlay`), Modeling/Deliverables Ribbon tiles (`"Drift S-122"`, `"Pin BCF"`), `/s122`, and `/pin [add|critical|list|resolve|clear|ifcx]`.
+- **EigenThink `Qwen 3.5 4B` + Cloudflare R2 Static Asset Hosting (`src/core/web_bridge.rs`, `index.html`, `src/views/spatial_workspace/{mod.rs, island_ui.rs, types.rs, commands.rs}`, `ml/eigenthink/`)**:
+  - Upgraded the default built-in local WebGPU reasoning engine from `Qwen 3.5 9B` (`~6.0 GB VRAM`) to **`Qwen 3.5 4B`** (`Qwen3.5-4B-q4f16_1-MLC` / `Qwen3.5-4B-q4f32_1-MLC`, `~3.8 GB VRAM`) for faster browser cold-start and broader GPU compatibility.
+  - Switched default fine-tuned model shard hosting from HuggingFace Hub to static Cloudflare R2 (`EIGENTHINK_R2_BUCKET_NAME = "eigengraph-models"`, `https://models.eigengraph.net/eigenthink-4b/`), keeping 100% of user BIM/IFCX project data strictly local on-device, and added [`ml/eigenthink/build_mlc_webgpu_4b.sh`](ml/eigenthink/build_mlc_webgpu_4b.sh).
 
 ### Update 6/10 (`v0.9.4.6` -> `v0.9.5`) — WebGPU Crisp Architectural Polish (Edge Crease Outlines, Sun-Path Timelapse & Camera Flythrough Tour)
 

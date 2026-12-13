@@ -134,6 +134,9 @@ pub struct UniversalCanvasState {
     pub slab_audit_config: crate::core::SlabAuditConfig,
     pub cached_slab_audit_report: Option<crate::core::SlabAuditReport>,
     cached_slab_audit_key: (u64, crate::core::SlabContourMetric, u64, u64),
+    // Update v0.9.5 (7/10): 3D Review Pins (BCF/IFCX)
+    pub review_pins_bcf: Vec<crate::core::IfcxReviewPinBcf>,
+    pub show_review_pins_overlay: bool,
     // Update v0.9.3.2 (2/10 -> v0.9.4): Hardware 2048px Depth Shadow Mapping + 9-Tap PCF Self-Shadows
     pub hardware_shadows_enabled: bool,
     // Update v0.9.3.9 (9/10 -> v0.9.4): Saved Camera Presets / Viewpoint Bookmarks Sync
@@ -465,6 +468,8 @@ impl Default for UniversalCanvasState {
                 30.0_f64.to_bits(),
                 240.0_f64.to_bits(),
             ),
+            review_pins_bcf: Vec::new(),
+            show_review_pins_overlay: true,
             hardware_shadows_enabled: true,
             saved_camera_presets: Vec::new(),
             active_saved_camera_id: None,
@@ -2976,6 +2981,128 @@ impl UniversalCanvasState {
             schema_version: "eigengraph-measurements-ifcx-v1".to_string(),
             origin_lat_lon: origin,
             annotations,
+        }
+    }
+
+    /// Adds a 3D ENU-anchored BCF coordination review pin and enables the 3D pins overlay.
+    pub fn add_review_pin(
+        &mut self,
+        title: impl Into<String>,
+        comment: impl Into<String>,
+        pos_enu_m: [f32; 3],
+        severity: crate::core::IfcxReviewPinSeverity,
+        linked_element: Option<String>,
+    ) -> crate::core::IfcxReviewPinBcf {
+        let next_id = self
+            .review_pins_bcf
+            .iter()
+            .map(|p| p.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let raw_title = title.into();
+        let resolved_title = if raw_title.trim().is_empty() {
+            format!("Review Pin #{next_id}")
+        } else {
+            raw_title.trim().to_string()
+        };
+        let pin = crate::core::IfcxReviewPinBcf {
+            id: next_id,
+            title: resolved_title,
+            comment: comment.into(),
+            author: "Structural Lead".to_string(),
+            status: crate::core::IfcxReviewPinStatus::Open,
+            severity,
+            pos_enu_m,
+            linked_element,
+        };
+        self.review_pins_bcf.push(pin.clone());
+        self.show_review_pins_overlay = true;
+        pin
+    }
+
+    /// Marks the specified 3D BCF review pin as `Resolved`.
+    pub fn resolve_review_pin(&mut self, pin_id: u64) -> bool {
+        if let Some(pin) = self.review_pins_bcf.iter_mut().find(|p| p.id == pin_id) {
+            pin.status = crate::core::IfcxReviewPinStatus::Resolved;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Exports all 3D BCF review pins into a native `eigengraph::annotation::review_pins_bcf` IFCX overlay.
+    pub fn export_review_pins_ifcx_overlay(&self) -> crate::core::IfcxReviewPinsOverlay {
+        let origin = if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+        crate::core::IfcxReviewPinsOverlay {
+            schema_version: "eigengraph::review_pins_bcf::v1".to_string(),
+            origin_lat_lon: origin,
+            pins: self.review_pins_bcf.clone(),
+        }
+    }
+
+    /// Renders crisp 3D ENU-anchored BCF review pins & callout tags on the 3D Earth viewport.
+    pub fn paint_review_pins_3d_overlay(
+        &self,
+        painter: &egui::Painter,
+        xform: &crate::core::gis::GlobeScreenTransform,
+        theme: &MacTheme,
+    ) {
+        use crate::core::{IfcxReviewPinSeverity, IfcxReviewPinStatus};
+        if !self.show_review_pins_overlay || self.review_pins_bcf.is_empty() {
+            return;
+        }
+        let clip = painter.with_clip_rect(xform.rect);
+        let bg = theme.bg_card.gamma_multiply(0.92);
+        for pin in &self.review_pins_bcf {
+            let base = pin.pos_enu_m;
+            let head = [base[0], base[1], base[2] + 1.15];
+            let (Some(sb), Some(sh)) = (
+                self.project_site_enu_m(xform, base),
+                self.project_site_enu_m(xform, head),
+            ) else {
+                continue;
+            };
+            if !xform.rect.expand(24.0).contains(sh) {
+                continue;
+            }
+            let col = if pin.status == IfcxReviewPinStatus::Resolved {
+                Color32::from_rgb(52, 211, 153)
+            } else {
+                match pin.severity {
+                    IfcxReviewPinSeverity::Info => Color32::from_rgb(56, 189, 248),
+                    IfcxReviewPinSeverity::Warning => Color32::from_rgb(244, 129, 32),
+                    IfcxReviewPinSeverity::Critical => Color32::from_rgb(244, 63, 94),
+                }
+            };
+            clip.line_segment([sb, sh], Stroke::new(1.8, col));
+            clip.circle_filled(sb, 3.0, col);
+            let label = format!("#{} [{}] {}", pin.id, pin.status.label(), pin.title);
+            let gal = painter.layout_no_wrap(label, egui::FontId::monospace(9.3), col);
+            let sz = gal.size() + egui::vec2(10.0, 4.5);
+            let pos = Pos2::new(
+                (sh.x - sz.x * 0.5).clamp(
+                    xform.rect.left() + 6.0,
+                    (xform.rect.right() - sz.x - 6.0).max(xform.rect.left() + 6.0),
+                ),
+                (sh.y - sz.y - 3.0).clamp(
+                    xform.rect.top() + 6.0,
+                    (xform.rect.bottom() - sz.y - 6.0).max(xform.rect.top() + 6.0),
+                ),
+            );
+            let r = Rect::from_min_size(pos, sz);
+            clip.rect(
+                r,
+                CornerRadius::same(5),
+                bg,
+                Stroke::new(1.1, col.gamma_multiply(0.9)),
+                egui::StrokeKind::Inside,
+            );
+            clip.galley(r.min + egui::vec2(5.0, 2.2), gal, col);
         }
     }
 
@@ -7185,6 +7312,7 @@ impl UniversalCanvasState {
                 self.paint_story_drift_badges_overlay(&painter, xform, theme);
                 self.paint_3d_grid_and_level_bubbles_overlay(&painter, xform, theme, bim_project);
                 self.paint_slab_audit_badges_overlay(&painter, xform, theme);
+                self.paint_review_pins_3d_overlay(&painter, xform, theme);
             }
             self.paint_planetary_world_buildings(&painter, rect, theme);
             if self.show_neighborhood_hazards {

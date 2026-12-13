@@ -242,7 +242,7 @@ impl SpatialWorkspaceState {
                     } else if self.webllm_pending_prompt.is_some() {
                         "Downloading EigenThink — prompt queued..."
                     } else {
-                        "Downloading EigenThink (Qwen 3.5 9B)..."
+                        "Downloading EigenThink (Qwen 3.5 4B)..."
                     };
                     icons::icon_label(
                         ui,

@@ -355,7 +355,7 @@ impl AgentModelChoice {
             Self::EigenAiProFem => "EigenAI Pro (FEM+EigenGate)",
             Self::Gemini25Flash => "Gemini 2.5 Flash",
             Self::Gemini25Pro => "Gemini 2.5 Pro",
-            Self::WebLlmLocal => "EigenThink (Qwen 3.5 9B • Local WebGPU)",
+            Self::WebLlmLocal => "EigenThink (Qwen 3.5 4B • Local WebGPU)",
         }
     }
 
@@ -364,7 +364,7 @@ impl AgentModelChoice {
             Self::EigenAiProFem => "EigenAI Pro",
             Self::Gemini25Flash => "Gemini 2.5 Flash",
             Self::Gemini25Pro => "Gemini 2.5 Pro",
-            Self::WebLlmLocal => "EigenThink 9B",
+            Self::WebLlmLocal => "EigenThink 4B",
         }
     }
 
@@ -2223,19 +2223,19 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/eigenthink",
         category: "AI",
-        description: "Inspect EigenThink status or switch weights (`/eigenthink weights finetuned|reset|<url>`)",
+        description: "Inspect EigenThink 4B status or switch weights (`/eigenthink weights r2|finetuned|reset|<url>`)",
         icon: AppIcon::Bot,
     },
     SlashCommandSpec {
         cmd: "/webllm",
         category: "AI",
-        description: "Open Settings EigenThink panel & inspect local WebGPU Qwen 3.5 9B status",
+        description: "Open Settings EigenThink panel & inspect local WebGPU Qwen 3.5 4B status",
         icon: AppIcon::Bot,
     },
     SlashCommandSpec {
         cmd: "/webllm-load",
         category: "AI",
-        description: "Load built-in EigenThink (Qwen 3.5 9B) into browser WebGPU VRAM",
+        description: "Load built-in EigenThink (Qwen 3.5 4B) into browser WebGPU VRAM",
         icon: AppIcon::Bolt,
     },
     SlashCommandSpec {
@@ -2519,6 +2519,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         category: "MEP",
         description: "Open BCF 2.1 Clash Issue Ledger inside Dynamic Island",
         icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/s122",
+        category: "Report",
+        description: "Export Archival A3 Sheet S-122 Story Drift & Slab Punching Audit (.svg)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/pin",
+        category: "Collaborate",
+        description: "Add, list, resolve, or export 3D BCF Review Pins [add <title>|critical <title>|list|resolve <id>|clear|ifcx]",
+        icon: AppIcon::MapPin,
     },
     SlashCommandSpec {
         cmd: "/utilities",
@@ -4400,6 +4412,9 @@ pub struct SpatialHudActions {
     // Update v0.9.3.7 (7/10 -> v0.9.4): Sheet S-121 Force Diagrams Dossier & IFCX 3D Measurements Overlay
     pub export_force_diagrams_s121: bool,
     pub export_measurements_3d_ifcx: bool,
+    // Update v0.9.5 (7/10): Sheet S-122 Drift & Slab Audit + 3D BCF Review Pins IFCX Overlay
+    pub export_sheet_s122_drift_slab: bool,
+    pub export_review_pins_ifcx: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -4929,5 +4944,7 @@ impl SpatialHudActions {
         self.export_rebar_bbs_s120 |= other.export_rebar_bbs_s120;
         self.export_force_diagrams_s121 |= other.export_force_diagrams_s121;
         self.export_measurements_3d_ifcx |= other.export_measurements_3d_ifcx;
+        self.export_sheet_s122_drift_slab |= other.export_sheet_s122_drift_slab;
+        self.export_review_pins_ifcx |= other.export_review_pins_ifcx;
     }
 }

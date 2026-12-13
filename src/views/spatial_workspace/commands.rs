@@ -4043,10 +4043,10 @@ impl SpatialWorkspaceState {
                             let weight_arg = tokens.next();
                             let wasm_arg = tokens.next();
                             match weight_arg {
-                                Some(w) if w.eq_ignore_ascii_case("finetuned") => {
+                                Some(w) if w.eq_ignore_ascii_case("finetuned") || w.eq_ignore_ascii_case("r2") => {
                                     let mut prefs = crate::core::web_bridge::webllm_load_prefs();
                                     prefs.model_id = crate::core::web_bridge::EIGENTHINK_FINETUNED_MODEL_ID.to_string();
-                                    prefs.custom_model_url = crate::core::web_bridge::EIGENTHINK_FINETUNED_DEFAULT_HF_URL.to_string();
+                                    prefs.custom_model_url = crate::core::web_bridge::EIGENTHINK_FINETUNED_DEFAULT_R2_URL.to_string();
                                     prefs.custom_model_lib_url = crate::core::web_bridge::EIGENTHINK_FINETUNED_DEFAULT_WASM_URL.to_string();
                                     crate::core::web_bridge::webllm_save_prefs(&prefs);
                                     self.webllm_user_overrode_model = false;
@@ -4062,7 +4062,7 @@ impl SpatialWorkspaceState {
                                     );
                                     self.push_trace(
                                         format!(
-                                            "EigenThink weights -> fine-tuned HF ({}) — loading with prebuilt fallback",
+                                            "EigenThink weights -> Cloudflare R2 ({}) — loading with prebuilt fallback",
                                             prefs.model_id
                                         ),
                                         true,
@@ -4227,7 +4227,7 @@ impl SpatialWorkspaceState {
                     self.agent_model = AgentModelChoice::WebLlmLocal;
                     crate::core::web_bridge::webllm_load_eigenthink();
                     self.push_trace(
-                        "Loading EigenThink (Qwen 3.5 9B) into WebGPU VRAM...",
+                        "Loading EigenThink (Qwen 3.5 4B) into WebGPU VRAM...",
                         true,
                     );
                 }
@@ -5246,6 +5246,136 @@ impl SpatialWorkspaceState {
                         ),
                         true,
                     );
+                }
+                "/s122" | "/drift-slab-s122" => {
+                    actions.export_sheet_s122_drift_slab = true;
+                    let d = universal_canvas
+                        .ensure_story_drift_report(&build_view.bim_bus.project)
+                        .cloned();
+                    let s = universal_canvas
+                        .ensure_slab_audit_report(&build_view.bim_bus.project)
+                        .cloned();
+                    if let (Some(dr), Some(sl)) = (d, s) {
+                        self.push_trace(
+                            format!(
+                                "Sheet S-122 ready (Δ/h={:.2}%, Max δ={:.1}mm, b0={:.2})",
+                                dr.max_drift_ratio * 100.0,
+                                sl.max_deflection_mm,
+                                sl.max_punching_dcr
+                            ),
+                            true,
+                        );
+                    } else {
+                        self.push_trace("Sheet S-122 Drift & Slab Audit export queued", true);
+                    }
+                }
+                "/pin" => {
+                    use crate::core::IfcxReviewPinSeverity;
+                    let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();
+                    let sub = parts.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    let rest = parts.get(1).copied().unwrap_or("").trim();
+                    let anchor_enu = if let Some((k, id)) = universal_canvas.highlighted_bim_element {
+                        universal_canvas
+                            .selected_bim_anchor_mm_and_z_m(&build_view.bim_bus.project, k, id)
+                            .map(|([x, y], z, _)| [(x * 1e-3) as f32, (y * 1e-3) as f32, z as f32])
+                            .unwrap_or([0.0, 0.0, 4.0])
+                    } else {
+                        [0.0, 0.0, 4.0]
+                    };
+                    let linked = universal_canvas
+                        .highlighted_bim_element
+                        .map(|(k, id)| format!("{k:?} #{id}"));
+                    match sub.as_str() {
+                        "" | "list" => {
+                            if universal_canvas.review_pins_bcf.is_empty() {
+                                self.push_trace(
+                                    "No 3D BCF Review Pins yet — use `/pin add <title>`",
+                                    true,
+                                );
+                            } else {
+                                let msg = universal_canvas
+                                    .review_pins_bcf
+                                    .iter()
+                                    .map(|p| format!("#{} [{}] {}", p.id, p.status.label(), p.title))
+                                    .collect::<Vec<_>>()
+                                    .join(" | ");
+                                self.push_trace(format!("3D BCF Pins: {msg}"), true);
+                            }
+                        }
+                        "add" | "new" => {
+                            let title = if rest.is_empty() { "Structural Review Issue" } else { rest };
+                            let pin = universal_canvas.add_review_pin(
+                                title,
+                                "Anchored in 3D Earth ENU coordinates",
+                                anchor_enu,
+                                IfcxReviewPinSeverity::Warning,
+                                linked,
+                            );
+                            self.push_trace(
+                                format!("Added 3D BCF Pin #{} '{}' at ({:.1}, {:.1}, {:.1})m", pin.id, pin.title, pin.pos_enu_m[0], pin.pos_enu_m[1], pin.pos_enu_m[2]),
+                                true,
+                            );
+                        }
+                        "critical" | "crit" => {
+                            let title = if rest.is_empty() { "Critical Structural Finding" } else { rest };
+                            let pin = universal_canvas.add_review_pin(
+                                title,
+                                "Critical BCF coordination issue",
+                                anchor_enu,
+                                IfcxReviewPinSeverity::Critical,
+                                linked,
+                            );
+                            self.push_trace(
+                                format!("Added Critical 3D BCF Pin #{} '{}'", pin.id, pin.title),
+                                true,
+                            );
+                        }
+                        "resolve" | "close" => {
+                            let id = rest.parse::<u64>().unwrap_or(1);
+                            if universal_canvas.resolve_review_pin(id) {
+                                self.push_trace(format!("Resolved 3D BCF Pin #{id}"), true);
+                            } else {
+                                self.push_trace(format!("3D BCF Pin #{id} not found"), false);
+                            }
+                        }
+                        "clear" => {
+                            let cnt = universal_canvas.review_pins_bcf.len();
+                            universal_canvas.review_pins_bcf.clear();
+                            self.push_trace(format!("Cleared {cnt} 3D BCF Review Pin(s)"), true);
+                        }
+                        "on" | "show" => {
+                            universal_canvas.show_review_pins_overlay = true;
+                            self.push_trace("3D BCF Review Pins overlay ON", true);
+                        }
+                        "off" | "hide" => {
+                            universal_canvas.show_review_pins_overlay = false;
+                            self.push_trace("3D BCF Review Pins overlay OFF", true);
+                        }
+                        "ifcx" | "export" => {
+                            actions.export_review_pins_ifcx = true;
+                            self.push_trace(
+                                format!(
+                                    "Exporting {} 3D BCF Review Pin(s) -> .ifcx",
+                                    universal_canvas.review_pins_bcf.len()
+                                ),
+                                true,
+                            );
+                        }
+                        _ => {
+                            let full = arg.trim();
+                            let pin = universal_canvas.add_review_pin(
+                                full,
+                                "Anchored in 3D Earth ENU coordinates",
+                                anchor_enu,
+                                IfcxReviewPinSeverity::Warning,
+                                linked,
+                            );
+                            self.push_trace(
+                                format!("Added 3D BCF Pin #{} '{}'", pin.id, pin.title),
+                                true,
+                            );
+                        }
+                    }
                 }
                 "/fusion" => {
                     let arg_low = arg.trim().to_ascii_lowercase();
@@ -8509,7 +8639,7 @@ impl SpatialWorkspaceState {
                     }
                     self.webllm_pending_prompt = Some((sys_prompt, msgs));
                     self.webllm_pending_user_text = Some(trimmed.to_string());
-                    self.push_trace("Downloading EigenThink (Qwen 3.5 9B) — prompt queued...", true);
+                    self.push_trace("Downloading EigenThink (Qwen 3.5 4B) — prompt queued...", true);
                     return actions;
                 }
             } else {
@@ -9083,7 +9213,7 @@ impl SpatialWorkspaceState {
         };
 
         format!(
-            "You are EigenThink (Qwen 3.5 9B), EigenGraph's on-device WebGPU civil & structural engineering AI (100% IFCX-first OpenBIM + 6-DOF FEM + EigenGate/EigenFlow + Planetary Earth). \
+            "You are EigenThink (Qwen 3.5 4B), EigenGraph's on-device WebGPU civil & structural engineering AI (100% IFCX-first OpenBIM + 6-DOF FEM + EigenGate/EigenFlow + Planetary Earth). \
              Reply clearly in the user's language (English or Indonesian). \
              Earth Site: ({lat:.3} deg, {lon:.3} deg), Elev={:.1}m, Seismic Ss={:.2}g, Wind={:.1}m/s. \
              BIM '{}': elements={}, Slabs={}, FEM members={}, City Scene: {} roads, {} zones. \

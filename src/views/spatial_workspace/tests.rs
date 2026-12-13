@@ -9520,10 +9520,10 @@ use crate::theme::MacTheme;
         spatial.agent_model = AgentModelChoice::WebLlmLocal;
         assert!(spatial.is_webllm_armed());
         assert!(!spatial.is_live_gemini_armed());
-        assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 9B)");
+        assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 4B)");
         spatial.webllm_custom_model_url =
-            "https://huggingface.co/haridsirawan/EigenThink/resolve/main/".to_string();
-        assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 9B)");
+            "https://models.eigengraph.net/eigenthink-4b/".to_string();
+        assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 4B)");
 
         // 2. Qwen 3.5 <tool_call> and JSON envelope parsing
         let qwen_raw = "Checking model state.\n<tool_call>{\"name\":\"inspect_model\",\"arguments\":{}}</tool_call>";
@@ -9885,15 +9885,15 @@ use crate::theme::MacTheme;
         };
         use crate::views::settings::SHOW_EXTERNAL_API_SETTINGS;
 
-        // 1. Single built-in EigenThink Qwen 3.5 9B prebuilt constants & hidden external API flag
+        // 1. Single built-in EigenThink Qwen 3.5 4B prebuilt constants & hidden external API flag
         assert!(!SHOW_EXTERNAL_API_SETTINGS);
-        assert_eq!(EIGENTHINK_MODEL_ID, "Qwen3.5-9B-q4f16_1-MLC");
-        assert_eq!(EIGENTHINK_FALLBACK_F32_MODEL_ID, "Qwen3.5-9B-q4f32_1-MLC");
+        assert_eq!(EIGENTHINK_MODEL_ID, "Qwen3.5-4B-q4f16_1-MLC");
+        assert_eq!(EIGENTHINK_FALLBACK_F32_MODEL_ID, "Qwen3.5-4B-q4f32_1-MLC");
         assert!(EIGENTHINK_HF_MODEL_URL.is_empty());
         assert_eq!(WEBLLM_PRESETS.len(), 1);
         assert_eq!(WEBLLM_PRESETS[0].model_id, EIGENTHINK_MODEL_ID);
         assert_eq!(WEBLLM_PRESETS[0].label, EIGENTHINK_DISPLAY_NAME);
-        assert_eq!(AgentModelChoice::WebLlmLocal.short_label(), "EigenThink 9B");
+        assert_eq!(AgentModelChoice::WebLlmLocal.short_label(), "EigenThink 4B");
 
         // 2. <think>...</think> stripping (closed, unclosed streaming, and combined with <tool_call> + trailing comma)
         let (vis1, th1) = strip_qwen_think_blocks(
@@ -9935,10 +9935,10 @@ use crate::theme::MacTheme;
             &mut db_components,
         );
         assert_eq!(spatial.agent_model, AgentModelChoice::WebLlmLocal);
-        assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 9B)");
+        assert_eq!(spatial.active_model_display_label(), "EigenThink (Qwen 3.5 4B)");
         let sys_prompt =
             spatial.build_webllm_geobim_system_prompt(&canvas, &build.bim_bus.project, &members);
-        assert!(sys_prompt.contains("EigenThink (Qwen 3.5 9B)"));
+        assert!(sys_prompt.contains("EigenThink (Qwen 3.5 4B)"));
         assert!(sys_prompt.contains("run_structural_audit"));
 
         let et_act = spatial.execute_spatial_input(
@@ -10493,7 +10493,7 @@ use crate::theme::MacTheme;
         let reply = WebLlmChatReply {
             request_id: 99,
             ok: true,
-            model: "Qwen3.5-9B-q4f16_1-MLC".to_string(),
+            model: "Qwen3.5-4B-q4f16_1-MLC".to_string(),
             text: "<think>Creating house and adding partition wall</think>\n\
                    <tool_call>{\"name\":\"create_building\",\"arguments\":{\"typology\":\"residential\",\"bays_x\":2,\"bays_y\":2,\"stories\":2,\"roof_slope_deg\":14}}</tool_call>\n\
                    <tool_call>{\"name\":\"draw_bim_element\",\"arguments\":{\"kind\":\"wall\",\"start_m\":[4.5,0],\"end_m\":[4.5,9.0],\"thickness_mm\":150}}</tool_call>\n\
@@ -10597,7 +10597,7 @@ use crate::theme::MacTheme;
         let reply = WebLlmChatReply {
             request_id: 107,
             ok: true,
-            model: "Qwen3.5-9B-q4f16_1-MLC".to_string(),
+            model: "Qwen3.5-4B-q4f16_1-MLC".to_string(),
             text: "<tool_call>{\"name\":\"create_building\",\"arguments\":{\"typology\":\"office\",\"bays_x\":2,\"bays_y\":2,\"stories\":2}}</tool_call>\n\
                    <tool_call>{\"name\":\"run_eigen_fusion_loop\",\"arguments\":{\"ari_threshold_tau\":0.92,\"auto_retrofit\":true,\"max_iterations\":1,\"capture_ifcx_delta\":true}}</tool_call>"
                 .to_string(),
@@ -10729,7 +10729,7 @@ use crate::theme::MacTheme;
         let reply = WebLlmChatReply {
             request_id: 108,
             ok: true,
-            model: "Qwen3.5-9B-q4f16_1-MLC".to_string(),
+            model: "Qwen3.5-4B-q4f16_1-MLC".to_string(),
             text: "<tool_call>{\"name\":\"create_building\",\"arguments\":{\"typology\":\"residential\",\"bays_x\":2,\"bays_y\":2,\"stories\":2,\"roof_slope_deg\":14,\"target_lat\":-7.2575,\"target_lon\":112.7521}}</tool_call>".to_string(),
             error: None,
         };
@@ -10911,7 +10911,7 @@ use crate::theme::MacTheme;
         let reply = WebLlmChatReply {
             request_id: 109,
             ok: true,
-            model: "Qwen3.5-9B-q4f16_1-MLC".to_string(),
+            model: "Qwen3.5-4B-q4f16_1-MLC".to_string(),
             text: "<tool_call>{\"name\":\"design_detailed_building\",\"arguments\":{\"typology\":\"residential\",\"plan_shape\":\"l_shape\",\"stories\":2,\"windows_per_bay\":2,\"target_lat\":-6.9175,\"target_lon\":107.6191}}</tool_call>\n\
                    <tool_call>{\"name\":\"run_eigen_fusion_loop\",\"arguments\":{\"force_nonlinear\":true}}</tool_call>"
                 .to_string(),
@@ -12638,7 +12638,7 @@ use crate::theme::MacTheme;
         let _ = spatial.handle_webllm_reply(
             WebLlmChatReply {
                 request_id: 99,
-                model: "Qwen3.5-9B-q4f16_1-MLC".into(),
+                model: "Qwen3.5-4B-q4f16_1-MLC".into(),
                 ok: true,
                 text: "Berdasarkan analisis struktur SRPMK, kekakuan portal dan daktilitas terpenuhi."
                     .into(),
@@ -12901,7 +12901,7 @@ use crate::theme::MacTheme;
             supported: true,
             status: "loading".to_string(),
             progress: 0.42,
-            progress_text: "Fetching param shard 4/12 (Qwen3.5-9B-q4f16_1-MLC)...".to_string(),
+            progress_text: "Fetching param shard 4/12 (Qwen3.5-4B-q4f16_1-MLC)...".to_string(),
             busy: true,
             ready: false,
             ..Default::default()
@@ -12995,7 +12995,7 @@ use crate::theme::MacTheme;
             "eg-boot-step",
             "eg-hero-pills",
             "eg-hero-logo-wrap",
-            "EigenThink 9B Local AI",
+            "EigenThink 4B Local AI",
             "34 deterministic solvers",
             "S-100 to S-121",
         ] {
@@ -13352,7 +13352,7 @@ use crate::theme::MacTheme;
         assert!(normalize_eigenthink_https_url("http://example.com/model", true).is_err());
         assert!(normalize_eigenthink_https_url("javascript:alert(1)", true).is_err());
         assert_eq!(
-            normalize_eigenthink_https_url("https://huggingface.co/haridsirawan/EigenThink/resolve/main", true).unwrap(),
+            normalize_eigenthink_https_url("https://models.eigengraph.net/eigenthink-4b", true).unwrap(),
             EIGENTHINK_FINETUNED_DEFAULT_HF_URL
         );
         assert_eq!(
@@ -13362,7 +13362,7 @@ use crate::theme::MacTheme;
 
         let custom_target = resolve_eigenthink_weight_target(&WebLlmConfigPrefs {
             model_id: EIGENTHINK_MODEL_ID.to_string(),
-            custom_model_url: "https://huggingface.co/haridsirawan/EigenThink/resolve/main".to_string(),
+            custom_model_url: "https://models.eigengraph.net/eigenthink-4b".to_string(),
             custom_model_lib_url: EIGENTHINK_FINETUNED_DEFAULT_WASM_URL.to_string(),
             use_json_tool_router: true,
         });
@@ -13953,7 +13953,7 @@ use crate::theme::MacTheme;
         //    malformed JSON self-repair -> run_structural_audit -> draw_bim_element -> prose synthesis
         spatial.eigenthink_tool_timeline = Some(EigenThinkToolTimeline::begin(
             "Audit model & add concrete column at [2.0, 2.0]",
-            "EigenThink 9B",
+            "EigenThink 4B",
             false,
             SpatialWorkspaceState::WEBLLM_MAX_TOOL_LOOP_DEPTH,
         ));
@@ -14107,7 +14107,7 @@ use crate::theme::MacTheme;
 
         spatial.eigenthink_tool_timeline = Some(EigenThinkToolTimeline::begin(
             "Reset check",
-            "EigenThink 9B",
+            "EigenThink 4B",
             false,
             8,
         ));
@@ -14534,7 +14534,7 @@ use crate::theme::MacTheme;
 
         spatial.eigenthink_tool_timeline = Some(EigenThinkToolTimeline::begin(
             "Inspect 1.2D+1.6L BMD, export S-121 & pin 3D slab area",
-            "EigenThink 9B",
+            "EigenThink 4B",
             false,
             SpatialWorkspaceState::WEBLLM_MAX_TOOL_LOOP_DEPTH,
         ));
@@ -15456,4 +15456,155 @@ use crate::theme::MacTheme;
             );
             out.textures_delta.clear();
         }
+    }
+
+    #[test]
+    fn test_v0947_sheet_s122_review_pins_bcf_and_qwen35_4b_r2() {
+        use crate::core::web_bridge::{
+            EIGENTHINK_FALLBACK_F32_MODEL_ID, EIGENTHINK_FINETUNED_DEFAULT_R2_URL,
+            EIGENTHINK_FINETUNED_DEFAULT_WASM_URL, EIGENTHINK_FINETUNED_MODEL_ID,
+            EIGENTHINK_MODEL_ID, EIGENTHINK_R2_BUCKET_NAME,
+        };
+        use crate::core::{
+            build_drift_and_slab_audit_dossier_svg, build_master_dossier_index_svg,
+            evaluate_master_dossier_entries, evaluate_slab_audit,
+            evaluate_story_drift_and_irregularity, BimProject, IfcxDocument, IfcxStage,
+            SlabAuditConfig, StoryDriftConfig,
+        };
+        use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
+
+        // 1. Qwen 3.5 4B + Cloudflare R2 static model weight constants & index.html
+        assert_eq!(EIGENTHINK_MODEL_ID, "Qwen3.5-4B-q4f16_1-MLC");
+        assert_eq!(EIGENTHINK_FALLBACK_F32_MODEL_ID, "Qwen3.5-4B-q4f32_1-MLC");
+        assert_eq!(
+            EIGENTHINK_FINETUNED_MODEL_ID,
+            "EigenThink-Qwen3.5-4B-q4f16_1-MLC"
+        );
+        assert_eq!(EIGENTHINK_R2_BUCKET_NAME, "eigengraph-models");
+        assert!(EIGENTHINK_FINETUNED_DEFAULT_R2_URL.starts_with("https://models.eigengraph.net/"));
+        assert!(EIGENTHINK_FINETUNED_DEFAULT_WASM_URL.ends_with(".wasm"));
+        let html = include_str!("../../../index.html");
+        assert!(html.contains("Qwen3.5-4B-q4f16_1-MLC"));
+        assert!(html.contains("models.eigengraph.net/eigenthink-4b"));
+        assert!(
+            !html.contains("huggingface.co"),
+            "index.html should host EigenThink weights via Cloudflare R2 without huggingface.co"
+        );
+
+        // 2. Pure-Vector Sheet S-122 + Master Register S-000 (S-100..S-122)
+        let proj = BimProject::sample_bimcraft_building();
+        let fem = proj.to_structural_model();
+        let drift =
+            evaluate_story_drift_and_irregularity(&fem, Some(&proj), StoryDriftConfig::default())
+                .unwrap_or_default();
+        let slab = evaluate_slab_audit(&proj, SlabAuditConfig::default());
+        let s122 = build_drift_and_slab_audit_dossier_svg(&proj, &drift, &slab, Some("v0947seal"));
+        assert!(s122.svg_content.contains("SHEET S-122"));
+        assert!(!s122.svg_content.contains("<image"));
+        assert_eq!(s122.sha256_seal.len(), 64);
+
+        let site_cov = SiteEnvironmentalCoupling::default();
+        let entries = evaluate_master_dossier_entries(
+            &proj,
+            Some(&site_cov),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(entries.iter().any(|e| e.sheet_code == "S-122"));
+        let s000 = build_master_dossier_index_svg(&proj.project_name, &entries, Some("v0947seal"));
+        assert!(s000.svg_content.contains("S-122"));
+
+        // 3. 3D Review Pins (BCF) + IFCX non-destructive compose/extract round-trip + /s122 & /pin
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(proj);
+        let mut ai = crate::views::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for cmd in ["/s122", "/pin"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "SLASH_COMMANDS missing {cmd}"
+            );
+        }
+
+        let act_s122 = spatial.execute_spatial_input(
+            "/s122",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_s122.export_sheet_s122_drift_slab);
+
+        let _ = spatial.execute_spatial_input(
+            "/pin critical Check b0 punching perimeter at C1",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.review_pins_bcf.len(), 1);
+        assert_eq!(
+            canvas.review_pins_bcf[0].severity,
+            crate::core::IfcxReviewPinSeverity::Critical
+        );
+
+        let _ = spatial.execute_spatial_input(
+            "/pin resolve 1",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(
+            canvas.review_pins_bcf[0].status,
+            crate::core::IfcxReviewPinStatus::Resolved
+        );
+
+        let act_pin_ifcx = spatial.execute_spatial_input(
+            "/pin ifcx",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_pin_ifcx.export_review_pins_ifcx);
+
+        let base_doc = IfcxDocument::new("v0947_bcf_test");
+        let overlay = canvas.export_review_pins_ifcx_overlay();
+        let composed = IfcxStage::compose_with_review_pins_overlay(&base_doc, &overlay);
+        let extracted = composed
+            .extract_review_pins_overlay()
+            .expect("Must extract BCF review pins overlay");
+        assert_eq!(extracted.pins.len(), 1);
+        assert_eq!(
+            extracted.pins[0].title,
+            "Check b0 punching perimeter at C1"
+        );
     }

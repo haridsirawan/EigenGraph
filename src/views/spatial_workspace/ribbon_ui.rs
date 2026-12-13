@@ -4864,6 +4864,19 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::Printer,
+                        "Drift S-122",
+                        false,
+                        theme.accent_orange,
+                        "Export Archival A3 Sheet S-122 Story Drift & Slab Punching Audit (.svg)",
+                    )
+                    .clicked()
+                    {
+                        actions.export_sheet_s122_drift_slab = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::MapPin,
                         "Measure .ifcx",
                         false,
@@ -4873,6 +4886,37 @@ impl SpatialWorkspaceState {
                     .clicked()
                     {
                         actions.export_measurements_3d_ifcx = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::MapPin,
+                        "Pin BCF",
+                        false,
+                        theme.accent_orange,
+                        "Drop a 3D BCF Review Pin at active selection (/pin add | /pin ifcx)",
+                    )
+                    .clicked()
+                    {
+                        let anchor_enu = if let Some((k, id)) = universal_canvas.highlighted_bim_element {
+                            universal_canvas
+                                .selected_bim_anchor_mm_and_z_m(&build_view.bim_bus.project, k, id)
+                                .map(|([x, y], z, _)| [(x * 1e-3) as f32, (y * 1e-3) as f32, z as f32])
+                                .unwrap_or([0.0, 0.0, 4.0])
+                        } else {
+                            [0.0, 0.0, 4.0]
+                        };
+                        let linked = universal_canvas
+                            .highlighted_bim_element
+                            .map(|(k, id)| format!("{k:?} #{id}"));
+                        let pin = universal_canvas.add_review_pin(
+                            "3D Review Note",
+                            "Pinned from Modeling/Deliverables ribbon",
+                            anchor_enu,
+                            crate::core::IfcxReviewPinSeverity::Warning,
+                            linked,
+                        );
+                        self.push_trace(format!("Added 3D BCF Pin #{} '{}'", pin.id, pin.title), true);
                     }
                     if Self::ribbon_tool_tile(
                         ui,

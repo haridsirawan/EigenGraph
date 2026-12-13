@@ -1545,11 +1545,11 @@ self.onmessage = function (ev) {
       window.EigenGraphWebLlmBridge = (function () {
         const PREFS_KEY = "eigengraph_webllm_prefs_v1";
         const baseSupported = typeof navigator !== "undefined" && Boolean(navigator.gpu) && typeof Worker !== "undefined";
-        const EIGENTHINK_MODEL_ID = "Qwen3.5-9B-q4f16_1-MLC";
-        const EIGENTHINK_F32_MODEL_ID = "Qwen3.5-9B-q4f32_1-MLC";
-        const EIGENTHINK_FINETUNED_MODEL_ID = "EigenThink-Qwen3.5-9B-q4f16_1-MLC";
-        const EIGENTHINK_FINETUNED_DEFAULT_HF_URL = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/";
-        const EIGENTHINK_FINETUNED_DEFAULT_WASM_URL = "https://huggingface.co/haridsirawan/EigenThink/resolve/main/EigenThink-Qwen3.5-9B-q4f16_1-webgpu.wasm";
+        const EIGENTHINK_MODEL_ID = "Qwen3.5-4B-q4f16_1-MLC";
+        const EIGENTHINK_F32_MODEL_ID = "Qwen3.5-4B-q4f32_1-MLC";
+        const EIGENTHINK_FINETUNED_MODEL_ID = "EigenThink-Qwen3.5-4B-q4f16_1-MLC";
+        const EIGENTHINK_FINETUNED_DEFAULT_R2_URL = "https://models.eigengraph.net/eigenthink-4b/";
+        const EIGENTHINK_FINETUNED_DEFAULT_WASM_URL = "https://models.eigengraph.net/eigenthink-4b/EigenThink-Qwen3.5-4B-q4f16_1-webgpu.wasm";
         const EIGENTHINK_HF_MODEL_URL = "";
         const EIGENTHINK_HF_WASM_LIB_URL = "";
 
@@ -1733,8 +1733,8 @@ function buildEigenThinkConfig(webllm, targetId, targetUrl, targetLib) {
     const entry = {
       model: targetUrl,
       model_id: targetId,
-      vram_required_MB: (compatMatch && compatMatch.vram_required_MB) || 6144,
-      low_resource_required: false
+      vram_required_MB: (compatMatch && compatMatch.vram_required_MB) || 3868,
+      low_resource_required: true
     };
     if (resolvedLib) entry.model_lib = resolvedLib;
     appConfig.model_list.unshift(entry);
@@ -1746,7 +1746,7 @@ self.onmessage = async (ev) => {
   const msg = ev.data || {};
   if (msg.type === "load") {
     try {
-      self.postMessage({ type: "progress", progress: 0.02, text: "Initializing EigenThink (Qwen 3.5 9B) WebGPU runtime..." });
+      self.postMessage({ type: "progress", progress: 0.02, text: "Initializing EigenThink (Qwen 3.5 4B) WebGPU runtime..." });
       const webllm = await ensureWebLlm();
       let targetId = String(msg.modelId || "${EIGENTHINK_MODEL_ID}").trim() || "${EIGENTHINK_MODEL_ID}";
       const targetUrl = String(msg.customModelUrl || "${EIGENTHINK_HF_MODEL_URL}").trim();
@@ -1802,7 +1802,7 @@ self.onmessage = async (ev) => {
           }
         } else if (targetId === "${EIGENTHINK_MODEL_ID}" && (msgStr.includes("shader-f16") || msgStr.includes("f16"))) {
           targetId = "${EIGENTHINK_F32_MODEL_ID}";
-          self.postMessage({ type: "progress", progress: 0.05, text: "GPU lacks shader-f16 — switching to Qwen3.5-9B-q4f32_1-MLC..." });
+          self.postMessage({ type: "progress", progress: 0.05, text: "GPU lacks shader-f16 — switching to Qwen3.5-4B-q4f32_1-MLC..." });
           engine = await webllm.CreateMLCEngine(targetId, {
             appConfig,
             chatOpts: { context_window_size: 8192 },
@@ -2145,7 +2145,7 @@ self.onmessage = async (ev) => {
                 model: state.model_id,
                 ok: false,
                 text: "",
-                error: "EigenThink (Qwen 3.5 9B) is not loaded in WebGPU yet."
+                error: "EigenThink (Qwen 3.5 4B) is not loaded in WebGPU yet."
               });
               return true;
             }
@@ -2982,7 +2982,7 @@ self.onmessage = async (ev) => {
         <div class="eg-hero-pills" aria-hidden="true">
           <span class="eg-hero-pill">IFCX 5 OpenBIM</span>
           <span class="eg-hero-pill">WebGPU Earth</span>
-          <span class="eg-hero-pill">EigenThink 9B</span>
+          <span class="eg-hero-pill">EigenThink 4B</span>
         </div>
       </header>
 
@@ -3020,7 +3020,7 @@ self.onmessage = async (ev) => {
       const FEATURES = [
         { tag: "IFCX 5", title: "Native OpenBIM ECS", desc: "Pure JSON entity graph & lossless cloud diff", accent: "#F48120" },
         { tag: "WEBGPU EARTH", title: "3D Vector Earth Engine", desc: "Hardware 24-bit RTC terrain & OSM building semantics", accent: "#FAAD3F" },
-        { tag: "EIGENTHINK", title: "EigenThink 9B Local AI", desc: "34 deterministic solvers & 3x3 Photo-to-BIM synthesis", accent: "#F48120" },
+        { tag: "EIGENTHINK", title: "EigenThink 4B Local AI", desc: "34 deterministic solvers & 3x3 Photo-to-BIM synthesis", accent: "#F48120" },
         { tag: "EIGEN-FUSION", title: "Woodbury Redundancy", desc: "Iterative N-1 retrofit optimization & EigenGate check", accent: "#FAAD3F" },
         { tag: "LOD 400", title: "3D SNI 2847 Rebar Cages", desc: "Concrete X-Ray shell & volumetric stirrup detailing", accent: "#F7962E" },
         { tag: "6-DOF SEISMIC", title: "Live Earthquake Replay", desc: "Plastic hinge beacons & real-time drift fragility", accent: "#F48120" },

@@ -6896,6 +6896,35 @@ pub fn evaluate_master_dossier_entries(
                 }
             }
         },
+        {
+            let slab = crate::core::evaluate_slab_audit(
+                bim,
+                crate::core::SlabAuditConfig::default(),
+            );
+            let fem = bim.to_structural_model();
+            let (drift_pct, eta_t, drift_ok) = if !fem.elements.is_empty() {
+                match crate::core::evaluate_story_drift_and_irregularity(
+                    &fem,
+                    Some(bim),
+                    crate::core::StoryDriftConfig::default(),
+                ) {
+                    Ok(dr) => (dr.max_drift_ratio * 100.0, dr.max_torsional_ratio, dr.overall_pass),
+                    Err(_) => (0.0, 1.0, slab.fail_count == 0),
+                }
+            } else {
+                (0.0, 1.0, slab.fail_count == 0)
+            };
+            MasterDossierSheetEntry {
+                sheet_code: "S-122".to_string(),
+                title: "Story Drift, Irregularity & Slab Punching Audit".to_string(),
+                standard: "SNI 1726:2019 / SNI 2847:2019".to_string(),
+                key_metric: format!(
+                    "Δ/h {:.2}% | ηT {:.2} | δ {:.1}mm | b0 {:.2}",
+                    drift_pct, eta_t, slab.max_deflection_mm, slab.max_punching_dcr
+                ),
+                is_compliant: drift_ok && slab.fail_count == 0 && slab.max_punching_dcr <= 1.0,
+            }
+        },
     ]
 }
 
@@ -7515,7 +7544,231 @@ pub fn build_force_diagrams_dossier_svg(
     }
 }
 
-/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-121`).
+/// Generates Archival A3 Landscape Sheet `S-122` — SNI 1726 Story Drift, Torsional Irregularity &
+/// SNI 2847 Slab Service Deflection / Crack-Width / Critical Punching-Shear (`b0`) Audit (`0` raster tags).
+pub fn build_drift_and_slab_audit_dossier_svg(
+    project: &crate::core::BimProject,
+    drift: &crate::core::StoryDriftAuditReport,
+    slab: &crate::core::SlabAuditReport,
+    checkpoint_hash: Option<&str>,
+) -> VectorDossierExport {
+    use crate::core::{SlabComplianceStatus, StoryComplianceStatus};
+
+    let mut svg = String::with_capacity(42_000);
+    let seal_token = "__EIGENGRAPH_DRIFT_SLAB_S122_SHA256__";
+    let status_lbl = if drift.overall_pass && slab.fail_count == 0 && slab.max_punching_dcr <= 1.0 {
+        "COMPLIANT"
+    } else {
+        "REVIEW REQUIRED"
+    };
+
+    let _ = writeln!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131" style="background:#ffffff;font-family:'Segoe UI',Arial,sans-serif;">
+<rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
+<rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#f48120" stroke-width="1.0"/>
+<text x="32" y="42" font-size="15.5" font-weight="bold" fill="#0b1427">EIGENGRAPH ARCHIVAL SHEET S-122 — STORY DRIFT, TORSIONAL IRREGULARITY &amp; SLAB PUNCHING AUDIT ({})</text>
+<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#c2410c">SHEET S-122 • SNI 1726 / SNI 2847 • 100% PURE VECTOR</text>
+<rect x="32" y="60" width="756" height="632" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/>
+<rect x="812" y="60" width="756" height="632" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/>
+<text x="48" y="84" font-size="12" font-weight="bold" fill="#0f172a">1. INTER-STORY SEISMIC DRIFT, TORSION (ηT) &amp; P-DELTA (SNI 1726 / ASCE 7)</text>
+<text x="828" y="84" font-size="12" font-weight="bold" fill="#0f172a">2. SLAB SERVICEABILITY (L/{:.0}) &amp; CRITICAL PUNCHING b0 (SNI 2847 / ACI 318)</text>"##,
+        escape_xml(&project.project_name),
+        slab.config.deflection_limit_ratio,
+    );
+
+    // Left Panel Bar Chart (y=102..312)
+    let chart_x = 128.0_f64;
+    let chart_w = 620.0_f64;
+    let chart_y = 104.0_f64;
+    let chart_h = 200.0_f64;
+    let _ = writeln!(
+        svg,
+        r##"<rect x="48" y="100" width="724" height="216" rx="4" fill="#0f172a"/>"##
+    );
+    let max_scale = drift
+        .allowable_drift_ratio
+        .max(drift.max_drift_ratio)
+        .max(0.005)
+        * 1.15;
+    let limit_x = chart_x + (drift.allowable_drift_ratio / max_scale).clamp(0.05, 1.0) * chart_w;
+    let _ = writeln!(
+        svg,
+        r##"<line x1="{limit_x:.1}" y1="108" x2="{limit_x:.1}" y2="306" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="5,4"/>
+<text x="{:.1}" y="120" font-size="9" font-family="monospace" fill="#fca5a5">Limit Δa/h={:.2}%</text>"##,
+        (limit_x + 4.0).min(710.0),
+        drift.allowable_drift_ratio * 100.0,
+    );
+    let n_st = drift.stories.len().max(1);
+    let row_h = (chart_h / n_st as f64).min(30.0);
+    for (i, st) in drift.stories.iter().rev().take(8).enumerate() {
+        let y0 = chart_y + (i as f64) * row_h + 6.0;
+        let bh = (row_h - 8.0).clamp(8.0, 20.0);
+        let bw = ((st.drift_ratio / max_scale).clamp(0.02, 1.0) * chart_w).max(6.0);
+        let bar_col = match st.status {
+            StoryComplianceStatus::Pass => "#10b981",
+            StoryComplianceStatus::Warning => "#f59e0b",
+            StoryComplianceStatus::Fail => "#ef4444",
+        };
+        let _ = writeln!(
+            svg,
+            r##"<text x="58" y="{:.1}" font-size="9.2" font-family="monospace" fill="#cbd5e1">L{} ({:.2}%)</text>
+<rect x="{chart_x:.1}" y="{y0:.1}" width="{bw:.1}" height="{bh:.1}" rx="3" fill="{bar_col}"/>"##,
+            y0 + bh * 0.72,
+            st.story_index,
+            st.drift_ratio * 100.0,
+        );
+    }
+
+    // Left Panel Story Telemetry Table (y=334..680)
+    let _ = writeln!(
+        svg,
+        r##"<rect x="48" y="330" width="724" height="26" rx="3" fill="#1e293b"/>
+<text x="56" y="347" font-size="9.2" font-weight="bold" font-family="monospace" fill="#ffffff">STORY      h(m)   Δmax(mm)  Δ/h%    ηT / Ax     Soft      P-Δ θ     STATUS</text>"##
+    );
+    for (idx, st) in drift.stories.iter().rev().take(10).enumerate() {
+        let ry = 360.0 + (idx as f64) * 31.0;
+        let bg = if idx % 2 == 0 { "#ffffff" } else { "#f1f5f9" };
+        let col = match st.status {
+            StoryComplianceStatus::Pass => "#059669",
+            StoryComplianceStatus::Warning => "#d97706",
+            StoryComplianceStatus::Fail => "#dc2626",
+        };
+        let soft = st
+            .stiffness_ratio_above
+            .map(|r| format!("{r:.2}"))
+            .unwrap_or_else(|| "Top".to_string());
+        let _ = writeln!(
+            svg,
+            r##"<rect x="48" y="{ry:.1}" width="724" height="27" rx="3" fill="{bg}" stroke="#e2e8f0" stroke-width="0.8"/>
+<text x="56" y="{:.1}" font-size="8.9" font-family="monospace" fill="#0f172a">L{:<8} {:<6.2} {:<9.1} {:<7.2} {:.2}/{:.2}   {:<9} {:<9.3} <tspan font-weight="bold" fill="{col}">{}</tspan></text>"##,
+            ry + 17.5,
+            st.story_index,
+            st.story_height_m,
+            st.design_drift_max_mm,
+            st.drift_ratio * 100.0,
+            st.torsional_ratio,
+            st.torsional_ax,
+            soft,
+            st.pdelta_theta,
+            st.status.label(),
+        );
+    }
+
+    // Right Panel Slab Summary Table (y=102..340)
+    let _ = writeln!(
+        svg,
+        r##"<rect x="828" y="100" width="724" height="26" rx="3" fill="#1e293b"/>
+<text x="836" y="117" font-size="9.2" font-weight="bold" font-family="monospace" fill="#ffffff">SLAB PANEL         h(mm)  SPAN(m)    δ(mm)   L/δ    wk(mm)  b0 DCR  STATUS</text>"##
+    );
+    for (idx, pan) in slab.panels.iter().take(6).enumerate() {
+        let ry = 130.0 + (idx as f64) * 31.0;
+        let bg = if idx % 2 == 0 { "#ffffff" } else { "#f1f5f9" };
+        let col = match pan.status {
+            SlabComplianceStatus::Pass => "#059669",
+            SlabComplianceStatus::Warning => "#d97706",
+            SlabComplianceStatus::Fail => "#dc2626",
+        };
+        let _ = writeln!(
+            svg,
+            r##"<rect x="828" y="{ry:.1}" width="724" height="27" rx="3" fill="{bg}" stroke="#e2e8f0" stroke-width="0.8"/>
+<text x="836" y="{:.1}" font-size="8.9" font-family="monospace" fill="#0f172a">{:<18} {:<6.0} {:.1}x{:<5.1} {:<7.1} L/{:<5.0} {:<7.2} {:<7.2} <tspan font-weight="bold" fill="{col}">{}</tspan></text>"##,
+            ry + 17.5,
+            escape_xml(&truncate_clean(&pan.slab_name, 17)),
+            pan.thickness_mm,
+            pan.span_x_m,
+            pan.span_y_m,
+            pan.max_deflection_mm,
+            pan.span_over_deflection.min(9999.0),
+            pan.max_crack_width_mm,
+            pan.max_punching_dcr,
+            pan.status.label(),
+        );
+    }
+
+    // Right Panel Critical b0 Punching Table (y=330..680)
+    let mut zones = slab.punching_zones.clone();
+    zones.sort_by(|a, b| b.dcr.total_cmp(&a.dcr));
+    let _ = writeln!(
+        svg,
+        r##"<rect x="828" y="330" width="724" height="26" rx="3" fill="#404041"/>
+<text x="836" y="347" font-size="9.2" font-weight="bold" font-family="monospace" fill="#ffffff">CRITICAL SUPPORT    KIND      b0(mm)   Vu(kN)   φVc(kN)   b0 DCR   STATUS</text>"##
+    );
+    for (idx, z) in zones.iter().take(10).enumerate() {
+        let ry = 360.0 + (idx as f64) * 31.0;
+        let bg = if idx % 2 == 0 { "#ffffff" } else { "#f1f5f9" };
+        let col = match z.status {
+            SlabComplianceStatus::Pass => "#059669",
+            SlabComplianceStatus::Warning => "#d97706",
+            SlabComplianceStatus::Fail => "#dc2626",
+        };
+        let _ = writeln!(
+            svg,
+            r##"<rect x="828" y="{ry:.1}" width="724" height="27" rx="3" fill="{bg}" stroke="#e2e8f0" stroke-width="0.8"/>
+<text x="836" y="{:.1}" font-size="8.9" font-family="monospace" fill="#0f172a">{:<18} {:<9} {:<8.0} {:<8.1} {:<9.1} {:<8.2} <tspan font-weight="bold" fill="{col}">{}</tspan></text>"##,
+            ry + 17.5,
+            escape_xml(&truncate_clean(&z.support_name, 17)),
+            escape_xml(&z.support_kind),
+            z.b0_mm,
+            z.vu_kn,
+            z.phi_vc_kn,
+            z.dcr,
+            z.status.label(),
+        );
+    }
+
+    let cp_lbl = checkpoint_hash
+        .map(|h| format!("IFCX CHECKPOINT SEAL: {h}"))
+        .unwrap_or_else(|| "IFCX CHECKPOINT SEAL: EigenGraph Story Drift & Slab Audit".to_string());
+    let _ = writeln!(
+        svg,
+        r##"<rect x="32" y="715" width="1536" height="381" rx="6" fill="#fff7ed" stroke="#f48120" stroke-width="1.2"/>
+<text x="48" y="746" font-size="12.5" font-weight="bold" fill="#9a3412">EIGENGRAPH STORY DRIFT &amp; SLAB PUNCHING DOSSIER — SHEET S-122 ({status_lbl})</text>
+<text x="48" y="778" font-size="10.2" font-family="monospace" fill="#0f172a">Seismic Drift Summary: Stories={} | Max Δ/h={:.2}% (Limit {:.2}%) | Max ηT={:.2} | Max P-Δ θ={:.3}</text>
+<text x="48" y="808" font-size="10.2" font-family="monospace" fill="#0f172a">Slab Audit Summary: Panels={} | Punching b0 Zones={} | Max δ={:.1} mm | Max wk={:.2} mm | Max b0 DCR={:.2}</text>
+<text x="48" y="838" font-size="10.0" font-family="monospace" fill="#334155">Concrete Material: f'c = {:.0} MPa, fy = {:.0} MPa | Deflection Limit L/{:.0} | Cover {:.0} mm</text>
+<text x="48" y="1028" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
+<text x="48" y="1054" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
+<text x="48" y="1080" font-size="9.0" font-family="monospace" fill="#c2410c">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Legacy STEP IFC • Zero Raster Pixels</text>
+</svg>"##,
+        drift.stories.len(),
+        drift.max_drift_ratio * 100.0,
+        drift.allowable_drift_ratio * 100.0,
+        drift.max_torsional_ratio,
+        drift.max_pdelta_theta,
+        slab.panels.len(),
+        slab.punching_zones.len(),
+        slab.max_deflection_mm,
+        slab.max_crack_width_mm,
+        slab.max_punching_dcr,
+        slab.config.fc_mpa,
+        slab.config.fy_mpa,
+        slab.config.deflection_limit_ratio,
+        slab.config.cover_mm,
+        escape_xml(&cp_lbl),
+    );
+
+    let canonical_bytes = svg.replace(seal_token, "EIGENGRAPH_DRIFT_SLAB_S122");
+    let digest = Sha256Hasher::digest(canonical_bytes.as_bytes());
+    let sha256_seal: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let final_svg = svg.replace(seal_token, &sha256_seal);
+
+    VectorDossierExport {
+        svg_content: final_svg,
+        sha256_seal: sha256_seal.clone(),
+        panel_count: 2,
+        element_count: drift.stories.len() + slab.panels.len() + slab.punching_zones.len(),
+        summary: format!(
+            "Exported Sheet S-122 Drift & Slab Audit (Δ/h={:.2}%, Max δ={:.1}mm, b0={:.2}, SHA-256 {})",
+            drift.max_drift_ratio * 100.0,
+            slab.max_deflection_mm,
+            slab.max_punching_dcr,
+            &sha256_seal[..12.min(sha256_seal.len())]
+        ),
+    }
+}
+
+/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-122`).
 pub fn build_master_dossier_index_svg(
     project_name: &str,
     entries: &[MasterDossierSheetEntry],
@@ -7531,14 +7784,14 @@ pub fn build_master_dossier_index_svg(
 <rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
 <rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#0284c7" stroke-width="1.0"/>
 <text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH v0.9.4 MASTER ENGINEERING DOSSIER DRAWING INDEX (SHEET S-000) — {}</text>
-<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-121 REGISTER • 100% PURE VECTOR</text>
+<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-122 REGISTER • 100% PURE VECTOR</text>
 <rect x="32" y="56" width="1536" height="36" rx="4" fill="#0f172a"/>
 <text x="48" y="79" font-size="10.2" font-weight="bold" font-family="monospace" fill="#ffffff">SHEET    ENGINEERING DELIVERABLE / STUDIO                     GOVERNING CODE                KEY TELEMETRY                              STATUS</text>"##,
         escape_xml(project_name),
     );
 
-    for (idx, row) in entries.iter().take(22).enumerate() {
-        let ry = 96.0 + (idx as f64) * 39.4;
+    for (idx, row) in entries.iter().take(23).enumerate() {
+        let ry = 95.0 + (idx as f64) * 37.8;
         let bg = if idx % 2 == 0 { "#ffffff" } else { "#f8fafc" };
         let (st_col, st_lbl) = if row.is_compliant {
             ("#059669", "PASS")
@@ -7547,30 +7800,30 @@ pub fn build_master_dossier_index_svg(
         };
         let _ = writeln!(
             svg,
-            r##"<rect x="32" y="{ry:.1}" width="1536" height="34" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
-<text x="48" y="{:.1}" font-size="9.6" font-weight="bold" font-family="monospace" fill="#0369a1">{:<8} </text>
-<text x="128" y="{:.1}" font-size="9.6" font-weight="bold" fill="#0f172a">{}</text>
-<text x="640" y="{:.1}" font-size="8.9" font-family="monospace" fill="#334155">{}</text>
-<text x="950" y="{:.1}" font-size="8.7" font-family="monospace" fill="#0f172a">{}</text>
-<rect x="1474" y="{:.1}" width="76" height="22" rx="4" fill="{st_col}"/>
-<text x="1512" y="{:.1}" font-size="8.8" font-weight="bold" text-anchor="middle" fill="#ffffff">{st_lbl}</text>"##,
-            ry + 21.0,
+            r##"<rect x="32" y="{ry:.1}" width="1536" height="32.5" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
+<text x="48" y="{:.1}" font-size="9.5" font-weight="bold" font-family="monospace" fill="#0369a1">{:<8} </text>
+<text x="128" y="{:.1}" font-size="9.5" font-weight="bold" fill="#0f172a">{}</text>
+<text x="640" y="{:.1}" font-size="8.8" font-family="monospace" fill="#334155">{}</text>
+<text x="950" y="{:.1}" font-size="8.6" font-family="monospace" fill="#0f172a">{}</text>
+<rect x="1474" y="{:.1}" width="76" height="21" rx="4" fill="{st_col}"/>
+<text x="1512" y="{:.1}" font-size="8.6" font-weight="bold" text-anchor="middle" fill="#ffffff">{st_lbl}</text>"##,
+            ry + 20.0,
             escape_xml(&row.sheet_code),
-            ry + 21.0,
+            ry + 20.0,
             escape_xml(&truncate_clean(&row.title, 52)),
-            ry + 21.0,
+            ry + 20.0,
             escape_xml(&truncate_clean(&row.standard, 30)),
-            ry + 21.0,
+            ry + 20.0,
             escape_xml(&truncate_clean(&row.key_metric, 50)),
-            ry + 6.0,
-            ry + 20.5,
+            ry + 5.5,
+            ry + 19.5,
         );
     }
 
     let _ = writeln!(
         svg,
         r##"<rect x="32" y="974" width="1536" height="122" rx="6" fill="#f0f9ff" stroke="#38bdf8" stroke-width="1.2"/>
-<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.9.4 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-121)</text>
+<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v0.9.4 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-122)</text>
 <text x="48" y="1032" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
 <text x="48" y="1058" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
 <text x="48" y="1082" font-size="9.0" font-family="monospace" fill="#0369a1">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Legacy STEP IFC • Zero Raster Pixels</text>
@@ -8086,7 +8339,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(master_entries.len(), 22);
+        assert_eq!(master_entries.len(), 23);
         let s000 = build_master_dossier_index_svg(
             &field_proj.project_name,
             &master_entries,
@@ -8104,6 +8357,7 @@ mod tests {
         assert!(s000.svg_content.contains("S-119"));
         assert!(s000.svg_content.contains("S-120"));
         assert!(s000.svg_content.contains("S-121"));
+        assert!(s000.svg_content.contains("S-122"));
         assert!(!s000.svg_content.contains("<image"));
         assert!(!s000.svg_content.contains("ARI"));
         assert_eq!(s000.sha256_seal.len(), 64);
