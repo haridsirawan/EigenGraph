@@ -24,7 +24,7 @@ use crate::views::{BuildView, UniversalCanvasState};
 impl SpatialWorkspaceState {
     /// Renders a Revit-inspired ribbon tool tile: centered vector icon on top,
     /// concise English caption underneath, arranged horizontally within its group.
-    pub(super) fn ribbon_tool_tile(
+    pub(crate) fn ribbon_tool_tile(
         ui: &mut Ui,
         theme: &MacTheme,
         icon: AppIcon,
@@ -92,7 +92,7 @@ impl SpatialWorkspaceState {
 
     /// Renders a horizontal cluster of ribbon tool tiles with a centered bottom category pill
     /// and a subtle vertical divider on the right edge.
-    pub(super) fn ribbon_group(
+    pub(crate) fn ribbon_group(
         ui: &mut Ui,
         theme: &MacTheme,
         group_label: &str,
@@ -489,7 +489,7 @@ impl SpatialWorkspaceState {
 
     /// Shared frosted Ribbon Tray container used identically across Layer 1 Main Ribbon,
     /// Layer 2 `View Modes`, and Layer 2 Contextual Active Tool decks so every tray edge stays flush with `cap_w`.
-    pub(super) fn render_ribbon_tray_frame(
+    pub(crate) fn render_ribbon_tray_frame(
         ui: &mut Ui,
         theme: &MacTheme,
         cap_w: f32,

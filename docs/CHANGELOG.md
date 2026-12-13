@@ -7,6 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.6 (1/10)]
+
+### Update 1/10 (`v0.9.5.1` -> `v0.9.6`) — Pixel-Identical Multi-Layer Ribbon Settings Deck (`Layer 2` → `Layer 5`)
+
+- **Hierarchical Horizontal-Slide Settings Ribbon Deck (`src/views/settings.rs`, `src/views/spatial_workspace/{mod.rs, island_ui.rs, ribbon_ui.rs}`, `src/app.rs`)**:
+  - Replaced the vertical scrollable Settings form inside Spatial Mode's Dynamic Island with [`SettingsRibbonLayer`](src/views/settings.rs) (`Layer 2` → `Layer 5`) and [`SettingsView::render_dynamic_island_ribbon_deck`](src/views/settings.rs) rendering pixel-identically to Layer 1 Main Ribbon and Layer 2 `Terraform Brush`:
+    - **Shared Row A Header**: `[< Back] | <Icon> <Breadcrumb> ... [× Done] [⚙] [↓]` with automatic multi-level `Back` / `Esc` stack unwinding (`Layer 5 -> Layer 4 -> Layer 3 -> Layer 2 -> Exit`).
+    - **Shared Row B Horizontal-Slide Ribbon Tray (`106px` max height)**: Uses `render_ribbon_tray_frame`, `ribbon_group`, and `ribbon_tool_tile` across `Root` (Layer 2), `Appearance`, `UnitsAndStandards`, `CanvasAndGrid`, `Solver`, `Vault` (Layer 3) -> `VaultCreate` (Layer 4), `Archive`, and `AboutCategories` (Layer 3) -> `AboutCategoryItems` (Layer 4) -> `AboutFeatureDetail` (Layer 5 with Prev/Next stepping).
+  - Added `SpatialWorkspaceState::embedded_uses_ribbon_deck` so `render_dynamic_island_with_host` hosts multi-layer ribbon Settings directly inside the single morphing `antigravity_glass_frame` without nested drawer trays or expanded modal chrome.
+
 ## [v0.9.5] - 2026-12-13
 
 ### Update 10/10 (`v0.9.5` Milestone Release) — Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment

@@ -20,7 +20,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Renders a compact frosted glass pill button styled via `MacTheme::glass_chip_style`.
-    pub(super) fn glass_pill_button(
+    pub(crate) fn glass_pill_button(
         ui: &mut Ui,
         theme: &MacTheme,
         icon: Option<AppIcon>,
@@ -60,7 +60,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Renders a minimalist icon-only frosted glass pill button with hover tooltip (no text label).
-    pub(super) fn glass_icon_button(
+    pub(crate) fn glass_icon_button(
         ui: &mut Ui,
         theme: &MacTheme,
         icon: AppIcon,
@@ -1855,7 +1855,7 @@ impl SpatialWorkspaceState {
         );
         let wide_t = ctx.animate_bool(
             Id::new("eigengraph_dynamic_island_wide"),
-            has_embedded_panel
+            (has_embedded_panel && !self.embedded_uses_ribbon_deck)
                 || has_smart_inspector
                 || self.ifcx_diff_drawer_open
                 || self.portfolio_drawer_open
@@ -1938,18 +1938,25 @@ impl SpatialWorkspaceState {
 
                     // 0. Embedded Full Panel inside Dynamic Island (rendered BEFORE splitting host refs so host has full mutable access!)
                     if let Some((panel_title, panel_icon, ref mut close_panel)) = embedded_panel {
-                        let panel_max_h = if !self.island_height_expanded {
-                            if is_mobile {
-                                (vp.y * 0.30).clamp(145.0, 230.0)
-                            } else {
-                                (vp.y * 0.30).clamp(155.0, 260.0)
+                        if self.embedded_uses_ribbon_deck {
+                            let _ = (panel_title, panel_icon, &*close_panel);
+                            if let Some(render_fn) = render_embedded_opt.take() {
+                                render_fn(ui, host);
                             }
-                        } else if is_mobile {
-                            (vp.y * 0.46).clamp(165.0, 380.0)
+                            ui.add_space(4.0);
                         } else {
-                            (vp.y * 0.58).clamp(210.0, 500.0)
-                        };
-                        Self::render_layer2_frosted_drawer_tray(ui, &frame_theme, cap_w, |ui, pw| {
+                            let panel_max_h = if !self.island_height_expanded {
+                                if is_mobile {
+                                    (vp.y * 0.30).clamp(145.0, 230.0)
+                                } else {
+                                    (vp.y * 0.30).clamp(155.0, 260.0)
+                                }
+                            } else if is_mobile {
+                                (vp.y * 0.46).clamp(165.0, 380.0)
+                            } else {
+                                (vp.y * 0.58).clamp(210.0, 500.0)
+                            };
+                            Self::render_layer2_frosted_drawer_tray(ui, &frame_theme, cap_w, |ui, pw| {
                                 ui.horizontal(|ui| {
                                     if Self::glass_pill_button(
                                         ui,
@@ -2026,9 +2033,10 @@ impl SpatialWorkspaceState {
                                             render_fn(ui, host);
                                         }
                                     });
-                        });
-                        ui.add_space(6.0);
-                        ui.separator();
+                            });
+                            ui.add_space(6.0);
+                            ui.separator();
+                        }
                     }
 
                     let (

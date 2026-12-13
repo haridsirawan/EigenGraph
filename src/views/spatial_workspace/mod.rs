@@ -27,6 +27,7 @@ pub use types::*;
 /// Complete state for the Phase 48 Full-Canvas + Hover Dynamic Island UI.
 pub struct SpatialWorkspaceState {
     pub spatial_mode_enabled: bool,
+    pub embedded_uses_ribbon_deck: bool,
     pub active_canvas_mode: SpatialCanvasMode,
     pub active_view_mode: ViewportViewMode,
     pub view_mode_menu_open: bool,
@@ -264,6 +265,7 @@ impl Default for SpatialWorkspaceState {
     fn default() -> Self {
         Self {
             spatial_mode_enabled: true,
+            embedded_uses_ribbon_deck: false,
             active_canvas_mode: SpatialCanvasMode::EarthGlobe,
             active_view_mode: ViewportViewMode::Isometric3D,
             view_mode_menu_open: false,

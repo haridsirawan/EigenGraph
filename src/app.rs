@@ -419,6 +419,10 @@ impl EigenGraphApp {
             .clicked()
             {
                 self.show_settings = !self.show_settings;
+                if self.show_settings {
+                    self.settings_view.ribbon_layer =
+                        crate::views::settings::SettingsRibbonLayer::Root;
+                }
                 if is_overlay {
                     self.sidebar_open = false;
                 }
@@ -996,6 +1000,10 @@ impl App for EigenGraphApp {
         // Keyboard shortcut (Cmd+,) toggles Settings modal
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Comma)) {
             self.show_settings = !self.show_settings;
+            if self.show_settings {
+                self.settings_view.ribbon_layer =
+                    crate::views::settings::SettingsRibbonLayer::Root;
+            }
         }
 
         let screen_rect = ctx.content_rect();
@@ -1329,7 +1337,7 @@ impl EigenGraphApp {
         };
 
         let mut close_embedded = false;
-        let mut settings_jump_pillar: Option<NavigationPillar> = None;
+        let mut collapse_from_settings = false;
         let mut shortcuts_jump_pillar: Option<NavigationPillar> = None;
 
         // Move SpatialWorkspaceState out momentarily (O(1)) so the Dynamic Island can host
@@ -1339,6 +1347,7 @@ impl EigenGraphApp {
             .as_ref()
             .map(|(_, title, icon)| (title.as_str(), *icon, &mut close_embedded));
         let embedded_kind = active_embedded.as_ref().map(|(kind, _, _)| *kind);
+        sw.embedded_uses_ribbon_deck = matches!(embedded_kind, Some(SpatialEmbeddedKind::Settings));
 
         let hud_actions = sw.render_hud_overlays_with_host(
             ctx,
@@ -1346,14 +1355,14 @@ impl EigenGraphApp {
             embedded_meta,
             |ui, app| match embedded_kind {
                 Some(SpatialEmbeddedKind::Settings) => {
-                    let prev_pillar = app.active_pillar;
                     let active_bim_project =
                         if app.active_pillar == NavigationPillar::ParametricDED {
                             &app.parametric_view.bim_bus.project
                         } else {
                             &app.build_view.bim_bus.project
                         };
-                    if app.settings_view.show_with_scroll(
+                    let avail_w = ui.available_width();
+                    let res = app.settings_view.render_dynamic_island_ribbon_deck(
                         ui,
                         &mut app.theme,
                         &mut app.universal_canvas,
@@ -1361,15 +1370,12 @@ impl EigenGraphApp {
                         active_bim_project,
                         &app.members,
                         &app.parametric_view.variables,
-                        &mut app.feature_registry,
-                        &mut app.active_pillar,
-                        false,
-                    ) {
+                        avail_w,
+                    );
+                    if res.close_settings {
                         app.show_settings = false;
-                        if app.active_pillar != prev_pillar {
-                            settings_jump_pillar = Some(app.active_pillar);
-                        }
                     }
+                    collapse_from_settings |= res.collapse_island;
                     if std::mem::take(&mut app.settings_view.vault_state_changed) {
                         app.personal_vault_projects =
                             crate::core::InternalVault::list_personal_vault_projects();
@@ -1418,6 +1424,10 @@ impl EigenGraphApp {
         );
 
         self.spatial_workspace = sw;
+        self.spatial_workspace.embedded_uses_ribbon_deck = false;
+        if collapse_from_settings {
+            self.spatial_workspace.collapse_dynamic_island();
+        }
 
         if close_embedded {
             match embedded_kind {
@@ -1435,7 +1445,7 @@ impl EigenGraphApp {
                 None => {}
             }
         }
-        if let Some(p) = settings_jump_pillar.or(shortcuts_jump_pillar) {
+        if let Some(p) = shortcuts_jump_pillar {
             self.active_pillar = p;
             self.spatial_workspace.active_overlay_pillar = Some(p);
         }
@@ -1695,6 +1705,10 @@ impl EigenGraphApp {
             self.theme = MacTheme::for_mode(next_mode);
         }
         if hud_actions.open_settings {
+            if !self.show_settings {
+                self.settings_view.ribbon_layer =
+                    crate::views::settings::SettingsRibbonLayer::Root;
+            }
             self.show_settings = true;
         }
         if hud_actions.switch_to_classic_ui {

@@ -15889,3 +15889,162 @@ use crate::theme::MacTheme;
         assert!(include_str!("../../../README.md").contains("v0.9.5"));
         assert!(include_str!("../../../docs/IFCX Earth.md").contains("v0.9.5"));
     }
+
+    #[test]
+    fn test_v0951_settings_multilayer_ribbon_deck_parity_with_dynamic_island() {
+        use crate::views::settings::{SettingsRibbonLayer, SettingsView};
+
+        // 1. Verify hierarchical Layer 2 -> Layer 5 parent chain
+        let d5 = SettingsRibbonLayer::AboutFeatureDetail {
+            category_idx: 2,
+            entry_idx: 3,
+        };
+        let d4 = d5.parent().expect("L5 -> L4");
+        assert_eq!(d4, SettingsRibbonLayer::AboutCategoryItems { category_idx: 2 });
+        let d3 = d4.parent().expect("L4 -> L3");
+        assert_eq!(d3, SettingsRibbonLayer::AboutCategories);
+        let d2 = d3.parent().expect("L3 -> L2");
+        assert_eq!(d2, SettingsRibbonLayer::Root);
+        assert!(d2.parent().is_none());
+
+        assert_eq!(
+            SettingsRibbonLayer::VaultCreate.parent(),
+            Some(SettingsRibbonLayer::Vault)
+        );
+        assert_eq!(
+            SettingsRibbonLayer::Vault.parent(),
+            Some(SettingsRibbonLayer::Root)
+        );
+
+        // 2. Render every Settings Ribbon Layer inside Dynamic Island (with embedded_uses_ribbon_deck = true)
+        struct TestSettingsIslandHost {
+            theme: MacTheme,
+            canvas: UniversalCanvasState,
+            build: BuildView,
+            ai: AiAssistantView,
+            members: Vec<StructuralMember>,
+            projects: Vec<crate::models::ProjectItem>,
+            db_components: Vec<crate::models::DatabaseComponent>,
+            vault_projects: Vec<crate::core::vault::PersonalVaultProjectEntry>,
+            settings: SettingsView,
+            ai_copilot_visible: bool,
+            variables: Vec<crate::models::ParametricVariable>,
+        }
+
+        impl crate::views::spatial_workspace::SpatialIslandHost for TestSettingsIslandHost {
+            fn island_theme(&self) -> MacTheme {
+                self.theme.clone()
+            }
+
+            fn split_island_refs(
+                &mut self,
+            ) -> (
+                &MacTheme,
+                &mut UniversalCanvasState,
+                &mut BuildView,
+                &mut AiAssistantView,
+                &[StructuralMember],
+                &[crate::models::ProjectItem],
+                &mut Vec<crate::models::DatabaseComponent>,
+                &[crate::core::vault::PersonalVaultProjectEntry],
+            ) {
+                (
+                    &self.theme,
+                    &mut self.canvas,
+                    &mut self.build,
+                    &mut self.ai,
+                    &self.members,
+                    &self.projects,
+                    &mut self.db_components,
+                    &self.vault_projects,
+                )
+            }
+        }
+
+        let layers = [
+            SettingsRibbonLayer::Root,
+            SettingsRibbonLayer::Appearance,
+            SettingsRibbonLayer::UnitsAndStandards,
+            SettingsRibbonLayer::CanvasAndGrid,
+            SettingsRibbonLayer::Solver,
+            SettingsRibbonLayer::Vault,
+            SettingsRibbonLayer::VaultCreate,
+            SettingsRibbonLayer::Archive,
+            SettingsRibbonLayer::AboutCategories,
+            SettingsRibbonLayer::AboutCategoryItems { category_idx: 0 },
+            SettingsRibbonLayer::AboutFeatureDetail {
+                category_idx: 0,
+                entry_idx: 0,
+            },
+        ];
+
+        let ctx = egui::Context::default();
+        let mut spatial = SpatialWorkspaceState::default();
+        spatial.embedded_uses_ribbon_deck = true;
+        let mut host = TestSettingsIslandHost {
+            theme: MacTheme::for_mode(crate::theme::ThemeMode::ProDark),
+            canvas: UniversalCanvasState::default(),
+            build: BuildView::default(),
+            ai: AiAssistantView::default(),
+            members: Vec::new(),
+            projects: Vec::new(),
+            db_components: Vec::new(),
+            vault_projects: Vec::new(),
+            settings: SettingsView::default(),
+            ai_copilot_visible: true,
+            variables: Vec::new(),
+        };
+
+        for layer in layers {
+            host.settings.ribbon_layer = layer.clone();
+            let title = layer.breadcrumb_title();
+            let icon = layer.header_icon();
+            for (vp_w, vp_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(vp_w, vp_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut close_flag = false;
+                let mut out = ctx.run_ui(raw, |_ui| {
+                    let _ = spatial.render_hud_overlays_with_host(
+                        &ctx,
+                        &mut host,
+                        Some((title.as_str(), icon, &mut close_flag)),
+                        |ui, h| {
+                            let avail_w = ui.available_width();
+                            let _ = h.settings.render_dynamic_island_ribbon_deck(
+                                ui,
+                                &mut h.theme,
+                                &mut h.canvas,
+                                &mut h.ai_copilot_visible,
+                                &h.build.bim_bus.project,
+                                &h.members,
+                                &h.variables,
+                                avail_w,
+                            );
+                        },
+                    );
+                });
+                out.textures_delta.clear();
+                let r = spatial.dynamic_island_rect;
+                assert!(
+                    r.max.x <= vp_w + 1.0 && r.min.x >= -1.0,
+                    "Settings ribbon layer {:?} overflowed viewport {}px: {:?}",
+                    layer,
+                    vp_w,
+                    r
+                );
+                if vp_w >= 1200.0 {
+                    assert!(
+                        r.height() <= 230.0,
+                        "Settings ribbon layer {:?} height {} exceeded compact Layer-2 ribbon limit",
+                        layer,
+                        r.height()
+                    );
+                }
+            }
+        }
+    }
