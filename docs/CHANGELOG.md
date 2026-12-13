@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.5 (7/10)]
+## [Unreleased — Next: v0.9.5 (8/10)]
+
+### Update 8/10 (`v0.9.4.8` -> `v0.9.5`) — EigenThink `Qwen 3.5 4B` 37-Tool Parity & Bilingual ML / Cloudflare R2 Pipeline Sync
+
+- **Deterministic Engineering Tool Registry Expansion (`34` → `37` Tools) (`src/core/agent_tools.rs`, `src/views/spatial_workspace/commands.rs`)**:
+  - Added [`ToolDriftSlabCommand`](src/core/agent_tools.rs), [`ToolLoadsGridsCommand`](src/core/agent_tools.rs), and [`ToolCameraSunCommand`](src/core/agent_tools.rs) plus registered tools #35–#37:
+    - `query_story_drift_irregularity`: Evaluates SNI 1726 / ASCE 7 3D story drift, torsional irregularity (`1a`/`1b` + `Ax`), soft-story stiffness, and P-Delta (`θ`) plus optional SNI 2847 / ACI 318 slab deflection, crack width, and two-way punching-shear `b0` contours, toggling 3D WebGPU overlays and queuing Sheet `S-122`.
+    - `manage_loads_and_grids`: Executes custom structural loads (`add_point_load`/`add_line_load`/`add_area_load`/`clear_loads`), parametric grids (`add_grid_x`/`add_grid_y`/`move_grid`/`delete_grid`), `shift_level`, `rotate_elements`/`mirror_elements`/`split_beam`/`join_beams`/`add_brace`, and 3D BCF Review Pins (`add_review_pin`/`resolve_review_pin`/`export_review_pins_ifcx`).
+    - `control_camera_and_sun`: Controls solar presets/azimuth/altitude/hour, `06:00–18:30` sun-path timelapse, PBR glazing reflectivity, sky dome intensity, WGSL architectural edge/crease outlines, saved camera presets (`save`/`load`/`list`/`delete`), and smooth camera flythrough tours.
+  - Wired live viewport/canvas execution in `SpatialWorkspaceState::apply_agent_tool_outcome` and added schema examples to `build_webllm_geobim_system_prompt`.
+- **`ml/eigenthink/` Training, Evaluation & Cloudflare R2 Notebook Sync (`ml/eigenthink/`)**:
+  - Updated [`ml/eigenthink/generate_dataset.py`](ml/eigenthink/generate_dataset.py) and [`ml/eigenthink/eval_eigenthink.py`](ml/eigenthink/eval_eigenthink.py) to cover all **37 deterministic tools** with bilingual (English + Indonesian) multi-turn SFT scenarios and strict `<tool_call>` validation.
+  - Updated [`ml/eigenthink/train_eigenthink_9b_qlora.py`](ml/eigenthink/train_eigenthink_9b_qlora.py), [`ml/eigenthink/EigenThink_9B_Colab_QLoRA_MLC.ipynb`](ml/eigenthink/EigenThink_9B_Colab_QLoRA_MLC.ipynb), and [`ml/eigenthink/README.md`](ml/eigenthink/README.md) to default to **`Qwen/Qwen3.5-4B`** and **Cloudflare R2** static shard hosting (`https://models.eigengraph.net/eigenthink-4b/`).
 
 ### Update 7/10 (`v0.9.4.7` -> `v0.9.5`) — Pure-Vector Archival Sheet `S-122` (Drift & Slab Audit), 3D Review Pins (BCF/IFCX) & EigenThink `Qwen 3.5 4B` + Cloudflare R2 Hosting
 

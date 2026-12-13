@@ -1575,6 +1575,144 @@ impl SpatialWorkspaceState {
                 }
             }
         }
+        if let Some(ds_cmd) = outcome.drift_slab_command.clone() {
+            universal_canvas.story_drift_config = ds_cmd.drift_config;
+            if let Some(vis) = ds_cmd.show_drift_overlay {
+                universal_canvas.show_story_drift_overlay = vis;
+            }
+            let _ = universal_canvas.ensure_story_drift_report(&build_view.bim_bus.project);
+            if let Some(slab_cfg) = ds_cmd.slab_config {
+                universal_canvas.slab_audit_config = slab_cfg;
+                if let Some(vis) = ds_cmd.show_slab_overlay {
+                    universal_canvas.show_slab_audit_overlay = vis;
+                }
+                let _ = universal_canvas.ensure_slab_audit_report(&build_view.bim_bus.project);
+            } else if let Some(vis) = ds_cmd.show_slab_overlay {
+                universal_canvas.show_slab_audit_overlay = vis;
+            }
+            if ds_cmd.export_sheet_s122 {
+                out.export_sheet_s122_drift_slab = true;
+            }
+        }
+        if let Some(lg_cmd) = outcome.loads_grids_command.clone() {
+            use crate::core::agent_tools::ToolLoadsGridsCommand;
+            use crate::core::IfcxReviewPinSeverity;
+            match lg_cmd {
+                ToolLoadsGridsCommand::ShowLoadArrows(v) => {
+                    universal_canvas.show_load_arrows = v;
+                }
+                ToolLoadsGridsCommand::ShowDatumOverlay(v) => {
+                    universal_canvas.show_3d_datum_overlay = v;
+                }
+                ToolLoadsGridsCommand::AddReviewPin {
+                    title,
+                    note,
+                    pos_enu_m,
+                    severity,
+                    linked_element,
+                } => {
+                    let sev = match severity.trim().to_ascii_lowercase().as_str() {
+                        "critical" | "crit" => IfcxReviewPinSeverity::Critical,
+                        "info" => IfcxReviewPinSeverity::Info,
+                        _ => IfcxReviewPinSeverity::Warning,
+                    };
+                    let _ = universal_canvas.add_review_pin(
+                        &title,
+                        &note,
+                        pos_enu_m,
+                        sev,
+                        linked_element,
+                    );
+                }
+                ToolLoadsGridsCommand::ResolveReviewPin { id } => {
+                    let _ = universal_canvas.resolve_review_pin(id);
+                }
+                ToolLoadsGridsCommand::SetReviewPinsVisible(v) => {
+                    universal_canvas.show_review_pins_overlay = v;
+                }
+                ToolLoadsGridsCommand::ClearReviewPins => {
+                    universal_canvas.review_pins_bcf.clear();
+                }
+                ToolLoadsGridsCommand::ExportReviewPinsIfcx => {
+                    out.export_review_pins_ifcx = true;
+                }
+            }
+        }
+        if let Some(cs_cmd) = outcome.camera_sun_command.clone() {
+            if cs_cmd.sun_auto {
+                universal_canvas.earth_world.camera.reset_sun_auto();
+            }
+            if let Some(hour) = cs_cmd.sun_hour {
+                let lon = universal_canvas.ground_origin_lat_lon.1;
+                universal_canvas
+                    .earth_world
+                    .camera
+                    .set_local_sun_hour(hour, lon);
+            }
+            if cs_cmd.sun_azimuth_deg.is_some() || cs_cmd.sun_altitude_deg.is_some() {
+                let az = cs_cmd
+                    .sun_azimuth_deg
+                    .unwrap_or(universal_canvas.earth_world.camera.sun_azimuth_deg);
+                let alt = cs_cmd
+                    .sun_altitude_deg
+                    .unwrap_or(universal_canvas.earth_world.camera.sun_altitude_deg);
+                universal_canvas.earth_world.camera.set_sun_angles(az, alt);
+            }
+            if cs_cmd.timelapse_playing.is_some() || cs_cmd.timelapse_speed_hrs_per_sec.is_some() {
+                let play = cs_cmd.timelapse_playing.unwrap_or(true);
+                universal_canvas
+                    .earth_world
+                    .camera
+                    .set_sun_timelapse(play, cs_cmd.timelapse_speed_hrs_per_sec);
+            }
+            if cs_cmd.glazing_reflectivity.is_some() || cs_cmd.sky_dome_intensity.is_some() {
+                let refl = cs_cmd
+                    .glazing_reflectivity
+                    .unwrap_or(universal_canvas.earth_world.camera.glazing_reflectivity);
+                let sky = cs_cmd
+                    .sky_dome_intensity
+                    .unwrap_or(universal_canvas.earth_world.camera.sky_dome_intensity);
+                universal_canvas
+                    .earth_world
+                    .camera
+                    .set_glazing_and_sky(refl, sky);
+            }
+            if let Some(strength) = cs_cmd.edge_outline_strength {
+                universal_canvas
+                    .earth_world
+                    .camera
+                    .set_edge_outline_strength(strength);
+            }
+            if let Some(cam_action) = cs_cmd.camera_action.as_deref() {
+                match cam_action {
+                    "save" | "add" => {
+                        let _ = universal_canvas
+                            .capture_camera_preset(cs_cmd.preset_name.as_deref().unwrap_or(""));
+                    }
+                    "load" | "recall" | "go" => {
+                        if let Some(name) = cs_cmd.preset_name.as_deref() {
+                            let _ = self.recall_saved_camera_preset(
+                                build_view,
+                                universal_canvas,
+                                name,
+                            );
+                        }
+                    }
+                    "delete" | "del" | "rm" => {
+                        if let Some(name) = cs_cmd.preset_name.as_deref() {
+                            let _ = universal_canvas.delete_camera_preset(name);
+                        }
+                    }
+                    "tour_start" | "start" => {
+                        let _ = universal_canvas.start_camera_tour(cs_cmd.tour_leg_secs);
+                    }
+                    "tour_stop" | "stop" => {
+                        universal_canvas.stop_camera_tour();
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     /// Processes a single Gemini REST reply: executes native `functionCall` parts in a closed
@@ -9176,7 +9314,7 @@ impl SpatialWorkspaceState {
         }
     }
 
-    /// Builds a Goal-Driven JSON-tool & open-reasoning system prompt tailored for EigenThink (Qwen 3.5 9B).
+    /// Builds a Goal-Driven JSON-tool & open-reasoning system prompt tailored for EigenThink (Qwen 3.5 4B).
     pub fn build_webllm_geobim_system_prompt(
         &self,
         universal_canvas: &UniversalCanvasState,
@@ -9205,6 +9343,9 @@ impl SpatialWorkspaceState {
                  • Audit & inspect: <tool_call>{{\"name\":\"inspect_model\",\"arguments\":{{\"include_elements\":true}}}}</tool_call>, <tool_call>{{\"name\":\"run_structural_audit\",\"arguments\":{{}}}}</tool_call>, <tool_call>{{\"name\":\"query_ifcx_graph\",\"arguments\":{{\"expression\":\"class:IfcColumn\"}}}}</tool_call>.\n\
                  • Force diagrams & Sheet S-121: <tool_call>{{\"name\":\"query_force_diagrams\",\"arguments\":{{\"combination\":\"1.2d+1.6l\",\"diagram_kind\":\"bmd\",\"export_sheet_s121\":true}}}}</tool_call>.\n\
                  • Pin 3D measurement & IFCX export: <tool_call>{{\"name\":\"manage_3d_measurements\",\"arguments\":{{\"action\":\"pin_distance\",\"points_enu_m\":[[0,0,0],[3,4,0]],\"note\":\"Grid Span\"}}}}</tool_call>.\n\
+                 • Story drift, irregularity, slab punching & Sheet S-122: <tool_call>{{\"name\":\"query_story_drift_irregularity\",\"arguments\":{{\"risk_category\":\"cat2\",\"include_slab_audit\":true,\"export_sheet_s122\":true}}}}</tool_call>.\n\
+                 • Custom loads, parametric grids, bracing & BCF pins: <tool_call>{{\"name\":\"manage_loads_and_grids\",\"arguments\":{{\"action\":\"add_grid_x\",\"coord_m\":12.0,\"grid_label\":\"4\"}}}}</tool_call>.\n\
+                 • Sun lighting, timelapse, edge outlines & camera tour: <tool_call>{{\"name\":\"control_camera_and_sun\",\"arguments\":{{\"sun_preset\":\"dusk\",\"edge_outline_strength\":0.6,\"timelapse\":true}}}}</tool_call>.\n\
                  Registered tools: {tool_list}.",
                 Self::WEBLLM_MAX_TOOL_LOOP_DEPTH
             )

@@ -21,7 +21,9 @@ pip install -r ml/eigenthink/requirements.txt
 
 ---
 
-## 2. Generate Bilingual GeoBIM / Tool Dataset
+## 2. Generate Bilingual GeoBIM / Tool Dataset (All 37 Registered Tools)
+
+Covers all **37 deterministic Rust GeoBIM/IFCX tools** synced with `src/core/agent_tools.rs` (including `query_story_drift_irregularity`, `manage_loads_and_grids`, and `control_camera_and_sun`).
 
 ```bash
 python3 ml/eigenthink/generate_dataset.py \

@@ -9678,7 +9678,7 @@ use crate::theme::MacTheme;
 
         // 1. Registered tools (32 total including autonomous pipeline & Update 2/10 compositional primitives)
         let tool_names = registered_tool_names();
-        assert_eq!(tool_names.len(), 34);
+        assert_eq!(tool_names.len(), 37);
         for req in [
             "query_ifcx_graph",
             "manage_ifcx_stack",
@@ -10200,7 +10200,7 @@ use crate::theme::MacTheme;
 
         // 1. Registry & Gemini functionDeclarations expose all 34 tools including authoring, compositional & autopilot suite
         let names = registered_tool_names();
-        assert_eq!(names.len(), 34);
+        assert_eq!(names.len(), 37);
         for tool in [
             "create_building",
             "design_detailed_building",
@@ -10215,7 +10215,7 @@ use crate::theme::MacTheme;
             assert!(names.contains(&tool), "Missing tool {tool}");
         }
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 37);
 
         let mut bus = crate::core::BimCommandBus::new();
         let site = SiteEnvironmentalCoupling::default();
@@ -10527,10 +10527,10 @@ use crate::theme::MacTheme;
 
         // 1. Registered tools (34 total)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 34);
+        assert_eq!(names.len(), 37);
         assert!(names.contains(&"run_eigen_fusion_loop"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 37);
 
         // 2. Diagnostic Eigen-Fusion run (forced non-linear escalation check)
         let mut bus = crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
@@ -10792,10 +10792,10 @@ use crate::theme::MacTheme;
 
         // 1. Tool #29 registered in registry & schema (34 total tools)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 34);
+        assert_eq!(names.len(), 37);
         assert!(names.contains(&"design_detailed_building"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 37);
 
         let site = SiteEnvironmentalCoupling::default();
 
@@ -11791,10 +11791,10 @@ use crate::theme::MacTheme;
 
         // 3. Tool #30 registration & deterministic headless execution
         let names = registered_tool_names();
-        assert_eq!(names.len(), 34);
+        assert_eq!(names.len(), 37);
         assert!(names.contains(&"run_autonomous_engineering_pipeline"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 37);
 
         let mut tool_bus = BimCommandBus::new();
         let site = crate::core::lifecycle_ops::SiteEnvironmentalCoupling::default();
@@ -12516,11 +12516,11 @@ use crate::theme::MacTheme;
 
         // 1. Registered tools expanded 30 -> 34 with compositional primitives & schema lookup
         let names = registered_tool_names();
-        assert_eq!(names.len(), 34);
+        assert_eq!(names.len(), 37);
         assert!(names.contains(&"batch_bim_commands"));
         assert!(names.contains(&"run_what_if_branch"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 34);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 37);
         let filtered = tool_schema_for_names(&["resize_column", "batch_bim_commands"]);
         assert_eq!(filtered.as_array().unwrap().len(), 2);
 
@@ -14509,7 +14509,7 @@ use crate::theme::MacTheme;
 
         // 1. Verify 34-tool registry & targeted schema disclosure
         let names = registered_tool_names();
-        assert_eq!(names.len(), 34);
+        assert_eq!(names.len(), 37);
         assert!(names.contains(&"query_force_diagrams"));
         assert!(names.contains(&"manage_3d_measurements"));
         let sub_schemas =
@@ -14786,7 +14786,7 @@ use crate::theme::MacTheme;
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.4 Release" && s.title.contains("34 Tools")));
-        assert_eq!(crate::core::registered_tool_names().len(), 34);
+        assert_eq!(crate::core::registered_tool_names().len(), 37);
     }
 
     #[test]
@@ -15607,4 +15607,137 @@ use crate::theme::MacTheme;
             extracted.pins[0].title,
             "Check b0 punching perimeter at C1"
         );
+    }
+
+    #[test]
+    fn test_v0948_eigenthink_37_tools_and_ml_pipeline_sync() {
+        use crate::core::agent_tools::{
+            gemini_function_declarations, registered_tool_names, tool_schema_for_names,
+        };
+        use crate::core::web_bridge::WebLlmChatReply;
+
+        // 1. Verify 37-tool registry, Gemini functionDeclarations & progressive schema disclosure
+        let names = registered_tool_names();
+        assert_eq!(names.len(), 37);
+        for req in [
+            "query_story_drift_irregularity",
+            "manage_loads_and_grids",
+            "control_camera_and_sun",
+        ] {
+            assert!(names.contains(&req), "Registry missing {req}");
+        }
+        let decls = gemini_function_declarations();
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 37);
+        let targeted = tool_schema_for_names(&[
+            "query_story_drift_irregularity",
+            "manage_loads_and_grids",
+            "control_camera_and_sun",
+        ]);
+        assert_eq!(targeted.as_array().unwrap().len(), 3);
+
+        // 2. Verify live execution across SpatialWorkspaceState::handle_webllm_reply
+        let mut spatial = SpatialWorkspaceState::default();
+        spatial.webllm_json_tools_enabled = true;
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            crate::core::BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = crate::views::AiAssistantView::default();
+
+        let prompt = spatial.build_webllm_geobim_system_prompt(
+            &canvas,
+            &build.bim_bus.project,
+            &Vec::new(),
+        );
+        assert!(prompt.contains("query_story_drift_irregularity"));
+        assert!(prompt.contains("manage_loads_and_grids"));
+        assert!(prompt.contains("control_camera_and_sun"));
+
+        // 2a. query_story_drift_irregularity with slab audit + Sheet S-122 export
+        let act_drift = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 9481,
+                ok: true,
+                text: r#"<tool_call>{"name":"query_story_drift_irregularity","arguments":{"risk_category":"cat3","include_slab_audit":true,"slab_metric":"punching","export_sheet_s122":true}}</tool_call>"#.to_string(),
+                error: None,
+                model: "EigenThink-Qwen3.5-4B-q4f16_1-MLC".to_string(),
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        assert!(act_drift.export_sheet_s122_drift_slab);
+        assert!(canvas.show_story_drift_overlay);
+        assert!(canvas.show_slab_audit_overlay);
+        assert!(canvas.cached_story_drift_report.is_some());
+        assert!(canvas.cached_slab_audit_report.is_some());
+
+        // 2b. manage_loads_and_grids (custom point load + grid X + X-brace + BCF pin + IFCX export)
+        let init_loads = build.bim_bus.project.custom_loads.len();
+        let init_grids = build.bim_bus.project.grids.len();
+        let init_runs = build.bim_bus.project.runs.len();
+        let act_lg = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 9482,
+                ok: true,
+                text: concat!(
+                    r#"<tool_call>{"name":"manage_loads_and_grids","arguments":{"action":"add_point_load","fy_kn":-42.0,"note":"Rooftop Chiller"}}</tool_call>"#,
+                    r#"<tool_call>{"name":"manage_loads_and_grids","arguments":{"action":"add_grid_x","coord_m":14.0,"grid_label":"5"}}</tool_call>"#,
+                    r#"<tool_call>{"name":"manage_loads_and_grids","arguments":{"action":"add_brace","x_brace":true}}</tool_call>"#,
+                    r#"<tool_call>{"name":"manage_loads_and_grids","arguments":{"action":"add_review_pin","title":"Audit Joint","severity":"critical","pos_m":[3.0,2.0,3.5]}}</tool_call>"#,
+                    r#"<tool_call>{"name":"manage_loads_and_grids","arguments":{"action":"export_review_pins_ifcx"}}</tool_call>"#,
+                )
+                .to_string(),
+                error: None,
+                model: "EigenThink-Qwen3.5-4B-q4f16_1-MLC".to_string(),
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        assert_eq!(build.bim_bus.project.custom_loads.len(), init_loads + 1);
+        assert_eq!(build.bim_bus.project.grids.len(), init_grids + 1);
+        assert!(build.bim_bus.project.runs.len() >= init_runs + 2);
+        assert_eq!(canvas.review_pins_bcf.len(), 1);
+        assert_eq!(canvas.review_pins_bcf[0].title, "Audit Joint");
+        assert!(act_lg.export_review_pins_ifcx);
+
+        // 2c. control_camera_and_sun (sun preset + outlines + glazing + timelapse + save preset)
+        let _ = spatial.handle_webllm_reply(
+            WebLlmChatReply {
+                request_id: 9483,
+                ok: true,
+                text: r#"<tool_call>{"name":"control_camera_and_sun","arguments":{"sun_preset":"dusk","edge_outline_strength":0.65,"glazing_reflectivity":1.4,"timelapse":true,"camera_action":"save","preset_name":"Hero Dusk"}}</tool_call>"#.to_string(),
+                error: None,
+                model: "EigenThink-Qwen3.5-4B-q4f16_1-MLC".to_string(),
+            },
+            &mut canvas,
+            &mut build,
+            &mut ai,
+        );
+        assert!((canvas.earth_world.camera.edge_outline_strength - 0.65).abs() < 1e-4);
+        assert!((canvas.earth_world.camera.glazing_reflectivity - 1.4).abs() < 1e-4);
+        assert!(canvas.earth_world.camera.sun_timelapse_playing);
+        assert!(canvas
+            .saved_camera_presets
+            .iter()
+            .any(|p| p.name == "Hero Dusk"));
+
+        // 3. Verify ml/eigenthink scripts & README are synced to 37 tools + Qwen/Qwen3.5-4B
+        let gen_py = include_str!("../../../ml/eigenthink/generate_dataset.py");
+        let eval_py = include_str!("../../../ml/eigenthink/eval_eigenthink.py");
+        let train_py = include_str!("../../../ml/eigenthink/train_eigenthink_9b_qlora.py");
+        let ml_readme = include_str!("../../../ml/eigenthink/README.md");
+        for tool in [
+            "query_story_drift_irregularity",
+            "manage_loads_and_grids",
+            "control_camera_and_sun",
+        ] {
+            assert!(gen_py.contains(tool), "generate_dataset.py missing {tool}");
+            assert!(eval_py.contains(tool), "eval_eigenthink.py missing {tool}");
+            assert!(ml_readme.contains(tool), "ml README missing {tool}");
+        }
+        assert!(eval_py.contains("len(REGISTERED_TOOLS) == 37"));
+        assert!(train_py.contains("Qwen/Qwen3.5-4B"));
     }

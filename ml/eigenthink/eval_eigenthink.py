@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline and model-backed evaluation of EigenThink 9B tool-calling fidelity."""
+"""Offline and model-backed evaluation of EigenThink 4B tool-calling fidelity."""
 
 from __future__ import annotations
 
@@ -64,11 +64,14 @@ def evaluate_self_test(eval_path: Path) -> None:
                     f"Expected tool {expected_tool!r}, got {calls!r}"
                 )
 
-    assert len(REGISTERED_TOOLS) == 34, f"Expected 34 registered tools, got {len(REGISTERED_TOOLS)}"
+    assert len(REGISTERED_TOOLS) == 37, f"Expected 37 registered tools, got {len(REGISTERED_TOOLS)}"
     assert "batch_bim_commands" in ALLOWED_TOOLS
     assert "run_what_if_branch" in ALLOWED_TOOLS
     assert "query_force_diagrams" in ALLOWED_TOOLS
     assert "manage_3d_measurements" in ALLOWED_TOOLS
+    assert "query_story_drift_irregularity" in ALLOWED_TOOLS
+    assert "manage_loads_and_grids" in ALLOWED_TOOLS
+    assert "control_camera_and_sun" in ALLOWED_TOOLS
 
     # Also verify <think> stripping + trailing-comma JSON recovery parity with Rust
     sample = '<think>Checking column id 2</think><tool_call>{"name":"resize_column","arguments":{"column_id":2,"width_mm":500,"depth_mm":500,}}</tool_call>'
@@ -114,6 +117,33 @@ def evaluate_self_test(eval_path: Path) -> None:
     assert whatif_prose == "", f"Unexpected whatif prose: {whatif_prose!r}"
     assert whatif_parsed[0]["name"] == "run_what_if_branch"
     assert whatif_parsed[0]["arguments"]["commit_if_improved"] is True
+
+    drift_sample = (
+        '<think>Auditing SNI 1726 drift & slab punching b0.</think>'
+        '<tool_call>{"name":"query_story_drift_irregularity","arguments":{"risk_category":"cat3","include_slab_audit":true,"export_sheet_s122":true}}</tool_call>'
+    )
+    drift_prose, drift_parsed = extract_tool_calls(drift_sample)
+    assert drift_prose == "", f"Unexpected drift prose: {drift_prose!r}"
+    assert drift_parsed[0]["name"] == "query_story_drift_irregularity"
+    assert drift_parsed[0]["arguments"]["export_sheet_s122"] is True
+
+    grids_sample = (
+        '<think>Adding Grid 4 along X=12m.</think>'
+        '<tool_call>{"name":"manage_loads_and_grids","arguments":{"action":"add_grid_x","coord_m":12.0,"grid_label":"4"}}</tool_call>'
+    )
+    grids_prose, grids_parsed = extract_tool_calls(grids_sample)
+    assert grids_prose == "", f"Unexpected grids prose: {grids_prose!r}"
+    assert grids_parsed[0]["name"] == "manage_loads_and_grids"
+    assert grids_parsed[0]["arguments"]["action"] == "add_grid_x"
+
+    cam_sample = (
+        '<think>Setting dusk lighting and 60% edge outlines.</think>'
+        '<tool_call>{"name":"control_camera_and_sun","arguments":{"sun_preset":"dusk","edge_outline_strength":0.6,"timelapse":true}}</tool_call>'
+    )
+    cam_prose, cam_parsed = extract_tool_calls(cam_sample)
+    assert cam_prose == "", f"Unexpected cam prose: {cam_prose!r}"
+    assert cam_parsed[0]["name"] == "control_camera_and_sun"
+    assert cam_parsed[0]["arguments"]["timelapse"] is True
 
     print(
         f"Self-test PASSED: {total} eval rows ({tool_rows} tool-call rows, "
@@ -181,7 +211,7 @@ def evaluate_model(eval_path: Path, model_path: str, limit: int) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Evaluate EigenThink 9B GeoBIM tool-calling.")
+    parser = argparse.ArgumentParser(description="Evaluate EigenThink 4B GeoBIM tool-calling.")
     parser.add_argument("--dataset", type=Path, required=True, help="Path to eval.jsonl")
     parser.add_argument("--model-path", default="", help="Optional merged HuggingFace model dir.")
     parser.add_argument("--limit", type=int, default=64)

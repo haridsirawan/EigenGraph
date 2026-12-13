@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""4-bit QLoRA fine-tuning script for EigenThink (Qwen/Qwen3.5-9B) on GeoBIM/IFCX 23-tool data."""
+"""4-bit QLoRA fine-tuning script for EigenThink (Qwen/Qwen3.5-4B) on GeoBIM/IFCX 37-tool data."""
 
 from __future__ import annotations
 
@@ -9,12 +9,12 @@ from pathlib import Path
 
 
 def main() -> None:
-    ml_home = Path(os.environ.get("EIGENGRAPH_ML_HOME", str(Path.home() / "ml_runs" / "eigenthink-9b")))
-    parser = argparse.ArgumentParser(description="Fine-tune Qwen/Qwen3.5-9B with 4-bit QLoRA for EigenThink.")
-    parser.add_argument("--base-model", default="Qwen/Qwen3.5-9B")
+    ml_home = Path(os.environ.get("EIGENGRAPH_ML_HOME", str(Path.home() / "ml_runs" / "eigenthink-4b")))
+    parser = argparse.ArgumentParser(description="Fine-tune Qwen/Qwen3.5-4B with 4-bit QLoRA for EigenThink.")
+    parser.add_argument("--base-model", default="Qwen/Qwen3.5-4B")
     parser.add_argument("--dataset-dir", type=Path, default=ml_home / "datasets")
-    parser.add_argument("--output-dir", type=Path, default=ml_home / "checkpoints" / "eigenthink-9b-lora")
-    parser.add_argument("--merged-dir", type=Path, default=ml_home / "checkpoints" / "eigenthink-9b-merged")
+    parser.add_argument("--output-dir", type=Path, default=ml_home / "checkpoints" / "eigenthink-4b-lora")
+    parser.add_argument("--merged-dir", type=Path, default=ml_home / "checkpoints" / "eigenthink-4b-merged")
     parser.add_argument("--epochs", type=int, default=3)
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--grad-accum", type=int, default=8)
@@ -148,7 +148,7 @@ def main() -> None:
         args.merged_dir.mkdir(parents=True, exist_ok=True)
         merged.save_pretrained(str(args.merged_dir), safe_serialization=True)
         tokenizer.save_pretrained(str(args.merged_dir))
-        print(f"Merged EigenThink 9B FP16 weights -> {args.merged_dir}")
+        print(f"Merged EigenThink 4B FP16 weights -> {args.merged_dir}")
 
 
 if __name__ == "__main__":

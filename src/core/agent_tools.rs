@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::core::bim::{
-    BimCommand, BimCommandBus, BuildingPlanShape, BuildingTransformOp, DetailedBuildingSpec,
-    OpeningKind, ParametricBuildingSpec, RebarPreset, RunCategory, RunJustify,
+    BimCommand, BimCommandBus, BimCustomLoadKind, BimElementKind, BuildingPlanShape,
+    BuildingTransformOp, DetailedBuildingSpec, OpeningKind, ParametricBuildingSpec, RebarPreset,
+    RunCategory, RunJustify,
 };
 use crate::core::daylight_interior::{
     evaluate_daylight_interior, DaylightInteriorConfig, InteriorFinishPalette,
@@ -160,6 +161,53 @@ pub enum ToolMeasurementCommand {
     ExportIfcx,
 }
 
+/// SNI 1726 Story Drift / Irregularity & SNI 2847 Slab Audit viewport/export command requested by the agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolDriftSlabCommand {
+    pub drift_config: crate::core::StoryDriftConfig,
+    pub slab_config: Option<crate::core::SlabAuditConfig>,
+    pub show_drift_overlay: Option<bool>,
+    pub show_slab_overlay: Option<bool>,
+    pub export_sheet_s122: bool,
+}
+
+/// Custom structural load, parametric datum/grid & 3D BCF review pin viewport command requested by the agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum ToolLoadsGridsCommand {
+    ShowLoadArrows(bool),
+    ShowDatumOverlay(bool),
+    AddReviewPin {
+        title: String,
+        note: String,
+        pos_enu_m: [f32; 3],
+        severity: String,
+        linked_element: Option<String>,
+    },
+    ResolveReviewPin {
+        id: u64,
+    },
+    SetReviewPinsVisible(bool),
+    ClearReviewPins,
+    ExportReviewPinsIfcx,
+}
+
+/// Solar lighting, 06:00-18:30 timelapse, PBR glazing/sky, WGSL architectural edge outlines & camera tour command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolCameraSunCommand {
+    pub sun_hour: Option<f32>,
+    pub sun_azimuth_deg: Option<f32>,
+    pub sun_altitude_deg: Option<f32>,
+    pub sun_auto: bool,
+    pub timelapse_playing: Option<bool>,
+    pub timelapse_speed_hrs_per_sec: Option<f32>,
+    pub glazing_reflectivity: Option<f32>,
+    pub sky_dome_intensity: Option<f32>,
+    pub edge_outline_strength: Option<f32>,
+    pub camera_action: Option<String>,
+    pub preset_name: Option<String>,
+    pub tour_leg_secs: Option<f32>,
+}
+
 /// Deterministic outcome returned by [`execute_headless_tool`] and fed back to Gemini via `functionResponse`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolExecutionOutcome {
@@ -178,6 +226,9 @@ pub struct ToolExecutionOutcome {
     pub research_command: Option<ToolResearchCommand>,
     pub force_diagram_command: Option<ToolForceDiagramCommand>,
     pub measurement_command: Option<ToolMeasurementCommand>,
+    pub drift_slab_command: Option<ToolDriftSlabCommand>,
+    pub loads_grids_command: Option<ToolLoadsGridsCommand>,
+    pub camera_sun_command: Option<ToolCameraSunCommand>,
 }
 
 impl ToolExecutionOutcome {
@@ -199,11 +250,14 @@ impl ToolExecutionOutcome {
             research_command: None,
             force_diagram_command: None,
             measurement_command: None,
+            drift_slab_command: None,
+            loads_grids_command: None,
+            camera_sun_command: None,
         }
     }
 }
 
-const TOOL_NAMES: [&str; 34] = [
+const TOOL_NAMES: [&str; 37] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -238,6 +292,9 @@ const TOOL_NAMES: [&str; 34] = [
     "run_parametric_sweep",
     "query_force_diagrams",
     "manage_3d_measurements",
+    "query_story_drift_irregularity",
+    "manage_loads_and_grids",
+    "control_camera_and_sun",
 ];
 
 /// Returns all registered headless engineering tool names.
@@ -962,6 +1019,219 @@ pub fn gemini_function_declarations() -> Value {
                         },
                         "required": ["action"]
                     }
+                }),
+                json!({
+                    "name": "query_story_drift_irregularity",
+                    "description": "Audit SNI 1726 / ASCE 7 3D story drift, torsional irregularity (1a/1b & Ax), soft-story stiffness, P-Delta (theta), and optionally SNI 2847 / ACI 318 slab deflection, crack width, and two-way punching shear (b0), with optional 3D WebGPU overlay toggles and Sheet S-122 export.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "risk_category": {
+                                "type": "STRING",
+                                "description": "Seismic risk category: 'cat2' (default, 2.0%), 'cat3' (1.5%), or 'cat4' (1.0%)."
+                            },
+                            "cd_factor": {
+                                "type": "NUMBER",
+                                "description": "Deflection amplification factor Cd (default 5.5)."
+                            },
+                            "combination": {
+                                "type": "STRING",
+                                "description": "Load combination preset: '1.2d+1.0e+1.0l' (default), 'envelope', or '1.2d+1.0w+1.0l'."
+                            },
+                            "include_slab_audit": {
+                                "type": "BOOLEAN",
+                                "description": "If true (default), also run SNI 2847 / ACI 318 slab deflection, crack width & punching b0 audit."
+                            },
+                            "slab_metric": {
+                                "type": "STRING",
+                                "description": "3D slab contour metric: 'deflection' (default), 'crack', or 'punching'."
+                            },
+                            "deflection_limit": {
+                                "type": "NUMBER",
+                                "description": "Slab deflection span limit divisor L/ratio: 240 (default) or 360."
+                            },
+                            "fc_mpa": {
+                                "type": "NUMBER",
+                                "description": "Concrete compressive strength f'c in MPa for slab audit (default 30.0)."
+                            },
+                            "show_drift_overlay": {
+                                "type": "BOOLEAN",
+                                "description": "Toggle 3D WebGPU story drift band overlay (default true)."
+                            },
+                            "show_slab_overlay": {
+                                "type": "BOOLEAN",
+                                "description": "Toggle 3D WebGPU slab contour & punching b0 overlay (default matches include_slab_audit)."
+                            },
+                            "export_sheet_s122": {
+                                "type": "BOOLEAN",
+                                "description": "If true, export Pure-Vector Archival Sheet S-122 Story Drift & Slab Punching Audit (.svg)."
+                            }
+                        }
+                    }
+                }),
+                json!({
+                    "name": "manage_loads_and_grids",
+                    "description": "Add or clear custom structural point/line/area loads, create/move/delete parametric structural grids, shift level elevations, rotate/mirror/split/join/brace structural members, or manage 3D BCF review pins and native IFCX pin overlays.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "action": {
+                                "type": "STRING",
+                                "description": "Action: 'add_point_load', 'add_line_load', 'add_area_load', 'clear_loads', 'show_loads', 'hide_loads', 'add_grid_x', 'add_grid_y', 'move_grid', 'delete_grid', 'shift_level', 'show_datum', 'hide_datum', 'rotate_elements', 'mirror_elements', 'split_beam', 'join_beams', 'add_brace', 'add_review_pin', 'resolve_review_pin', 'show_review_pins', 'hide_review_pins', 'clear_review_pins', or 'export_review_pins_ifcx'."
+                            },
+                            "level_id": {
+                                "type": "INTEGER",
+                                "description": "Target story level ID (defaults to top story for loads, level 2 for shift_level, level 1 for bracing)."
+                            },
+                            "element_id": {
+                                "type": "INTEGER",
+                                "description": "Optional target element/grid ID (beam ID for split_beam/join_beams, column/beam ID for loads, grid ID)."
+                            },
+                            "second_element_id": {
+                                "type": "INTEGER",
+                                "description": "Second beam run ID for 'join_beams'."
+                            },
+                            "pos_m": {
+                                "type": "ARRAY",
+                                "description": "Optional [x, y] or [x, y, z] position in meters for loads or 3D BCF review pins.",
+                                "items": { "type": "NUMBER" }
+                            },
+                            "fx_kn": {
+                                "type": "NUMBER",
+                                "description": "X-direction force in kN (for point load)."
+                            },
+                            "fy_kn": {
+                                "type": "NUMBER",
+                                "description": "Vertical gravity/intensity load in kN (point), kN/m (line), or kN/m2 (area)."
+                            },
+                            "fz_kn": {
+                                "type": "NUMBER",
+                                "description": "Z-direction lateral force in kN (for point load)."
+                            },
+                            "value_kn": {
+                                "type": "NUMBER",
+                                "description": "Alias for vertical load magnitude when fy_kn is omitted."
+                            },
+                            "grid_label": {
+                                "type": "STRING",
+                                "description": "Grid line label (e.g. '4' or 'D') for add/move/delete/mirror."
+                            },
+                            "coord_m": {
+                                "type": "NUMBER",
+                                "description": "Grid axis coordinate in meters for 'add_grid_x' or 'add_grid_y'."
+                            },
+                            "delta_m": {
+                                "type": "NUMBER",
+                                "description": "Offset in meters for 'move_grid' or 'shift_level'."
+                            },
+                            "new_elevation_m": {
+                                "type": "NUMBER",
+                                "description": "Target absolute elevation in meters for 'shift_level'."
+                            },
+                            "cascade_upper": {
+                                "type": "BOOLEAN",
+                                "description": "Cascade elevation shift to upper stories for 'shift_level' (default true)."
+                            },
+                            "angle_deg": {
+                                "type": "NUMBER",
+                                "description": "Rotation angle in degrees for 'rotate_elements' (default 90)."
+                            },
+                            "mirror_axis": {
+                                "type": "STRING",
+                                "description": "Mirror axis for 'mirror_elements': 'x', 'y', or a grid label."
+                            },
+                            "copy": {
+                                "type": "BOOLEAN",
+                                "description": "If true on 'mirror_elements', duplicate mirrored elements instead of moving."
+                            },
+                            "split_ratio": {
+                                "type": "NUMBER",
+                                "description": "Normalized split location along beam span in (0.1..0.9) for 'split_beam' (default 0.5)."
+                            },
+                            "x_brace": {
+                                "type": "BOOLEAN",
+                                "description": "Use double X-bracing (true, default) vs single diagonal brace (false)."
+                            },
+                            "bay_index": {
+                                "type": "INTEGER",
+                                "description": "Zero-based structural bay index for 'add_brace' (default 0)."
+                            },
+                            "title": {
+                                "type": "STRING",
+                                "description": "Title for 'add_review_pin'."
+                            },
+                            "note": {
+                                "type": "STRING",
+                                "description": "Note or load description for review pins or custom loads."
+                            },
+                            "severity": {
+                                "type": "STRING",
+                                "description": "BCF pin severity: 'info', 'warning' (default), or 'critical'."
+                            },
+                            "pin_id": {
+                                "type": "INTEGER",
+                                "description": "BCF review pin ID for 'resolve_review_pin'."
+                            }
+                        },
+                        "required": ["action"]
+                    }
+                }),
+                json!({
+                    "name": "control_camera_and_sun",
+                    "description": "Control WebGPU 3D sun azimuth/altitude or solar hour, 06:00-18:30 sun-path timelapse, PBR glazing reflectivity, sky dome intensity, WGSL architectural edge/crease outlines, saved camera presets, and camera flythrough tours.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "sun_preset": {
+                                "type": "STRING",
+                                "description": "Solar lighting preset: 'auto', 'morning', 'noon', 'dusk', or 'night'."
+                            },
+                            "sun_hour": {
+                                "type": "NUMBER",
+                                "description": "Local solar hour (0.0..24.0)."
+                            },
+                            "sun_azimuth_deg": {
+                                "type": "NUMBER",
+                                "description": "Manual sun azimuth in degrees CW from North (0..360)."
+                            },
+                            "sun_altitude_deg": {
+                                "type": "NUMBER",
+                                "description": "Manual sun altitude angle in degrees (-10..89)."
+                            },
+                            "timelapse": {
+                                "type": "BOOLEAN",
+                                "description": "Play (true) or pause (false) 06:00-18:30 sun-path timelapse."
+                            },
+                            "timelapse_speed": {
+                                "type": "NUMBER",
+                                "description": "Sun timelapse speed in solar hours/sec (0.2..6.0)."
+                            },
+                            "glazing_reflectivity": {
+                                "type": "NUMBER",
+                                "description": "PBR architectural glazing Fresnel reflectivity multiplier (0.2..2.0)."
+                            },
+                            "sky_dome_intensity": {
+                                "type": "NUMBER",
+                                "description": "Atmospheric sky dome HDR intensity multiplier (0.35..1.8)."
+                            },
+                            "edge_outline_strength": {
+                                "type": "NUMBER",
+                                "description": "WGSL architectural edge & normal crease outline strength (0.0..1.0)."
+                            },
+                            "camera_action": {
+                                "type": "STRING",
+                                "description": "Camera preset/tour action: 'save', 'load', 'list', 'delete', 'tour_start', or 'tour_stop'."
+                            },
+                            "preset_name": {
+                                "type": "STRING",
+                                "description": "Camera preset name or numeric ID for save/load/delete."
+                            },
+                            "tour_leg_secs": {
+                                "type": "NUMBER",
+                                "description": "Flythrough tour duration per camera leg in seconds (1.0..15.0)."
+                            }
+                        }
+                    }
                 })
     ]);
     json!([{ "functionDeclarations": decls }])
@@ -1398,6 +1668,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "run_structural_audit" => {
@@ -1467,6 +1740,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -1532,6 +1808,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "run_daylight_analysis" => {
@@ -1588,6 +1867,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "run_mep_systems" => {
@@ -1647,6 +1929,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "run_clash_detection" => {
@@ -1717,6 +2002,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "run_urban_utilities" => {
@@ -1779,6 +2067,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "evaluate_road_intersections" => {
@@ -1839,6 +2130,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "promote_city_building_to_bim" => {
@@ -1907,6 +2201,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "resize_column" => {
@@ -1959,6 +2256,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2005,6 +2305,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2046,6 +2349,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2077,6 +2383,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             },
             Err(err) => ToolExecutionOutcome::err(name, err),
         },
@@ -2152,6 +2461,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "fly_to_location" => {
@@ -2187,6 +2499,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "set_visibility_graphics" => {
@@ -2291,6 +2606,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "manage_cad_layers" => {
@@ -2466,6 +2784,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "run_eigengate_n2_sensitivity" => {
@@ -2529,6 +2850,9 @@ pub fn execute_headless_tool_with_city(
                         research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -2600,6 +2924,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "query_ifcx_graph" => {
@@ -2668,6 +2995,9 @@ pub fn execute_headless_tool_with_city(
                 }),
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "manage_ifcx_stack" => {
@@ -2722,6 +3052,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: Some(ToolResearchCommand::ManageIfcxStack { action, layer_name }),
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "manage_ifcx_variants" => {
@@ -2792,6 +3125,9 @@ pub fn execute_headless_tool_with_city(
                 }),
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "run_parametric_sweep" => {
@@ -2891,6 +3227,9 @@ pub fn execute_headless_tool_with_city(
                 }),
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "create_building" => {
@@ -3013,6 +3352,9 @@ pub fn execute_headless_tool_with_city(
                     research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -3316,6 +3658,9 @@ pub fn execute_headless_tool_with_city(
                         research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -3584,6 +3929,9 @@ pub fn execute_headless_tool_with_city(
                     research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -3695,6 +4043,9 @@ pub fn execute_headless_tool_with_city(
                     },
                     force_diagram_command: None,
                     measurement_command: None,
+                    drift_slab_command: None,
+                    loads_grids_command: None,
+                    camera_sun_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -3803,6 +4154,9 @@ pub fn execute_headless_tool_with_city(
                         }),
                         force_diagram_command: None,
                         measurement_command: None,
+                        drift_slab_command: None,
+                        loads_grids_command: None,
+                        camera_sun_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -3929,6 +4283,9 @@ pub fn execute_headless_tool_with_city(
                     research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -4082,6 +4439,9 @@ pub fn execute_headless_tool_with_city(
                         research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -4232,6 +4592,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "run_what_if_branch" => {
@@ -4379,6 +4742,9 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
             }
         }
         "query_force_diagrams" => {
@@ -4490,6 +4856,9 @@ pub fn execute_headless_tool_with_city(
                             export_sheet_s121,
                         }),
                         measurement_command: None,
+                        drift_slab_command: None,
+                        loads_grids_command: None,
+                        camera_sun_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -4718,6 +5087,827 @@ pub fn execute_headless_tool_with_city(
                 research_command: None,
                 force_diagram_command: None,
                 measurement_command: Some(cmd),
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+            }
+        }
+        "query_story_drift_irregularity" => {
+            use crate::core::{
+                evaluate_slab_audit, evaluate_story_drift_and_irregularity, DriftRiskCategory,
+                LoadCombinationPreset, SlabAuditConfig, SlabContourMetric, StoryDriftConfig,
+            };
+
+            let risk_category = match call
+                .args
+                .get("risk_category")
+                .and_then(|v| v.as_str())
+                .unwrap_or("cat2")
+                .trim()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "cat3" | "iii" | "3" => DriftRiskCategory::CatIII,
+                "cat4" | "iv" | "4" => DriftRiskCategory::CatIV,
+                _ => DriftRiskCategory::CatI_II,
+            };
+            let cd_factor = arg_f64(&call.args, "cd_factor")
+                .unwrap_or(5.5)
+                .clamp(1.0, 8.0);
+            let load_combo = call
+                .args
+                .get("combination")
+                .and_then(|v| v.as_str())
+                .and_then(LoadCombinationPreset::from_arg)
+                .unwrap_or(LoadCombinationPreset::Lc4_12D10E10L);
+            let include_slab_audit = arg_bool(&call.args, "include_slab_audit").unwrap_or(true);
+            let slab_metric = match call
+                .args
+                .get("slab_metric")
+                .and_then(|v| v.as_str())
+                .unwrap_or("deflection")
+                .trim()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "crack" | "wk" | "crack_width" => SlabContourMetric::CrackWidth,
+                "punching" | "punching_shear" | "b0" => SlabContourMetric::PunchingShear,
+                _ => SlabContourMetric::Deflection,
+            };
+            let deflection_limit_ratio = arg_f64(&call.args, "deflection_limit")
+                .map(|v| if (v - 360.0).abs() < 20.0 { 360.0 } else { 240.0 })
+                .unwrap_or(240.0);
+            let fc_mpa = arg_f64(&call.args, "fc_mpa")
+                .unwrap_or(30.0)
+                .clamp(17.0, 90.0);
+            let show_drift_overlay = arg_bool(&call.args, "show_drift_overlay").or(Some(true));
+            let show_slab_overlay =
+                arg_bool(&call.args, "show_slab_overlay").or(Some(include_slab_audit));
+            let export_sheet_s122 = arg_bool(&call.args, "export_sheet_s122").unwrap_or(false);
+
+            let fem = bim_bus.project.to_structural_model();
+            if fem.elements.is_empty() {
+                return ToolExecutionOutcome::err(
+                    name,
+                    "No structural FEM elements found in active BIM model.",
+                );
+            }
+            let drift_config = StoryDriftConfig {
+                risk_category,
+                cd_factor,
+                load_combo,
+            };
+            let drift_report = match evaluate_story_drift_and_irregularity(
+                &fem,
+                Some(&bim_bus.project),
+                drift_config,
+            ) {
+                Ok(r) => r,
+                Err(err) => return ToolExecutionOutcome::err(name, err),
+            };
+
+            let (slab_config, slab_json, slab_summary_part) = if include_slab_audit {
+                let sc = SlabAuditConfig {
+                    metric: slab_metric,
+                    fc_mpa,
+                    deflection_limit_ratio,
+                    ..SlabAuditConfig::default()
+                };
+                let sr = evaluate_slab_audit(&bim_bus.project, sc);
+                let sj = json!({
+                    "metric": slab_metric.label(),
+                    "panel_count": sr.panels.len(),
+                    "punching_zone_count": sr.punching_zones.len(),
+                    "max_deflection_mm": (sr.max_deflection_mm * 100.0).round() / 100.0,
+                    "max_crack_width_mm": (sr.max_crack_width_mm * 1000.0).round() / 1000.0,
+                    "max_punching_dcr": (sr.max_punching_dcr * 1000.0).round() / 1000.0,
+                    "governing_status": sr.governing_status.label(),
+                    "pass_count": sr.pass_count,
+                    "warning_count": sr.warning_count,
+                    "fail_count": sr.fail_count,
+                });
+                let sp = format!(
+                    " | Slab ({}) δmax={:.1} mm, wk={:.2} mm, punching b0 DCR={:.2} ({})",
+                    slab_metric.label(),
+                    sr.max_deflection_mm,
+                    sr.max_crack_width_mm,
+                    sr.max_punching_dcr,
+                    sr.governing_status.label(),
+                );
+                (Some(sc), Some(sj), sp)
+            } else {
+                (None, None, String::new())
+            };
+
+            let stories_json: Vec<Value> = drift_report
+                .stories
+                .iter()
+                .map(|st| {
+                    json!({
+                        "story_index": st.story_index,
+                        "level_name": st.level_name,
+                        "story_height_m": (st.story_height_m * 100.0).round() / 100.0,
+                        "drift_ratio_pct": (st.drift_ratio * 10000.0).round() / 100.0,
+                        "allowable_drift_pct": (st.allowable_drift_ratio * 10000.0).round() / 100.0,
+                        "torsional_ratio": (st.torsional_ratio * 1000.0).round() / 1000.0,
+                        "torsional_ax": (st.torsional_ax * 1000.0).round() / 1000.0,
+                        "torsional_status": st.torsional_status.label(),
+                        "soft_story_status": st.soft_story_status.label(),
+                        "pdelta_theta": (st.pdelta_theta * 10000.0).round() / 10000.0,
+                        "pdelta_status": st.pdelta_status.label(),
+                        "status": st.status.label(),
+                    })
+                })
+                .collect();
+
+            let summary = format!(
+                "{}{} [{}]{}",
+                drift_report.summary_line,
+                if drift_report.overall_pass { "" } else { " (EXCEEDS CODE LIMIT)" },
+                risk_category.short_label(),
+                if export_sheet_s122 {
+                    format!("{slab_summary_part} + Sheet S-122 queued")
+                } else {
+                    slab_summary_part
+                },
+            );
+
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json: json!({
+                    "ok": true,
+                    "risk_category": risk_category.short_label(),
+                    "cd_factor": cd_factor,
+                    "combination": load_combo.short_label(),
+                    "max_drift_ratio_pct": (drift_report.max_drift_ratio * 10000.0).round() / 100.0,
+                    "allowable_drift_ratio_pct": (drift_report.allowable_drift_ratio * 10000.0).round() / 100.0,
+                    "max_torsional_ratio": (drift_report.max_torsional_ratio * 1000.0).round() / 1000.0,
+                    "max_pdelta_theta": (drift_report.max_pdelta_theta * 10000.0).round() / 10000.0,
+                    "soft_story_count": drift_report.soft_story_count,
+                    "torsional_irregular_count": drift_report.torsional_irregular_count,
+                    "overall_pass": drift_report.overall_pass,
+                    "stories": stories_json,
+                    "slab_audit": slab_json,
+                    "export_sheet_s122": export_sheet_s122,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: Some(ToolDriftSlabCommand {
+                    drift_config,
+                    slab_config,
+                    show_drift_overlay,
+                    show_slab_overlay,
+                    export_sheet_s122,
+                }),
+                loads_grids_command: None,
+                camera_sun_command: None,
+            }
+        }
+        "manage_loads_and_grids" => {
+            let Some(action_raw) = call.args.get("action").and_then(|v| v.as_str()) else {
+                return ToolExecutionOutcome::err(
+                    name,
+                    "Missing required string parameter `action`.",
+                );
+            };
+            let action = action_raw.trim().to_ascii_lowercase();
+            let note = call
+                .args
+                .get("note")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let pos_xy_mm = call
+                .args
+                .get("pos_m")
+                .and_then(|v| v.as_array())
+                .and_then(|a| {
+                    if a.len() >= 2 {
+                        Some(P2(
+                            a[0].as_f64()? * 1000.0,
+                            a[1].as_f64()? * 1000.0,
+                        ))
+                    } else {
+                        None
+                    }
+                });
+            let pos_enu_m = call
+                .args
+                .get("pos_m")
+                .and_then(|v| v.as_array())
+                .and_then(|a| {
+                    if a.len() >= 3 {
+                        Some([
+                            a[0].as_f64()? as f32,
+                            a[1].as_f64()? as f32,
+                            a[2].as_f64()? as f32,
+                        ])
+                    } else if a.len() >= 2 {
+                        Some([a[0].as_f64()? as f32, a[1].as_f64()? as f32, 4.0])
+                    } else {
+                        None
+                    }
+                });
+            let top_level_id = bim_bus
+                .project
+                .levels
+                .iter()
+                .max_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm))
+                .map(|l| l.id)
+                .unwrap_or(1);
+
+            let mut mutated_bim = false;
+            let mut sync_fem_and_earth = false;
+            let mut cmd_out: Option<ToolLoadsGridsCommand> = None;
+            let mut result_json = json!({ "ok": true, "action": action });
+
+            let summary = match action.as_str() {
+                "add_point_load" | "add_line_load" | "add_area_load" => {
+                    let level_id = arg_usize(&call.args, "level_id").unwrap_or(top_level_id);
+                    let target_element_id = arg_usize(&call.args, "element_id");
+                    let val_fallback = arg_f64(&call.args, "value_kn");
+                    let fx_kn = arg_f64(&call.args, "fx_kn").unwrap_or(0.0);
+                    let fz_kn = arg_f64(&call.args, "fz_kn").unwrap_or(0.0);
+                    let (kind, default_fy) = match action.as_str() {
+                        "add_point_load" => (BimCustomLoadKind::PointNodal, -50.0),
+                        "add_line_load" => (BimCustomLoadKind::LineDistributed, -15.0),
+                        _ => (BimCustomLoadKind::AreaFloor, -4.5),
+                    };
+                    let fy_kn = arg_f64(&call.args, "fy_kn")
+                        .or(val_fallback)
+                        .unwrap_or(default_fy);
+                    let pos_mm = pos_xy_mm.unwrap_or_else(|| {
+                        if let Some(eid) = target_element_id {
+                            if let Some(c) = bim_bus.project.columns.iter().find(|c| c.id == eid) {
+                                return c.pos;
+                            }
+                            if let Some(r) = bim_bus.project.runs.iter().find(|r| r.id == eid) {
+                                return P2((r.start.0 + r.end.0) * 0.5, (r.start.1 + r.end.1) * 0.5);
+                            }
+                        }
+                        bim_bus
+                            .project
+                            .columns
+                            .first()
+                            .map(|c| c.pos)
+                            .unwrap_or(P2(0.0, 0.0))
+                    });
+                    match bim_bus.execute(BimCommand::AddCustomLoad {
+                        name: note.clone(),
+                        kind,
+                        level_id,
+                        target_element_id,
+                        pos_mm,
+                        fx_kn,
+                        fy_kn,
+                        fz_kn,
+                    }) {
+                        Ok(msg) => {
+                            mutated_bim = true;
+                            sync_fem_and_earth = true;
+                            cmd_out = Some(ToolLoadsGridsCommand::ShowLoadArrows(true));
+                            result_json["custom_load_count"] = json!(bim_bus.project.custom_loads.len());
+                            msg
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    }
+                }
+                "clear_loads" => match bim_bus.execute(BimCommand::ClearCustomLoads) {
+                    Ok(msg) => {
+                        mutated_bim = true;
+                        sync_fem_and_earth = true;
+                        msg
+                    }
+                    Err(e) => return ToolExecutionOutcome::err(name, e),
+                },
+                "show_loads" | "hide_loads" => {
+                    let vis = action == "show_loads";
+                    cmd_out = Some(ToolLoadsGridsCommand::ShowLoadArrows(vis));
+                    format!("3D Custom Load Vectors {}", if vis { "ON" } else { "OFF" })
+                }
+                "show_datum" | "hide_datum" => {
+                    let vis = action == "show_datum";
+                    cmd_out = Some(ToolLoadsGridsCommand::ShowDatumOverlay(vis));
+                    format!("3D Structural Grid & Level Datum {}", if vis { "ON" } else { "OFF" })
+                }
+                "add_grid_x" | "add_grid_y" => {
+                    let (mut min_x, mut max_x, mut min_y, mut max_y) =
+                        (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+                    for c in &bim_bus.project.columns {
+                        min_x = min_x.min(c.pos.0);
+                        max_x = max_x.max(c.pos.0);
+                        min_y = min_y.min(c.pos.1);
+                        max_y = max_y.max(c.pos.1);
+                    }
+                    for r in &bim_bus.project.runs {
+                        min_x = min_x.min(r.start.0).min(r.end.0);
+                        max_x = max_x.max(r.start.0).max(r.end.0);
+                        min_y = min_y.min(r.start.1).min(r.end.1);
+                        max_y = max_y.max(r.start.1).max(r.end.1);
+                    }
+                    if !min_x.is_finite() {
+                        (min_x, max_x, min_y, max_y) = (0.0, 12000.0, 0.0, 10000.0);
+                    }
+                    let coord_mm = arg_f64(&call.args, "coord_m").unwrap_or(12.0) * 1000.0;
+                    let custom_lbl = call
+                        .args
+                        .get("grid_label")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty());
+                    let (label, start, end) = if action == "add_grid_x" {
+                        let lbl = custom_lbl.unwrap_or_else(|| {
+                            format!("{}", bim_bus.project.grids.len() + 1)
+                        });
+                        (lbl, P2(coord_mm, min_y - 1500.0), P2(coord_mm, max_y + 1500.0))
+                    } else {
+                        let ch = (b'A' + (bim_bus.project.grids.len() % 26) as u8) as char;
+                        let lbl = custom_lbl.unwrap_or_else(|| ch.to_string());
+                        (lbl, P2(min_x - 1500.0, coord_mm), P2(max_x + 1500.0, coord_mm))
+                    };
+                    match bim_bus.execute(BimCommand::AddGridLine { label, start, end }) {
+                        Ok(msg) => {
+                            mutated_bim = true;
+                            sync_fem_and_earth = true;
+                            cmd_out = Some(ToolLoadsGridsCommand::ShowDatumOverlay(true));
+                            result_json["grid_count"] = json!(bim_bus.project.grids.len());
+                            msg
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    }
+                }
+                "move_grid" | "delete_grid" => {
+                    let target_lbl = call
+                        .args
+                        .get("grid_label")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim());
+                    let grid_id = arg_usize(&call.args, "element_id").or_else(|| {
+                        target_lbl.and_then(|lbl| {
+                            bim_bus
+                                .project
+                                .grids
+                                .iter()
+                                .find(|g| g.label.eq_ignore_ascii_case(lbl))
+                                .map(|g| g.id)
+                        })
+                    });
+                    let Some(grid_id) = grid_id else {
+                        return ToolExecutionOutcome::err(
+                            name,
+                            "Grid not found: specify `grid_label` or `element_id`.",
+                        );
+                    };
+                    let res = if action == "move_grid" {
+                        let delta_mm = arg_f64(&call.args, "delta_m").unwrap_or(0.5) * 1000.0;
+                        bim_bus.execute(BimCommand::MoveGridLine {
+                            grid_id,
+                            delta_mm,
+                            sync_hosted_elements: true,
+                        })
+                    } else {
+                        bim_bus.execute(BimCommand::DeleteGridLine { grid_id })
+                    };
+                    match res {
+                        Ok(msg) => {
+                            mutated_bim = true;
+                            sync_fem_and_earth = true;
+                            cmd_out = Some(ToolLoadsGridsCommand::ShowDatumOverlay(true));
+                            result_json["grid_count"] = json!(bim_bus.project.grids.len());
+                            msg
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    }
+                }
+                "shift_level" => {
+                    let req_lvl = arg_usize(&call.args, "level_id");
+                    let lvl_opt = req_lvl
+                        .and_then(|id| bim_bus.project.levels.iter().find(|l| l.id == id))
+                        .or_else(|| req_lvl.and_then(|i| bim_bus.project.levels.get(i.saturating_sub(1))))
+                        .or_else(|| bim_bus.project.levels.get(1))
+                        .cloned();
+                    let Some(lvl) = lvl_opt else {
+                        return ToolExecutionOutcome::err(name, "Target story level not found.");
+                    };
+                    let new_elevation_mm = if let Some(abs_m) = arg_f64(&call.args, "new_elevation_m")
+                    {
+                        abs_m * 1000.0
+                    } else {
+                        lvl.elevation_mm + arg_f64(&call.args, "delta_m").unwrap_or(0.5) * 1000.0
+                    };
+                    let cascade_upper_levels = arg_bool(&call.args, "cascade_upper").unwrap_or(true);
+                    match bim_bus.execute(BimCommand::ShiftLevelStoryHeight {
+                        level_id: lvl.id,
+                        new_elevation_mm,
+                        cascade_upper_levels,
+                    }) {
+                        Ok(msg) => {
+                            mutated_bim = true;
+                            sync_fem_and_earth = true;
+                            cmd_out = Some(ToolLoadsGridsCommand::ShowDatumOverlay(true));
+                            msg
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    }
+                }
+                "rotate_elements" | "mirror_elements" => {
+                    let mut targets: Vec<(BimElementKind, usize)> = Vec::new();
+                    if let Some(eid) = arg_usize(&call.args, "element_id") {
+                        if bim_bus.project.columns.iter().any(|c| c.id == eid) {
+                            targets.push((BimElementKind::Column, eid));
+                        }
+                        if bim_bus.project.runs.iter().any(|r| r.id == eid) {
+                            targets.push((BimElementKind::Run, eid));
+                        }
+                    } else {
+                        for c in &bim_bus.project.columns {
+                            targets.push((BimElementKind::Column, c.id));
+                        }
+                        for r in &bim_bus.project.runs {
+                            targets.push((BimElementKind::Run, r.id));
+                        }
+                    }
+                    if targets.is_empty() {
+                        return ToolExecutionOutcome::err(name, "No BIM elements available to transform.");
+                    }
+                    let res = if action == "rotate_elements" {
+                        let angle_deg = arg_f64(&call.args, "angle_deg").unwrap_or(90.0);
+                        bim_bus.execute(BimCommand::RotateElementsBatch {
+                            targets,
+                            angle_deg,
+                            pivot_mm: pos_xy_mm,
+                        })
+                    } else {
+                        let centroid = bim_bus
+                            .project
+                            .selection_centroid_mm(&targets)
+                            .unwrap_or(P2(0.0, 0.0));
+                        let axis_spec = call
+                            .args
+                            .get("mirror_axis")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("x")
+                            .trim();
+                        let (axis_a, axis_b) = if let Some(g) = bim_bus
+                            .project
+                            .grids
+                            .iter()
+                            .find(|g| g.label.eq_ignore_ascii_case(axis_spec))
+                        {
+                            (g.start, g.end)
+                        } else if axis_spec.eq_ignore_ascii_case("y") {
+                            (centroid, P2(centroid.0 + 1000.0, centroid.1))
+                        } else {
+                            (centroid, P2(centroid.0, centroid.1 + 1000.0))
+                        };
+                        let copy = arg_bool(&call.args, "copy").unwrap_or(false);
+                        bim_bus.execute(BimCommand::MirrorElementsBatch {
+                            targets,
+                            axis_a,
+                            axis_b,
+                            copy,
+                        })
+                    };
+                    match res {
+                        Ok(msg) => {
+                            mutated_bim = true;
+                            sync_fem_and_earth = true;
+                            msg
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    }
+                }
+                "split_beam" => {
+                    let Some(run_id) = arg_usize(&call.args, "element_id")
+                        .or_else(|| bim_bus.project.runs.first().map(|r| r.id))
+                    else {
+                        return ToolExecutionOutcome::err(name, "No beam/run available to split.");
+                    };
+                    let ratio = arg_f64(&call.args, "split_ratio").unwrap_or(0.5);
+                    match bim_bus.execute(BimCommand::SplitBeamRun { run_id, ratio }) {
+                        Ok(msg) => {
+                            mutated_bim = true;
+                            sync_fem_and_earth = true;
+                            result_json["run_count"] = json!(bim_bus.project.runs.len());
+                            msg
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    }
+                }
+                "join_beams" => {
+                    let Some(run_a_id) = arg_usize(&call.args, "element_id") else {
+                        return ToolExecutionOutcome::err(
+                            name,
+                            "`join_beams` requires `element_id` and `second_element_id`.",
+                        );
+                    };
+                    let Some(run_b_id) = arg_usize(&call.args, "second_element_id") else {
+                        return ToolExecutionOutcome::err(
+                            name,
+                            "`join_beams` requires `second_element_id`.",
+                        );
+                    };
+                    match bim_bus.execute(BimCommand::JoinBeamRuns { run_a_id, run_b_id }) {
+                        Ok(msg) => {
+                            mutated_bim = true;
+                            sync_fem_and_earth = true;
+                            result_json["run_count"] = json!(bim_bus.project.runs.len());
+                            msg
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    }
+                }
+                "add_brace" => {
+                    let pref_lvl = arg_usize(&call.args, "level_id").unwrap_or(1).max(1);
+                    let bay_idx = arg_usize(&call.args, "bay_index").unwrap_or(0);
+                    let x_brace = arg_bool(&call.args, "x_brace").unwrap_or(true);
+                    let Some((base_level_id, top_level_id, start_mm, end_mm)) =
+                        bim_bus.project.default_bracing_bay(pref_lvl, bay_idx)
+                    else {
+                        return ToolExecutionOutcome::err(
+                            name,
+                            "Need at least 2 story levels with bays before adding diagonal bracing.",
+                        );
+                    };
+                    match bim_bus.execute(BimCommand::AddDiagonalBrace {
+                        base_level_id,
+                        top_level_id,
+                        start_mm,
+                        end_mm,
+                        x_brace,
+                        profile_name: "W150x24".to_string(),
+                        width_mm: 150.0,
+                        depth_mm: 150.0,
+                    }) {
+                        Ok(msg) => {
+                            mutated_bim = true;
+                            sync_fem_and_earth = true;
+                            result_json["run_count"] = json!(bim_bus.project.runs.len());
+                            msg
+                        }
+                        Err(e) => return ToolExecutionOutcome::err(name, e),
+                    }
+                }
+                "add_review_pin" => {
+                    let title = call
+                        .args
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "Structural Review Issue".to_string());
+                    let severity = call
+                        .args
+                        .get("severity")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("warning")
+                        .trim()
+                        .to_ascii_lowercase();
+                    let enu = pos_enu_m.unwrap_or_else(|| {
+                        bim_bus
+                            .project
+                            .columns
+                            .first()
+                            .map(|c| [(c.pos.0 * 1e-3) as f32, (c.pos.1 * 1e-3) as f32, 3.5])
+                            .unwrap_or([0.0, 0.0, 4.0])
+                    });
+                    let linked_element =
+                        arg_usize(&call.args, "element_id").map(|id| format!("Element #{id}"));
+                    cmd_out = Some(ToolLoadsGridsCommand::AddReviewPin {
+                        title: title.clone(),
+                        note: if note.is_empty() {
+                            "Anchored in 3D Earth ENU coordinates".to_string()
+                        } else {
+                            note
+                        },
+                        pos_enu_m: enu,
+                        severity: severity.clone(),
+                        linked_element,
+                    });
+                    result_json["pos_enu_m"] = json!(enu);
+                    result_json["severity"] = json!(severity);
+                    format!(
+                        "Pinned 3D BCF Review Issue '{title}' [{severity}] at ({:.1}, {:.1}, {:.1}) m",
+                        enu[0], enu[1], enu[2]
+                    )
+                }
+                "resolve_review_pin" => {
+                    let pin_id = arg_usize(&call.args, "pin_id").unwrap_or(1) as u64;
+                    cmd_out = Some(ToolLoadsGridsCommand::ResolveReviewPin { id: pin_id });
+                    format!("Marked 3D BCF Review Pin #{pin_id} as Resolved")
+                }
+                "show_review_pins" | "hide_review_pins" => {
+                    let vis = action == "show_review_pins";
+                    cmd_out = Some(ToolLoadsGridsCommand::SetReviewPinsVisible(vis));
+                    format!("3D BCF Review Pins overlay {}", if vis { "ON" } else { "OFF" })
+                }
+                "clear_review_pins" => {
+                    cmd_out = Some(ToolLoadsGridsCommand::ClearReviewPins);
+                    "Cleared all 3D BCF Review Pins".to_string()
+                }
+                "export_review_pins_ifcx" => {
+                    cmd_out = Some(ToolLoadsGridsCommand::ExportReviewPinsIfcx);
+                    "Queued native IFCX eigengraph::annotation::review_pins_bcf export (.ifcx)".to_string()
+                }
+                _ => {
+                    return ToolExecutionOutcome::err(
+                        name,
+                        format!("Unknown `manage_loads_and_grids` action '{action}'."),
+                    )
+                }
+            };
+
+            result_json["summary"] = json!(summary);
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json,
+                mutated_bim,
+                sync_fem_and_earth,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: cmd_out,
+                camera_sun_command: None,
+            }
+        }
+        "control_camera_and_sun" => {
+            let sun_preset = call
+                .args
+                .get("sun_preset")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase());
+            let mut sun_auto = false;
+            let mut sun_azimuth_deg = arg_f64(&call.args, "sun_azimuth_deg").map(|v| v as f32);
+            let mut sun_altitude_deg = arg_f64(&call.args, "sun_altitude_deg").map(|v| v as f32);
+            if let Some(preset) = sun_preset.as_deref() {
+                match preset {
+                    "auto" | "reset" => sun_auto = true,
+                    "morning" | "dawn" => {
+                        sun_azimuth_deg.get_or_insert(96.0);
+                        sun_altitude_deg.get_or_insert(26.0);
+                    }
+                    "noon" => {
+                        sun_azimuth_deg.get_or_insert(180.0);
+                        sun_altitude_deg.get_or_insert(68.0);
+                    }
+                    "dusk" | "golden" | "sunset" => {
+                        sun_azimuth_deg.get_or_insert(262.0);
+                        sun_altitude_deg.get_or_insert(12.0);
+                    }
+                    "night" => {
+                        sun_azimuth_deg.get_or_insert(290.0);
+                        sun_altitude_deg.get_or_insert(-6.0);
+                    }
+                    other => {
+                        return ToolExecutionOutcome::err(
+                            name,
+                            format!("Unknown sun_preset '{other}'."),
+                        )
+                    }
+                }
+            }
+            let sun_hour = arg_f64(&call.args, "sun_hour").map(|v| v as f32);
+            let timelapse_playing = arg_bool(&call.args, "timelapse");
+            let timelapse_speed_hrs_per_sec =
+                arg_f64(&call.args, "timelapse_speed").map(|v| (v as f32).clamp(0.2, 6.0));
+            let glazing_reflectivity =
+                arg_f64(&call.args, "glazing_reflectivity").map(|v| (v as f32).clamp(0.2, 2.0));
+            let sky_dome_intensity =
+                arg_f64(&call.args, "sky_dome_intensity").map(|v| (v as f32).clamp(0.35, 1.8));
+            let edge_outline_strength =
+                arg_f64(&call.args, "edge_outline_strength").map(|v| (v as f32).clamp(0.0, 1.0));
+            let camera_action = call
+                .args
+                .get("camera_action")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty());
+            let preset_name = call
+                .args
+                .get("preset_name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let tour_leg_secs =
+                arg_f64(&call.args, "tour_leg_secs").map(|v| (v as f32).clamp(1.0, 15.0));
+
+            if !sun_auto
+                && sun_hour.is_none()
+                && sun_azimuth_deg.is_none()
+                && sun_altitude_deg.is_none()
+                && timelapse_playing.is_none()
+                && timelapse_speed_hrs_per_sec.is_none()
+                && glazing_reflectivity.is_none()
+                && sky_dome_intensity.is_none()
+                && edge_outline_strength.is_none()
+                && camera_action.is_none()
+            {
+                return ToolExecutionOutcome::err(
+                    name,
+                    "Specify at least one sun, timelapse, PBR, outline, or camera control argument.",
+                );
+            }
+
+            let mut parts: Vec<String> = Vec::new();
+            if sun_auto {
+                parts.push("Sun=Auto".to_string());
+            } else if let Some(h) = sun_hour {
+                parts.push(format!("Sun={h:.1}h"));
+            } else if sun_azimuth_deg.is_some() || sun_altitude_deg.is_some() {
+                parts.push(format!(
+                    "Sun Az={:.0}° Alt={:.0}°",
+                    sun_azimuth_deg.unwrap_or(180.0),
+                    sun_altitude_deg.unwrap_or(45.0)
+                ));
+            }
+            if let Some(play) = timelapse_playing {
+                parts.push(format!("Timelapse={}", if play { "ON" } else { "OFF" }));
+            }
+            if let Some(g) = glazing_reflectivity {
+                parts.push(format!("Glazing={g:.2}x"));
+            }
+            if let Some(s) = sky_dome_intensity {
+                parts.push(format!("Sky={s:.2}x"));
+            }
+            if let Some(e) = edge_outline_strength {
+                parts.push(format!("Outlines={:.0}%", e * 100.0));
+            }
+            if let Some(ca) = camera_action.as_deref() {
+                if let Some(pn) = preset_name.as_deref() {
+                    parts.push(format!("Camera={ca}('{pn}')"));
+                } else {
+                    parts.push(format!("Camera={ca}"));
+                }
+            }
+            let summary = format!("Updated WebGPU Environment/Camera: {}", parts.join(" · "));
+
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json: json!({
+                    "ok": true,
+                    "sun_auto": sun_auto,
+                    "sun_hour": sun_hour,
+                    "sun_azimuth_deg": sun_azimuth_deg,
+                    "sun_altitude_deg": sun_altitude_deg,
+                    "timelapse_playing": timelapse_playing,
+                    "timelapse_speed_hrs_per_sec": timelapse_speed_hrs_per_sec,
+                    "glazing_reflectivity": glazing_reflectivity,
+                    "sky_dome_intensity": sky_dome_intensity,
+                    "edge_outline_strength": edge_outline_strength,
+                    "camera_action": camera_action,
+                    "preset_name": preset_name,
+                    "tour_leg_secs": tour_leg_secs,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: Some(ToolCameraSunCommand {
+                    sun_hour,
+                    sun_azimuth_deg,
+                    sun_altitude_deg,
+                    sun_auto,
+                    timelapse_playing,
+                    timelapse_speed_hrs_per_sec,
+                    glazing_reflectivity,
+                    sky_dome_intensity,
+                    edge_outline_strength,
+                    camera_action,
+                    preset_name,
+                    tour_leg_secs,
+                }),
             }
         }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),
@@ -4735,7 +5925,7 @@ mod tests {
         let fn_decls = decls[0]["functionDeclarations"]
             .as_array()
             .expect("functionDeclarations array");
-        assert_eq!(fn_decls.len(), 34);
+        assert_eq!(fn_decls.len(), 37);
         for expected in registered_tool_names() {
             assert!(
                 fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),

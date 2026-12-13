@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 9B).
+"""Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 4B).
 
-Covers all 34 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
+Covers all 37 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
 matching `src/core/agent_tools.rs` and `parse_webllm_geobim_tool_calls()` in `src/core/web_bridge.rs`.
 """
 
@@ -49,10 +49,13 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "run_parametric_sweep",
     "query_force_diagrams",
     "manage_3d_measurements",
+    "query_story_drift_irregularity",
+    "manage_loads_and_grids",
+    "control_camera_and_sun",
 )
 
 SYSTEM_PROMPT = (
-    "You are EigenThink (Qwen 3.5 9B), EigenGraph's on-device WebGPU civil & structural "
+    "You are EigenThink (Qwen 3.5 4B), EigenGraph's on-device WebGPU civil & structural "
     "engineering AI (100% IFCX-first OpenBIM + 6-DOF FEM + EigenGate/EigenFlow + Planetary Earth). "
     "Reply clearly in the user's language (English or Indonesian). "
     "Never guess structural forces, DCR/ARI numbers, or coordinates. To invoke deterministic "
@@ -70,7 +73,7 @@ def make_tool_call_text(name: str, arguments: dict[str, Any]) -> str:
 
 
 def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
-    """Returns canonical bilingual scenarios across all 34 tools plus no-tool Q&A."""
+    """Returns canonical bilingual scenarios across all 37 tools plus no-tool Q&A."""
     col_id = rng.choice([1, 2, 3, 4])
     col_dim = rng.choice([450, 500, 550, 600])
     beam_id = rng.choice([1, 2, 5, 8])
@@ -458,6 +461,101 @@ def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
             "obs": {"ok": True, "clear_height_m": 3.5},
             "final": "Pin pengukuran tinggi bersih 'Clear Height L1' sebesar 3.50 m telah ditambahkan ke kanvas 3D.",
         },
+        {
+            "user": "Audit SNI 1726 story drift, torsional irregularity, P-Delta, and SNI 2847 slab punching shear for Risk Category III, and export Sheet S-122.",
+            "tool": "query_story_drift_irregularity",
+            "args": {
+                "risk_category": "cat3",
+                "cd_factor": 5.5,
+                "include_slab_audit": True,
+                "slab_metric": "punching",
+                "export_sheet_s122": True,
+            },
+            "obs": {
+                "ok": True,
+                "max_drift_ratio_pct": 0.84,
+                "allowable_drift_ratio_pct": 1.50,
+                "max_torsional_ratio": 1.14,
+                "max_pdelta_theta": 0.032,
+                "overall_pass": True,
+                "slab_audit": {
+                    "max_deflection_mm": 7.8,
+                    "max_crack_width_mm": 0.14,
+                    "max_punching_dcr": 0.68,
+                    "governing_status": "PASS",
+                },
+            },
+            "final": "Risk Cat III story drift passes at 0.84% (limit 1.50%, torsion ratio 1.14, P-Delta θ=0.032) and slab punching shear passes at b0 DCR=0.68; Sheet S-122 SVG export queued.",
+        },
+        {
+            "user": "Cek simpangan antar tingkat SNI 1726, ketidakberaturan torsi, lendutan pelat, dan tinjau retak lentur pelat di 3D.",
+            "tool": "query_story_drift_irregularity",
+            "args": {
+                "risk_category": "cat2",
+                "include_slab_audit": True,
+                "slab_metric": "crack",
+                "deflection_limit": 360,
+            },
+            "obs": {
+                "ok": True,
+                "max_drift_ratio_pct": 0.72,
+                "allowable_drift_ratio_pct": 2.00,
+                "overall_pass": True,
+                "slab_audit": {
+                    "max_deflection_mm": 6.2,
+                    "max_crack_width_mm": 0.16,
+                    "governing_status": "PASS",
+                },
+            },
+            "final": "Simpangan antar tingkat memenuhi batas SNI 1726 (0.72% < 2.00%) dengan kontur lebar retak pelat 3D maksimum 0.16 mm (PASS).",
+        },
+        {
+            "user": "Add structural grid axis 4 at X=12m and turn on the 3D datum overlay.",
+            "tool": "manage_loads_and_grids",
+            "args": {
+                "action": "add_grid_x",
+                "coord_m": 12.0,
+                "grid_label": "4",
+            },
+            "obs": {"ok": True, "grid_count": 7},
+            "final": "Added parametric structural Grid '4' along X = 12.0 m and enabled the 3D datum grid/level overlay.",
+        },
+        {
+            "user": "Tambahkan bresing diagonal X di bay dasar dan buat pin tinjauan BCF kritis untuk sambungan balok-kolom.",
+            "tool": "manage_loads_and_grids",
+            "args": {
+                "action": "add_review_pin",
+                "title": "Beam-Column Joint Check",
+                "severity": "critical",
+                "pos_m": [6.0, 0.0, 3.5],
+                "note": "Verify joint shear stirrups per SNI 2847",
+            },
+            "obs": {"ok": True, "severity": "critical", "pos_enu_m": [6.0, 0.0, 3.5]},
+            "final": "Pin koordinasi 3D BCF kritis 'Beam-Column Joint Check' telah ditempatkan pada koordinat (6.0, 0.0, 3.5) m.",
+        },
+        {
+            "user": "Switch WebGPU lighting to golden dusk, set architectural edge outlines to 60%, and start a 06:00-18:30 sun timelapse.",
+            "tool": "control_camera_and_sun",
+            "args": {
+                "sun_preset": "dusk",
+                "edge_outline_strength": 0.6,
+                "glazing_reflectivity": 1.35,
+                "timelapse": True,
+                "timelapse_speed": 1.5,
+            },
+            "obs": {"ok": True, "edge_outline_strength": 0.6, "timelapse_playing": True},
+            "final": "Switched lighting to golden dusk with 60% WGSL architectural edge outlines, 1.35x PBR glazing reflectivity, and started the 06:00-18:30 sun timelapse.",
+        },
+        {
+            "user": "Simpan sudut kamera 3D saat ini dengan nama 'Tampak Fasad' dan jalankan tur flythrough kamera.",
+            "tool": "control_camera_and_sun",
+            "args": {
+                "camera_action": "save",
+                "preset_name": "Tampak Fasad",
+            },
+            "obs": {"ok": True, "camera_action": "save", "preset_name": "Tampak Fasad"},
+            "final": "Preset kamera 3D 'Tampak Fasad' berhasil disimpan untuk tur flythrough arsitektural.",
+        },
         # Direct conceptual Q&A (no tool invocation)
         {
             "user": "Apa perbedaan EigenGate dan EigenFlow di EigenGraph?",
@@ -527,7 +625,7 @@ def main() -> None:
     default_out = Path(
         os.environ.get("EIGENGRAPH_ML_HOME", "/tmp/eigenthink_ml")
     ) / "datasets"
-    parser = argparse.ArgumentParser(description="Generate EigenThink Qwen 3.5 9B GeoBIM dataset.")
+    parser = argparse.ArgumentParser(description="Generate EigenThink Qwen 3.5 4B GeoBIM dataset.")
     parser.add_argument("--output-dir", type=Path, default=default_out)
     parser.add_argument("--count", type=int, default=900, help="Total training+eval examples.")
     parser.add_argument("--eval-ratio", type=float, default=0.15)
