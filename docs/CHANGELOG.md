@@ -7,7 +7,20 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.6 (5/10)]
+## [Unreleased — Next: v0.9.6 (6/10)]
+
+### Update 6/10 (`v0.9.5.6` -> `v0.9.6`) — Multi-Layer Dynamic Island Ribbon Decks for Dynamic Hazard, Digital Twin, Nonlinear & Resilience Studios (IFCX Diff, Portfolio, Ground-Motion, SHM, Evacuation, EigenFlow & Extreme Events)
+
+- **Hazard, Digital Twin & Nonlinear Studio Ribbon Decks (`src/views/spatial_workspace/{types.rs, mod.rs, hazards_ribbon_decks.rs, ribbon_decks.rs, island_ui.rs, drawers.rs}`)**:
+  - Migrated seven hazard, digital twin, nonlinear & resilience studios into pixel-identical `106.0px` fixed-height multi-layer horizontal-slide Dynamic Island Ribbon Decks (`Layer 2` → `Layer 3`):
+    1. **Multi-Layer IFCX Visual Diff** ([`IfcxDiffRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Snapshot`, `3D Overlay`, `Filter`, `Diff .ifcx`, `Dossier`, summary) and `Entries` (clickable delta cards focusing BIM nodes).
+    2. **District Portfolio Pareto Optimizer** ([`PortfolioRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (budget `±$50k`, CO2 `±25t`, objective cycle, `3D Overlay`, `.ifcx`), `ParetoFrontier` (pure-vector Pareto scatter & selectable frontier points), and `BuildingDecisions` (parcel retrofit cards with Earth `Fly`).
+    3. **Earthquake Replay & FEMA P-58 / GPU Monte Carlo** ([`GroundMotionRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (built-in records, `.at2` loader/sample, `Run Async`, `SF ±0.25x`, hysteresis, tri-dir, `SSI`), `TimeHistory` (playback & waveform scrubber), `SpectrumAndFragility` (FEMA P-58 & Async CRC), and `GpuMonteCarlo` (WebGPU `@compute` particles & `1k`/`4k`/`16k` MC).
+    4. **SHM Digital Twin & ATC-20 Watchdog** ([`ShmRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (fault scenarios, severity, target story, sample/upload CSV, `.ifcx`), `SensorsAndPsd` (Welch PSD & story stiffness retention), `Atc20Triage`, and `WatchdogStream` (WebSocket telemetry & STA/LTA simulator).
+    5. **Evacuation & Emergency Lifelines** ([`EvacuationRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Run A*`, `.ifcx`, modes, flood/liquefaction/bridge toggles, debris factor), `NetworkMap` (pure-vector lifeline minimap), and `RoutesList`.
+    6. **EigenFlow Non-Linear & 4-Pillar Fusion** ([`EigenFlowRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root`, `WoodburyP1P2`, `PushoverAdrs` (pure-vector Pushover & ADRS curves + step playback), `CascadeRetrofit`, and `EigenFusion` (4-pillar closed-loop trace).
+    7. **Extreme Events (Blast & Fire)** ([`ExtremeEventsRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root`, `BlastWave` (`TNT`/`ANFO`/`C-4`, standoff, `P(t)/y(t)` plot & `Send P1`), and `StructuralFire` (`ISO 834`/`ASTM`/`HC`, protection, `Tg/Tm/kE` plot & `Therm P1`).
+  - Removed 630+ lines of legacy vertical fallback drawer blocks from [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs) and added [`test_v0956_hazard_twin_nonlinear_ribbon_decks_parity`](src/views/spatial_workspace/tests.rs) verifying parent chains, `<= 235px` desktop height, and zero-overflow responsiveness across `1280px`, `768px`, and `390px`.
 
 ### Update 5/10 (`v0.9.5.5` -> `v0.9.6`) — Multi-Layer Dynamic Island Ribbon Decks for Remaining Structural Studios (Connection, Prestress, Composite, Reliability, Isolation & Wind)
 

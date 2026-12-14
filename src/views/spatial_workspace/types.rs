@@ -895,6 +895,256 @@ impl WindRibbonLayer {
     }
 }
 
+/// Multi-layer horizontal-slide Ribbon navigation state for Multi-Layer IFCX Visual Diff (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum IfcxDiffRibbonLayer {
+    #[default]
+    Root,
+    Entries,
+}
+
+impl IfcxDiffRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::Entries => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Multi-Layer IFCX Visual Diff".to_string(),
+            Self::Entries => "IFCX Visual Diff · Delta Entries".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Layers,
+            Self::Entries => AppIcon::Document,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for District Portfolio Pareto Optimizer (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum PortfolioRibbonLayer {
+    #[default]
+    Root,
+    ParetoFrontier,
+    BuildingDecisions,
+}
+
+impl PortfolioRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::ParetoFrontier | Self::BuildingDecisions => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "District Portfolio Pareto Optimizer".to_string(),
+            Self::ParetoFrontier => "Portfolio · Pareto Frontier".to_string(),
+            Self::BuildingDecisions => "Portfolio · Parcel Retrofit Plan".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::ChartLine,
+            Self::ParetoFrontier => AppIcon::ChartBar,
+            Self::BuildingDecisions => AppIcon::Building,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Live Earthquake Replay & FEMA P-58 (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum GroundMotionRibbonLayer {
+    #[default]
+    Root,
+    TimeHistory,
+    SpectrumAndFragility,
+    GpuMonteCarlo,
+}
+
+impl GroundMotionRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::TimeHistory | Self::SpectrumAndFragility | Self::GpuMonteCarlo => {
+                Some(Self::Root)
+            }
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Earthquake Replay & FEMA P-58".to_string(),
+            Self::TimeHistory => "Earthquake Replay · Waveforms & Scrubber".to_string(),
+            Self::SpectrumAndFragility => "Earthquake Replay · Spectrum & FEMA P-58".to_string(),
+            Self::GpuMonteCarlo => "Earthquake Replay · WebGPU @compute & MC".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Pulse,
+            Self::TimeHistory => AppIcon::ChartLine,
+            Self::SpectrumAndFragility => AppIcon::Shield,
+            Self::GpuMonteCarlo => AppIcon::Waves,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for SHM Digital Twin & ATC-20 (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ShmRibbonLayer {
+    #[default]
+    Root,
+    SensorsAndPsd,
+    Atc20Triage,
+    WatchdogStream,
+}
+
+impl ShmRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::SensorsAndPsd | Self::Atc20Triage | Self::WatchdogStream => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "SHM Digital Twin & ATC-20".to_string(),
+            Self::SensorsAndPsd => "SHM Digital Twin · Welch PSD & Story Stiffness".to_string(),
+            Self::Atc20Triage => "SHM Digital Twin · ATC-20 Placard Triage".to_string(),
+            Self::WatchdogStream => "SHM Digital Twin · Live Stream & Watchdog".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Pulse,
+            Self::SensorsAndPsd => AppIcon::ChartLine,
+            Self::Atc20Triage => AppIcon::Shield,
+            Self::WatchdogStream => AppIcon::Waves,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Evacuation & Emergency Lifelines (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum EvacuationRibbonLayer {
+    #[default]
+    Root,
+    NetworkMap,
+    RoutesList,
+}
+
+impl EvacuationRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::NetworkMap | Self::RoutesList => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Evacuation & Emergency Lifelines".to_string(),
+            Self::NetworkMap => "Evacuation · Lifeline Network Minimap".to_string(),
+            Self::RoutesList => "Evacuation · Egress & Responder Routes".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Shield,
+            Self::NetworkMap => AppIcon::Globe,
+            Self::RoutesList => AppIcon::Target,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for EigenFlow Non-Linear Studio (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum EigenFlowRibbonLayer {
+    #[default]
+    Root,
+    WoodburyP1P2,
+    PushoverAdrs,
+    CascadeRetrofit,
+    EigenFusion,
+}
+
+impl EigenFlowRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::WoodburyP1P2 | Self::PushoverAdrs | Self::CascadeRetrofit | Self::EigenFusion => {
+                Some(Self::Root)
+            }
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "EigenFlow Non-Linear Studio".to_string(),
+            Self::WoodburyP1P2 => "EigenFlow · Woodbury P1->P2 Redistribution".to_string(),
+            Self::PushoverAdrs => "EigenFlow · Pushover & ADRS Capacity".to_string(),
+            Self::CascadeRetrofit => "EigenFlow · Collapse Cascade & Retrofit".to_string(),
+            Self::EigenFusion => "EigenFlow · 4-Pillar Eigen-Fusion".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Waves,
+            Self::WoodburyP1P2 => AppIcon::Bolt,
+            Self::PushoverAdrs => AppIcon::ChartLine,
+            Self::CascadeRetrofit => AppIcon::AlertTriangle,
+            Self::EigenFusion => AppIcon::Sparkles,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Extreme Events (Blast & Fire) (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ExtremeEventsRibbonLayer {
+    #[default]
+    Root,
+    BlastWave,
+    StructuralFire,
+}
+
+impl ExtremeEventsRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::BlastWave | Self::StructuralFire => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Extreme Events (Blast & Fire)".to_string(),
+            Self::BlastWave => "Extreme Events · Blast UFC 3-340-02".to_string(),
+            Self::StructuralFire => "Extreme Events · Structural Fire ISO 834".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root | Self::StructuralFire => AppIcon::Flame,
+            Self::BlastWave => AppIcon::AlertTriangle,
+        }
+    }
+}
+
 /// Active category tab inside the Dynamic Island Hover Studio Deck (Phase 61).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DynamicIslandStudioTab {

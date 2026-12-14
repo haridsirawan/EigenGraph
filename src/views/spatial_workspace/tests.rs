@@ -16778,3 +16778,301 @@ use crate::theme::MacTheme;
             run_and_check(&format!("Wind::{layer:?}"), &mut spatial);
         }
     }
+
+    #[test]
+    fn test_v0956_hazard_twin_nonlinear_ribbon_decks_parity() {
+        // 1. Verify parent() unwind chains across all 7 hazard/digital-twin/nonlinear Ribbon Deck enums
+        assert_eq!(
+            IfcxDiffRibbonLayer::Entries.parent(),
+            Some(IfcxDiffRibbonLayer::Root)
+        );
+        assert_eq!(IfcxDiffRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            PortfolioRibbonLayer::ParetoFrontier.parent(),
+            Some(PortfolioRibbonLayer::Root)
+        );
+        assert_eq!(
+            PortfolioRibbonLayer::BuildingDecisions.parent(),
+            Some(PortfolioRibbonLayer::Root)
+        );
+        assert_eq!(PortfolioRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            GroundMotionRibbonLayer::TimeHistory.parent(),
+            Some(GroundMotionRibbonLayer::Root)
+        );
+        assert_eq!(
+            GroundMotionRibbonLayer::SpectrumAndFragility.parent(),
+            Some(GroundMotionRibbonLayer::Root)
+        );
+        assert_eq!(
+            GroundMotionRibbonLayer::GpuMonteCarlo.parent(),
+            Some(GroundMotionRibbonLayer::Root)
+        );
+        assert_eq!(GroundMotionRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            ShmRibbonLayer::SensorsAndPsd.parent(),
+            Some(ShmRibbonLayer::Root)
+        );
+        assert_eq!(
+            ShmRibbonLayer::Atc20Triage.parent(),
+            Some(ShmRibbonLayer::Root)
+        );
+        assert_eq!(
+            ShmRibbonLayer::WatchdogStream.parent(),
+            Some(ShmRibbonLayer::Root)
+        );
+        assert_eq!(ShmRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            EvacuationRibbonLayer::NetworkMap.parent(),
+            Some(EvacuationRibbonLayer::Root)
+        );
+        assert_eq!(
+            EvacuationRibbonLayer::RoutesList.parent(),
+            Some(EvacuationRibbonLayer::Root)
+        );
+        assert_eq!(EvacuationRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            EigenFlowRibbonLayer::WoodburyP1P2.parent(),
+            Some(EigenFlowRibbonLayer::Root)
+        );
+        assert_eq!(
+            EigenFlowRibbonLayer::PushoverAdrs.parent(),
+            Some(EigenFlowRibbonLayer::Root)
+        );
+        assert_eq!(
+            EigenFlowRibbonLayer::CascadeRetrofit.parent(),
+            Some(EigenFlowRibbonLayer::Root)
+        );
+        assert_eq!(
+            EigenFlowRibbonLayer::EigenFusion.parent(),
+            Some(EigenFlowRibbonLayer::Root)
+        );
+        assert_eq!(EigenFlowRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            ExtremeEventsRibbonLayer::BlastWave.parent(),
+            Some(ExtremeEventsRibbonLayer::Root)
+        );
+        assert_eq!(
+            ExtremeEventsRibbonLayer::StructuralFire.parent(),
+            Some(ExtremeEventsRibbonLayer::Root)
+        );
+        assert_eq!(ExtremeEventsRibbonLayer::Root.parent(), None);
+
+        struct DummyHazardRibbonHost {
+            theme: MacTheme,
+            canvas: UniversalCanvasState,
+            build: BuildView,
+            ai: AiAssistantView,
+            members: Vec<StructuralMember>,
+            projects: Vec<crate::models::ProjectItem>,
+            db_components: Vec<crate::models::DatabaseComponent>,
+            vault_projects: Vec<crate::core::vault::PersonalVaultProjectEntry>,
+        }
+
+        impl SpatialIslandHost for DummyHazardRibbonHost {
+            fn island_theme(&self) -> MacTheme {
+                self.theme.clone()
+            }
+            fn split_island_refs(
+                &mut self,
+            ) -> (
+                &MacTheme,
+                &mut UniversalCanvasState,
+                &mut BuildView,
+                &mut AiAssistantView,
+                &[StructuralMember],
+                &[crate::models::ProjectItem],
+                &mut Vec<crate::models::DatabaseComponent>,
+                &[crate::core::vault::PersonalVaultProjectEntry],
+            ) {
+                (
+                    &self.theme,
+                    &mut self.canvas,
+                    &mut self.build,
+                    &mut self.ai,
+                    &self.members,
+                    &self.projects,
+                    &mut self.db_components,
+                    &self.vault_projects,
+                )
+            }
+        }
+
+        let mut build = BuildView::default();
+        let _ = build.bim_bus.execute_natural_language("portal 2x2 @6m 2floors");
+        let col_id = build.bim_bus.project.columns.first().map(|c| c.id).unwrap_or(1);
+        let members = Vec::new();
+
+        let mut canvas = UniversalCanvasState::default();
+        canvas.sync_ifcx_base_layer(&build.bim_bus.project);
+        canvas.capture_ifcx_baseline(&build.bim_bus.project, &members, "Initial");
+        canvas.subsurface_ssi.ssi_coupling_enabled = true;
+        canvas.refresh_subsurface_ssi(&build.bim_bus.project);
+        canvas.refresh_ifcx_visual_diff(&build.bim_bus.project, &members);
+        canvas.refresh_portfolio_retrofit(&build.bim_bus.project, &members);
+        let site = canvas.active_site_coupling();
+        canvas.last_ground_motion_replay_report = Some(
+            crate::core::ground_motion_replay::run_ground_motion_replay_for_bim(
+                &build.bim_bus.project,
+                &site,
+                None,
+                &canvas.ground_motion_replay_config,
+                "UiRibbonTest",
+                None,
+            )
+            .expect("Ground-motion replay report"),
+        );
+        let _ = canvas.run_monte_carlo_fragility_assessment(&build.bim_bus.project);
+        let _ = canvas.run_shm_digital_twin(&build.bim_bus.project);
+        let _ = canvas.run_evacuation_lifeline_routing(&build.bim_bus.project);
+        let _ = canvas.run_eigenflow_studio(&build.bim_bus.project);
+        let fusion_cfg = crate::core::eigen_fusion::EigenFusionConfig::default();
+        let _ = canvas.run_eigen_fusion_studio(&mut build.bim_bus, &fusion_cfg);
+        let _ = canvas.run_extreme_events_audit(&build.bim_bus.project);
+
+        let mut host = DummyHazardRibbonHost {
+            theme: MacTheme::for_mode(crate::theme::ThemeMode::ProDark),
+            canvas,
+            build,
+            ai: AiAssistantView::default(),
+            members,
+            projects: Vec::new(),
+            db_components: Vec::new(),
+            vault_projects: Vec::new(),
+        };
+
+        let ctx = egui::Context::default();
+        let mut run_and_check = |tag: &str, spatial: &mut SpatialWorkspaceState| {
+            assert!(
+                spatial.is_active_focus_ribbon_deck(false),
+                "{tag} must activate Ribbon Deck fast-path"
+            );
+            for (vp_w, vp_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(vp_w, vp_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |_ui| {
+                    let _ = spatial.render_hud_overlays_with_host(
+                        &ctx,
+                        &mut host,
+                        None,
+                        |_ui, _h| {},
+                    );
+                });
+                out.textures_delta.clear();
+                let r = spatial.dynamic_island_rect;
+                assert!(
+                    r.max.x <= vp_w + 1.0 && r.min.x >= -1.0,
+                    "{tag} overflowed viewport {vp_w}px: {r:?}"
+                );
+                if vp_w >= 1200.0 {
+                    assert!(
+                        r.height() <= 235.0,
+                        "{tag} height {} exceeded compact Ribbon Deck limit (235px)",
+                        r.height()
+                    );
+                }
+            }
+        };
+
+        // 2. Multi-Layer IFCX Visual Diff Ribbon Deck
+        for layer in [IfcxDiffRibbonLayer::Root, IfcxDiffRibbonLayer::Entries] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.toggle_exclusive_drawer("ifcx_diff");
+            spatial.ifcx_diff_ribbon_layer = layer.clone();
+            run_and_check(&format!("IfcxDiff::{layer:?}"), &mut spatial);
+        }
+
+        // 3. District Portfolio Pareto Optimizer Ribbon Deck
+        for layer in [
+            PortfolioRibbonLayer::Root,
+            PortfolioRibbonLayer::ParetoFrontier,
+            PortfolioRibbonLayer::BuildingDecisions,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.toggle_exclusive_drawer("portfolio");
+            spatial.portfolio_ribbon_layer = layer.clone();
+            run_and_check(&format!("Portfolio::{layer:?}"), &mut spatial);
+        }
+
+        // 4. Ground-Motion Replay & GPU Monte Carlo Ribbon Deck
+        for layer in [
+            GroundMotionRibbonLayer::Root,
+            GroundMotionRibbonLayer::TimeHistory,
+            GroundMotionRibbonLayer::SpectrumAndFragility,
+            GroundMotionRibbonLayer::GpuMonteCarlo,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_ground_motion_drawer();
+            spatial.ground_motion_ribbon_layer = layer.clone();
+            run_and_check(&format!("GroundMotion::{layer:?}"), &mut spatial);
+        }
+
+        // 5. SHM Digital Twin & ATC-20 Watchdog Ribbon Deck
+        for layer in [
+            ShmRibbonLayer::Root,
+            ShmRibbonLayer::SensorsAndPsd,
+            ShmRibbonLayer::Atc20Triage,
+            ShmRibbonLayer::WatchdogStream,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_shm_drawer();
+            spatial.shm_ribbon_layer = layer.clone();
+            run_and_check(&format!("Shm::{layer:?}"), &mut spatial);
+        }
+
+        // 6. Evacuation & Emergency Lifelines Ribbon Deck
+        for layer in [
+            EvacuationRibbonLayer::Root,
+            EvacuationRibbonLayer::NetworkMap,
+            EvacuationRibbonLayer::RoutesList,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_evacuation_drawer();
+            spatial.evacuation_ribbon_layer = layer.clone();
+            run_and_check(&format!("Evacuation::{layer:?}"), &mut spatial);
+        }
+
+        // 7. EigenFlow Non-Linear & 4-Pillar Fusion Ribbon Deck
+        for layer in [
+            EigenFlowRibbonLayer::Root,
+            EigenFlowRibbonLayer::WoodburyP1P2,
+            EigenFlowRibbonLayer::PushoverAdrs,
+            EigenFlowRibbonLayer::CascadeRetrofit,
+            EigenFlowRibbonLayer::EigenFusion,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_eigenflow_drawer(0);
+            spatial.eigenflow_ribbon_layer = layer.clone();
+            run_and_check(&format!("EigenFlow::{layer:?}"), &mut spatial);
+        }
+
+        // 8. Extreme Events (Blast & Fire) Ribbon Deck
+        for layer in [
+            ExtremeEventsRibbonLayer::Root,
+            ExtremeEventsRibbonLayer::BlastWave,
+            ExtremeEventsRibbonLayer::StructuralFire,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_extreme_events_drawer(0);
+            spatial.extreme_events_ribbon_layer = layer.clone();
+            run_and_check(&format!("ExtremeEvents::{layer:?}"), &mut spatial);
+        }
+    }

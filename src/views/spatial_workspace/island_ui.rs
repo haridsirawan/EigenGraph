@@ -1857,15 +1857,8 @@ impl SpatialWorkspaceState {
         let wide_t = ctx.animate_bool(
             Id::new("eigengraph_dynamic_island_wide"),
             (has_embedded_panel && !self.embedded_uses_ribbon_deck)
-                || self.ifcx_diff_drawer_open
-                || self.portfolio_drawer_open
-                || self.ground_motion_drawer_open
-                || self.shm_drawer_open
-                || self.evacuation_drawer_open
                 || self.collab_drawer_open
                 || self.field_qaqc_drawer_open
-                || self.eigenflow_drawer_open
-                || self.extreme_events_drawer_open
                 || self.construction_lca_drawer_open
                 || self.zoning_drawer_open
                 || self.program_drawer_open
@@ -2343,606 +2336,6 @@ impl SpatialWorkspaceState {
                         ui.separator();
                     }
 
-                    if self.ifcx_diff_drawer_open {
-                        let diff_opt = universal_canvas.last_ifcx_visual_diff.clone();
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, dw| {
-                                ui.horizontal(|ui| {
-                                    icons::icon_label(
-                                        ui,
-                                        AppIcon::Layers,
-                                        12.5,
-                                        theme.accent_blue,
-                                        "Multi-Layer IFCX Visual Diff Inspector",
-                                        11.0,
-                                        theme.text_primary,
-                                        true,
-                                    );
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if icons::icon_only_button(
-                                            ui,
-                                            AppIcon::Close,
-                                            theme.text_secondary,
-                                            Color32::TRANSPARENT,
-                                            Stroke::NONE,
-                                            CornerRadius::same(6),
-                                            Vec2::splat(18.0),
-                                            "Close IFCX Visual Diff drawer",
-                                        )
-                                        .clicked()
-                                        {
-                                            self.ifcx_diff_drawer_open = false;
-                                        }
-                                    });
-                                });
-                                ui.add_space(4.0);
-                                ui.horizontal_wrapped(|ui| {
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        Some(AppIcon::Camera),
-                                        "Snapshot Base",
-                                        false,
-                                        theme.accent_blue,
-                                        "Capture current layered .ifcx graph as baseline",
-                                    )
-                                    .clicked()
-                                    {
-                                        actions.capture_ifcx_baseline = true;
-                                    }
-                                    let ov_on = universal_canvas.ifcx_diff_overlay_active;
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        Some(AppIcon::Layers),
-                                        "3D Overlay",
-                                        ov_on,
-                                        theme.accent_green,
-                                        "Highlight Added/Modified/Deleted nodes in WebGPU (WGSL) 3D view",
-                                    )
-                                    .clicked()
-                                    {
-                                        universal_canvas.ifcx_diff_overlay_active = !ov_on;
-                                        actions.run_ifcx_visual_diff = true;
-                                    }
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        None,
-                                        format!("Filter: {}", universal_canvas.ifcx_diff_filter.short_label()),
-                                        false,
-                                        theme.accent_orange,
-                                        "Cycle delta filter (Changes / +Added / ~Modified / -Deleted / All)",
-                                    )
-                                    .clicked()
-                                    {
-                                        universal_canvas.ifcx_diff_filter =
-                                            universal_canvas.ifcx_diff_filter.cycle_next();
-                                    }
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        Some(AppIcon::Cube3D),
-                                        "Diff .ifcx",
-                                        false,
-                                        theme.accent_green,
-                                        "Export eigengraph::ifcx::diff_manifest .ifcx layer",
-                                    )
-                                    .clicked()
-                                    {
-                                        actions.export_ifcx_diff_manifest = true;
-                                    }
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        Some(AppIcon::Printer),
-                                        "Dossier .svg",
-                                        false,
-                                        theme.accent_green,
-                                        "Export A3 Pure-Vector SVG engineering dossier",
-                                    )
-                                    .clicked()
-                                    {
-                                        actions.export_vector_dossier_svg = true;
-                                    }
-                                });
-                                ui.add_space(4.0);
-                                if let Some(ref diff) = diff_opt {
-                                    ui.horizontal_wrapped(|ui| {
-                                        icons::pill_badge(
-                                            ui,
-                                            AppIcon::Plus,
-                                            format!("+{} Added", diff.added),
-                                            theme.accent_green,
-                                        );
-                                        icons::pill_badge(
-                                            ui,
-                                            AppIcon::Wrench,
-                                            format!("~{} Modified", diff.modified),
-                                            theme.accent_orange,
-                                        );
-                                        icons::pill_badge(
-                                            ui,
-                                            AppIcon::Trash,
-                                            format!("-{} Deleted", diff.deleted),
-                                            theme.accent_red,
-                                        );
-                                        icons::pill_badge(
-                                            ui,
-                                            AppIcon::CheckCircle,
-                                            format!("={} Same", diff.unchanged),
-                                            theme.text_muted,
-                                        );
-                                        for (layer, cnt) in &diff.layer_counts {
-                                            icons::pill_badge(
-                                                ui,
-                                                AppIcon::Layers,
-                                                format!("{layer}: {cnt}"),
-                                                theme.accent_blue,
-                                            );
-                                        }
-                                    });
-                                    ui.add_space(4.0);
-                                    let filtered = diff.filtered_entries(universal_canvas.ifcx_diff_filter);
-                                    if filtered.is_empty() {
-                                        ui.label(
-                                            RichText::new("No .ifcx deltas match the selected filter (edit BIM or toggle SSI/Retrofit/CRC to see diffs).")
-                                                .size(9.5)
-                                                .color(theme.text_muted),
-                                        );
-                                    } else {
-                                        ScrollArea::vertical()
-                                            .id_salt("ifcx_diff_entries_scroll")
-                                            .max_width(dw)
-                                            .max_height(155.0)
-                                            .auto_shrink([false, true])
-                                            .show(ui, |ui| {
-                                                for entry in filtered.into_iter().take(40) {
-                                                    let (badge, col) = match entry.kind {
-                                                        crate::core::ifcx::IfcxDiffKind::Added => {
-                                                            ("+", theme.accent_green)
-                                                        }
-                                                        crate::core::ifcx::IfcxDiffKind::Modified => {
-                                                            ("~", theme.accent_orange)
-                                                        }
-                                                        crate::core::ifcx::IfcxDiffKind::Deleted => {
-                                                            ("-", theme.accent_red)
-                                                        }
-                                                        crate::core::ifcx::IfcxDiffKind::Unchanged => {
-                                                            ("=", theme.text_muted)
-                                                        }
-                                                    };
-                                                    let resp = ui.horizontal_wrapped(|ui| {
-                                                        ui.label(
-                                                            RichText::new(format!(
-                                                                "[{badge} {} | {}]",
-                                                                entry.class_code,
-                                                                entry.layer_namespace
-                                                            ))
-                                                            .size(9.2)
-                                                            .strong()
-                                                            .color(col),
-                                                        );
-                                                        ui.label(
-                                                            RichText::new(format!(
-                                                                "{} ({})",
-                                                                entry.path, entry.detail
-                                                            ))
-                                                            .size(9.0)
-                                                            .monospace()
-                                                            .color(theme.text_secondary),
-                                                        );
-                                                    });
-                                                    if let Some((kind, id)) = entry.bim_element {
-                                                        if resp.response.interact(egui::Sense::click()).clicked() {
-                                                            universal_canvas.highlighted_bim_element = Some((kind, id));
-                                                            self.push_trace(
-                                                                format!("Focused {} #{}", entry.class_code, id),
-                                                                true,
-                                                            );
-                                                        }
-                                                    }
-                                                }
-                                            });
-                                    }
-                                } else {
-                                    ui.label(
-                                        RichText::new("No diff report yet — click 'Snapshot Base' or toggle overlays to compare IFCX layers.")
-                                            .size(9.5)
-                                            .color(theme.text_muted),
-                                    );
-                                }
-                            });
-                        ui.separator();
-                    }
-
-                    if self.portfolio_drawer_open {
-                        let pf_opt = universal_canvas.last_portfolio_retrofit_report.clone();
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, dw| {
-                                ui.horizontal(|ui| {
-                                    icons::icon_label(
-                                        ui,
-                                        AppIcon::ChartLine,
-                                        12.5,
-                                        theme.accent_green,
-                                        "District Portfolio EigenGate Pareto Optimizer",
-                                        11.0,
-                                        theme.text_primary,
-                                        true,
-                                    );
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if icons::icon_only_button(
-                                            ui,
-                                            AppIcon::Close,
-                                            theme.text_secondary,
-                                            Color32::TRANSPARENT,
-                                            Stroke::NONE,
-                                            CornerRadius::same(6),
-                                            Vec2::splat(18.0),
-                                            "Close District Portfolio Pareto drawer",
-                                        )
-                                        .clicked()
-                                        {
-                                            self.portfolio_drawer_open = false;
-                                        }
-                                    });
-                                });
-                                ui.add_space(4.0);
-                                ui.horizontal_wrapped(|ui| {
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        None,
-                                        "-$50k",
-                                        false,
-                                        theme.text_secondary,
-                                        "Reduce district retrofit budget cap by $50,000",
-                                    )
-                                    .clicked()
-                                    {
-                                        universal_canvas.portfolio_retrofit_config.budget_cap_usd =
-                                            (universal_canvas.portfolio_retrofit_config.budget_cap_usd - 50_000.0)
-                                                .clamp(25_000.0, 50_000_000.0);
-                                        actions.run_portfolio_retrofit = true;
-                                    }
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "Budget ${:.0}k",
-                                            universal_canvas.portfolio_retrofit_config.budget_cap_usd / 1000.0
-                                        ))
-                                        .size(9.5)
-                                        .strong()
-                                        .color(theme.text_primary),
-                                    );
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        None,
-                                        "+$50k",
-                                        false,
-                                        theme.text_secondary,
-                                        "Increase district retrofit budget cap by $50,000",
-                                    )
-                                    .clicked()
-                                    {
-                                        universal_canvas.portfolio_retrofit_config.budget_cap_usd =
-                                            (universal_canvas.portfolio_retrofit_config.budget_cap_usd + 50_000.0)
-                                                .clamp(25_000.0, 50_000_000.0);
-                                        actions.run_portfolio_retrofit = true;
-                                    }
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        None,
-                                        "-25t",
-                                        false,
-                                        theme.text_secondary,
-                                        "Reduce embodied carbon cap by 25 tCO2e",
-                                    )
-                                    .clicked()
-                                    {
-                                        universal_canvas.portfolio_retrofit_config.carbon_cap_kg_co2e =
-                                            (universal_canvas.portfolio_retrofit_config.carbon_cap_kg_co2e - 25_000.0)
-                                                .clamp(10_000.0, 10_000_000.0);
-                                        actions.run_portfolio_retrofit = true;
-                                    }
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "CO2 {:.0}t",
-                                            universal_canvas.portfolio_retrofit_config.carbon_cap_kg_co2e / 1000.0
-                                        ))
-                                        .size(9.5)
-                                        .strong()
-                                        .color(theme.text_primary),
-                                    );
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        None,
-                                        "+25t",
-                                        false,
-                                        theme.text_secondary,
-                                        "Increase embodied carbon cap by 25 tCO2e",
-                                    )
-                                    .clicked()
-                                    {
-                                        universal_canvas.portfolio_retrofit_config.carbon_cap_kg_co2e =
-                                            (universal_canvas.portfolio_retrofit_config.carbon_cap_kg_co2e + 25_000.0)
-                                                .clamp(10_000.0, 10_000_000.0);
-                                        actions.run_portfolio_retrofit = true;
-                                    }
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        Some(AppIcon::Target),
-                                        format!("Obj: {}", universal_canvas.portfolio_retrofit_config.objective.short_label()),
-                                        false,
-                                        theme.accent_blue,
-                                        "Cycle optimization objective (EigenGate/$ / Balanced / Low-CO2 / Max EigenGate)",
-                                    )
-                                    .clicked()
-                                    {
-                                        universal_canvas.portfolio_retrofit_config.objective =
-                                            universal_canvas.portfolio_retrofit_config.objective.cycle_next();
-                                        actions.run_portfolio_retrofit = true;
-                                    }
-                                    let ov_on = universal_canvas.portfolio_retrofit_config.overlay_visible;
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        Some(AppIcon::Layers),
-                                        "3D Overlay",
-                                        ov_on,
-                                        theme.accent_green,
-                                        "Toggle 3D WebGPU (WGSL) district retrofit crown overlays",
-                                    )
-                                    .clicked()
-                                    {
-                                        universal_canvas.portfolio_retrofit_config.overlay_visible = !ov_on;
-                                        actions.run_portfolio_retrofit = true;
-                                    }
-                                    if Self::glass_pill_button(
-                                        ui,
-                                        theme,
-                                        Some(AppIcon::Cube3D),
-                                        "Portfolio .ifcx",
-                                        false,
-                                        theme.accent_green,
-                                        "Export non-destructive eigengraph::portfolio::retrofit_plan .ifcx",
-                                    )
-                                    .clicked()
-                                    {
-                                        actions.export_portfolio_retrofit_ifcx = true;
-                                    }
-                                });
-                                ui.add_space(4.0);
-                                if let Some(ref rep) = pf_opt {
-                                    // Pure-vector mini Pareto scatter chart (Cost $k vs District Avg EigenGate)
-                                    let chart_w = dw.min(440.0);
-                                    let chart_h = 92.0_f32;
-                                    let (resp, painter) =
-                                        ui.allocate_painter(Vec2::new(chart_w, chart_h), egui::Sense::hover());
-                                    let r = resp.rect;
-                                    painter.rect_filled(
-                                        r,
-                                        CornerRadius::same(6),
-                                        theme.bg_card.gamma_multiply(0.55),
-                                    );
-                                    let max_cost_k = rep
-                                        .pareto_frontier
-                                        .iter()
-                                        .map(|p| p.total_cost_usd / 1000.0)
-                                        .fold(50.0_f64, f64::max)
-                                        .max(50.0);
-                                    let min_eigengate = rep.pre_district_avg_eigengate.min(0.40);
-                                    let max_eigengate = rep
-                                        .pareto_frontier
-                                        .iter()
-                                        .map(|p| p.district_avg_eigengate_after)
-                                        .fold(0.85_f64, f64::max)
-                                        .max(min_eigengate + 0.10);
-                                    let pad_l = 32.0_f32;
-                                    let pad_r = 12.0_f32;
-                                    let pad_t = 12.0_f32;
-                                    let pad_b = 18.0_f32;
-                                    let plot_w = (r.width() - pad_l - pad_r).max(40.0);
-                                    let plot_h = (r.height() - pad_t - pad_b).max(30.0);
-                                    painter.line_segment(
-                                        [
-                                            egui::Pos2::new(r.left() + pad_l, r.top() + pad_t),
-                                            egui::Pos2::new(r.left() + pad_l, r.bottom() - pad_b),
-                                        ],
-                                        Stroke::new(1.0, theme.border_card),
-                                    );
-                                    painter.line_segment(
-                                        [
-                                            egui::Pos2::new(r.left() + pad_l, r.bottom() - pad_b),
-                                            egui::Pos2::new(r.right() - pad_r, r.bottom() - pad_b),
-                                        ],
-                                        Stroke::new(1.0, theme.border_card),
-                                    );
-                                    painter.text(
-                                        egui::Pos2::new(r.left() + pad_l + 4.0, r.top() + 3.0),
-                                        Align2::LEFT_TOP,
-                                        "Pareto Frontier: Avg EigenGate vs Cost ($k)",
-                                        egui::FontId::proportional(9.0),
-                                        theme.text_muted,
-                                    );
-                                    let mut pts_screen = Vec::with_capacity(rep.pareto_frontier.len());
-                                    for p in &rep.pareto_frontier {
-                                        let nx = ((p.total_cost_usd / 1000.0) / max_cost_k).clamp(0.0, 1.0) as f32;
-                                        let ny = ((p.district_avg_eigengate_after - min_eigengate) / (max_eigengate - min_eigengate)).clamp(0.0, 1.0) as f32;
-                                        let px = r.left() + pad_l + nx * plot_w;
-                                        let py = r.bottom() - pad_b - ny * plot_h;
-                                        pts_screen.push(egui::Pos2::new(px, py));
-                                    }
-                                    for win in pts_screen.windows(2) {
-                                        painter.line_segment(
-                                            [win[0], win[1]],
-                                            Stroke::new(1.5, theme.accent_blue.gamma_multiply(0.8)),
-                                        );
-                                    }
-                                    for (idx, sp) in pts_screen.iter().enumerate() {
-                                        let is_sel = idx == rep.selected_frontier_idx;
-                                        let p = &rep.pareto_frontier[idx];
-                                        let col = if p.total_cost_usd <= rep.config.budget_cap_usd + 1.0 {
-                                            theme.accent_green
-                                        } else {
-                                            theme.accent_orange
-                                        };
-                                        painter.circle_filled(*sp, if is_sel { 5.0 } else { 3.5 }, col);
-                                        if is_sel {
-                                            painter.circle_stroke(*sp, 7.5, Stroke::new(1.4, theme.text_primary));
-                                        }
-                                    }
-                                    ui.add_space(4.0);
-                                    ui.horizontal_wrapped(|ui| {
-                                        for (idx, pt) in rep.pareto_frontier.iter().enumerate() {
-                                            let active = idx == rep.selected_frontier_idx;
-                                            if Self::glass_pill_button(
-                                                ui,
-                                                theme,
-                                                None,
-                                                format!(
-                                                    "F{} {} (${:.0}k | EigenGate {:.2})",
-                                                    pt.frontier_id,
-                                                    pt.label,
-                                                    pt.total_cost_usd / 1000.0,
-                                                    pt.district_avg_eigengate_after
-                                                ),
-                                                active,
-                                                theme.accent_green,
-                                                "Select Pareto frontier allocation point",
-                                            )
-                                            .clicked()
-                                            {
-                                                universal_canvas.portfolio_retrofit_config.active_frontier_index = idx;
-                                                if let Some(ref mut rep_mut) =
-                                                    universal_canvas.last_portfolio_retrofit_report
-                                                {
-                                                    rep_mut.selected_frontier_idx = idx;
-                                                }
-                                            }
-                                        }
-                                    });
-                                    ui.add_space(4.0);
-                                    if let Some(active_pt) = rep.active_frontier() {
-                                        ScrollArea::vertical()
-                                            .id_salt("portfolio_decisions_scroll")
-                                            .max_width(dw)
-                                            .max_height(130.0)
-                                            .auto_shrink([false, true])
-                                            .show(ui, |ui| {
-                                                for d in &active_pt.decisions {
-                                                    ui.horizontal_wrapped(|ui| {
-                                                        let (badge, col) = if let Some(s) = d.selected_strategy {
-                                                            (s.short_label(), theme.accent_green)
-                                                        } else if d.pre_min_eigengate < rep.config.target_min_eigengate {
-                                                            ("Deferred", theme.accent_red)
-                                                        } else {
-                                                            ("Safe", theme.text_muted)
-                                                        };
-                                                        icons::pill_badge(
-                                                            ui,
-                                                            AppIcon::Building,
-                                                            format!("#{} {} [{}]", d.priority_rank, d.name, badge),
-                                                            col,
-                                                        );
-                                                        ui.label(
-                                                            RichText::new(format!(
-                                                                "EigenGate {:.2}->{:.2} | ${:.0}k | {:.1}t",
-                                                                d.pre_min_eigengate,
-                                                                d.post_min_eigengate,
-                                                                d.estimated_cost_usd / 1000.0,
-                                                                d.embodied_carbon_kg_co2e / 1000.0
-                                                            ))
-                                                            .size(9.2)
-                                                            .monospace()
-                                                            .color(theme.text_secondary),
-                                                        );
-                                                        if Self::glass_pill_button(
-                                                            ui,
-                                                            theme,
-                                                            Some(AppIcon::Target),
-                                                            "Fly",
-                                                            false,
-                                                            theme.accent_blue,
-                                                            "Fly Earth camera directly to building parcel",
-                                                        )
-                                                        .clicked()
-                                                        {
-                                                            self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
-                                                            universal_canvas.globe_mode = true;
-                                                            universal_canvas.earth_world.start_fly_to(
-                                                                &universal_canvas.world_map,
-                                                                d.lat,
-                                                                d.lon,
-                                                                17.5,
-                                                                &d.name,
-                                                            );
-                                                            self.push_trace(
-                                                                format!("Flying Earth -> {}", d.name),
-                                                                true,
-                                                            );
-                                                        }
-                                                    });
-                                                }
-                                            });
-                                    }
-                                } else {
-                                    ui.label(
-                                        RichText::new("Click Budget/Obj controls or run /portfolio to synthesize district Pareto frontier.")
-                                            .size(9.5)
-                                            .color(theme.text_muted),
-                                    );
-                                }
-                            });
-                        ui.separator();
-                    }
-
-                    if self.ground_motion_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_ground_motion_replay_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                build_view,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.shm_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_shm_digital_twin_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                build_view,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.evacuation_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_evacuation_lifelines_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
                     if self.collab_drawer_open {
                         Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
                             self.render_collab_and_risk_drawer(
@@ -2960,34 +2353,6 @@ impl SpatialWorkspaceState {
                     if self.field_qaqc_drawer_open {
                         Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
                             self.render_field_qaqc_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.eigenflow_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_eigenflow_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.extreme_events_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_extreme_events_drawer(
                                 ui,
                                 theme,
                                 universal_canvas,
@@ -3912,6 +3277,7 @@ impl SpatialWorkspaceState {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     fn render_ground_motion_replay_drawer(
         &mut self,
         ui: &mut Ui,
@@ -4512,6 +3878,7 @@ impl SpatialWorkspaceState {
             });
     }
 
+    #[allow(dead_code)]
     fn paint_ground_motion_vector_charts(
         &self,
         ui: &mut Ui,
@@ -4698,6 +4065,7 @@ impl SpatialWorkspaceState {
         }
     }
 
+    #[allow(dead_code)]
     fn paint_spectrum_and_fragility_vector_charts(
         &self,
         ui: &mut Ui,
@@ -4967,6 +4335,7 @@ impl SpatialWorkspaceState {
         });
     }
 
+    #[allow(dead_code)]
     fn render_gpu_compute_and_mc_panel(
         &self,
         ui: &mut Ui,
@@ -5210,6 +4579,7 @@ impl SpatialWorkspaceState {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     fn render_shm_digital_twin_drawer(
         &mut self,
         ui: &mut Ui,
@@ -5940,6 +5310,7 @@ impl SpatialWorkspaceState {
     }
 
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     fn render_evacuation_lifelines_drawer(
         &mut self,
         ui: &mut Ui,

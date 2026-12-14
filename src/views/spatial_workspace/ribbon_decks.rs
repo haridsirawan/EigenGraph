@@ -100,6 +100,34 @@ impl SpatialWorkspaceState {
             self.render_isolation_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
         } else if self.wind_drawer_open {
             self.render_wind_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.ifcx_diff_drawer_open {
+            self.render_ifcx_diff_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.portfolio_drawer_open {
+            self.render_portfolio_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.ground_motion_drawer_open {
+            self.render_ground_motion_ribbon_deck(
+                ui,
+                theme,
+                universal_canvas,
+                build_view,
+                actions,
+                cap_w,
+            );
+        } else if self.shm_drawer_open {
+            self.render_shm_ribbon_deck(
+                ui,
+                theme,
+                universal_canvas,
+                build_view,
+                actions,
+                cap_w,
+            );
+        } else if self.evacuation_drawer_open {
+            self.render_evacuation_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.eigenflow_drawer_open {
+            self.render_eigenflow_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.extreme_events_drawer_open {
+            self.render_extreme_events_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
         } else if self.properties_drawer_open || (!self.view_mode_menu_open && self.selected_target.is_some()) {
             self.render_properties_ribbon_deck(
                 ui,

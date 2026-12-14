@@ -2371,6 +2371,7 @@ impl SpatialWorkspaceState {
 
     /// Phase 83 (`v0.8.3`): Width-first Dynamic Island drawer for Branch 2 **EigenFlow** Non-Linear Studio
     /// (Woodbury `P1 -> P2` Load-Path Redistribution, Pushover Capacity Curve & ATC-40 ADRS Spectrum).
+    #[allow(dead_code)]
     pub(super) fn render_eigenflow_drawer(
         &mut self,
         ui: &mut Ui,
@@ -3207,6 +3208,7 @@ impl SpatialWorkspaceState {
 
     /// Phase 84 (`v0.8.4`): Width-first Dynamic Island drawer for Extreme Events Studio
     /// (Blast `UFC 3-340-02` Kingery-Bulmash + Structural Fire `ISO 834/EC` + EigenFlow Coupling).
+    #[allow(dead_code)]
     pub(super) fn render_extreme_events_drawer(
         &mut self,
         ui: &mut Ui,

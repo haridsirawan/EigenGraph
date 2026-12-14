@@ -18,6 +18,7 @@ use crate::views::{AiAssistantView, BuildView, UniversalCanvasState};
 mod commands;
 mod drawers;
 mod island_ui;
+mod hazards_ribbon_decks;
 mod ribbon_decks;
 mod ribbon_ui;
 mod smart_popup;
@@ -278,6 +279,14 @@ pub struct SpatialWorkspaceState {
     pub reliability_ribbon_layer: ReliabilityRibbonLayer,
     pub isolation_ribbon_layer: IsolationRibbonLayer,
     pub wind_ribbon_layer: WindRibbonLayer,
+    // Update v0.9.5 (6/10 -> v0.9.6): Hazard, Digital Twin & Nonlinear Multi-layer Ribbon Deck states
+    pub ifcx_diff_ribbon_layer: IfcxDiffRibbonLayer,
+    pub portfolio_ribbon_layer: PortfolioRibbonLayer,
+    pub ground_motion_ribbon_layer: GroundMotionRibbonLayer,
+    pub shm_ribbon_layer: ShmRibbonLayer,
+    pub evacuation_ribbon_layer: EvacuationRibbonLayer,
+    pub eigenflow_ribbon_layer: EigenFlowRibbonLayer,
+    pub extreme_events_ribbon_layer: ExtremeEventsRibbonLayer,
     pub vault_ribbon_path_input: String,
     pub vault_ribbon_new_name_input: String,
     // Update v0.9.1.6 (6/10 -> v0.9.2): EigenThink Autonomous 4-Stage Pipeline & Stepper Card
@@ -490,6 +499,13 @@ impl Default for SpatialWorkspaceState {
             reliability_ribbon_layer: ReliabilityRibbonLayer::default(),
             isolation_ribbon_layer: IsolationRibbonLayer::default(),
             wind_ribbon_layer: WindRibbonLayer::default(),
+            ifcx_diff_ribbon_layer: IfcxDiffRibbonLayer::default(),
+            portfolio_ribbon_layer: PortfolioRibbonLayer::default(),
+            ground_motion_ribbon_layer: GroundMotionRibbonLayer::default(),
+            shm_ribbon_layer: ShmRibbonLayer::default(),
+            evacuation_ribbon_layer: EvacuationRibbonLayer::default(),
+            eigenflow_ribbon_layer: EigenFlowRibbonLayer::default(),
+            extreme_events_ribbon_layer: ExtremeEventsRibbonLayer::default(),
             vault_ribbon_path_input: crate::core::InternalVault::default_vault_dir()
                 .to_string_lossy()
                 .to_string(),
@@ -650,6 +666,13 @@ impl SpatialWorkspaceState {
         self.reliability_ribbon_layer = ReliabilityRibbonLayer::Root;
         self.isolation_ribbon_layer = IsolationRibbonLayer::Root;
         self.wind_ribbon_layer = WindRibbonLayer::Root;
+        self.ifcx_diff_ribbon_layer = IfcxDiffRibbonLayer::Root;
+        self.portfolio_ribbon_layer = PortfolioRibbonLayer::Root;
+        self.ground_motion_ribbon_layer = GroundMotionRibbonLayer::Root;
+        self.shm_ribbon_layer = ShmRibbonLayer::Root;
+        self.evacuation_ribbon_layer = EvacuationRibbonLayer::Root;
+        self.eigenflow_ribbon_layer = EigenFlowRibbonLayer::Root;
+        self.extreme_events_ribbon_layer = ExtremeEventsRibbonLayer::Root;
         self.project_browser_drawer_open = false;
         self.properties_drawer_open = false;
         self.mobile_deck_pinned = false;
@@ -692,28 +715,54 @@ impl SpatialWorkspaceState {
         }
         if drawer != "ifcx_diff" {
             self.ifcx_diff_drawer_open = false;
+            self.ifcx_diff_ribbon_layer = IfcxDiffRibbonLayer::Root;
         } else {
             self.ifcx_diff_drawer_open = !self.ifcx_diff_drawer_open;
+            self.ifcx_diff_ribbon_layer = IfcxDiffRibbonLayer::Root;
         }
         if drawer != "portfolio" {
             self.portfolio_drawer_open = false;
+            self.portfolio_ribbon_layer = PortfolioRibbonLayer::Root;
         } else {
             self.portfolio_drawer_open = !self.portfolio_drawer_open;
+            self.portfolio_ribbon_layer = PortfolioRibbonLayer::Root;
         }
         if drawer != "ground_motion" {
             self.ground_motion_drawer_open = false;
+            self.ground_motion_ribbon_layer = GroundMotionRibbonLayer::Root;
         } else {
             self.ground_motion_drawer_open = !self.ground_motion_drawer_open;
+            self.ground_motion_ribbon_layer = if self.ground_motion_drawer_open {
+                match self.ground_motion_drawer_tab {
+                    1 => GroundMotionRibbonLayer::SpectrumAndFragility,
+                    2 => GroundMotionRibbonLayer::GpuMonteCarlo,
+                    _ => GroundMotionRibbonLayer::Root,
+                }
+            } else {
+                GroundMotionRibbonLayer::Root
+            };
         }
         if drawer != "shm" {
             self.shm_drawer_open = false;
+            self.shm_ribbon_layer = ShmRibbonLayer::Root;
         } else {
             self.shm_drawer_open = !self.shm_drawer_open;
+            self.shm_ribbon_layer = if self.shm_drawer_open {
+                match self.shm_drawer_tab {
+                    1 => ShmRibbonLayer::Atc20Triage,
+                    2 => ShmRibbonLayer::WatchdogStream,
+                    _ => ShmRibbonLayer::Root,
+                }
+            } else {
+                ShmRibbonLayer::Root
+            };
         }
         if drawer != "evacuation" {
             self.evacuation_drawer_open = false;
+            self.evacuation_ribbon_layer = EvacuationRibbonLayer::Root;
         } else {
             self.evacuation_drawer_open = !self.evacuation_drawer_open;
+            self.evacuation_ribbon_layer = EvacuationRibbonLayer::Root;
         }
         if drawer != "collab" {
             self.collab_drawer_open = false;
@@ -727,13 +776,30 @@ impl SpatialWorkspaceState {
         }
         if drawer != "eigenflow" {
             self.eigenflow_drawer_open = false;
+            self.eigenflow_ribbon_layer = EigenFlowRibbonLayer::Root;
         } else {
             self.eigenflow_drawer_open = !self.eigenflow_drawer_open;
+            self.eigenflow_ribbon_layer = if self.eigenflow_drawer_open {
+                match self.eigenflow_drawer_tab {
+                    1 => EigenFlowRibbonLayer::PushoverAdrs,
+                    2 => EigenFlowRibbonLayer::CascadeRetrofit,
+                    3 => EigenFlowRibbonLayer::EigenFusion,
+                    _ => EigenFlowRibbonLayer::Root,
+                }
+            } else {
+                EigenFlowRibbonLayer::Root
+            };
         }
         if drawer != "extreme_events" {
             self.extreme_events_drawer_open = false;
+            self.extreme_events_ribbon_layer = ExtremeEventsRibbonLayer::Root;
         } else {
             self.extreme_events_drawer_open = !self.extreme_events_drawer_open;
+            self.extreme_events_ribbon_layer = if self.extreme_events_drawer_open && self.extreme_events_drawer_tab == 1 {
+                ExtremeEventsRibbonLayer::StructuralFire
+            } else {
+                ExtremeEventsRibbonLayer::Root
+            };
         }
         if drawer != "isolation" {
             self.isolation_drawer_open = false;
@@ -933,6 +999,11 @@ impl SpatialWorkspaceState {
     /// closing all competing exclusive drawers without collapsing an already-open panel.
     pub fn open_ground_motion_drawer(&mut self) {
         self.toggle_exclusive_drawer("__none");
+        self.ground_motion_ribbon_layer = match self.ground_motion_drawer_tab {
+            1 => GroundMotionRibbonLayer::SpectrumAndFragility,
+            2 => GroundMotionRibbonLayer::GpuMonteCarlo,
+            _ => GroundMotionRibbonLayer::Root,
+        };
         self.ground_motion_drawer_open = true;
     }
 
@@ -940,6 +1011,11 @@ impl SpatialWorkspaceState {
     /// inside the Dynamic Island, closing competing drawers without toggling closed if already open.
     pub fn open_shm_drawer(&mut self) {
         self.toggle_exclusive_drawer("__none");
+        self.shm_ribbon_layer = match self.shm_drawer_tab {
+            1 => ShmRibbonLayer::Atc20Triage,
+            2 => ShmRibbonLayer::WatchdogStream,
+            _ => ShmRibbonLayer::Root,
+        };
         self.shm_drawer_open = true;
     }
 
@@ -947,6 +1023,7 @@ impl SpatialWorkspaceState {
     /// inside the Dynamic Island, closing competing drawers without toggling closed if already open.
     pub fn open_evacuation_drawer(&mut self) {
         self.toggle_exclusive_drawer("__none");
+        self.evacuation_ribbon_layer = EvacuationRibbonLayer::Root;
         self.evacuation_drawer_open = true;
     }
 
@@ -967,14 +1044,27 @@ impl SpatialWorkspaceState {
     /// Idempotently opens the EigenFlow Non-Linear Studio drawer (`0` = Woodbury `P1->P2`, `1` = Pushover & ADRS, `2` = Cascade & Retrofit, `3` = Eigen-Fusion 4-Pillar Cockpit).
     pub fn open_eigenflow_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.eigenflow_drawer_tab = tab.min(3);
+        let clamped = tab.min(3);
+        self.eigenflow_drawer_tab = clamped;
+        self.eigenflow_ribbon_layer = match clamped {
+            1 => EigenFlowRibbonLayer::PushoverAdrs,
+            2 => EigenFlowRibbonLayer::CascadeRetrofit,
+            3 => EigenFlowRibbonLayer::EigenFusion,
+            _ => EigenFlowRibbonLayer::Root,
+        };
         self.eigenflow_drawer_open = true;
     }
 
     /// Idempotently opens the Phase 84 Extreme Events Studio drawer (`0` = Blast `UFC 3-340-02`, `1` = Fire `ISO 834/EC`).
     pub fn open_extreme_events_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.extreme_events_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.extreme_events_drawer_tab = clamped;
+        self.extreme_events_ribbon_layer = if clamped == 1 {
+            ExtremeEventsRibbonLayer::StructuralFire
+        } else {
+            ExtremeEventsRibbonLayer::Root
+        };
         self.extreme_events_drawer_open = true;
     }
 
@@ -1336,6 +1426,13 @@ impl SpatialWorkspaceState {
             || self.reliability_drawer_open
             || self.isolation_drawer_open
             || self.wind_drawer_open
+            || self.ifcx_diff_drawer_open
+            || self.portfolio_drawer_open
+            || self.ground_motion_drawer_open
+            || self.shm_drawer_open
+            || self.evacuation_drawer_open
+            || self.eigenflow_drawer_open
+            || self.extreme_events_drawer_open
     }
 
     /// Closes any active Layer 2 focus overlay and returns cleanly to Layer 1 Categorized Ribbon
@@ -1358,6 +1455,13 @@ impl SpatialWorkspaceState {
         self.reliability_ribbon_layer = ReliabilityRibbonLayer::Root;
         self.isolation_ribbon_layer = IsolationRibbonLayer::Root;
         self.wind_ribbon_layer = WindRibbonLayer::Root;
+        self.ifcx_diff_ribbon_layer = IfcxDiffRibbonLayer::Root;
+        self.portfolio_ribbon_layer = PortfolioRibbonLayer::Root;
+        self.ground_motion_ribbon_layer = GroundMotionRibbonLayer::Root;
+        self.shm_ribbon_layer = ShmRibbonLayer::Root;
+        self.evacuation_ribbon_layer = EvacuationRibbonLayer::Root;
+        self.eigenflow_ribbon_layer = EigenFlowRibbonLayer::Root;
+        self.extreme_events_ribbon_layer = ExtremeEventsRibbonLayer::Root;
         self.command_bar_expanded = false;
         self.selected_target = None;
         self.popup_pinned = false;
