@@ -20,6 +20,7 @@ mod commands;
 mod drawers;
 mod island_ui;
 mod hazards_ribbon_decks;
+mod infra_ops_ribbon_decks;
 mod ribbon_decks;
 mod ribbon_ui;
 mod smart_popup;
@@ -295,6 +296,14 @@ pub struct SpatialWorkspaceState {
     pub design_agent_ribbon_layer: DesignAgentRibbonLayer,
     pub solar_ribbon_layer: SolarRibbonLayer,
     pub daylight_ribbon_layer: DaylightRibbonLayer,
+    // Update v0.9.5 (8/10 -> v0.9.6): MEP, Urban Infra, Construction & Collab Multi-layer Ribbon Deck states
+    pub mep_ribbon_layer: MepRibbonLayer,
+    pub clash_ribbon_layer: ClashRibbonLayer,
+    pub utilities_ribbon_layer: UtilitiesRibbonLayer,
+    pub city_hub_ribbon_layer: CityHubRibbonLayer,
+    pub construction_lca_ribbon_layer: ConstructionLcaRibbonLayer,
+    pub field_qaqc_ribbon_layer: FieldQaqcRibbonLayer,
+    pub collab_ribbon_layer: CollabRibbonLayer,
     pub vault_ribbon_path_input: String,
     pub vault_ribbon_new_name_input: String,
     // Update v0.9.1.6 (6/10 -> v0.9.2): EigenThink Autonomous 4-Stage Pipeline & Stepper Card
@@ -520,6 +529,13 @@ impl Default for SpatialWorkspaceState {
             design_agent_ribbon_layer: DesignAgentRibbonLayer::default(),
             solar_ribbon_layer: SolarRibbonLayer::default(),
             daylight_ribbon_layer: DaylightRibbonLayer::default(),
+            mep_ribbon_layer: MepRibbonLayer::default(),
+            clash_ribbon_layer: ClashRibbonLayer::default(),
+            utilities_ribbon_layer: UtilitiesRibbonLayer::default(),
+            city_hub_ribbon_layer: CityHubRibbonLayer::default(),
+            construction_lca_ribbon_layer: ConstructionLcaRibbonLayer::default(),
+            field_qaqc_ribbon_layer: FieldQaqcRibbonLayer::default(),
+            collab_ribbon_layer: CollabRibbonLayer::default(),
             vault_ribbon_path_input: crate::core::InternalVault::default_vault_dir()
                 .to_string_lossy()
                 .to_string(),
@@ -693,6 +709,13 @@ impl SpatialWorkspaceState {
         self.design_agent_ribbon_layer = DesignAgentRibbonLayer::Root;
         self.solar_ribbon_layer = SolarRibbonLayer::Root;
         self.daylight_ribbon_layer = DaylightRibbonLayer::Root;
+        self.mep_ribbon_layer = MepRibbonLayer::Root;
+        self.clash_ribbon_layer = ClashRibbonLayer::Root;
+        self.utilities_ribbon_layer = UtilitiesRibbonLayer::Root;
+        self.city_hub_ribbon_layer = CityHubRibbonLayer::Root;
+        self.construction_lca_ribbon_layer = ConstructionLcaRibbonLayer::Root;
+        self.field_qaqc_ribbon_layer = FieldQaqcRibbonLayer::Root;
+        self.collab_ribbon_layer = CollabRibbonLayer::Root;
         self.project_browser_drawer_open = false;
         self.properties_drawer_open = false;
         self.mobile_deck_pinned = false;
@@ -786,13 +809,29 @@ impl SpatialWorkspaceState {
         }
         if drawer != "collab" {
             self.collab_drawer_open = false;
+            self.collab_ribbon_layer = CollabRibbonLayer::Root;
         } else {
             self.collab_drawer_open = !self.collab_drawer_open;
+            self.collab_ribbon_layer = if self.collab_drawer_open {
+                match self.collab_drawer_tab {
+                    1 => CollabRibbonLayer::DistrictRiskField,
+                    2 => CollabRibbonLayer::TradeStudyAndPermit,
+                    _ => CollabRibbonLayer::Root,
+                }
+            } else {
+                CollabRibbonLayer::Root
+            };
         }
         if drawer != "field_qaqc" {
             self.field_qaqc_drawer_open = false;
+            self.field_qaqc_ribbon_layer = FieldQaqcRibbonLayer::Root;
         } else {
             self.field_qaqc_drawer_open = !self.field_qaqc_drawer_open;
+            self.field_qaqc_ribbon_layer = if self.field_qaqc_drawer_open && self.field_qaqc_drawer_tab == 1 {
+                FieldQaqcRibbonLayer::WaypointsAndItp
+            } else {
+                FieldQaqcRibbonLayer::Root
+            };
         }
         if drawer != "eigenflow" {
             self.eigenflow_drawer_open = false;
@@ -911,8 +950,14 @@ impl SpatialWorkspaceState {
         }
         if drawer != "construction_lca" {
             self.construction_lca_drawer_open = false;
+            self.construction_lca_ribbon_layer = ConstructionLcaRibbonLayer::Root;
         } else {
             self.construction_lca_drawer_open = !self.construction_lca_drawer_open;
+            self.construction_lca_ribbon_layer = if self.construction_lca_drawer_open && self.construction_lca_drawer_tab == 1 {
+                ConstructionLcaRibbonLayer::CarbonLcaAndQto
+            } else {
+                ConstructionLcaRibbonLayer::Root
+            };
         }
         if drawer != "zoning" {
             self.zoning_drawer_open = false;
@@ -978,23 +1023,51 @@ impl SpatialWorkspaceState {
         }
         if drawer != "mep" {
             self.mep_drawer_open = false;
+            self.mep_ribbon_layer = MepRibbonLayer::Root;
         } else {
             self.mep_drawer_open = !self.mep_drawer_open;
+            self.mep_ribbon_layer = if self.mep_drawer_open && self.mep_drawer_tab == 1 {
+                MepRibbonLayer::FireAndRisers
+            } else {
+                MepRibbonLayer::Root
+            };
         }
         if drawer != "clash" {
             self.clash_drawer_open = false;
+            self.clash_ribbon_layer = ClashRibbonLayer::Root;
         } else {
             self.clash_drawer_open = !self.clash_drawer_open;
+            self.clash_ribbon_layer = if self.clash_drawer_open && self.clash_drawer_tab == 1 {
+                ClashRibbonLayer::BcfIssueLedger
+            } else {
+                ClashRibbonLayer::Root
+            };
         }
         if drawer != "utilities" {
             self.utilities_drawer_open = false;
+            self.utilities_ribbon_layer = UtilitiesRibbonLayer::Root;
         } else {
             self.utilities_drawer_open = !self.utilities_drawer_open;
+            self.utilities_ribbon_layer = if self.utilities_drawer_open && self.utilities_drawer_tab == 1 {
+                UtilitiesRibbonLayer::PipesAndPlants
+            } else {
+                UtilitiesRibbonLayer::Root
+            };
         }
         if drawer != "city_hub" {
             self.city_hub_drawer_open = false;
+            self.city_hub_ribbon_layer = CityHubRibbonLayer::Root;
         } else {
             self.city_hub_drawer_open = !self.city_hub_drawer_open;
+            self.city_hub_ribbon_layer = if self.city_hub_drawer_open {
+                match self.city_hub_drawer_tab {
+                    1 => CityHubRibbonLayer::Intersections,
+                    2 => CityHubRibbonLayer::RealWorldEarth,
+                    _ => CityHubRibbonLayer::Root,
+                }
+            } else {
+                CityHubRibbonLayer::Root
+            };
         }
         if drawer != "story_drift" {
             self.story_drift_drawer_open = false;
@@ -1082,14 +1155,26 @@ impl SpatialWorkspaceState {
     /// Idempotently opens the Phase 80/81 Collaborative IFCX Governance, Risk & Trade-Study drawer.
     pub fn open_collab_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.collab_drawer_tab = tab.min(2);
+        let clamped = tab.min(2);
+        self.collab_drawer_tab = clamped;
+        self.collab_ribbon_layer = match clamped {
+            1 => CollabRibbonLayer::DistrictRiskField,
+            2 => CollabRibbonLayer::TradeStudyAndPermit,
+            _ => CollabRibbonLayer::Root,
+        };
         self.collab_drawer_open = true;
     }
 
     /// Idempotently opens the Phase 82 Field Construction QA/QC & 1D Rebar BBS Cut-List drawer.
     pub fn open_field_qaqc_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.field_qaqc_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.field_qaqc_drawer_tab = clamped;
+        self.field_qaqc_ribbon_layer = if clamped == 1 {
+            FieldQaqcRibbonLayer::WaypointsAndItp
+        } else {
+            FieldQaqcRibbonLayer::Root
+        };
         self.field_qaqc_drawer_open = true;
     }
 
@@ -1235,7 +1320,13 @@ impl SpatialWorkspaceState {
     /// (`0` = 4D Sequence & 5D S-Curve, `1` = 6D Carbon LCA & QTO).
     pub fn open_construction_lca_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.construction_lca_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.construction_lca_drawer_tab = clamped;
+        self.construction_lca_ribbon_layer = if clamped == 1 {
+            ConstructionLcaRibbonLayer::CarbonLcaAndQto
+        } else {
+            ConstructionLcaRibbonLayer::Root
+        };
         self.construction_lca_drawer_open = true;
     }
 
@@ -1322,7 +1413,13 @@ impl SpatialWorkspaceState {
     /// (`0` = HVAC, Plumbing & Electrical, `1` = Fire Sprinkler & 3D Risers).
     pub fn open_mep_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.mep_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.mep_drawer_tab = clamped;
+        self.mep_ribbon_layer = if clamped == 1 {
+            MepRibbonLayer::FireAndRisers
+        } else {
+            MepRibbonLayer::Root
+        };
         self.mep_drawer_open = true;
     }
 
@@ -1330,7 +1427,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Scorecard & Auto-Resolve, `1` = BCF 2.1 Issue Ledger).
     pub fn open_clash_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.clash_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.clash_drawer_tab = clamped;
+        self.clash_ribbon_layer = if clamped == 1 {
+            ClashRibbonLayer::BcfIssueLedger
+        } else {
+            ClashRibbonLayer::Root
+        };
         self.clash_drawer_open = true;
     }
 
@@ -1338,15 +1441,27 @@ impl SpatialWorkspaceState {
     /// (`0` = Network & Capacity Balance, `1` = Trunk Mains & Plant Nodes).
     pub fn open_utilities_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.utilities_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.utilities_drawer_tab = clamped;
+        self.utilities_ribbon_layer = if clamped == 1 {
+            UtilitiesRibbonLayer::PipesAndPlants
+        } else {
+            UtilitiesRibbonLayer::Root
+        };
         self.utilities_drawer_open = true;
     }
 
     /// Idempotently opens the Update `v0.8.7.8` (`8/10` -> `v0.8.8`) City-to-BIM Promotion & Smart Intersections drawer
-    /// (`0` = City-to-BIM Promote, `1` = Smart Intersections & LOS).
+    /// (`0` = City-to-BIM Promote, `1` = Smart Intersections & LOS, `2` = Real-World Earth).
     pub fn open_city_hub_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.city_hub_drawer_tab = tab.min(2);
+        let clamped = tab.min(2);
+        self.city_hub_drawer_tab = clamped;
+        self.city_hub_ribbon_layer = match clamped {
+            1 => CityHubRibbonLayer::Intersections,
+            2 => CityHubRibbonLayer::RealWorldEarth,
+            _ => CityHubRibbonLayer::Root,
+        };
         self.city_hub_drawer_open = true;
     }
 
@@ -1522,6 +1637,13 @@ impl SpatialWorkspaceState {
             || self.design_agent_drawer_open
             || self.solar_drawer_open
             || self.daylight_drawer_open
+            || self.mep_drawer_open
+            || self.clash_drawer_open
+            || self.utilities_drawer_open
+            || self.city_hub_drawer_open
+            || self.construction_lca_drawer_open
+            || self.field_qaqc_drawer_open
+            || self.collab_drawer_open
     }
 
     /// Closes any active Layer 2 focus overlay and returns cleanly to Layer 1 Categorized Ribbon
@@ -1557,6 +1679,13 @@ impl SpatialWorkspaceState {
         self.design_agent_ribbon_layer = DesignAgentRibbonLayer::Root;
         self.solar_ribbon_layer = SolarRibbonLayer::Root;
         self.daylight_ribbon_layer = DaylightRibbonLayer::Root;
+        self.mep_ribbon_layer = MepRibbonLayer::Root;
+        self.clash_ribbon_layer = ClashRibbonLayer::Root;
+        self.utilities_ribbon_layer = UtilitiesRibbonLayer::Root;
+        self.city_hub_ribbon_layer = CityHubRibbonLayer::Root;
+        self.construction_lca_ribbon_layer = ConstructionLcaRibbonLayer::Root;
+        self.field_qaqc_ribbon_layer = FieldQaqcRibbonLayer::Root;
+        self.collab_ribbon_layer = CollabRibbonLayer::Root;
         self.command_bar_expanded = false;
         self.selected_target = None;
         self.popup_pinned = false;

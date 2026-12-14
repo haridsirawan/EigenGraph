@@ -1357,6 +1357,252 @@ impl DaylightRibbonLayer {
     }
 }
 
+/// Multi-layer horizontal-slide Ribbon navigation state for Building MEP Systems (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum MepRibbonLayer {
+    #[default]
+    Root,
+    DesignParams,
+    FireAndRisers,
+}
+
+impl MepRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::DesignParams | Self::FireAndRisers => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Building MEP Systems Studio".to_string(),
+            Self::DesignParams => "MEP · Design Params & Filters".to_string(),
+            Self::FireAndRisers => "MEP · Fire Sprinkler & 3D Risers".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Wrench,
+            Self::DesignParams => AppIcon::SlidersPanel,
+            Self::FireAndRisers => AppIcon::Flame,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for 3D Clash & BCF 2.1 Guardrail (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ClashRibbonLayer {
+    #[default]
+    Root,
+    RulesAndTolerance,
+    BcfIssueLedger,
+}
+
+impl ClashRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::RulesAndTolerance | Self::BcfIssueLedger => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "3D Clash & BCF 2.1 Guardrail".to_string(),
+            Self::RulesAndTolerance => "Clash · Rules & Clearance".to_string(),
+            Self::BcfIssueLedger => "Clash · BCF 2.1 Issue Ledger".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::AlertTriangle,
+            Self::RulesAndTolerance => AppIcon::SlidersPanel,
+            Self::BcfIssueLedger => AppIcon::Clipboard,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Subsurface Urban Utilities & X-Ray (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum UtilitiesRibbonLayer {
+    #[default]
+    Root,
+    CapacitiesAndLayers,
+    PipesAndPlants,
+}
+
+impl UtilitiesRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::CapacitiesAndLayers | Self::PipesAndPlants => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Subsurface Urban Utilities & X-Ray".to_string(),
+            Self::CapacitiesAndLayers => "Utilities · Corridors & Capacities".to_string(),
+            Self::PipesAndPlants => "Utilities · Trunks & Plant Nodes".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Layers,
+            Self::CapacitiesAndLayers => AppIcon::SlidersPanel,
+            Self::PipesAndPlants => AppIcon::Building,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for City-to-BIM & Road Intersections (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum CityHubRibbonLayer {
+    #[default]
+    Root,
+    PromoteParcels,
+    Intersections,
+    RealWorldEarth,
+}
+
+impl CityHubRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::PromoteParcels | Self::Intersections | Self::RealWorldEarth => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "City-to-BIM & Road Intersections".to_string(),
+            Self::PromoteParcels => "City Hub · Promotable Parcels".to_string(),
+            Self::Intersections => "City Hub · Smart Intersections".to_string(),
+            Self::RealWorldEarth => "City Hub · Real-World Earth (DEM+OSM)".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Building,
+            Self::PromoteParcels => AppIcon::Sparkles,
+            Self::Intersections => AppIcon::NodesGraph,
+            Self::RealWorldEarth => AppIcon::Globe,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for 4D/5D/6D Construction & Carbon LCA (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ConstructionLcaRibbonLayer {
+    #[default]
+    Root,
+    SequenceAndCrews,
+    CarbonLcaAndQto,
+}
+
+impl ConstructionLcaRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::SequenceAndCrews | Self::CarbonLcaAndQto => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "4D/5D/6D Construction & Carbon LCA".to_string(),
+            Self::SequenceAndCrews => "4D/5D · Timeline, Crews & Cashflow".to_string(),
+            Self::CarbonLcaAndQto => "6D · EN 15978 Carbon LCA & QTO".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Clock,
+            Self::SequenceAndCrews => AppIcon::SlidersPanel,
+            Self::CarbonLcaAndQto => AppIcon::ChartBar,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Field QA/QC & Rebar BBS (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum FieldQaqcRibbonLayer {
+    #[default]
+    Root,
+    CutPatternsAndBbs,
+    WaypointsAndItp,
+}
+
+impl FieldQaqcRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::CutPatternsAndBbs | Self::WaypointsAndItp => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Field QA/QC & Rebar BBS".to_string(),
+            Self::CutPatternsAndBbs => "Rebar BBS · 1D Cutting-Stock Bars".to_string(),
+            Self::WaypointsAndItp => "Field QA/QC · ENU Waypoints & ITP".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Clipboard,
+            Self::CutPatternsAndBbs => AppIcon::ChartBar,
+            Self::WaypointsAndItp => AppIcon::Target,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for IFCX Governance, Risk & Permit (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum CollabRibbonLayer {
+    #[default]
+    Root,
+    PeerRelayAndMerge,
+    DistrictRiskField,
+    TradeStudyAndPermit,
+}
+
+impl CollabRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::PeerRelayAndMerge | Self::DistrictRiskField | Self::TradeStudyAndPermit => {
+                Some(Self::Root)
+            }
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "IFCX Governance, Risk & Permit".to_string(),
+            Self::PeerRelayAndMerge => "IFCX Collab · Peer 3-Way & Relay".to_string(),
+            Self::DistrictRiskField => "District Risk Field Heatmap".to_string(),
+            Self::TradeStudyAndPermit => "Trade-Study & Permit Compliance".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Shield,
+            Self::PeerRelayAndMerge => AppIcon::Layers,
+            Self::DistrictRiskField => AppIcon::Flame,
+            Self::TradeStudyAndPermit => AppIcon::CheckCircle,
+        }
+    }
+}
+
 /// Active category tab inside the Dynamic Island Hover Studio Deck (Phase 61).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DynamicIslandStudioTab {

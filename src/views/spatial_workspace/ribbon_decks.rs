@@ -140,6 +140,20 @@ impl SpatialWorkspaceState {
             self.render_solar_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
         } else if self.daylight_drawer_open {
             self.render_daylight_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.mep_drawer_open {
+            self.render_mep_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.clash_drawer_open {
+            self.render_clash_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.utilities_drawer_open {
+            self.render_utilities_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.city_hub_drawer_open {
+            self.render_city_hub_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.construction_lca_drawer_open {
+            self.render_construction_lca_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.field_qaqc_drawer_open {
+            self.render_field_qaqc_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.collab_drawer_open {
+            self.render_collab_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
         } else if self.properties_drawer_open || (!self.view_mode_menu_open && self.selected_target.is_some()) {
             self.render_properties_ribbon_deck(
                 ui,

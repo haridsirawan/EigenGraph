@@ -1856,14 +1856,7 @@ impl SpatialWorkspaceState {
         );
         let wide_t = ctx.animate_bool(
             Id::new("eigengraph_dynamic_island_wide"),
-            (has_embedded_panel && !self.embedded_uses_ribbon_deck)
-                || self.collab_drawer_open
-                || self.field_qaqc_drawer_open
-                || self.construction_lca_drawer_open
-                || self.mep_drawer_open
-                || self.clash_drawer_open
-                || self.utilities_drawer_open
-                || self.city_hub_drawer_open,
+            has_embedded_panel && !self.embedded_uses_ribbon_deck,
         );
 
         let max_allowed_w = (vp.x - 16.0).max(200.0);
@@ -2327,104 +2320,6 @@ impl SpatialWorkspaceState {
                                         .color(theme.text_muted),
                                 );
                             });
-                        ui.separator();
-                    }
-
-                    if self.collab_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_collab_and_risk_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.field_qaqc_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_field_qaqc_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.construction_lca_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_construction_lca_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.mep_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_mep_systems_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.clash_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_clash_guardrail_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.utilities_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_urban_utilities_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.city_hub_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_city_hub_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
                         ui.separator();
                     }
 

@@ -17346,3 +17346,303 @@ use crate::theme::MacTheme;
             run_and_check(&format!("Daylight::{layer:?}"), &mut spatial);
         }
     }
+
+    #[test]
+    fn test_v0958_mep_urban_construction_collab_ribbon_decks_parity() {
+        assert_eq!(MepRibbonLayer::Root.parent(), None);
+        assert_eq!(MepRibbonLayer::DesignParams.parent(), Some(MepRibbonLayer::Root));
+        assert_eq!(MepRibbonLayer::FireAndRisers.parent(), Some(MepRibbonLayer::Root));
+
+        assert_eq!(ClashRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            ClashRibbonLayer::RulesAndTolerance.parent(),
+            Some(ClashRibbonLayer::Root)
+        );
+        assert_eq!(ClashRibbonLayer::BcfIssueLedger.parent(), Some(ClashRibbonLayer::Root));
+
+        assert_eq!(UtilitiesRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            UtilitiesRibbonLayer::CapacitiesAndLayers.parent(),
+            Some(UtilitiesRibbonLayer::Root)
+        );
+        assert_eq!(
+            UtilitiesRibbonLayer::PipesAndPlants.parent(),
+            Some(UtilitiesRibbonLayer::Root)
+        );
+
+        assert_eq!(CityHubRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            CityHubRibbonLayer::PromoteParcels.parent(),
+            Some(CityHubRibbonLayer::Root)
+        );
+        assert_eq!(
+            CityHubRibbonLayer::Intersections.parent(),
+            Some(CityHubRibbonLayer::Root)
+        );
+        assert_eq!(
+            CityHubRibbonLayer::RealWorldEarth.parent(),
+            Some(CityHubRibbonLayer::Root)
+        );
+
+        assert_eq!(ConstructionLcaRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            ConstructionLcaRibbonLayer::SequenceAndCrews.parent(),
+            Some(ConstructionLcaRibbonLayer::Root)
+        );
+        assert_eq!(
+            ConstructionLcaRibbonLayer::CarbonLcaAndQto.parent(),
+            Some(ConstructionLcaRibbonLayer::Root)
+        );
+
+        assert_eq!(FieldQaqcRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            FieldQaqcRibbonLayer::CutPatternsAndBbs.parent(),
+            Some(FieldQaqcRibbonLayer::Root)
+        );
+        assert_eq!(
+            FieldQaqcRibbonLayer::WaypointsAndItp.parent(),
+            Some(FieldQaqcRibbonLayer::Root)
+        );
+
+        assert_eq!(CollabRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            CollabRibbonLayer::PeerRelayAndMerge.parent(),
+            Some(CollabRibbonLayer::Root)
+        );
+        assert_eq!(
+            CollabRibbonLayer::DistrictRiskField.parent(),
+            Some(CollabRibbonLayer::Root)
+        );
+        assert_eq!(
+            CollabRibbonLayer::TradeStudyAndPermit.parent(),
+            Some(CollabRibbonLayer::Root)
+        );
+
+        struct DummyInfraOpsRibbonHost {
+            theme: MacTheme,
+            canvas: UniversalCanvasState,
+            build: BuildView,
+            ai: AiAssistantView,
+            members: Vec<StructuralMember>,
+            projects: Vec<crate::models::ProjectItem>,
+            db_components: Vec<crate::models::DatabaseComponent>,
+            vault_projects: Vec<crate::core::vault::PersonalVaultProjectEntry>,
+        }
+
+        impl SpatialIslandHost for DummyInfraOpsRibbonHost {
+            fn island_theme(&self) -> MacTheme {
+                self.theme.clone()
+            }
+            fn split_island_refs(
+                &mut self,
+            ) -> (
+                &MacTheme,
+                &mut UniversalCanvasState,
+                &mut BuildView,
+                &mut AiAssistantView,
+                &[StructuralMember],
+                &[crate::models::ProjectItem],
+                &mut Vec<crate::models::DatabaseComponent>,
+                &[crate::core::vault::PersonalVaultProjectEntry],
+            ) {
+                (
+                    &self.theme,
+                    &mut self.canvas,
+                    &mut self.build,
+                    &mut self.ai,
+                    &self.members,
+                    &self.projects,
+                    &mut self.db_components,
+                    &self.vault_projects,
+                )
+            }
+        }
+
+        let mut build = BuildView::default();
+        let _ = build.bim_bus.execute_natural_language("portal 2x2 @6m 2floors");
+        let col_id = build.bim_bus.project.columns.first().map(|c| c.id).unwrap_or(1);
+        let members = Vec::new();
+
+        let mut canvas = UniversalCanvasState::default();
+        canvas.synthesize_demo_coastal_highway();
+        canvas.auto_populate_road_parcels();
+        let _ = canvas.run_mep_systems(&build.bim_bus.project);
+        let _ = canvas.run_clash_guardrail(&build.bim_bus.project);
+        let _ = canvas.run_urban_utilities(&build.bim_bus.project);
+        let _ = canvas.run_road_intersections();
+        let _ = canvas.run_construction_lca_studio(&build.bim_bus.project);
+        let _ = canvas.run_field_fabrication_audit(&build.bim_bus.project);
+        let _ = canvas.create_signed_ifcx_checkpoint(&build.bim_bus.project, &members, "Initial");
+        let _ = canvas.run_peer_three_way_ifcx_merge(&build.bim_bus.project, &members);
+        let _ = canvas.refresh_district_risk_field(&build.bim_bus.project, &members);
+        let _ = canvas.run_trade_study_analysis(&build.bim_bus.project, &members);
+        let _ = canvas.refresh_permit_compliance(&build.bim_bus.project, &members);
+
+        let mut host = DummyInfraOpsRibbonHost {
+            theme: MacTheme::for_mode(crate::theme::ThemeMode::ProDark),
+            canvas,
+            build,
+            ai: AiAssistantView::default(),
+            members,
+            projects: Vec::new(),
+            db_components: Vec::new(),
+            vault_projects: Vec::new(),
+        };
+
+        let ctx = egui::Context::default();
+        let mut run_and_check = |tag: &str, spatial: &mut SpatialWorkspaceState| {
+            assert!(
+                spatial.is_active_focus_ribbon_deck(false),
+                "{tag} must activate Ribbon Deck fast-path"
+            );
+            for (vp_w, vp_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(vp_w, vp_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |_ui| {
+                    let _ = spatial.render_hud_overlays_with_host(
+                        &ctx,
+                        &mut host,
+                        None,
+                        |_ui, _h| {},
+                    );
+                });
+                out.textures_delta.clear();
+                let r = spatial.dynamic_island_rect;
+                assert!(
+                    r.max.x <= vp_w + 1.0 && r.min.x >= -1.0,
+                    "{tag} overflowed viewport {vp_w}px: {r:?}"
+                );
+                if vp_w >= 1200.0 {
+                    assert!(
+                        r.height() <= 235.0,
+                        "{tag} height {} exceeded compact Ribbon Deck limit (235px)",
+                        r.height()
+                    );
+                }
+            }
+        };
+
+        // Verify Tab-1 / Tab-2 sub-layer mappings
+        {
+            let mut s = SpatialWorkspaceState::default();
+            s.open_mep_drawer(1);
+            assert_eq!(s.mep_ribbon_layer, MepRibbonLayer::FireAndRisers);
+            s.open_clash_drawer(1);
+            assert_eq!(s.clash_ribbon_layer, ClashRibbonLayer::BcfIssueLedger);
+            s.open_utilities_drawer(1);
+            assert_eq!(s.utilities_ribbon_layer, UtilitiesRibbonLayer::PipesAndPlants);
+            s.open_city_hub_drawer(1);
+            assert_eq!(s.city_hub_ribbon_layer, CityHubRibbonLayer::Intersections);
+            s.open_city_hub_drawer(2);
+            assert_eq!(s.city_hub_ribbon_layer, CityHubRibbonLayer::RealWorldEarth);
+            s.open_construction_lca_drawer(1);
+            assert_eq!(
+                s.construction_lca_ribbon_layer,
+                ConstructionLcaRibbonLayer::CarbonLcaAndQto
+            );
+            s.open_field_qaqc_drawer(1);
+            assert_eq!(s.field_qaqc_ribbon_layer, FieldQaqcRibbonLayer::WaypointsAndItp);
+            s.open_collab_drawer(1);
+            assert_eq!(s.collab_ribbon_layer, CollabRibbonLayer::DistrictRiskField);
+            s.open_collab_drawer(2);
+            assert_eq!(s.collab_ribbon_layer, CollabRibbonLayer::TradeStudyAndPermit);
+        }
+
+        // 1. Building MEP Systems Ribbon Deck
+        for layer in [
+            MepRibbonLayer::Root,
+            MepRibbonLayer::DesignParams,
+            MepRibbonLayer::FireAndRisers,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_mep_drawer(0);
+            spatial.mep_ribbon_layer = layer.clone();
+            run_and_check(&format!("Mep::{layer:?}"), &mut spatial);
+        }
+
+        // 2. 3D Clash & BCF 2.1 Guardrail Ribbon Deck
+        for layer in [
+            ClashRibbonLayer::Root,
+            ClashRibbonLayer::RulesAndTolerance,
+            ClashRibbonLayer::BcfIssueLedger,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_clash_drawer(0);
+            spatial.clash_ribbon_layer = layer.clone();
+            run_and_check(&format!("Clash::{layer:?}"), &mut spatial);
+        }
+
+        // 3. Subsurface Urban Utilities & X-Ray Ribbon Deck
+        for layer in [
+            UtilitiesRibbonLayer::Root,
+            UtilitiesRibbonLayer::CapacitiesAndLayers,
+            UtilitiesRibbonLayer::PipesAndPlants,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_utilities_drawer(0);
+            spatial.utilities_ribbon_layer = layer.clone();
+            run_and_check(&format!("Utilities::{layer:?}"), &mut spatial);
+        }
+
+        // 4. City-to-BIM Hub & Smart Intersections Ribbon Deck
+        for layer in [
+            CityHubRibbonLayer::Root,
+            CityHubRibbonLayer::PromoteParcels,
+            CityHubRibbonLayer::Intersections,
+            CityHubRibbonLayer::RealWorldEarth,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_city_hub_drawer(0);
+            spatial.city_hub_ribbon_layer = layer.clone();
+            run_and_check(&format!("CityHub::{layer:?}"), &mut spatial);
+        }
+
+        // 5. 4D/5D/6D Construction Sequence & Carbon LCA Ribbon Deck
+        for layer in [
+            ConstructionLcaRibbonLayer::Root,
+            ConstructionLcaRibbonLayer::SequenceAndCrews,
+            ConstructionLcaRibbonLayer::CarbonLcaAndQto,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_construction_lca_drawer(0);
+            spatial.construction_lca_ribbon_layer = layer.clone();
+            run_and_check(&format!("ConstructionLca::{layer:?}"), &mut spatial);
+        }
+
+        // 6. Field QA/QC & Rebar BBS Ribbon Deck
+        for layer in [
+            FieldQaqcRibbonLayer::Root,
+            FieldQaqcRibbonLayer::CutPatternsAndBbs,
+            FieldQaqcRibbonLayer::WaypointsAndItp,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_field_qaqc_drawer(0);
+            spatial.field_qaqc_ribbon_layer = layer.clone();
+            run_and_check(&format!("FieldQaqc::{layer:?}"), &mut spatial);
+        }
+
+        // 7. IFCX Governance, District Risk Field & Permit Compliance Ribbon Deck
+        for layer in [
+            CollabRibbonLayer::Root,
+            CollabRibbonLayer::PeerRelayAndMerge,
+            CollabRibbonLayer::DistrictRiskField,
+            CollabRibbonLayer::TradeStudyAndPermit,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_collab_drawer(0);
+            spatial.collab_ribbon_layer = layer.clone();
+            run_and_check(&format!("Collab::{layer:?}"), &mut spatial);
+        }
+    }

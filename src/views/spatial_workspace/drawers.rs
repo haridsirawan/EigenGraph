@@ -1153,6 +1153,7 @@ impl SpatialWorkspaceState {
     ///   `.ifcx-bundle.json` export, and deterministic Three-Way Peer Merge with conflict resolution.
     /// - Tab 1 (`District Risk Field`): 3D Pure WebGPU IDW District Risk Heatmap controls, pure-vector
     ///   risk distribution chart, and clickable top hotspot parcels.
+    #[allow(dead_code)]
     pub(super) fn render_collab_and_risk_drawer(
         &mut self,
         ui: &mut Ui,
@@ -1946,6 +1947,7 @@ impl SpatialWorkspaceState {
 
     /// Phase 82 (`v0.8.2`): Width-first Dynamic Island drawer for Field Construction QA/QC
     /// Spatial Waypoints, 1D Rebar BBS Cutting-Stock Optimization & Sheet `S-103` Fabrication Annex.
+    #[allow(dead_code)]
     pub(super) fn render_field_qaqc_drawer(
         &mut self,
         ui: &mut Ui,
@@ -5790,6 +5792,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.4.9` (`9/10` -> `v0.8.5`): Width-first Dynamic Island drawer for 4D CPM Sequence, 5D Cost S-Curve & 6D Carbon LCA Studio.
+    #[allow(dead_code)]
     pub(super) fn render_construction_lca_drawer(
         &mut self,
         ui: &mut Ui,
@@ -7976,6 +7979,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.7.5` (`5/10` -> `v0.8.8`): Building MEP Systems Studio (`HVAC`, `Plumbing`, `Electrical`, `Fire Sprinkler`).
+    #[allow(dead_code)]
     pub(super) fn render_mep_systems_drawer(
         &mut self,
         ui: &mut Ui,
@@ -8309,6 +8313,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.7.6` (`6/10` -> `v0.8.8`): Unified 3D Clash Detection & BCF Coordination Guardrail.
+    #[allow(dead_code)]
     pub(super) fn render_clash_guardrail_drawer(
         &mut self,
         ui: &mut Ui,
@@ -8574,6 +8579,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.7.7` (`7/10` -> `v0.8.8`): Subsurface Urban Utilities Network & Underground X-Ray.
+    #[allow(dead_code)]
     pub(super) fn render_urban_utilities_drawer(
         &mut self,
         ui: &mut Ui,
@@ -8896,6 +8902,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.7.8` (`8/10` -> `v0.8.8`): Interactive City-to-BIM Promotion & Smart Road Intersections.
+    #[allow(dead_code)]
     pub(super) fn render_city_hub_drawer(
         &mut self,
         ui: &mut Ui,
