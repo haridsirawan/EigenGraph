@@ -3886,43 +3886,33 @@ impl SpatialWorkspaceState {
                                 }
                             }
 
-                            if !has_embedded_panel && !self.command_bar_expanded && !slash_mode {
+                            if !has_embedded_panel
+                                && !self.command_bar_expanded
+                                && !slash_mode
+                                && self.eigenthink_timeline_card_visible
+                            {
                                 let webllm_snap = crate::core::web_bridge::webllm_state_snapshot();
-                                if self.is_eigenthink_downloading_snapshot(&webllm_snap)
-                                    || (webllm_snap.supported && webllm_snap.status == "error")
-                                {
+                                let show_compact_tl = self
+                                    .eigenthink_tool_timeline
+                                    .as_ref()
+                                    .is_some_and(|tl| {
+                                        matches!(
+                                            tl.status,
+                                            EigenThinkTimelineRunStatus::Queued
+                                                | EigenThinkTimelineRunStatus::Thinking
+                                                | EigenThinkTimelineRunStatus::Error
+                                        ) || !tl.steps.is_empty()
+                                    });
+                                if show_compact_tl {
                                     ui.add_space(4.0);
-                                    self.render_eigenthink_download_card(
+                                    self.render_eigenthink_tool_timeline_card(
                                         ui,
                                         theme,
                                         &webllm_snap,
+                                        build_view,
                                         cap_w,
                                         true,
                                     );
-                                }
-                                if self.eigenthink_timeline_card_visible {
-                                    let show_compact_tl = self
-                                        .eigenthink_tool_timeline
-                                        .as_ref()
-                                        .is_some_and(|tl| {
-                                            matches!(
-                                                tl.status,
-                                                EigenThinkTimelineRunStatus::Queued
-                                                    | EigenThinkTimelineRunStatus::Thinking
-                                                    | EigenThinkTimelineRunStatus::Error
-                                            ) || !tl.steps.is_empty()
-                                        });
-                                    if show_compact_tl {
-                                        ui.add_space(4.0);
-                                        self.render_eigenthink_tool_timeline_card(
-                                            ui,
-                                            theme,
-                                            &webllm_snap,
-                                            build_view,
-                                            cap_w,
-                                            true,
-                                        );
-                                    }
                                 }
                             }
 

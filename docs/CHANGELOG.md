@@ -7,7 +7,12 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.6 (2/10)]
+## [Unreleased — Next: v0.9.6 (3/10)]
+
+### Update 3/10 (`v0.9.5.3` -> `v0.9.6`) — Hide Duplicate Main-Surface EigenThink Download Progress Bar
+
+- **Cleaner Dynamic Island Surface (`src/views/spatial_workspace/island_ui.rs`)**:
+  - Removed the compact `Downloading EigenThink (Qwen 3.5 4B)...` progress bar from the main Dynamic Island Layer 0/1 view (`!command_bar_expanded`), keeping the full download & WebLLM status card exclusively inside the **`EigenThink Spatial Agent`** menu drawer.
 
 ### Update 2/10 (`v0.9.5.2` -> `v0.9.6`) — Pixel-Identical Multi-Layer Dynamic Island Ribbon Decks for Project Browser, Properties, View Modes, Vault & Core Overlays
 
