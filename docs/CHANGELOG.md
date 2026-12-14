@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.6 (9/10)]
+## [v0.9.6] - 2026-12-14
+
+### Update 10/10 (`v0.9.6` Milestone Release) — Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment
+
+- **Release Bump (`v0.9.5` -> `v0.9.6`) (`Cargo.toml`, `index.html`, `sw.js`, `src/views/settings.rs`, `src/core/vector_dossier.rs`, `README.md`, `docs/IFCX Earth.md`)**:
+  - Bumped crate version to `0.9.6`, PWA service worker cache (`eigengraph-pwa-v0.9.6-cf1`), boot splash telemetry pill (`v0.9.6`), pure-vector SVG title-block banners (`S-000`, `S-120`), `Settings -> About EigenGraph` (`v0.9.6 Release`, 26 catalog entries), `README.md`, and `docs/IFCX Earth.md` (`Phase 96`).
+- **Full Milestone Verification & Deployment Cleanup**:
+  - Verified full native test suite (`cargo test --lib`), `wasm32-unknown-unknown` debug check (`cargo check --bin eigengraph --target wasm32-unknown-unknown`), and optimized WebAssembly release build (`cargo build --bin eigengraph --target wasm32-unknown-unknown --release`), then pushed `main` to deploy Cloudflare Workers (`eigengraph.net` / `www.eigengraph.net`).
 
 ### Update 9/10 (`v0.9.5.9` -> `v0.9.6`) — Final Dynamic Island Fallback Pruning, Focus Precedence Alignment & Unified Esc/Mobile UX Audit
 

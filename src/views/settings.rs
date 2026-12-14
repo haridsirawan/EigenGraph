@@ -421,6 +421,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Delivers interactive 3D Force Station Inspector & custom applied load vectors, SNI 1726 / ASCE 7 3D Story Drift, Torsional Irregularity (1a/1b + Ax), Soft-Story & P-Delta auditing, 3D Parametric Grid & Level Datum editing, advanced 3D Rotate/Mirror/Split/Join/Brace manipulation, SNI 2847 / ACI 318 3D Slab Deflection, Crack-Width & Punching-Shear (b0) contours, WGSL architectural edge/crease outlines, 06:00-18:30 sun timelapse & smooth camera flythrough tours, Sheet S-122 + Unified Multi-Sheet Dossier Binder (/binder), 3D BCF Review Pins IFCX, Cloudflare-palette splash + unified Liquid Glass Settings, and EigenThink Qwen 3.5 4B (37 deterministic tools, optional Cloudflare R2 static model shards, 100% local user data).",
         math_logic: "Story Drift: Delta_x = Cd*delta_xe/Ie <= Delta_a | Torsion: eta_T = delta_max/delta_avg, Ax = (delta_max/(1.2*delta_avg))^2 | P-Delta: theta = P*Delta/(V*h*Cd)\nSlab Audit: Branson Ie (L/240, L/360), Gergely-Lutz wk, Punching b0 at d/2 (SNI 2847 22.6.5.2) | 37 Deterministic Tools",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v0.9.6 Release",
+        title: "100% Multi-Layer Dynamic Island Ribbon Decks Across Settings, Core Overlays & All 25 Engineering Studios",
+        modules_and_codes: "views/settings.rs, spatial_workspace/{ribbon_decks,studio_ribbon_decks,structural_ribbon_decks,hazards_ribbon_decks,arch_env_ribbon_decks,infra_ops_ribbon_decks}.rs • Unified HUD Contract",
+        capabilities: "Unifies the entire Spatial Workspace HUD into pixel-identical 106.0px fixed-height multi-layer horizontal-slide Dynamic Island Ribbon Decks across Settings (Layer 2 -> Layer 5), Project Browser, Properties & Smart Inspector, View Modes, Vault, Core Overlays, and all 25 specialized Structural, Hazard/Twin/Nonlinear, Architecture/Massing/Environmental, and MEP/Infrastructure/Construction/Governance Engineering Studios; prunes ~2,710 lines of unreachable legacy vertical drawer fallbacks, aligns focus-layer & Slash precedence, and unifies multi-level Back/Esc keyboard unwinding across Desktop (1280px), Tablet (768px), and Mobile (390px).",
+        math_logic: "Fixed-Height Ribbon Tray: h_tray = 106.0px, h_island_desktop <= 235.0px | Zero-Overflow Clamp across 390px / 768px / 1280px\nHierarchical Unwind Stack: L5 -> L4 -> L3 -> L2 -> L1 (Back / Esc) | Pure-Vector Inline Micro-Plots <= 46px",
+    },
 ];
 
 impl SettingsView {
@@ -2916,7 +2924,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 25);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 26);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -2980,7 +2988,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.5");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.6");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()
