@@ -1868,12 +1868,10 @@ impl SpatialWorkspaceState {
                 || self.extreme_events_drawer_open
                 || self.isolation_drawer_open
                 || self.wind_drawer_open
-                || self.shear_wall_drawer_open
                 || self.connection_drawer_open
                 || self.prestress_drawer_open
                 || self.composite_drawer_open
                 || self.reliability_drawer_open
-                || self.foundation_drawer_open
                 || self.construction_lca_drawer_open
                 || self.zoning_drawer_open
                 || self.program_drawer_open
@@ -1884,10 +1882,7 @@ impl SpatialWorkspaceState {
                 || self.mep_drawer_open
                 || self.clash_drawer_open
                 || self.utilities_drawer_open
-                || self.city_hub_drawer_open
-                || self.story_drift_drawer_open
-                || self.datum_drawer_open
-                || self.slab_audit_drawer_open,
+                || self.city_hub_drawer_open,
         );
 
         let max_allowed_w = (vp.x - 16.0).max(200.0);
@@ -3038,20 +3033,6 @@ impl SpatialWorkspaceState {
                         ui.separator();
                     }
 
-                    if self.shear_wall_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_shear_wall_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
                     if self.connection_drawer_open {
                         Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
                             self.render_connection_drawer(
@@ -3097,20 +3078,6 @@ impl SpatialWorkspaceState {
                     if self.reliability_drawer_open {
                         Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
                             self.render_reliability_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.foundation_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_foundation_drawer(
                                 ui,
                                 theme,
                                 universal_canvas,
@@ -3269,49 +3236,6 @@ impl SpatialWorkspaceState {
                                 theme,
                                 universal_canvas,
                                 &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.story_drift_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_story_drift_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                build_view,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.datum_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_datum_grid_levels_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                build_view,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.slab_audit_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_slab_audit_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                build_view,
                                 tray_w,
                                 is_mobile,
                             );

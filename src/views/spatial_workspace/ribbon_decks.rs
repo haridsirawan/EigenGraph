@@ -18,7 +18,7 @@ use crate::models::{DatabaseComponent, NavigationPillar, ProjectItem, Structural
 use crate::theme::MacTheme;
 use crate::views::{AiAssistantView, BuildView, UniversalCanvasState};
 
-fn truncate_ribbon_text(s: &str, max_chars: usize) -> String {
+pub(super) fn truncate_ribbon_text(s: &str, max_chars: usize) -> String {
     let trimmed = s.trim();
     if trimmed.chars().count() <= max_chars {
         trimmed.to_string()
@@ -57,6 +57,37 @@ impl SpatialWorkspaceState {
                 actions,
                 cap_w,
             );
+        } else if self.story_drift_drawer_open {
+            self.render_story_drift_ribbon_deck(
+                ui,
+                theme,
+                universal_canvas,
+                build_view,
+                actions,
+                cap_w,
+            );
+        } else if self.slab_audit_drawer_open {
+            self.render_slab_audit_ribbon_deck(
+                ui,
+                theme,
+                universal_canvas,
+                build_view,
+                actions,
+                cap_w,
+            );
+        } else if self.datum_drawer_open {
+            self.render_datum_ribbon_deck(
+                ui,
+                theme,
+                universal_canvas,
+                build_view,
+                actions,
+                cap_w,
+            );
+        } else if self.shear_wall_drawer_open {
+            self.render_shear_wall_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.foundation_drawer_open {
+            self.render_foundation_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
         } else if self.properties_drawer_open || (!self.view_mode_menu_open && self.selected_target.is_some()) {
             self.render_properties_ribbon_deck(
                 ui,

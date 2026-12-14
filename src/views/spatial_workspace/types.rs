@@ -478,6 +478,188 @@ impl ShortcutsRibbonLayer {
     }
 }
 
+/// Multi-layer horizontal-slide Ribbon navigation state for Story Drift & Irregularity Audit (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum StoryDriftRibbonLayer {
+    #[default]
+    Root,
+    DriftProfile,
+    StoryTable,
+}
+
+impl StoryDriftRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::DriftProfile | Self::StoryTable => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Story Drift & Irregularity Audit".to_string(),
+            Self::DriftProfile => "Story Drift · Drift Profile Chart".to_string(),
+            Self::StoryTable => "Story Drift · Per-Story Breakdown".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Pulse,
+            Self::DriftProfile => AppIcon::ChartLine,
+            Self::StoryTable => AppIcon::Clipboard,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Slab Deflection & Punching Audit (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum SlabAuditRibbonLayer {
+    #[default]
+    Root,
+    Panels,
+    PunchingZones,
+}
+
+impl SlabAuditRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::Panels | Self::PunchingZones => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Slab Deflection & Punching Audit".to_string(),
+            Self::Panels => "Slab Audit · Slab Panels".to_string(),
+            Self::PunchingZones => "Slab Audit · Critical b0 Perimeters".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Slab,
+            Self::Panels => AppIcon::Grid,
+            Self::PunchingZones => AppIcon::Target,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for 3D Grids & Level Elevations (`Layer 2 -> Layer 4`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum DatumRibbonLayer {
+    #[default]
+    Root,
+    Grids,
+    GridDetail(usize),
+    Levels,
+    LevelDetail(usize),
+}
+
+impl DatumRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::Grids | Self::Levels => Some(Self::Root),
+            Self::GridDetail(_) => Some(Self::Grids),
+            Self::LevelDetail(_) => Some(Self::Levels),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "3D Grids & Level Elevations".to_string(),
+            Self::Grids => "3D Grids & Levels · Grid Axes".to_string(),
+            Self::GridDetail(_) => "3D Grids · Grid Axis Handle".to_string(),
+            Self::Levels => "3D Grids & Levels · Level Handles".to_string(),
+            Self::LevelDetail(_) => "3D Levels · Elevation Handle".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root | Self::Grids => AppIcon::Grid,
+            Self::Levels => AppIcon::Layers,
+            Self::GridDetail(_) | Self::LevelDetail(_) => AppIcon::SlidersPanel,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for RC Shear Wall & SBE Studio (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ShearWallRibbonLayer {
+    #[default]
+    Root,
+    GeometrySliders,
+    PierAndSbe,
+    CouplingAndAudit,
+}
+
+impl ShearWallRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::GeometrySliders | Self::PierAndSbe | Self::CouplingAndAudit => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "RC Shear Wall & SBE Studio".to_string(),
+            Self::GeometrySliders => "Shear Wall · Web, Drift & CB Span".to_string(),
+            Self::PierAndSbe => "Shear Wall · Pier & SBE Confinement".to_string(),
+            Self::CouplingAndAudit => "Shear Wall · Coupling Beam & ACI/SNI Audit".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Wall,
+            Self::GeometrySliders => AppIcon::SlidersPanel,
+            Self::PierAndSbe => AppIcon::Layers,
+            Self::CouplingAndAudit => AppIcon::Shield,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Deep Foundation & Winkler Studio (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum FoundationRibbonLayer {
+    #[default]
+    Root,
+    SizingAndLoads,
+    PileGroup,
+    WinklerAndPunching,
+}
+
+impl FoundationRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::SizingAndLoads | Self::PileGroup | Self::WinklerAndPunching => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Deep Foundation & Winkler Studio".to_string(),
+            Self::SizingAndLoads => "Deep Foundation · Geometry & Column Loads".to_string(),
+            Self::PileGroup => "Deep Foundation · Pile Group & Take-Off".to_string(),
+            Self::WinklerAndPunching => "Deep Foundation · Winkler SSI & Punching".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Hammer,
+            Self::SizingAndLoads => AppIcon::SlidersPanel,
+            Self::PileGroup => AppIcon::Layers,
+            Self::WinklerAndPunching => AppIcon::Pulse,
+        }
+    }
+}
+
 /// Active category tab inside the Dynamic Island Hover Studio Deck (Phase 61).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DynamicIslandStudioTab {

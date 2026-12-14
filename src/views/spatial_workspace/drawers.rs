@@ -4076,6 +4076,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.4.3` (`3/10` -> `v0.8.5`): Width-first Dynamic Island drawer for Special RC Shear Wall, SBE & Coupling Beam Studio.
+    #[allow(dead_code)]
     pub(super) fn render_shear_wall_drawer(
         &mut self,
         ui: &mut Ui,
@@ -5484,6 +5485,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.4.8` (`8/10` -> `v0.8.5`): Width-first Dynamic Island drawer for Deep Foundation Pile Group, Winkler Springs & Punching Shear Studio.
+    #[allow(dead_code)]
     pub(super) fn render_foundation_drawer(
         &mut self,
         ui: &mut Ui,
@@ -11671,6 +11673,7 @@ impl SpatialWorkspaceState {
 
     /// Renders Update `v0.9.5 (2/10)` Story Drift, Torsional Irregularity (`1a`/`1b`), Soft-Story,
     /// and P-Delta (`θ`) Audit inside the Dynamic Island frosted Layer-2 drawer tray.
+    #[allow(dead_code)]
     pub(super) fn render_story_drift_drawer(
         &mut self,
         ui: &mut Ui,
@@ -11977,6 +11980,7 @@ impl SpatialWorkspaceState {
 
     /// Renders Update `v0.9.5 (3/10)` 3D Structural Grid Bubbles & Parametric Level Elevation Handles
     /// inside the Dynamic Island Layer-2 frosted drawer tray.
+    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn render_datum_grid_levels_drawer(
         &mut self,
@@ -12287,6 +12291,7 @@ impl SpatialWorkspaceState {
 
     /// Renders Update `v0.9.5 (5/10)` SNI 2847 / ACI 318 3D Slab Deflection, Crack-Width &
     /// Two-Way Punching-Shear (`b0`) Audit inside the Dynamic Island Layer-2 frosted tray.
+    #[allow(dead_code)]
     pub(super) fn render_slab_audit_drawer(
         &mut self,
         ui: &mut Ui,

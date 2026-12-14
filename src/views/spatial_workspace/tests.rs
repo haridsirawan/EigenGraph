@@ -16279,3 +16279,236 @@ use crate::theme::MacTheme;
             run_and_check(&format!("ApiKey::{klayer:?}"), &mut spatial);
         }
     }
+
+    #[test]
+    fn test_v0954_core_structural_studio_ribbon_decks_parity() {
+        // 1. Verify parent() unwind chains across all 5 Core Structural Studio Ribbon Deck enums
+        assert_eq!(
+            StoryDriftRibbonLayer::DriftProfile.parent(),
+            Some(StoryDriftRibbonLayer::Root)
+        );
+        assert_eq!(
+            StoryDriftRibbonLayer::StoryTable.parent(),
+            Some(StoryDriftRibbonLayer::Root)
+        );
+        assert_eq!(StoryDriftRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            SlabAuditRibbonLayer::Panels.parent(),
+            Some(SlabAuditRibbonLayer::Root)
+        );
+        assert_eq!(
+            SlabAuditRibbonLayer::PunchingZones.parent(),
+            Some(SlabAuditRibbonLayer::Root)
+        );
+        assert_eq!(SlabAuditRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            DatumRibbonLayer::GridDetail(1).parent(),
+            Some(DatumRibbonLayer::Grids)
+        );
+        assert_eq!(DatumRibbonLayer::Grids.parent(), Some(DatumRibbonLayer::Root));
+        assert_eq!(
+            DatumRibbonLayer::LevelDetail(1).parent(),
+            Some(DatumRibbonLayer::Levels)
+        );
+        assert_eq!(DatumRibbonLayer::Levels.parent(), Some(DatumRibbonLayer::Root));
+        assert_eq!(DatumRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            ShearWallRibbonLayer::GeometrySliders.parent(),
+            Some(ShearWallRibbonLayer::Root)
+        );
+        assert_eq!(
+            ShearWallRibbonLayer::PierAndSbe.parent(),
+            Some(ShearWallRibbonLayer::Root)
+        );
+        assert_eq!(
+            ShearWallRibbonLayer::CouplingAndAudit.parent(),
+            Some(ShearWallRibbonLayer::Root)
+        );
+        assert_eq!(ShearWallRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            FoundationRibbonLayer::SizingAndLoads.parent(),
+            Some(FoundationRibbonLayer::Root)
+        );
+        assert_eq!(
+            FoundationRibbonLayer::PileGroup.parent(),
+            Some(FoundationRibbonLayer::Root)
+        );
+        assert_eq!(
+            FoundationRibbonLayer::WinklerAndPunching.parent(),
+            Some(FoundationRibbonLayer::Root)
+        );
+        assert_eq!(FoundationRibbonLayer::Root.parent(), None);
+
+        struct DummyStudioRibbonHost {
+            theme: MacTheme,
+            canvas: UniversalCanvasState,
+            build: BuildView,
+            ai: AiAssistantView,
+            members: Vec<StructuralMember>,
+            projects: Vec<crate::models::ProjectItem>,
+            db_components: Vec<crate::models::DatabaseComponent>,
+            vault_projects: Vec<crate::core::vault::PersonalVaultProjectEntry>,
+        }
+
+        impl SpatialIslandHost for DummyStudioRibbonHost {
+            fn island_theme(&self) -> MacTheme {
+                self.theme.clone()
+            }
+            fn split_island_refs(
+                &mut self,
+            ) -> (
+                &MacTheme,
+                &mut UniversalCanvasState,
+                &mut BuildView,
+                &mut AiAssistantView,
+                &[StructuralMember],
+                &[crate::models::ProjectItem],
+                &mut Vec<crate::models::DatabaseComponent>,
+                &[crate::core::vault::PersonalVaultProjectEntry],
+            ) {
+                (
+                    &self.theme,
+                    &mut self.canvas,
+                    &mut self.build,
+                    &mut self.ai,
+                    &self.members,
+                    &self.projects,
+                    &mut self.db_components,
+                    &self.vault_projects,
+                )
+            }
+        }
+
+        let mut build = BuildView::default();
+        let _ = build.bim_bus.execute_natural_language("portal 2x2 @6m 2floors");
+        let col_id = build.bim_bus.project.columns.first().map(|c| c.id).unwrap_or(1);
+        let grid_id = build.bim_bus.project.grids.first().map(|g| g.id).unwrap_or(1);
+        let level_id = build.bim_bus.project.levels.first().map(|l| l.id).unwrap_or(1);
+
+        let mut canvas = UniversalCanvasState::default();
+        canvas.sync_ifcx_base_layer(&build.bim_bus.project);
+        let _ = canvas.run_shear_wall_studio(&build.bim_bus.project);
+        let _ = canvas.run_foundation_studio(&build.bim_bus.project);
+
+        let mut host = DummyStudioRibbonHost {
+            theme: MacTheme::for_mode(crate::theme::ThemeMode::ProDark),
+            canvas,
+            build,
+            ai: AiAssistantView::default(),
+            members: Vec::new(),
+            projects: Vec::new(),
+            db_components: Vec::new(),
+            vault_projects: Vec::new(),
+        };
+
+        let ctx = egui::Context::default();
+        let mut run_and_check = |tag: &str, spatial: &mut SpatialWorkspaceState| {
+            assert!(
+                spatial.is_active_focus_ribbon_deck(false),
+                "{tag} must activate Ribbon Deck fast-path"
+            );
+            for (vp_w, vp_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(vp_w, vp_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |_ui| {
+                    let _ = spatial.render_hud_overlays_with_host(
+                        &ctx,
+                        &mut host,
+                        None,
+                        |_ui, _h| {},
+                    );
+                });
+                out.textures_delta.clear();
+                let r = spatial.dynamic_island_rect;
+                assert!(
+                    r.max.x <= vp_w + 1.0 && r.min.x >= -1.0,
+                    "{tag} overflowed viewport {vp_w}px: {r:?}"
+                );
+                if vp_w >= 1200.0 {
+                    assert!(
+                        r.height() <= 235.0,
+                        "{tag} height {} exceeded compact Ribbon Deck limit (235px)",
+                        r.height()
+                    );
+                }
+            }
+        };
+
+        // 2. Story Drift Ribbon Deck (Layer 2 -> Layer 3)
+        for layer in [
+            StoryDriftRibbonLayer::Root,
+            StoryDriftRibbonLayer::DriftProfile,
+            StoryDriftRibbonLayer::StoryTable,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_story_drift_drawer();
+            spatial.story_drift_ribbon_layer = layer.clone();
+            run_and_check(&format!("StoryDrift::{layer:?}"), &mut spatial);
+        }
+
+        // 3. Slab Audit Ribbon Deck (Layer 2 -> Layer 3)
+        for layer in [
+            SlabAuditRibbonLayer::Root,
+            SlabAuditRibbonLayer::Panels,
+            SlabAuditRibbonLayer::PunchingZones,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_slab_audit_drawer();
+            spatial.slab_audit_ribbon_layer = layer.clone();
+            run_and_check(&format!("SlabAudit::{layer:?}"), &mut spatial);
+        }
+
+        // 4. 3D Grids & Levels Datum Ribbon Deck (Layer 2 -> Layer 4)
+        for layer in [
+            DatumRibbonLayer::Root,
+            DatumRibbonLayer::Grids,
+            DatumRibbonLayer::GridDetail(grid_id),
+            DatumRibbonLayer::Levels,
+            DatumRibbonLayer::LevelDetail(level_id),
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_datum_drawer();
+            spatial.datum_ribbon_layer = layer.clone();
+            run_and_check(&format!("Datum::{layer:?}"), &mut spatial);
+        }
+
+        // 5. RC Shear Wall & SBE Ribbon Deck (Layer 2 -> Layer 3)
+        for layer in [
+            ShearWallRibbonLayer::Root,
+            ShearWallRibbonLayer::GeometrySliders,
+            ShearWallRibbonLayer::PierAndSbe,
+            ShearWallRibbonLayer::CouplingAndAudit,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_shear_wall_drawer(0);
+            spatial.shear_wall_ribbon_layer = layer.clone();
+            run_and_check(&format!("ShearWall::{layer:?}"), &mut spatial);
+        }
+
+        // 6. Deep Foundation & Winkler Ribbon Deck (Layer 2 -> Layer 3)
+        for layer in [
+            FoundationRibbonLayer::Root,
+            FoundationRibbonLayer::SizingAndLoads,
+            FoundationRibbonLayer::PileGroup,
+            FoundationRibbonLayer::WinklerAndPunching,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_foundation_drawer(0);
+            spatial.foundation_ribbon_layer = layer.clone();
+            run_and_check(&format!("Foundation::{layer:?}"), &mut spatial);
+        }
+    }

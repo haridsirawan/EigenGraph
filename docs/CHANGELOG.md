@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.6 (3/10)]
+## [Unreleased — Next: v0.9.6 (4/10)]
+
+### Update 4/10 (`v0.9.5.4` -> `v0.9.6`) — Multi-Layer Dynamic Island Ribbon Decks for Core Structural Studios (Story Drift, Slab Audit, Grids & Levels, Shear Wall & Deep Foundation)
+
+- **Core Structural Studio Ribbon Decks (`src/views/spatial_workspace/{types.rs, mod.rs, studio_ribbon_decks.rs, ribbon_decks.rs, island_ui.rs, drawers.rs}`)**:
+  - Migrated five core structural & modeling studios into pixel-identical `106.0px` fixed-height multi-layer horizontal-slide Dynamic Island Ribbon Decks sharing Row A breadcrumb navigation (`[< Back] | <Icon> <Breadcrumb> ... [× Done] [⚙] [↓]`):
+    1. **Story Drift & Irregularity Audit** ([`StoryDriftRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`3D Bands`, `Cat I/II/III/IV`, `Cd` cycle, KPI summary, `S-122`), `DriftProfile` (pure-vector inter-story drift bar chart), and `StoryTable` (per-story drift, torsion `ηT/Ax`, soft-story stiffness, and P-Delta `θ` cards).
+    2. **Slab Deflection & Punching Audit** ([`SlabAuditRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`3D Map`, `Deflect`/`Crack W`/`Punch b0`, `L/240`/`L/360`, `f'c` cycle, summary, `S-122`), `Panels`, and `PunchingZones` (`b0`, `Vu/φVc`, DCR).
+    3. **3D Grids & Level Elevations** ([`DatumRibbonLayer`](src/views/spatial_workspace/types.rs), `Layer 2` → `Layer 4`): `Root` (`3D Datum`, `+ Grid X`, `+ Grid Y`, `+ Story`, active level stepper), `Grids` -> `GridDetail(id)` (`-0.5m` / `+0.5m` / `Delete`), and `Levels` -> `LevelDetail(id)` (`Set Active` / cascading `±0.25m`, `±0.5m` elevation handles).
+    4. **RC Shear Wall & SBE Studio** ([`ShearWallRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`SBE 3D`, `.ifcx`, `S-108`, `fc 30/35/45`, `X-D22/25/29`), `GeometrySliders` (`Web tw`, `Drift %`, `CB ln`), `PierAndSbe` (pure-vector SBE schematic & flexure/shear readout), and `CouplingAndAudit` (X-Cage schematic & ACI 318/SNI 2847 scorecard).
+    5. **Deep Foundation & Winkler Studio** ([`FoundationRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Run Piles`, `3D Piles`, `.ifcx`, `S-113`, soil strata & `2x2`/`3x3`/`4x4` grids), `SizingAndLoads`, `PileGroup` (Converse-Labarre & concrete take-off), and `WinklerAndPunching` (6-DOF Winkler springs, Wolf/Veletsos-Meek SSI & ACI 318 punching shear).
+  - Updated `render_active_focus_ribbon_deck` priority dispatch so explicitly opened studio decks take precedence over an active 3D element selection, and added [`test_v0954_core_structural_studio_ribbon_decks_parity`](src/views/spatial_workspace/tests.rs) verifying parent chains, `<= 235px` desktop height, and zero-overflow responsiveness across `1280px`, `768px`, and `390px`.
 
 ### Update 3/10 (`v0.9.5.3` -> `v0.9.6`) — Hide Duplicate Main-Surface EigenThink Download Progress Bar
 

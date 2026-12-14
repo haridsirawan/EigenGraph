@@ -21,6 +21,7 @@ mod island_ui;
 mod ribbon_decks;
 mod ribbon_ui;
 mod smart_popup;
+mod studio_ribbon_decks;
 mod types;
 pub use island_ui::SpatialIslandHost;
 pub use types::*;
@@ -263,6 +264,12 @@ pub struct SpatialWorkspaceState {
     pub vault_ribbon_layer: VaultRibbonLayer,
     pub api_key_ribbon_layer: ApiKeyRibbonLayer,
     pub shortcuts_ribbon_layer: ShortcutsRibbonLayer,
+    // Update v0.9.5 (4/10 -> v0.9.6): Core Structural Studio Multi-layer Ribbon Deck states
+    pub story_drift_ribbon_layer: StoryDriftRibbonLayer,
+    pub slab_audit_ribbon_layer: SlabAuditRibbonLayer,
+    pub datum_ribbon_layer: DatumRibbonLayer,
+    pub shear_wall_ribbon_layer: ShearWallRibbonLayer,
+    pub foundation_ribbon_layer: FoundationRibbonLayer,
     pub vault_ribbon_path_input: String,
     pub vault_ribbon_new_name_input: String,
     // Update v0.9.1.6 (6/10 -> v0.9.2): EigenThink Autonomous 4-Stage Pipeline & Stepper Card
@@ -464,6 +471,11 @@ impl Default for SpatialWorkspaceState {
             vault_ribbon_layer: VaultRibbonLayer::default(),
             api_key_ribbon_layer: ApiKeyRibbonLayer::default(),
             shortcuts_ribbon_layer: ShortcutsRibbonLayer::default(),
+            story_drift_ribbon_layer: StoryDriftRibbonLayer::default(),
+            slab_audit_ribbon_layer: SlabAuditRibbonLayer::default(),
+            datum_ribbon_layer: DatumRibbonLayer::default(),
+            shear_wall_ribbon_layer: ShearWallRibbonLayer::default(),
+            foundation_ribbon_layer: FoundationRibbonLayer::default(),
             vault_ribbon_path_input: crate::core::InternalVault::default_vault_dir()
                 .to_string_lossy()
                 .to_string(),
@@ -611,8 +623,13 @@ impl SpatialWorkspaceState {
         self.utilities_drawer_open = false;
         self.city_hub_drawer_open = false;
         self.story_drift_drawer_open = false;
+        self.story_drift_ribbon_layer = StoryDriftRibbonLayer::Root;
         self.datum_drawer_open = false;
+        self.datum_ribbon_layer = DatumRibbonLayer::Root;
         self.slab_audit_drawer_open = false;
+        self.slab_audit_ribbon_layer = SlabAuditRibbonLayer::Root;
+        self.shear_wall_ribbon_layer = ShearWallRibbonLayer::Root;
+        self.foundation_ribbon_layer = FoundationRibbonLayer::Root;
         self.project_browser_drawer_open = false;
         self.properties_drawer_open = false;
         self.mobile_deck_pinned = false;
@@ -710,8 +727,14 @@ impl SpatialWorkspaceState {
         }
         if drawer != "shear_wall" {
             self.shear_wall_drawer_open = false;
+            self.shear_wall_ribbon_layer = ShearWallRibbonLayer::Root;
         } else {
             self.shear_wall_drawer_open = !self.shear_wall_drawer_open;
+            self.shear_wall_ribbon_layer = if self.shear_wall_drawer_open && self.shear_wall_drawer_tab == 1 {
+                ShearWallRibbonLayer::CouplingAndAudit
+            } else {
+                ShearWallRibbonLayer::Root
+            };
         }
         if drawer != "connection" {
             self.connection_drawer_open = false;
@@ -735,8 +758,14 @@ impl SpatialWorkspaceState {
         }
         if drawer != "foundation" {
             self.foundation_drawer_open = false;
+            self.foundation_ribbon_layer = FoundationRibbonLayer::Root;
         } else {
             self.foundation_drawer_open = !self.foundation_drawer_open;
+            self.foundation_ribbon_layer = if self.foundation_drawer_open && self.foundation_drawer_tab == 1 {
+                FoundationRibbonLayer::WinklerAndPunching
+            } else {
+                FoundationRibbonLayer::Root
+            };
         }
         if drawer != "construction_lca" {
             self.construction_lca_drawer_open = false;
@@ -795,18 +824,24 @@ impl SpatialWorkspaceState {
         }
         if drawer != "story_drift" {
             self.story_drift_drawer_open = false;
+            self.story_drift_ribbon_layer = StoryDriftRibbonLayer::Root;
         } else {
             self.story_drift_drawer_open = !self.story_drift_drawer_open;
+            self.story_drift_ribbon_layer = StoryDriftRibbonLayer::Root;
         }
         if drawer != "datum" {
             self.datum_drawer_open = false;
+            self.datum_ribbon_layer = DatumRibbonLayer::Root;
         } else {
             self.datum_drawer_open = !self.datum_drawer_open;
+            self.datum_ribbon_layer = DatumRibbonLayer::Root;
         }
         if drawer != "slab_audit" {
             self.slab_audit_drawer_open = false;
+            self.slab_audit_ribbon_layer = SlabAuditRibbonLayer::Root;
         } else {
             self.slab_audit_drawer_open = !self.slab_audit_drawer_open;
+            self.slab_audit_ribbon_layer = SlabAuditRibbonLayer::Root;
         }
         if drawer != "project_browser" {
             self.project_browser_drawer_open = false;
@@ -906,7 +941,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Wall Pier & SBE Confinement, `1` = Coupling Beam & ACI/SNI Audit).
     pub fn open_shear_wall_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.shear_wall_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.shear_wall_drawer_tab = clamped;
+        self.shear_wall_ribbon_layer = if clamped == 1 {
+            ShearWallRibbonLayer::CouplingAndAudit
+        } else {
+            ShearWallRibbonLayer::Root
+        };
         self.shear_wall_drawer_open = true;
     }
 
@@ -946,7 +987,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Pile Group & Cap, `1` = Winkler SSI & Punching).
     pub fn open_foundation_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.foundation_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.foundation_drawer_tab = clamped;
+        self.foundation_ribbon_layer = if clamped == 1 {
+            FoundationRibbonLayer::WinklerAndPunching
+        } else {
+            FoundationRibbonLayer::Root
+        };
         self.foundation_drawer_open = true;
     }
 
@@ -1041,18 +1088,21 @@ impl SpatialWorkspaceState {
     /// Idempotently opens the Update `v0.9.5 (2/10)` Story Drift, Torsional Irregularity & Soft-Story Audit drawer.
     pub fn open_story_drift_drawer(&mut self) {
         self.toggle_exclusive_drawer("__none");
+        self.story_drift_ribbon_layer = StoryDriftRibbonLayer::Root;
         self.story_drift_drawer_open = true;
     }
 
     /// Idempotently opens the Update `v0.9.5 (3/10)` 3D Structural Grids & Level Elevations drawer.
     pub fn open_datum_drawer(&mut self) {
         self.toggle_exclusive_drawer("__none");
+        self.datum_ribbon_layer = DatumRibbonLayer::Root;
         self.datum_drawer_open = true;
     }
 
     /// Idempotently opens the Update `v0.9.5 (5/10)` 3D Slab Deflection, Crack-Width & Punching-Shear drawer.
     pub fn open_slab_audit_drawer(&mut self) {
         self.toggle_exclusive_drawer("__none");
+        self.slab_audit_ribbon_layer = SlabAuditRibbonLayer::Root;
         self.slab_audit_drawer_open = true;
     }
 
@@ -1183,6 +1233,11 @@ impl SpatialWorkspaceState {
             || self.context_picker_open
             || self.history_popover_open
             || self.api_key_popover_open
+            || self.story_drift_drawer_open
+            || self.slab_audit_drawer_open
+            || self.datum_drawer_open
+            || self.shear_wall_drawer_open
+            || self.foundation_drawer_open
     }
 
     /// Closes any active Layer 2 focus overlay and returns cleanly to Layer 1 Categorized Ribbon
@@ -1194,6 +1249,11 @@ impl SpatialWorkspaceState {
         self.vault_ribbon_layer = VaultRibbonLayer::Root;
         self.api_key_ribbon_layer = ApiKeyRibbonLayer::Root;
         self.shortcuts_ribbon_layer = ShortcutsRibbonLayer::Root;
+        self.story_drift_ribbon_layer = StoryDriftRibbonLayer::Root;
+        self.slab_audit_ribbon_layer = SlabAuditRibbonLayer::Root;
+        self.datum_ribbon_layer = DatumRibbonLayer::Root;
+        self.shear_wall_ribbon_layer = ShearWallRibbonLayer::Root;
+        self.foundation_ribbon_layer = FoundationRibbonLayer::Root;
         self.command_bar_expanded = false;
         self.selected_target = None;
         self.popup_pinned = false;
