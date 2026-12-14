@@ -15,6 +15,7 @@ impl SpatialWorkspaceState {
     /// Renders the Smart Element Inspector directly INSIDE the unified Dynamic Island
     /// using the shared Layer-2 frosted tray frame (`theme.ribbon_tray_fill()`, flush to `cap_w`).
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     pub(super) fn render_embedded_smart_inspector_in_island(
         &mut self,
         ui: &mut Ui,
@@ -396,6 +397,7 @@ impl SpatialWorkspaceState {
     /// Renders the interactive Earth Site Location inspector & build actions cleanly inside Dynamic Island
     /// using the shared Layer-2 frosted tray frame flush to `panel_w`.
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     pub(super) fn render_earth_site_inspector_strip(
         &mut self,
         ui: &mut Ui,

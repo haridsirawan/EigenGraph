@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.6 (8/10)]
+## [Unreleased — Next: v0.9.6 (9/10)]
+
+### Update 9/10 (`v0.9.5.9` -> `v0.9.6`) — Final Dynamic Island Fallback Pruning, Focus Precedence Alignment & Unified Esc/Mobile UX Audit
+
+- **Unreachable Fallback Removal & Dead-Code Audit (`src/views/spatial_workspace/{island_ui.rs, drawers.rs, smart_popup.rs}`)**:
+  - Removed ~2,710 lines of unreachable legacy vertical drawer fallback blocks (`project_browser`, `properties`, `view_mode_menu`, `selected_target`, `vault`, `context_picker`, `history_popover`, `api_key_popover`) and 6 dead private legacy drawer helpers (`render_ground_motion_replay_drawer`, `paint_ground_motion_vector_charts`, `paint_spectrum_and_fragility_vector_charts`, `render_gpu_compute_and_mc_panel`, `render_shm_digital_twin_drawer`, `render_evacuation_lifelines_drawer`) from [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs).
+  - Annotated retained unit-test-referenced legacy inspector/drawer entry points in [`drawers.rs`](src/views/spatial_workspace/drawers.rs) and [`smart_popup.rs`](src/views/spatial_workspace/smart_popup.rs) with `#[allow(dead_code)]` for zero compiler warnings.
+- **Focus Precedence & Unified `Esc` Unwind (`src/views/spatial_workspace/{mod.rs, ribbon_ui.rs}`)**:
+  - Aligned [`active_focus_layer_info`](src/views/spatial_workspace/mod.rs) with Ribbon Deck dispatch so `slash_mode` always takes top precedence over any active drawer/selection, and `selected_target` yields to explicitly opened engineering studios.
+  - Wired `Key::Escape` inside [`render_smart_layer2_header`](src/views/spatial_workspace/ribbon_ui.rs) so Slash Commands (`/`), EigenThink AI Chat, and embedded panels unwind cleanly back to the Layer 1 Categorized Ribbon Deck alongside all 25 studio Ribbon Decks.
+  - Added [`test_v0959_all_studios_esc_unwind_slash_isolation_and_mobile_ux`](src/views/spatial_workspace/tests.rs) verifying focus precedence, multi-step `Esc` unwinding (`Layer 3` → `Layer 2` → `Layer 1`), Slash isolation, and zero horizontal overflow across `1280×800`, `768×900`, and `390×844`.
 
 ### Update 8/10 (`v0.9.5.8` -> `v0.9.6`) — 100% Engineering Studio Ribbon Deck Parity (MEP, 3D Clash/BCF, Urban Utilities, City-to-BIM Hub, 4D/5D/6D Construction LCA, Field QA/QC & Collab Governance)
 

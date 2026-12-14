@@ -1511,18 +1511,16 @@ impl SpatialWorkspaceState {
     /// Project Browser, AI chat, Smart Inspector, or Slash Palette is open inside the Dynamic Island.
     pub fn active_focus_layer_info(&self, slash_mode: bool) -> Option<(&'static str, crate::icons::AppIcon)> {
         use crate::icons::AppIcon;
-        if self.project_browser_drawer_open {
+        if slash_mode {
+            Some(("Slash Commands", AppIcon::Search))
+        } else if self.project_browser_drawer_open {
             Some(("Project Browser", AppIcon::Layers))
         } else if self.properties_drawer_open {
             Some(("Properties", AppIcon::SlidersPanel))
         } else if self.view_mode_menu_open {
             Some(("View Modes", AppIcon::Cube3D))
-        } else if self.selected_target.is_some() {
-            Some(("Smart Inspector", AppIcon::Target))
         } else if self.vault_drawer_open || self.vault_path_popover_open {
             Some(("Project Browser & Vault", AppIcon::Folder))
-        } else if slash_mode {
-            Some(("Slash Commands", AppIcon::Search))
         } else if self.context_picker_open {
             Some(("Attach @Context", AppIcon::Plus))
         } else if self.history_popover_open {
@@ -1593,6 +1591,8 @@ impl SpatialWorkspaceState {
             Some(("Portfolio Optimizer", AppIcon::ChartLine))
         } else if self.ifcx_diff_drawer_open {
             Some(("IFCX Layer Diff", AppIcon::Document))
+        } else if self.selected_target.is_some() {
+            Some(("Smart Inspector", AppIcon::Target))
         } else {
             None
         }

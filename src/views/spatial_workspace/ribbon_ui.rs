@@ -277,7 +277,7 @@ impl SpatialWorkspaceState {
             "Close overlay and return to Ribbon Deck (Esc)",
             false,
         );
-        if hdr.back_clicked {
+        if hdr.back_clicked || ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
             self.close_focus_layer_return_to_ribbon();
             if let Some(flag) = close_embedded.as_deref_mut() {
                 *flag = true;

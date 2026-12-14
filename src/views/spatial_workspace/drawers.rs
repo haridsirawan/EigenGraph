@@ -831,6 +831,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Interactive `@ Add Context` popover allowing live workspace domains, Vault files & disk files.
+    #[allow(dead_code)]
     pub(super) fn render_context_picker_popover(
         &mut self,
         ui: &mut Ui,
@@ -9486,6 +9487,7 @@ impl SpatialWorkspaceState {
     /// Update `v0.8.8.1` (`1/10` -> `v0.8.9`): Renders the Unified Split `Project Browser` (`Model Tree` |
     /// `Layers / VG` | `Vault`) inside Dynamic Island, paired side-by-side with live `Properties` on desktop.
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     pub(super) fn render_project_browser_drawer(
         &mut self,
         ui: &mut Ui,
@@ -11487,6 +11489,7 @@ impl SpatialWorkspaceState {
     /// Standalone `Properties` Drawer inside Dynamic Island (Row A quick pill or `/properties`),
     /// sharing the identical Layer-2 frosted tray frame (`theme.ribbon_tray_fill()`, flush to `cap_w`).
     #[allow(clippy::too_many_arguments)]
+    #[allow(dead_code)]
     pub(super) fn render_properties_drawer(
         &mut self,
         ui: &mut Ui,

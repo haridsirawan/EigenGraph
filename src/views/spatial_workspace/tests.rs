@@ -17646,3 +17646,156 @@ use crate::theme::MacTheme;
             run_and_check(&format!("Collab::{layer:?}"), &mut spatial);
         }
     }
+
+    #[test]
+    fn test_v0959_all_studios_esc_unwind_slash_isolation_and_mobile_ux() {
+        struct DummyCleanupHost {
+            theme: MacTheme,
+            canvas: UniversalCanvasState,
+            build: BuildView,
+            ai: AiAssistantView,
+            members: Vec<StructuralMember>,
+            projects: Vec<crate::models::ProjectItem>,
+            db_components: Vec<crate::models::DatabaseComponent>,
+            vault_projects: Vec<crate::core::vault::PersonalVaultProjectEntry>,
+        }
+
+        impl SpatialIslandHost for DummyCleanupHost {
+            fn island_theme(&self) -> MacTheme {
+                self.theme.clone()
+            }
+            fn split_island_refs(
+                &mut self,
+            ) -> (
+                &MacTheme,
+                &mut UniversalCanvasState,
+                &mut BuildView,
+                &mut AiAssistantView,
+                &[StructuralMember],
+                &[crate::models::ProjectItem],
+                &mut Vec<crate::models::DatabaseComponent>,
+                &[crate::core::vault::PersonalVaultProjectEntry],
+            ) {
+                (
+                    &self.theme,
+                    &mut self.canvas,
+                    &mut self.build,
+                    &mut self.ai,
+                    &self.members,
+                    &self.projects,
+                    &mut self.db_components,
+                    &self.vault_projects,
+                )
+            }
+        }
+
+        let mut build = BuildView::default();
+        let _ = build.bim_bus.execute_natural_language("portal 2x2 @6m 2floors");
+        let col_id = build.bim_bus.project.columns.first().map(|c| c.id).unwrap_or(1);
+
+        let mut host = DummyCleanupHost {
+            theme: MacTheme::for_mode(crate::theme::ThemeMode::ProDark),
+            canvas: UniversalCanvasState::default(),
+            build,
+            ai: AiAssistantView::default(),
+            members: Vec::new(),
+            projects: Vec::new(),
+            db_components: Vec::new(),
+            vault_projects: Vec::new(),
+        };
+
+        // 1. Focus-Layer & Slash Precedence alignment (studio never shadowed by selected_target; slash wins all)
+        let mut spatial = SpatialWorkspaceState::default();
+        spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+        spatial.open_mep_drawer(0);
+        assert_eq!(
+            spatial.active_focus_layer_info(false),
+            Some(("Building MEP Systems Studio", AppIcon::Wrench))
+        );
+        assert!(spatial.is_active_focus_ribbon_deck(false));
+        assert_eq!(
+            spatial.active_focus_layer_info(true),
+            Some(("Slash Commands", AppIcon::Search))
+        );
+        assert!(!spatial.is_active_focus_ribbon_deck(true));
+
+        spatial.open_zoning_drawer(0);
+        assert_eq!(
+            spatial.active_focus_layer_info(false),
+            Some(("Site Zoning & Envelope", AppIcon::Compass))
+        );
+        spatial.open_collab_drawer(0);
+        assert_eq!(
+            spatial.active_focus_layer_info(false),
+            Some(("Collab & Risk Governance", AppIcon::Layers))
+        );
+
+        // 2. Multi-step Key::Escape unwind across Studio Layer 3 -> Layer 2 -> Layer 1, Slash & AI Chat
+        let ctx = egui::Context::default();
+        let esc_event = || egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut step_frame = |sp: &mut SpatialWorkspaceState, with_esc: bool, vp_w: f32, vp_h: f32| {
+            let mut raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::Vec2::new(vp_w, vp_h),
+                )),
+                ..Default::default()
+            };
+            if with_esc {
+                raw.events.push(esc_event());
+            }
+            let mut out = ctx.run_ui(raw, |_ui| {
+                let _ = sp.render_hud_overlays_with_host(&ctx, &mut host, None, |_ui, _h| {});
+            });
+            out.textures_delta.clear();
+        };
+
+        let mut esc_spatial = SpatialWorkspaceState::default();
+        esc_spatial.open_mep_drawer(1);
+        assert!(esc_spatial.mep_drawer_open);
+        assert_eq!(esc_spatial.mep_ribbon_layer, MepRibbonLayer::FireAndRisers);
+
+        step_frame(&mut esc_spatial, true, 1280.0, 800.0);
+        assert!(esc_spatial.mep_drawer_open, "1st Esc should unwind Layer 3 -> Layer 2");
+        assert_eq!(esc_spatial.mep_ribbon_layer, MepRibbonLayer::Root);
+
+        step_frame(&mut esc_spatial, true, 1280.0, 800.0);
+        assert!(!esc_spatial.mep_drawer_open, "2nd Esc should close Layer 2 -> Layer 1 Ribbon");
+        assert_eq!(esc_spatial.mep_ribbon_layer, MepRibbonLayer::Root);
+
+        esc_spatial.command_input = "/mep".to_string();
+        step_frame(&mut esc_spatial, true, 1280.0, 800.0);
+        assert!(esc_spatial.command_input.is_empty(), "Esc must clear Slash Commands input");
+        assert_eq!(esc_spatial.active_focus_layer_info(false), None);
+
+        esc_spatial.command_bar_expanded = true;
+        step_frame(&mut esc_spatial, true, 1280.0, 800.0);
+        assert!(!esc_spatial.command_bar_expanded, "Esc must close AI Chat Drawer");
+
+        // 3. Slash isolation & Mobile/Tablet/Desktop zero overflow without stacked legacy drawers
+        let mut slash_spatial = SpatialWorkspaceState::default();
+        slash_spatial.project_browser_drawer_open = true;
+        slash_spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+        slash_spatial.command_input = "/zoning".to_string();
+        for (vp_w, vp_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            step_frame(&mut slash_spatial, false, vp_w, vp_h);
+            let r = slash_spatial.dynamic_island_rect;
+            assert!(
+                r.max.x <= vp_w + 1.0 && r.min.x >= -1.0,
+                "Slash isolation overflowed {vp_w}px: {r:?}"
+            );
+            if vp_w >= 1200.0 {
+                assert!(
+                    r.height() <= 360.0,
+                    "Slash height {} exceeded isolated palette bounds (no stacked legacy drawers)",
+                    r.height()
+                );
+            }
+        }
+    }
