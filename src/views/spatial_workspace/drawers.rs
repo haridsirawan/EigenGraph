@@ -6080,6 +6080,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.5.6` (`6/10` -> `v0.8.6`): Width-first Dynamic Island drawer for Site Zoning & 3D Buildable Envelope (`KDB/KLB/GSB` + Sun Path).
+    #[allow(dead_code)]
     pub(super) fn render_zoning_envelope_drawer(
         &mut self,
         ui: &mut Ui,
@@ -6362,6 +6363,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.5.7` (`7/10` -> `v0.8.6`): Width-first Dynamic Island drawer for Spatial Programming, Adjacency & 3D Stack/Pack Studio.
+    #[allow(dead_code)]
     pub(super) fn render_spatial_program_drawer(
         &mut self,
         ui: &mut Ui,
@@ -6752,6 +6754,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.5.8` (`8/10` -> `v0.8.6`): Multi-Option Massing Explorer & 1-Click Mass-to-Engineered-BIM Studio Drawer.
+    #[allow(dead_code)]
     pub(super) fn render_massing_study_drawer(
         &mut self,
         ui: &mut Ui,
@@ -7136,6 +7139,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.5.9` (`9/10` -> `v0.8.6`): Chained 6-Stage AI Building Design Agent & Feasibility Brief Drawer.
+    #[allow(dead_code)]
     pub(super) fn render_design_agent_drawer(
         &mut self,
         ui: &mut Ui,
@@ -7372,6 +7376,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.6.1` (`1/10` -> `v0.8.7`): 3D Solar Irradiation, Cast Shadow & SNI 6389 OTTV Facade Studio.
+    #[allow(dead_code)]
     pub(super) fn render_solar_envelope_drawer(
         &mut self,
         ui: &mut Ui,
@@ -7676,6 +7681,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.6.4` (`4/10` -> `v0.8.7`): Interior Daylight Autonomy (`sDA/ASE/DGP`), LEED v4.1 & Finishes Studio.
+    #[allow(dead_code)]
     pub(super) fn render_daylight_interior_drawer(
         &mut self,
         ui: &mut Ui,

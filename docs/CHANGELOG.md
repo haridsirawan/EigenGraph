@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.6 (6/10)]
+## [Unreleased — Next: v0.9.6 (7/10)]
+
+### Update 7/10 (`v0.9.5.7` -> `v0.9.6`) — Multi-Layer Dynamic Island Ribbon Decks for Architecture, Massing & Environmental Studios (Zoning, Program, Massing, AI Design Agent, Solar OTTV & Interior Daylight)
+
+- **Architecture, Massing & Environmental Studio Ribbon Decks (`src/views/spatial_workspace/{types.rs, mod.rs, arch_env_ribbon_decks.rs, ribbon_decks.rs, island_ui.rs, drawers.rs}`)**:
+  - Migrated six architecture, massing, and building physics studios into pixel-identical `106.0px` fixed-height multi-layer horizontal-slide Dynamic Island Ribbon Decks (`Layer 2` → `Layer 3`):
+    1. **Site Zoning & 3D Buildable Envelope** ([`ZoningRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (district presets, `Evaluate`, `3D Env`, `.ifcx`, GFA/KDB/height scorecard), `LotAndSetbacks` (lot `W/D/H`, podium/stepback, `KDB`/`KLB`/`KDH`, front/side/rear setbacks), and `SolarPathAndAudit` (solar month/hour, 3D Sun Path toggle, 5-clause audit cards).
+    2. **Spatial Program, Adjacency & 3D Stack/Pack** ([`ProgramRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (typology presets, `Stack/Pack`, `3D Stack`, `.ifcx`, NFA/GFA/efficiency scorecard), `SpaceSchedule` (add/remove space, department cycler, unit count & area/unit tuners), `StackingAndFilter` (circulation/core ratios & story filter pills), and `FloorPlateAndAdjacency` (pure-vector `46px` 2D packed floor-plate preview & adjacency matrix cards).
+    3. **Multi-Option Massing Explorer & 1-Click Mass-to-BIM** ([`MassingRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (archetype selector, `Evaluate`, `3D Mass`, 1-click `Mass->BIM`, `S-115`, `.ifcx`), `OptionsMatrix` (selectable 4-option comparison cards with `Adopt`), `FramingGrid` (structural framing systems, bay/core/WWR tuners, footing & 3D grid toggles), and `TradeOffChart` (pure-vector `46px` composite score bar chart & cost/carbon readout).
+    4. **AI Building Design Agent (6-Stage Concept-to-BIM)** ([`DesignAgentRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Run 6-Stg`, 4 quick RFP presets, `S-115`, `.ifcx`, one-click studio jumps to Zoning/Program/Massing, pipeline verdict), `BriefEditor` (single-line brief editor + `Run`/`Clear`), and `PipelineTrace` (6 chained execution trace cards).
+    5. **Solar Irradiation, Cast Shadow & SNI 6389 OTTV** ([`SolarRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (glazing presets, `Evaluate`, `3D Solar`, `.ifcx`, SNI 6389 OTTV/RTTV scorecard), `ShadingAndTuners` (shading strategies, WWR/SHGC/depth/OTTV limit/sun time, cast shadows toggle), and `OrientationChart` (pure-vector `46px` N/E/S/W/Roof OTTV bar chart vs limit threshold).
+    6. **Interior Daylight Autonomy, Glare & Room Finishes** ([`DaylightRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (finish palettes, `Evaluate`, `3D Lux`, `.ifcx`, EN 17037/LEED v4.1 scorecard), `OpticalAndPlane` (space typologies, VLT, shading transmittance, WWR, active story, work-plane height & lux grid density), and `LuxGridAndRooms` (pure-vector `46px` 2D floor-plate lux heatmap & room finish/FF&E BOQ cards).
+  - Removed the 6 legacy vertical fallback drawer blocks from [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs) and added [`test_v0957_arch_massing_env_ribbon_decks_parity`](src/views/spatial_workspace/tests.rs) verifying `.parent()` chains, Tab-1 mappings, `<= 235px` desktop height, and zero-overflow responsiveness across `1280px`, `768px`, and `390px`.
 
 ### Update 6/10 (`v0.9.5.6` -> `v0.9.6`) — Multi-Layer Dynamic Island Ribbon Decks for Dynamic Hazard, Digital Twin, Nonlinear & Resilience Studios (IFCX Diff, Portfolio, Ground-Motion, SHM, Evacuation, EigenFlow & Extreme Events)
 

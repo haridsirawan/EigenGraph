@@ -17076,3 +17076,273 @@ use crate::theme::MacTheme;
             run_and_check(&format!("ExtremeEvents::{layer:?}"), &mut spatial);
         }
     }
+
+    #[test]
+    fn test_v0957_arch_massing_env_ribbon_decks_parity() {
+        assert_eq!(ZoningRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            ZoningRibbonLayer::LotAndSetbacks.parent(),
+            Some(ZoningRibbonLayer::Root)
+        );
+        assert_eq!(
+            ZoningRibbonLayer::SolarPathAndAudit.parent(),
+            Some(ZoningRibbonLayer::Root)
+        );
+
+        assert_eq!(ProgramRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            ProgramRibbonLayer::SpaceSchedule.parent(),
+            Some(ProgramRibbonLayer::Root)
+        );
+        assert_eq!(
+            ProgramRibbonLayer::StackingAndFilter.parent(),
+            Some(ProgramRibbonLayer::Root)
+        );
+        assert_eq!(
+            ProgramRibbonLayer::FloorPlateAndAdjacency.parent(),
+            Some(ProgramRibbonLayer::Root)
+        );
+
+        assert_eq!(MassingRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            MassingRibbonLayer::OptionsMatrix.parent(),
+            Some(MassingRibbonLayer::Root)
+        );
+        assert_eq!(
+            MassingRibbonLayer::FramingGrid.parent(),
+            Some(MassingRibbonLayer::Root)
+        );
+        assert_eq!(
+            MassingRibbonLayer::TradeOffChart.parent(),
+            Some(MassingRibbonLayer::Root)
+        );
+
+        assert_eq!(DesignAgentRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            DesignAgentRibbonLayer::BriefEditor.parent(),
+            Some(DesignAgentRibbonLayer::Root)
+        );
+        assert_eq!(
+            DesignAgentRibbonLayer::PipelineTrace.parent(),
+            Some(DesignAgentRibbonLayer::Root)
+        );
+
+        assert_eq!(SolarRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            SolarRibbonLayer::ShadingAndTuners.parent(),
+            Some(SolarRibbonLayer::Root)
+        );
+        assert_eq!(
+            SolarRibbonLayer::OrientationChart.parent(),
+            Some(SolarRibbonLayer::Root)
+        );
+
+        assert_eq!(DaylightRibbonLayer::Root.parent(), None);
+        assert_eq!(
+            DaylightRibbonLayer::OpticalAndPlane.parent(),
+            Some(DaylightRibbonLayer::Root)
+        );
+        assert_eq!(
+            DaylightRibbonLayer::LuxGridAndRooms.parent(),
+            Some(DaylightRibbonLayer::Root)
+        );
+
+        struct DummyArchEnvRibbonHost {
+            theme: MacTheme,
+            canvas: UniversalCanvasState,
+            build: BuildView,
+            ai: AiAssistantView,
+            members: Vec<StructuralMember>,
+            projects: Vec<crate::models::ProjectItem>,
+            db_components: Vec<crate::models::DatabaseComponent>,
+            vault_projects: Vec<crate::core::vault::PersonalVaultProjectEntry>,
+        }
+
+        impl SpatialIslandHost for DummyArchEnvRibbonHost {
+            fn island_theme(&self) -> MacTheme {
+                self.theme.clone()
+            }
+            fn split_island_refs(
+                &mut self,
+            ) -> (
+                &MacTheme,
+                &mut UniversalCanvasState,
+                &mut BuildView,
+                &mut AiAssistantView,
+                &[StructuralMember],
+                &[crate::models::ProjectItem],
+                &mut Vec<crate::models::DatabaseComponent>,
+                &[crate::core::vault::PersonalVaultProjectEntry],
+            ) {
+                (
+                    &self.theme,
+                    &mut self.canvas,
+                    &mut self.build,
+                    &mut self.ai,
+                    &self.members,
+                    &self.projects,
+                    &mut self.db_components,
+                    &self.vault_projects,
+                )
+            }
+        }
+
+        let mut build = BuildView::default();
+        let _ = build.bim_bus.execute_natural_language("portal 2x2 @6m 2floors");
+        let col_id = build.bim_bus.project.columns.first().map(|c| c.id).unwrap_or(1);
+
+        let mut canvas = UniversalCanvasState::default();
+        let _ = canvas.run_zoning_agent(&build.bim_bus.project);
+        let _ = canvas.run_spatial_program(&build.bim_bus.project);
+        let _ = canvas.run_massing_study(&build.bim_bus.project);
+        let _ = canvas.run_design_pipeline(
+            "12-story CBD mixed-use tower with podium",
+            &build.bim_bus.project,
+        );
+        let _ = canvas.run_solar_envelope(&build.bim_bus.project);
+        let _ = canvas.run_daylight_interior(&build.bim_bus.project);
+
+        let mut host = DummyArchEnvRibbonHost {
+            theme: MacTheme::for_mode(crate::theme::ThemeMode::ProDark),
+            canvas,
+            build,
+            ai: AiAssistantView::default(),
+            members: Vec::new(),
+            projects: Vec::new(),
+            db_components: Vec::new(),
+            vault_projects: Vec::new(),
+        };
+
+        let ctx = egui::Context::default();
+        let mut run_and_check = |tag: &str, spatial: &mut SpatialWorkspaceState| {
+            assert!(
+                spatial.is_active_focus_ribbon_deck(false),
+                "{tag} must activate Ribbon Deck fast-path"
+            );
+            for (vp_w, vp_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(vp_w, vp_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |_ui| {
+                    let _ = spatial.render_hud_overlays_with_host(
+                        &ctx,
+                        &mut host,
+                        None,
+                        |_ui, _h| {},
+                    );
+                });
+                out.textures_delta.clear();
+                let r = spatial.dynamic_island_rect;
+                assert!(
+                    r.max.x <= vp_w + 1.0 && r.min.x >= -1.0,
+                    "{tag} overflowed viewport {vp_w}px: {r:?}"
+                );
+                if vp_w >= 1200.0 {
+                    assert!(
+                        r.height() <= 235.0,
+                        "{tag} height {} exceeded compact Ribbon Deck limit (235px)",
+                        r.height()
+                    );
+                }
+            }
+        };
+
+        // Verify Tab-1 sub-layer mappings for the 5 tabbed studios
+        {
+            let mut s = SpatialWorkspaceState::default();
+            s.open_zoning_drawer(1);
+            assert_eq!(s.zoning_ribbon_layer, ZoningRibbonLayer::SolarPathAndAudit);
+            s.open_program_drawer(1);
+            assert_eq!(s.program_ribbon_layer, ProgramRibbonLayer::FloorPlateAndAdjacency);
+            s.open_massing_drawer(1);
+            assert_eq!(s.massing_ribbon_layer, MassingRibbonLayer::FramingGrid);
+            s.open_solar_drawer(1);
+            assert_eq!(s.solar_ribbon_layer, SolarRibbonLayer::OrientationChart);
+            s.open_daylight_drawer(1);
+            assert_eq!(s.daylight_ribbon_layer, DaylightRibbonLayer::LuxGridAndRooms);
+        }
+
+        // 1. Site Zoning & 3D Envelope Ribbon Deck
+        for layer in [
+            ZoningRibbonLayer::Root,
+            ZoningRibbonLayer::LotAndSetbacks,
+            ZoningRibbonLayer::SolarPathAndAudit,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_zoning_drawer(0);
+            spatial.zoning_ribbon_layer = layer.clone();
+            run_and_check(&format!("Zoning::{layer:?}"), &mut spatial);
+        }
+
+        // 2. Spatial Program & 3D Stack/Pack Ribbon Deck
+        for layer in [
+            ProgramRibbonLayer::Root,
+            ProgramRibbonLayer::SpaceSchedule,
+            ProgramRibbonLayer::StackingAndFilter,
+            ProgramRibbonLayer::FloorPlateAndAdjacency,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_program_drawer(0);
+            spatial.program_ribbon_layer = layer.clone();
+            run_and_check(&format!("Program::{layer:?}"), &mut spatial);
+        }
+
+        // 3. Multi-Option Massing Explorer Ribbon Deck
+        for layer in [
+            MassingRibbonLayer::Root,
+            MassingRibbonLayer::OptionsMatrix,
+            MassingRibbonLayer::FramingGrid,
+            MassingRibbonLayer::TradeOffChart,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_massing_drawer(0);
+            spatial.massing_ribbon_layer = layer.clone();
+            run_and_check(&format!("Massing::{layer:?}"), &mut spatial);
+        }
+
+        // 4. AI Building Design Agent Ribbon Deck
+        for layer in [
+            DesignAgentRibbonLayer::Root,
+            DesignAgentRibbonLayer::BriefEditor,
+            DesignAgentRibbonLayer::PipelineTrace,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_design_agent_drawer();
+            spatial.design_agent_ribbon_layer = layer.clone();
+            run_and_check(&format!("DesignAgent::{layer:?}"), &mut spatial);
+        }
+
+        // 5. Solar Irradiation & SNI 6389 OTTV Ribbon Deck
+        for layer in [
+            SolarRibbonLayer::Root,
+            SolarRibbonLayer::ShadingAndTuners,
+            SolarRibbonLayer::OrientationChart,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_solar_drawer(0);
+            spatial.solar_ribbon_layer = layer.clone();
+            run_and_check(&format!("Solar::{layer:?}"), &mut spatial);
+        }
+
+        // 6. Interior Daylight, Glare & Finishes Ribbon Deck
+        for layer in [
+            DaylightRibbonLayer::Root,
+            DaylightRibbonLayer::OpticalAndPlane,
+            DaylightRibbonLayer::LuxGridAndRooms,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_daylight_drawer(0);
+            spatial.daylight_ribbon_layer = layer.clone();
+            run_and_check(&format!("Daylight::{layer:?}"), &mut spatial);
+        }
+    }

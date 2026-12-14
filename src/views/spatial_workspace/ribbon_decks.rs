@@ -128,6 +128,18 @@ impl SpatialWorkspaceState {
             self.render_eigenflow_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
         } else if self.extreme_events_drawer_open {
             self.render_extreme_events_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.zoning_drawer_open {
+            self.render_zoning_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.program_drawer_open {
+            self.render_program_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.massing_drawer_open {
+            self.render_massing_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.design_agent_drawer_open {
+            self.render_design_agent_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.solar_drawer_open {
+            self.render_solar_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.daylight_drawer_open {
+            self.render_daylight_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
         } else if self.properties_drawer_open || (!self.view_mode_menu_open && self.selected_target.is_some()) {
             self.render_properties_ribbon_deck(
                 ui,

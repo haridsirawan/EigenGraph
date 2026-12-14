@@ -15,6 +15,7 @@ use crate::views::universal_canvas::UniversalCanvasTool;
 use crate::views::{AiAssistantView, BuildView, UniversalCanvasState};
 
 
+mod arch_env_ribbon_decks;
 mod commands;
 mod drawers;
 mod island_ui;
@@ -287,6 +288,13 @@ pub struct SpatialWorkspaceState {
     pub evacuation_ribbon_layer: EvacuationRibbonLayer,
     pub eigenflow_ribbon_layer: EigenFlowRibbonLayer,
     pub extreme_events_ribbon_layer: ExtremeEventsRibbonLayer,
+    // Update v0.9.5 (7/10 -> v0.9.6): Architecture, Massing & Environmental Multi-layer Ribbon Deck states
+    pub zoning_ribbon_layer: ZoningRibbonLayer,
+    pub program_ribbon_layer: ProgramRibbonLayer,
+    pub massing_ribbon_layer: MassingRibbonLayer,
+    pub design_agent_ribbon_layer: DesignAgentRibbonLayer,
+    pub solar_ribbon_layer: SolarRibbonLayer,
+    pub daylight_ribbon_layer: DaylightRibbonLayer,
     pub vault_ribbon_path_input: String,
     pub vault_ribbon_new_name_input: String,
     // Update v0.9.1.6 (6/10 -> v0.9.2): EigenThink Autonomous 4-Stage Pipeline & Stepper Card
@@ -506,6 +514,12 @@ impl Default for SpatialWorkspaceState {
             evacuation_ribbon_layer: EvacuationRibbonLayer::default(),
             eigenflow_ribbon_layer: EigenFlowRibbonLayer::default(),
             extreme_events_ribbon_layer: ExtremeEventsRibbonLayer::default(),
+            zoning_ribbon_layer: ZoningRibbonLayer::default(),
+            program_ribbon_layer: ProgramRibbonLayer::default(),
+            massing_ribbon_layer: MassingRibbonLayer::default(),
+            design_agent_ribbon_layer: DesignAgentRibbonLayer::default(),
+            solar_ribbon_layer: SolarRibbonLayer::default(),
+            daylight_ribbon_layer: DaylightRibbonLayer::default(),
             vault_ribbon_path_input: crate::core::InternalVault::default_vault_dir()
                 .to_string_lossy()
                 .to_string(),
@@ -673,6 +687,12 @@ impl SpatialWorkspaceState {
         self.evacuation_ribbon_layer = EvacuationRibbonLayer::Root;
         self.eigenflow_ribbon_layer = EigenFlowRibbonLayer::Root;
         self.extreme_events_ribbon_layer = ExtremeEventsRibbonLayer::Root;
+        self.zoning_ribbon_layer = ZoningRibbonLayer::Root;
+        self.program_ribbon_layer = ProgramRibbonLayer::Root;
+        self.massing_ribbon_layer = MassingRibbonLayer::Root;
+        self.design_agent_ribbon_layer = DesignAgentRibbonLayer::Root;
+        self.solar_ribbon_layer = SolarRibbonLayer::Root;
+        self.daylight_ribbon_layer = DaylightRibbonLayer::Root;
         self.project_browser_drawer_open = false;
         self.properties_drawer_open = false;
         self.mobile_deck_pinned = false;
@@ -896,33 +916,65 @@ impl SpatialWorkspaceState {
         }
         if drawer != "zoning" {
             self.zoning_drawer_open = false;
+            self.zoning_ribbon_layer = ZoningRibbonLayer::Root;
         } else {
             self.zoning_drawer_open = !self.zoning_drawer_open;
+            self.zoning_ribbon_layer = if self.zoning_drawer_open && self.zoning_drawer_tab == 1 {
+                ZoningRibbonLayer::SolarPathAndAudit
+            } else {
+                ZoningRibbonLayer::Root
+            };
         }
         if drawer != "program" {
             self.program_drawer_open = false;
+            self.program_ribbon_layer = ProgramRibbonLayer::Root;
         } else {
             self.program_drawer_open = !self.program_drawer_open;
+            self.program_ribbon_layer = if self.program_drawer_open && self.program_drawer_tab == 1 {
+                ProgramRibbonLayer::FloorPlateAndAdjacency
+            } else {
+                ProgramRibbonLayer::Root
+            };
         }
         if drawer != "massing" {
             self.massing_drawer_open = false;
+            self.massing_ribbon_layer = MassingRibbonLayer::Root;
         } else {
             self.massing_drawer_open = !self.massing_drawer_open;
+            self.massing_ribbon_layer = if self.massing_drawer_open && self.massing_drawer_tab == 1 {
+                MassingRibbonLayer::FramingGrid
+            } else {
+                MassingRibbonLayer::Root
+            };
         }
         if drawer != "design_agent" {
             self.design_agent_drawer_open = false;
+            self.design_agent_ribbon_layer = DesignAgentRibbonLayer::Root;
         } else {
             self.design_agent_drawer_open = !self.design_agent_drawer_open;
+            self.design_agent_ribbon_layer = DesignAgentRibbonLayer::Root;
         }
         if drawer != "solar" {
             self.solar_drawer_open = false;
+            self.solar_ribbon_layer = SolarRibbonLayer::Root;
         } else {
             self.solar_drawer_open = !self.solar_drawer_open;
+            self.solar_ribbon_layer = if self.solar_drawer_open && self.solar_drawer_tab == 1 {
+                SolarRibbonLayer::OrientationChart
+            } else {
+                SolarRibbonLayer::Root
+            };
         }
         if drawer != "daylight" {
             self.daylight_drawer_open = false;
+            self.daylight_ribbon_layer = DaylightRibbonLayer::Root;
         } else {
             self.daylight_drawer_open = !self.daylight_drawer_open;
+            self.daylight_ribbon_layer = if self.daylight_drawer_open && self.daylight_drawer_tab == 1 {
+                DaylightRibbonLayer::LuxGridAndRooms
+            } else {
+                DaylightRibbonLayer::Root
+            };
         }
         if drawer != "mep" {
             self.mep_drawer_open = false;
@@ -1191,7 +1243,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Zoning & Envelope, `1` = Solar Path & Compliance).
     pub fn open_zoning_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.zoning_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.zoning_drawer_tab = clamped;
+        self.zoning_ribbon_layer = if clamped == 1 {
+            ZoningRibbonLayer::SolarPathAndAudit
+        } else {
+            ZoningRibbonLayer::Root
+        };
         self.zoning_drawer_open = true;
     }
 
@@ -1199,7 +1257,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Program Table & Stack, `1` = Adjacency & Floor-Plate).
     pub fn open_program_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.program_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.program_drawer_tab = clamped;
+        self.program_ribbon_layer = if clamped == 1 {
+            ProgramRibbonLayer::FloorPlateAndAdjacency
+        } else {
+            ProgramRibbonLayer::Root
+        };
         self.program_drawer_open = true;
     }
 
@@ -1207,13 +1271,20 @@ impl SpatialWorkspaceState {
     /// (`0` = Options & Mass-to-BIM, `1` = Grid, Framing & Trade-Off).
     pub fn open_massing_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.massing_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.massing_drawer_tab = clamped;
+        self.massing_ribbon_layer = if clamped == 1 {
+            MassingRibbonLayer::FramingGrid
+        } else {
+            MassingRibbonLayer::Root
+        };
         self.massing_drawer_open = true;
     }
 
     /// Idempotently opens the Update `v0.8.5.9` Chained 6-Stage AI Building Design Agent drawer.
     pub fn open_design_agent_drawer(&mut self) {
         self.toggle_exclusive_drawer("__none");
+        self.design_agent_ribbon_layer = DesignAgentRibbonLayer::Root;
         self.design_agent_drawer_open = true;
     }
 
@@ -1222,7 +1293,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Glazing, Shading & Scorecards, `1` = Orientation N/E/S/W/Roof OTTV Chart).
     pub fn open_solar_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.solar_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.solar_drawer_tab = clamped;
+        self.solar_ribbon_layer = if clamped == 1 {
+            SolarRibbonLayer::OrientationChart
+        } else {
+            SolarRibbonLayer::Root
+        };
         self.solar_drawer_open = true;
     }
 
@@ -1231,7 +1308,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Daylight & LEED Scorecard, `1` = Floor-Plate Lux Grid & Finish BOQ).
     pub fn open_daylight_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.daylight_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.daylight_drawer_tab = clamped;
+        self.daylight_ribbon_layer = if clamped == 1 {
+            DaylightRibbonLayer::LuxGridAndRooms
+        } else {
+            DaylightRibbonLayer::Root
+        };
         self.daylight_drawer_open = true;
     }
 
@@ -1433,6 +1516,12 @@ impl SpatialWorkspaceState {
             || self.evacuation_drawer_open
             || self.eigenflow_drawer_open
             || self.extreme_events_drawer_open
+            || self.zoning_drawer_open
+            || self.program_drawer_open
+            || self.massing_drawer_open
+            || self.design_agent_drawer_open
+            || self.solar_drawer_open
+            || self.daylight_drawer_open
     }
 
     /// Closes any active Layer 2 focus overlay and returns cleanly to Layer 1 Categorized Ribbon
@@ -1462,6 +1551,12 @@ impl SpatialWorkspaceState {
         self.evacuation_ribbon_layer = EvacuationRibbonLayer::Root;
         self.eigenflow_ribbon_layer = EigenFlowRibbonLayer::Root;
         self.extreme_events_ribbon_layer = ExtremeEventsRibbonLayer::Root;
+        self.zoning_ribbon_layer = ZoningRibbonLayer::Root;
+        self.program_ribbon_layer = ProgramRibbonLayer::Root;
+        self.massing_ribbon_layer = MassingRibbonLayer::Root;
+        self.design_agent_ribbon_layer = DesignAgentRibbonLayer::Root;
+        self.solar_ribbon_layer = SolarRibbonLayer::Root;
+        self.daylight_ribbon_layer = DaylightRibbonLayer::Root;
         self.command_bar_expanded = false;
         self.selected_target = None;
         self.popup_pinned = false;

@@ -1145,6 +1145,218 @@ impl ExtremeEventsRibbonLayer {
     }
 }
 
+/// Multi-layer horizontal-slide Ribbon navigation state for Site Zoning & 3D Envelope (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ZoningRibbonLayer {
+    #[default]
+    Root,
+    LotAndSetbacks,
+    SolarPathAndAudit,
+}
+
+impl ZoningRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::LotAndSetbacks | Self::SolarPathAndAudit => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Site Zoning & 3D Envelope".to_string(),
+            Self::LotAndSetbacks => "Zoning · Lot, KDB/KLB & Setbacks".to_string(),
+            Self::SolarPathAndAudit => "Zoning · Solar Path & Compliance".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Compass,
+            Self::LotAndSetbacks => AppIcon::SlidersPanel,
+            Self::SolarPathAndAudit => AppIcon::Sun,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Spatial Program & 3D Stack/Pack (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ProgramRibbonLayer {
+    #[default]
+    Root,
+    SpaceSchedule,
+    StackingAndFilter,
+    FloorPlateAndAdjacency,
+}
+
+impl ProgramRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::SpaceSchedule | Self::StackingAndFilter | Self::FloorPlateAndAdjacency => {
+                Some(Self::Root)
+            }
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Spatial Program & 3D Stack/Pack".to_string(),
+            Self::SpaceSchedule => "Program · Space Schedule & Units".to_string(),
+            Self::StackingAndFilter => "Program · Ratios & Story Stack".to_string(),
+            Self::FloorPlateAndAdjacency => "Program · Floor-Plate & Adjacency".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::BoxPackage,
+            Self::SpaceSchedule => AppIcon::Layers,
+            Self::StackingAndFilter => AppIcon::SlidersPanel,
+            Self::FloorPlateAndAdjacency => AppIcon::Grid,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Massing Explorer & Mass-to-BIM (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum MassingRibbonLayer {
+    #[default]
+    Root,
+    OptionsMatrix,
+    FramingGrid,
+    TradeOffChart,
+}
+
+impl MassingRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::OptionsMatrix | Self::FramingGrid | Self::TradeOffChart => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Massing Explorer & Mass-to-BIM".to_string(),
+            Self::OptionsMatrix => "Massing · Options Comparison".to_string(),
+            Self::FramingGrid => "Massing · Structural Framing & Grid".to_string(),
+            Self::TradeOffChart => "Massing · GFA vs Carbon & Cost".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Building,
+            Self::OptionsMatrix => AppIcon::Layers,
+            Self::FramingGrid => AppIcon::Grid,
+            Self::TradeOffChart => AppIcon::ChartLine,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for AI Building Design Agent (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum DesignAgentRibbonLayer {
+    #[default]
+    Root,
+    BriefEditor,
+    PipelineTrace,
+}
+
+impl DesignAgentRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::BriefEditor | Self::PipelineTrace => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "AI Building Design Agent (6-Stage)".to_string(),
+            Self::BriefEditor => "AI Design Agent · Brief / RFP".to_string(),
+            Self::PipelineTrace => "AI Design Agent · 6-Stage Trace".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Sparkles,
+            Self::BriefEditor => AppIcon::Document,
+            Self::PipelineTrace => AppIcon::CheckCircle,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Solar Irradiation & SNI 6389 OTTV (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum SolarRibbonLayer {
+    #[default]
+    Root,
+    ShadingAndTuners,
+    OrientationChart,
+}
+
+impl SolarRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::ShadingAndTuners | Self::OrientationChart => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Solar Irradiation & SNI 6389 OTTV".to_string(),
+            Self::ShadingAndTuners => "Solar · Shading, WWR & Sun Time".to_string(),
+            Self::OrientationChart => "Solar · N/E/S/W/Roof OTTV Chart".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Sun,
+            Self::ShadingAndTuners => AppIcon::SlidersPanel,
+            Self::OrientationChart => AppIcon::ChartBar,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Interior Daylight, Glare & Finishes (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum DaylightRibbonLayer {
+    #[default]
+    Root,
+    OpticalAndPlane,
+    LuxGridAndRooms,
+}
+
+impl DaylightRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::OpticalAndPlane | Self::LuxGridAndRooms => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Interior Daylight, Glare & Finishes".to_string(),
+            Self::OpticalAndPlane => "Daylight · Optics, WWR & Work-Plane".to_string(),
+            Self::LuxGridAndRooms => "Daylight · Lux Grid & Room Finish BOQ".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Sun,
+            Self::OpticalAndPlane => AppIcon::SlidersPanel,
+            Self::LuxGridAndRooms => AppIcon::Grid,
+        }
+    }
+}
+
 /// Active category tab inside the Dynamic Island Hover Studio Deck (Phase 61).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DynamicIslandStudioTab {

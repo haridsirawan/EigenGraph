@@ -1860,12 +1860,6 @@ impl SpatialWorkspaceState {
                 || self.collab_drawer_open
                 || self.field_qaqc_drawer_open
                 || self.construction_lca_drawer_open
-                || self.zoning_drawer_open
-                || self.program_drawer_open
-                || self.massing_drawer_open
-                || self.design_agent_drawer_open
-                || self.solar_drawer_open
-                || self.daylight_drawer_open
                 || self.mep_drawer_open
                 || self.clash_drawer_open
                 || self.utilities_drawer_open
@@ -2367,90 +2361,6 @@ impl SpatialWorkspaceState {
                     if self.construction_lca_drawer_open {
                         Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
                             self.render_construction_lca_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.zoning_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_zoning_envelope_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.program_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_spatial_program_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.massing_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_massing_study_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.design_agent_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_design_agent_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.solar_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_solar_envelope_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.daylight_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_daylight_interior_drawer(
                                 ui,
                                 theme,
                                 universal_canvas,
