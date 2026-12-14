@@ -88,6 +88,18 @@ impl SpatialWorkspaceState {
             self.render_shear_wall_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
         } else if self.foundation_drawer_open {
             self.render_foundation_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.connection_drawer_open {
+            self.render_connection_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.prestress_drawer_open {
+            self.render_prestress_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.composite_drawer_open {
+            self.render_composite_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.reliability_drawer_open {
+            self.render_reliability_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.isolation_drawer_open {
+            self.render_isolation_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
+        } else if self.wind_drawer_open {
+            self.render_wind_ribbon_deck(ui, theme, universal_canvas, actions, cap_w);
         } else if self.properties_drawer_open || (!self.view_mode_menu_open && self.selected_target.is_some()) {
             self.render_properties_ribbon_deck(
                 ui,

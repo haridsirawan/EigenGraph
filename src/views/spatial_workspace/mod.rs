@@ -21,6 +21,7 @@ mod island_ui;
 mod ribbon_decks;
 mod ribbon_ui;
 mod smart_popup;
+mod structural_ribbon_decks;
 mod studio_ribbon_decks;
 mod types;
 pub use island_ui::SpatialIslandHost;
@@ -270,6 +271,13 @@ pub struct SpatialWorkspaceState {
     pub datum_ribbon_layer: DatumRibbonLayer,
     pub shear_wall_ribbon_layer: ShearWallRibbonLayer,
     pub foundation_ribbon_layer: FoundationRibbonLayer,
+    // Update v0.9.5 (5/10 -> v0.9.6): Remaining Structural Studio Multi-layer Ribbon Deck states
+    pub connection_ribbon_layer: ConnectionRibbonLayer,
+    pub prestress_ribbon_layer: PrestressRibbonLayer,
+    pub composite_ribbon_layer: CompositeRibbonLayer,
+    pub reliability_ribbon_layer: ReliabilityRibbonLayer,
+    pub isolation_ribbon_layer: IsolationRibbonLayer,
+    pub wind_ribbon_layer: WindRibbonLayer,
     pub vault_ribbon_path_input: String,
     pub vault_ribbon_new_name_input: String,
     // Update v0.9.1.6 (6/10 -> v0.9.2): EigenThink Autonomous 4-Stage Pipeline & Stepper Card
@@ -476,6 +484,12 @@ impl Default for SpatialWorkspaceState {
             datum_ribbon_layer: DatumRibbonLayer::default(),
             shear_wall_ribbon_layer: ShearWallRibbonLayer::default(),
             foundation_ribbon_layer: FoundationRibbonLayer::default(),
+            connection_ribbon_layer: ConnectionRibbonLayer::default(),
+            prestress_ribbon_layer: PrestressRibbonLayer::default(),
+            composite_ribbon_layer: CompositeRibbonLayer::default(),
+            reliability_ribbon_layer: ReliabilityRibbonLayer::default(),
+            isolation_ribbon_layer: IsolationRibbonLayer::default(),
+            wind_ribbon_layer: WindRibbonLayer::default(),
             vault_ribbon_path_input: crate::core::InternalVault::default_vault_dir()
                 .to_string_lossy()
                 .to_string(),
@@ -630,6 +644,12 @@ impl SpatialWorkspaceState {
         self.slab_audit_ribbon_layer = SlabAuditRibbonLayer::Root;
         self.shear_wall_ribbon_layer = ShearWallRibbonLayer::Root;
         self.foundation_ribbon_layer = FoundationRibbonLayer::Root;
+        self.connection_ribbon_layer = ConnectionRibbonLayer::Root;
+        self.prestress_ribbon_layer = PrestressRibbonLayer::Root;
+        self.composite_ribbon_layer = CompositeRibbonLayer::Root;
+        self.reliability_ribbon_layer = ReliabilityRibbonLayer::Root;
+        self.isolation_ribbon_layer = IsolationRibbonLayer::Root;
+        self.wind_ribbon_layer = WindRibbonLayer::Root;
         self.project_browser_drawer_open = false;
         self.properties_drawer_open = false;
         self.mobile_deck_pinned = false;
@@ -717,13 +737,25 @@ impl SpatialWorkspaceState {
         }
         if drawer != "isolation" {
             self.isolation_drawer_open = false;
+            self.isolation_ribbon_layer = IsolationRibbonLayer::Root;
         } else {
             self.isolation_drawer_open = !self.isolation_drawer_open;
+            self.isolation_ribbon_layer = if self.isolation_drawer_open && self.isolation_drawer_tab == 1 {
+                IsolationRibbonLayer::HysteresisAndAudit
+            } else {
+                IsolationRibbonLayer::Root
+            };
         }
         if drawer != "wind_studio" {
             self.wind_drawer_open = false;
+            self.wind_ribbon_layer = WindRibbonLayer::Root;
         } else {
             self.wind_drawer_open = !self.wind_drawer_open;
+            self.wind_ribbon_layer = if self.wind_drawer_open && self.wind_drawer_tab == 1 {
+                WindRibbonLayer::ComfortAndEnvelope
+            } else {
+                WindRibbonLayer::Root
+            };
         }
         if drawer != "shear_wall" {
             self.shear_wall_drawer_open = false;
@@ -738,23 +770,47 @@ impl SpatialWorkspaceState {
         }
         if drawer != "connection" {
             self.connection_drawer_open = false;
+            self.connection_ribbon_layer = ConnectionRibbonLayer::Root;
         } else {
             self.connection_drawer_open = !self.connection_drawer_open;
+            self.connection_ribbon_layer = if self.connection_drawer_open && self.connection_drawer_tab == 1 {
+                ConnectionRibbonLayer::LimitStatesAndPanelZone
+            } else {
+                ConnectionRibbonLayer::Root
+            };
         }
         if drawer != "prestress" {
             self.prestress_drawer_open = false;
+            self.prestress_ribbon_layer = PrestressRibbonLayer::Root;
         } else {
             self.prestress_drawer_open = !self.prestress_drawer_open;
+            self.prestress_ribbon_layer = if self.prestress_drawer_open && self.prestress_drawer_tab == 1 {
+                PrestressRibbonLayer::StressAndCamber
+            } else {
+                PrestressRibbonLayer::Root
+            };
         }
         if drawer != "composite" {
             self.composite_drawer_open = false;
+            self.composite_ribbon_layer = CompositeRibbonLayer::Root;
         } else {
             self.composite_drawer_open = !self.composite_drawer_open;
+            self.composite_ribbon_layer = if self.composite_drawer_open && self.composite_drawer_tab == 1 {
+                CompositeRibbonLayer::VibrationAndDeflection
+            } else {
+                CompositeRibbonLayer::Root
+            };
         }
         if drawer != "reliability" {
             self.reliability_drawer_open = false;
+            self.reliability_ribbon_layer = ReliabilityRibbonLayer::Root;
         } else {
             self.reliability_drawer_open = !self.reliability_drawer_open;
+            self.reliability_ribbon_layer = if self.reliability_drawer_open && self.reliability_drawer_tab == 1 {
+                ReliabilityRibbonLayer::FragilityAndHotspots
+            } else {
+                ReliabilityRibbonLayer::Root
+            };
         }
         if drawer != "foundation" {
             self.foundation_drawer_open = false;
@@ -925,7 +981,13 @@ impl SpatialWorkspaceState {
     /// Idempotently opens the Update `v0.8.4.1` Base Isolation & Damper Studio drawer (`0` = Sizing & Moat, `1` = Hysteresis & Compliance).
     pub fn open_isolation_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.isolation_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.isolation_drawer_tab = clamped;
+        self.isolation_ribbon_layer = if clamped == 1 {
+            IsolationRibbonLayer::HysteresisAndAudit
+        } else {
+            IsolationRibbonLayer::Root
+        };
         self.isolation_drawer_open = true;
     }
 
@@ -933,7 +995,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Wind Profile & Cladding, `1` = ISO 10137 Comfort & Governing Envelope).
     pub fn open_wind_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.wind_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.wind_drawer_tab = clamped;
+        self.wind_ribbon_layer = if clamped == 1 {
+            WindRibbonLayer::ComfortAndEnvelope
+        } else {
+            WindRibbonLayer::Root
+        };
         self.wind_drawer_open = true;
     }
 
@@ -955,7 +1023,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Joint Sizing & Bolt Pattern, `1` = Limit States & Panel Zone).
     pub fn open_connection_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.connection_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.connection_drawer_tab = clamped;
+        self.connection_ribbon_layer = if clamped == 1 {
+            ConnectionRibbonLayer::LimitStatesAndPanelZone
+        } else {
+            ConnectionRibbonLayer::Root
+        };
         self.connection_drawer_open = true;
     }
 
@@ -963,7 +1037,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Tendon Profile & Losses, `1` = Fiber Stress, Shear & Camber).
     pub fn open_prestress_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.prestress_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.prestress_drawer_tab = clamped;
+        self.prestress_ribbon_layer = if clamped == 1 {
+            PrestressRibbonLayer::StressAndCamber
+        } else {
+            PrestressRibbonLayer::Root
+        };
         self.prestress_drawer_open = true;
     }
 
@@ -971,7 +1051,13 @@ impl SpatialWorkspaceState {
     /// (`0` = Deck & Shear Studs, `1` = DG11 Vibration & Deflection).
     pub fn open_composite_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.composite_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.composite_drawer_tab = clamped;
+        self.composite_ribbon_layer = if clamped == 1 {
+            CompositeRibbonLayer::VibrationAndDeflection
+        } else {
+            CompositeRibbonLayer::Root
+        };
         self.composite_drawer_open = true;
     }
 
@@ -979,7 +1065,13 @@ impl SpatialWorkspaceState {
     /// (`0` = FORM/SORM & Sensitivity, `1` = FEMA P-58 Fragility & Audit).
     pub fn open_reliability_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.reliability_drawer_tab = tab.min(1);
+        let clamped = tab.min(1);
+        self.reliability_drawer_tab = clamped;
+        self.reliability_ribbon_layer = if clamped == 1 {
+            ReliabilityRibbonLayer::FragilityAndHotspots
+        } else {
+            ReliabilityRibbonLayer::Root
+        };
         self.reliability_drawer_open = true;
     }
 
@@ -1238,6 +1330,12 @@ impl SpatialWorkspaceState {
             || self.datum_drawer_open
             || self.shear_wall_drawer_open
             || self.foundation_drawer_open
+            || self.connection_drawer_open
+            || self.prestress_drawer_open
+            || self.composite_drawer_open
+            || self.reliability_drawer_open
+            || self.isolation_drawer_open
+            || self.wind_drawer_open
     }
 
     /// Closes any active Layer 2 focus overlay and returns cleanly to Layer 1 Categorized Ribbon
@@ -1254,6 +1352,12 @@ impl SpatialWorkspaceState {
         self.datum_ribbon_layer = DatumRibbonLayer::Root;
         self.shear_wall_ribbon_layer = ShearWallRibbonLayer::Root;
         self.foundation_ribbon_layer = FoundationRibbonLayer::Root;
+        self.connection_ribbon_layer = ConnectionRibbonLayer::Root;
+        self.prestress_ribbon_layer = PrestressRibbonLayer::Root;
+        self.composite_ribbon_layer = CompositeRibbonLayer::Root;
+        self.reliability_ribbon_layer = ReliabilityRibbonLayer::Root;
+        self.isolation_ribbon_layer = IsolationRibbonLayer::Root;
+        self.wind_ribbon_layer = WindRibbonLayer::Root;
         self.command_bar_expanded = false;
         self.selected_target = None;
         self.popup_pinned = false;

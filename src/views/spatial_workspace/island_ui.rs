@@ -1866,12 +1866,6 @@ impl SpatialWorkspaceState {
                 || self.field_qaqc_drawer_open
                 || self.eigenflow_drawer_open
                 || self.extreme_events_drawer_open
-                || self.isolation_drawer_open
-                || self.wind_drawer_open
-                || self.connection_drawer_open
-                || self.prestress_drawer_open
-                || self.composite_drawer_open
-                || self.reliability_drawer_open
                 || self.construction_lca_drawer_open
                 || self.zoning_drawer_open
                 || self.program_drawer_open
@@ -2994,90 +2988,6 @@ impl SpatialWorkspaceState {
                     if self.extreme_events_drawer_open {
                         Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
                             self.render_extreme_events_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.isolation_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_isolation_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.wind_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_wind_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.connection_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_connection_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.prestress_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_prestress_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.composite_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_composite_drawer(
-                                ui,
-                                theme,
-                                universal_canvas,
-                                &mut actions,
-                                tray_w,
-                                is_mobile,
-                            );
-                        });
-                        ui.separator();
-                    }
-
-                    if self.reliability_drawer_open {
-                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
-                            self.render_reliability_drawer(
                                 ui,
                                 theme,
                                 universal_canvas,

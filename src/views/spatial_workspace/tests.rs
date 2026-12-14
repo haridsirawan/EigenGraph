@@ -16512,3 +16512,269 @@ use crate::theme::MacTheme;
             run_and_check(&format!("Foundation::{layer:?}"), &mut spatial);
         }
     }
+
+    #[test]
+    fn test_v0955_remaining_structural_studios_ribbon_decks_parity() {
+        // 1. Verify parent() unwind chains across all 6 remaining structural studio Ribbon Deck enums
+        assert_eq!(
+            ConnectionRibbonLayer::SizingParams.parent(),
+            Some(ConnectionRibbonLayer::Root)
+        );
+        assert_eq!(
+            ConnectionRibbonLayer::BoltPattern.parent(),
+            Some(ConnectionRibbonLayer::Root)
+        );
+        assert_eq!(
+            ConnectionRibbonLayer::LimitStatesAndPanelZone.parent(),
+            Some(ConnectionRibbonLayer::Root)
+        );
+        assert_eq!(ConnectionRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            PrestressRibbonLayer::TendonParams.parent(),
+            Some(PrestressRibbonLayer::Root)
+        );
+        assert_eq!(
+            PrestressRibbonLayer::ProfileAndLosses.parent(),
+            Some(PrestressRibbonLayer::Root)
+        );
+        assert_eq!(
+            PrestressRibbonLayer::StressAndCamber.parent(),
+            Some(PrestressRibbonLayer::Root)
+        );
+        assert_eq!(PrestressRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            CompositeRibbonLayer::DeckParams.parent(),
+            Some(CompositeRibbonLayer::Root)
+        );
+        assert_eq!(
+            CompositeRibbonLayer::SectionAndStuds.parent(),
+            Some(CompositeRibbonLayer::Root)
+        );
+        assert_eq!(
+            CompositeRibbonLayer::VibrationAndDeflection.parent(),
+            Some(CompositeRibbonLayer::Root)
+        );
+        assert_eq!(CompositeRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            ReliabilityRibbonLayer::RandomVariables.parent(),
+            Some(ReliabilityRibbonLayer::Root)
+        );
+        assert_eq!(
+            ReliabilityRibbonLayer::SensitivityAudit.parent(),
+            Some(ReliabilityRibbonLayer::Root)
+        );
+        assert_eq!(
+            ReliabilityRibbonLayer::FragilityAndHotspots.parent(),
+            Some(ReliabilityRibbonLayer::Root)
+        );
+        assert_eq!(ReliabilityRibbonLayer::Root.parent(), None);
+
+        assert_eq!(
+            IsolationRibbonLayer::SizingAndMoat.parent(),
+            Some(IsolationRibbonLayer::Root)
+        );
+        assert_eq!(
+            IsolationRibbonLayer::HysteresisAndAudit.parent(),
+            Some(IsolationRibbonLayer::Root)
+        );
+        assert_eq!(IsolationRibbonLayer::Root.parent(), None);
+
+        assert_eq!(WindRibbonLayer::WindParams.parent(), Some(WindRibbonLayer::Root));
+        assert_eq!(
+            WindRibbonLayer::ProfileAndCladding.parent(),
+            Some(WindRibbonLayer::Root)
+        );
+        assert_eq!(
+            WindRibbonLayer::ComfortAndEnvelope.parent(),
+            Some(WindRibbonLayer::Root)
+        );
+        assert_eq!(WindRibbonLayer::Root.parent(), None);
+
+        struct DummyRemainingRibbonHost {
+            theme: MacTheme,
+            canvas: UniversalCanvasState,
+            build: BuildView,
+            ai: AiAssistantView,
+            members: Vec<StructuralMember>,
+            projects: Vec<crate::models::ProjectItem>,
+            db_components: Vec<crate::models::DatabaseComponent>,
+            vault_projects: Vec<crate::core::vault::PersonalVaultProjectEntry>,
+        }
+
+        impl SpatialIslandHost for DummyRemainingRibbonHost {
+            fn island_theme(&self) -> MacTheme {
+                self.theme.clone()
+            }
+            fn split_island_refs(
+                &mut self,
+            ) -> (
+                &MacTheme,
+                &mut UniversalCanvasState,
+                &mut BuildView,
+                &mut AiAssistantView,
+                &[StructuralMember],
+                &[crate::models::ProjectItem],
+                &mut Vec<crate::models::DatabaseComponent>,
+                &[crate::core::vault::PersonalVaultProjectEntry],
+            ) {
+                (
+                    &self.theme,
+                    &mut self.canvas,
+                    &mut self.build,
+                    &mut self.ai,
+                    &self.members,
+                    &self.projects,
+                    &mut self.db_components,
+                    &self.vault_projects,
+                )
+            }
+        }
+
+        let mut build = BuildView::default();
+        let _ = build.bim_bus.execute_natural_language("portal 2x2 @6m 2floors");
+        let col_id = build.bim_bus.project.columns.first().map(|c| c.id).unwrap_or(1);
+
+        let mut canvas = UniversalCanvasState::default();
+        canvas.sync_ifcx_base_layer(&build.bim_bus.project);
+        let _ = canvas.run_connection_studio(&build.bim_bus.project);
+        let _ = canvas.run_prestress_studio(&build.bim_bus.project);
+        let _ = canvas.run_composite_studio(&build.bim_bus.project);
+        let _ = canvas.run_reliability_studio(&build.bim_bus.project);
+        let _ = canvas.run_isolation_studio(&build.bim_bus.project);
+        let _ = canvas.run_wind_studio(&build.bim_bus.project);
+
+        let mut host = DummyRemainingRibbonHost {
+            theme: MacTheme::for_mode(crate::theme::ThemeMode::ProDark),
+            canvas,
+            build,
+            ai: AiAssistantView::default(),
+            members: Vec::new(),
+            projects: Vec::new(),
+            db_components: Vec::new(),
+            vault_projects: Vec::new(),
+        };
+
+        let ctx = egui::Context::default();
+        let mut run_and_check = |tag: &str, spatial: &mut SpatialWorkspaceState| {
+            assert!(
+                spatial.is_active_focus_ribbon_deck(false),
+                "{tag} must activate Ribbon Deck fast-path"
+            );
+            for (vp_w, vp_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(vp_w, vp_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |_ui| {
+                    let _ = spatial.render_hud_overlays_with_host(
+                        &ctx,
+                        &mut host,
+                        None,
+                        |_ui, _h| {},
+                    );
+                });
+                out.textures_delta.clear();
+                let r = spatial.dynamic_island_rect;
+                assert!(
+                    r.max.x <= vp_w + 1.0 && r.min.x >= -1.0,
+                    "{tag} overflowed viewport {vp_w}px: {r:?}"
+                );
+                if vp_w >= 1200.0 {
+                    assert!(
+                        r.height() <= 235.0,
+                        "{tag} height {} exceeded compact Ribbon Deck limit (235px)",
+                        r.height()
+                    );
+                }
+            }
+        };
+
+        // 2. Steel Connection & Panel-Zone Ribbon Deck
+        for layer in [
+            ConnectionRibbonLayer::Root,
+            ConnectionRibbonLayer::SizingParams,
+            ConnectionRibbonLayer::BoltPattern,
+            ConnectionRibbonLayer::LimitStatesAndPanelZone,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_connection_drawer(0);
+            spatial.connection_ribbon_layer = layer.clone();
+            run_and_check(&format!("Connection::{layer:?}"), &mut spatial);
+        }
+
+        // 3. PT & Prestressed Tendon Ribbon Deck
+        for layer in [
+            PrestressRibbonLayer::Root,
+            PrestressRibbonLayer::TendonParams,
+            PrestressRibbonLayer::ProfileAndLosses,
+            PrestressRibbonLayer::StressAndCamber,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_prestress_drawer(0);
+            spatial.prestress_ribbon_layer = layer.clone();
+            run_and_check(&format!("Prestress::{layer:?}"), &mut spatial);
+        }
+
+        // 4. Composite Deck & AISC DG11 Ribbon Deck
+        for layer in [
+            CompositeRibbonLayer::Root,
+            CompositeRibbonLayer::DeckParams,
+            CompositeRibbonLayer::SectionAndStuds,
+            CompositeRibbonLayer::VibrationAndDeflection,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_composite_drawer(0);
+            spatial.composite_ribbon_layer = layer.clone();
+            run_and_check(&format!("Composite::{layer:?}"), &mut spatial);
+        }
+
+        // 5. Structural Reliability FORM/SORM Ribbon Deck
+        for layer in [
+            ReliabilityRibbonLayer::Root,
+            ReliabilityRibbonLayer::RandomVariables,
+            ReliabilityRibbonLayer::SensitivityAudit,
+            ReliabilityRibbonLayer::FragilityAndHotspots,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_reliability_drawer(0);
+            spatial.reliability_ribbon_layer = layer.clone();
+            run_and_check(&format!("Reliability::{layer:?}"), &mut spatial);
+        }
+
+        // 6. Seismic Base Isolation & Damper Ribbon Deck
+        for layer in [
+            IsolationRibbonLayer::Root,
+            IsolationRibbonLayer::SizingAndMoat,
+            IsolationRibbonLayer::HysteresisAndAudit,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_isolation_drawer(0);
+            spatial.isolation_ribbon_layer = layer.clone();
+            run_and_check(&format!("Isolation::{layer:?}"), &mut spatial);
+        }
+
+        // 7. Wind Aeroelasticity & Comfort Ribbon Deck
+        for layer in [
+            WindRibbonLayer::Root,
+            WindRibbonLayer::WindParams,
+            WindRibbonLayer::ProfileAndCladding,
+            WindRibbonLayer::ComfortAndEnvelope,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.open_wind_drawer(0);
+            spatial.wind_ribbon_layer = layer.clone();
+            run_and_check(&format!("Wind::{layer:?}"), &mut spatial);
+        }
+    }

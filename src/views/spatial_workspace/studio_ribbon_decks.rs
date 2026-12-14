@@ -20,12 +20,12 @@ use crate::theme::MacTheme;
 use crate::views::{BuildView, UniversalCanvasState};
 
 /// Shared compact Row-A header unwind/close boilerplate for studio Ribbon Decks.
-enum DeckHeaderAction {
+pub(super) enum DeckHeaderAction {
     Continue,
     ReturnEarly,
 }
 
-fn handle_studio_header_nav<L: Clone + Default + Eq>(
+pub(super) fn handle_studio_header_nav<L: Clone + Default + Eq>(
     ui: &Ui,
     open_flag: &mut bool,
     layer_state: &mut L,

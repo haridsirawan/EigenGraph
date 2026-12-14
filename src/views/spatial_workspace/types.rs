@@ -660,6 +660,241 @@ impl FoundationRibbonLayer {
     }
 }
 
+/// Multi-layer horizontal-slide Ribbon navigation state for Steel Connection & Panel-Zone Studio (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ConnectionRibbonLayer {
+    #[default]
+    Root,
+    SizingParams,
+    BoltPattern,
+    LimitStatesAndPanelZone,
+}
+
+impl ConnectionRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::SizingParams | Self::BoltPattern | Self::LimitStatesAndPanelZone => {
+                Some(Self::Root)
+            }
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Steel Connection & Panel-Zone".to_string(),
+            Self::SizingParams => "Steel Connection · Bolt, Plate & Beam Sizing".to_string(),
+            Self::BoltPattern => "Steel Connection · Bolt Pattern & Joints".to_string(),
+            Self::LimitStatesAndPanelZone => {
+                "Steel Connection · Limit States & Panel Zone".to_string()
+            }
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Wrench,
+            Self::SizingParams => AppIcon::SlidersPanel,
+            Self::BoltPattern => AppIcon::Layers,
+            Self::LimitStatesAndPanelZone => AppIcon::Shield,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for PT & Prestressed Tendon Studio (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum PrestressRibbonLayer {
+    #[default]
+    Root,
+    TendonParams,
+    ProfileAndLosses,
+    StressAndCamber,
+}
+
+impl PrestressRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::TendonParams | Self::ProfileAndLosses | Self::StressAndCamber => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "PT & Prestressed Tendon Studio".to_string(),
+            Self::TendonParams => "PT Tendon · Strands, Drape & Concrete".to_string(),
+            Self::ProfileAndLosses => "PT Tendon · Draped Profile & Losses".to_string(),
+            Self::StressAndCamber => "PT Tendon · Fiber Stress, Strength & Camber".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::ArcCurve,
+            Self::TendonParams => AppIcon::SlidersPanel,
+            Self::ProfileAndLosses => AppIcon::ChartLine,
+            Self::StressAndCamber => AppIcon::Pulse,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Composite Deck & AISC DG11 Studio (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum CompositeRibbonLayer {
+    #[default]
+    Root,
+    DeckParams,
+    SectionAndStuds,
+    VibrationAndDeflection,
+}
+
+impl CompositeRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::DeckParams | Self::SectionAndStuds | Self::VibrationAndDeflection => {
+                Some(Self::Root)
+            }
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Composite Deck & DG11 Studio".to_string(),
+            Self::DeckParams => "Composite Deck · Studs, Slab & Damping".to_string(),
+            Self::SectionAndStuds => "Composite Deck · Cross-Section & Studs".to_string(),
+            Self::VibrationAndDeflection => {
+                "Composite Deck · DG11 Vibration & Deflection".to_string()
+            }
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Grid,
+            Self::DeckParams => AppIcon::SlidersPanel,
+            Self::SectionAndStuds => AppIcon::Layers,
+            Self::VibrationAndDeflection => AppIcon::Pulse,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Structural Reliability FORM/SORM Studio (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ReliabilityRibbonLayer {
+    #[default]
+    Root,
+    RandomVariables,
+    SensitivityAudit,
+    FragilityAndHotspots,
+}
+
+impl ReliabilityRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::RandomVariables | Self::SensitivityAudit | Self::FragilityAndHotspots => {
+                Some(Self::Root)
+            }
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Reliability FORM/SORM Studio".to_string(),
+            Self::RandomVariables => "Reliability · Random Variables & Target Beta".to_string(),
+            Self::SensitivityAudit => "Reliability · FORM/SORM & Sensitivity".to_string(),
+            Self::FragilityAndHotspots => {
+                "Reliability · FEMA P-58 Fragility & 3D Risk".to_string()
+            }
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Target,
+            Self::RandomVariables => AppIcon::SlidersPanel,
+            Self::SensitivityAudit => AppIcon::ChartBar,
+            Self::FragilityAndHotspots => AppIcon::AlertTriangle,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Seismic Base Isolation & Damper Studio (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum IsolationRibbonLayer {
+    #[default]
+    Root,
+    SizingAndMoat,
+    HysteresisAndAudit,
+}
+
+impl IsolationRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::SizingAndMoat | Self::HysteresisAndAudit => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Seismic Base Isolation & Damper Studio".to_string(),
+            Self::SizingAndMoat => "Base Isolation · Performance & Bearing Schedule".to_string(),
+            Self::HysteresisAndAudit => "Base Isolation · Hysteresis & ASCE/SNI Audit".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Shield,
+            Self::SizingAndMoat => AppIcon::Layers,
+            Self::HysteresisAndAudit => AppIcon::ChartLine,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Wind Aeroelasticity & Comfort Studio (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum WindRibbonLayer {
+    #[default]
+    Root,
+    WindParams,
+    ProfileAndCladding,
+    ComfortAndEnvelope,
+}
+
+impl WindRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::WindParams | Self::ProfileAndCladding | Self::ComfortAndEnvelope => {
+                Some(Self::Root)
+            }
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Wind Aeroelasticity & Comfort".to_string(),
+            Self::WindParams => "Wind · Speed & Azimuth Parameters".to_string(),
+            Self::ProfileAndCladding => "Wind · MWFRS Profile & Cladding".to_string(),
+            Self::ComfortAndEnvelope => {
+                "Wind · ISO 10137 Comfort & Lateral Envelope".to_string()
+            }
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Wind,
+            Self::WindParams => AppIcon::SlidersPanel,
+            Self::ProfileAndCladding => AppIcon::ChartBar,
+            Self::ComfortAndEnvelope => AppIcon::Pulse,
+        }
+    }
+}
+
 /// Active category tab inside the Dynamic Island Hover Studio Deck (Phase 61).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DynamicIslandStudioTab {

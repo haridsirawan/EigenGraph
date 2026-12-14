@@ -3564,6 +3564,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.4.1` (`1/10` -> `v0.8.5`): Width-first Dynamic Island drawer for Seismic Base Isolation & Damper Studio.
+    #[allow(dead_code)]
     pub(super) fn render_isolation_drawer(
         &mut self,
         ui: &mut Ui,
@@ -3799,6 +3800,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.4.2` (`2/10` -> `v0.8.5`): Width-first Dynamic Island drawer for Wind Aeroelasticity & ISO 10137 Comfort Studio.
+    #[allow(dead_code)]
     pub(super) fn render_wind_drawer(
         &mut self,
         ui: &mut Ui,
@@ -4343,6 +4345,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.4.4` (`4/10` -> `v0.8.5`): Width-first Dynamic Island drawer for Steel Seismic Connection & Panel-Zone Studio.
+    #[allow(dead_code)]
     pub(super) fn render_connection_drawer(
         &mut self,
         ui: &mut Ui,
@@ -4625,6 +4628,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.4.5` (`5/10` -> `v0.8.5`): Width-first Dynamic Island drawer for Post-Tensioned Tendon Drape & Losses Studio.
+    #[allow(dead_code)]
     pub(super) fn render_prestress_drawer(
         &mut self,
         ui: &mut Ui,
@@ -4915,6 +4919,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.4.6` (`6/10` -> `v0.8.5`): Width-first Dynamic Island drawer for Composite Deck, Shear Studs & AISC DG11 Vibration Studio.
+    #[allow(dead_code)]
     pub(super) fn render_composite_drawer(
         &mut self,
         ui: &mut Ui,
@@ -5187,6 +5192,7 @@ impl SpatialWorkspaceState {
     }
 
     /// Update `v0.8.4.7` (`7/10` -> `v0.8.5`): Width-first Dynamic Island drawer for Structural Reliability `FORM/SORM` & FEMA P-58 Fragility Studio.
+    #[allow(dead_code)]
     pub(super) fn render_reliability_drawer(
         &mut self,
         ui: &mut Ui,

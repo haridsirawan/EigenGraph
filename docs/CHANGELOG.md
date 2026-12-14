@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.6 (4/10)]
+## [Unreleased — Next: v0.9.6 (5/10)]
+
+### Update 5/10 (`v0.9.5.5` -> `v0.9.6`) — Multi-Layer Dynamic Island Ribbon Decks for Remaining Structural Studios (Connection, Prestress, Composite, Reliability, Isolation & Wind)
+
+- **100% Structural Engineering Studio Ribbon Parity (`src/views/spatial_workspace/{types.rs, mod.rs, structural_ribbon_decks.rs, studio_ribbon_decks.rs, ribbon_decks.rs, island_ui.rs, drawers.rs}`)**:
+  - Migrated the remaining six structural engineering studio drawers into pixel-identical `106.0px` fixed-height multi-layer horizontal-slide Dynamic Island Ribbon Decks (`Layer 2` → `Layer 3`):
+    1. **Steel Connection & Panel-Zone** ([`ConnectionRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Joints 3D`, `.ifcx`, `S-109`, `4E Plate`/`Shear Tab`, `A325-X`/`A490-X`/`10.9`), `SizingParams` (`Bolt M`, `Plate tp`, `Beam d`), `BoltPattern` (pure-vector bolt grid schematic & joint schedule), and `LimitStatesAndPanelZone` (AISC 358/360 limit states & column panel zone).
+    2. **PT & Prestressed Tendon** ([`PrestressRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Tendons 3D`, `.ifcx`, `S-110`, drape profiles & sequence), `TendonParams` (`Strands`, `e_mid`, `f'c`), `ProfileAndLosses` (draped tendon curve & immediate/time-dependent losses), and `StressAndCamber` (transfer/service fiber stresses, strength & camber).
+    3. **Composite Deck & AISC DG11 Vibration** ([`CompositeRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Deck 3D`, `.ifcx`, `S-111`, rib orientation, shoring), `DeckParams` (`Studs/Bay`, `Slab h`, `Damping %`), `SectionAndStuds` (composite cross-section & flexure/studs), and `VibrationAndDeflection` (AISC DG11 walking acceleration & `L/360`/`L/240` deflections).
+    4. **Structural Reliability FORM/SORM** ([`ReliabilityRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Run FORM`, `3D Risk`, `.ifcx`, `S-112`, solver & limit states), `RandomVariables` (`Target β`, `Mean DCR`, `Seismic %`, COVs), `SensitivityAudit` (FOSM/FORM/SORM & α² sensitivities), and `FragilityAndHotspots` (FEMA P-58 fragility & 3D member hotspots).
+    5. **Seismic Base Isolation & Damper** ([`IsolationRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Iso 3D`, `.ifcx`, `S-106`, `LRB`/`HDRB`/`FPS`/`FVD` & outer diameters), `SizingAndMoat` (fixed vs isolated performance & bearing schedule), and `HysteresisAndAudit` (bilinear hysteresis loop & ASCE 7-22/SNI 1726 checks).
+    6. **Wind Aeroelasticity & ISO 10137 Comfort** ([`WindRibbonLayer`](src/views/spatial_workspace/types.rs)): `Root` (`Wind 3D`, `.ifcx`, `S-107`, exposure & enclosure, residential/office comfort), `WindParams` (`Speed V`, `Azimuth`), `ProfileAndCladding` (MWFRS pressure profile & top-story cladding), and `ComfortAndEnvelope` (ISO 10137 acceleration & wind vs seismic envelope).
+  - Reused shared header navigation helper (`handle_studio_header_nav`) from [`studio_ribbon_decks.rs`](src/views/spatial_workspace/studio_ribbon_decks.rs), removed legacy vertical fallback blocks from [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs), and added [`test_v0955_remaining_structural_studios_ribbon_decks_parity`](src/views/spatial_workspace/tests.rs) verifying parent chains, `<= 235px` desktop height, and zero-overflow responsiveness across `1280px`, `768px`, and `390px`.
 
 ### Update 4/10 (`v0.9.5.4` -> `v0.9.6`) — Multi-Layer Dynamic Island Ribbon Decks for Core Structural Studios (Story Drift, Slab Audit, Grids & Levels, Shear Wall & Deep Foundation)
 
