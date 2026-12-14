@@ -1845,6 +1845,7 @@ impl SpatialWorkspaceState {
         let vault_status = crate::core::InternalVault::connection_status();
         let has_embedded_panel = embedded_panel.is_some();
         let has_smart_inspector = self.selected_target.is_some();
+        let active_focus_is_ribbon_deck = self.is_active_focus_ribbon_deck(slash_mode);
 
         let should_expand = has_embedded_panel || self.is_dynamic_island_expanded(ctx);
         let focus_layer_info = self.active_focus_layer_info(slash_mode);
@@ -1856,7 +1857,6 @@ impl SpatialWorkspaceState {
         let wide_t = ctx.animate_bool(
             Id::new("eigengraph_dynamic_island_wide"),
             (has_embedded_panel && !self.embedded_uses_ribbon_deck)
-                || has_smart_inspector
                 || self.ifcx_diff_drawer_open
                 || self.portfolio_drawer_open
                 || self.ground_motion_drawer_open
@@ -1887,9 +1887,7 @@ impl SpatialWorkspaceState {
                 || self.city_hub_drawer_open
                 || self.story_drift_drawer_open
                 || self.datum_drawer_open
-                || self.slab_audit_drawer_open
-                || self.project_browser_drawer_open
-                || self.properties_drawer_open,
+                || self.slab_audit_drawer_open,
         );
 
         let max_allowed_w = (vp.x - 16.0).max(200.0);
@@ -2056,7 +2054,22 @@ impl SpatialWorkspaceState {
                     universal_canvas.active_datum_story_idx = self.active_story_idx;
 
                     if !has_embedded_panel {
-                    if let Some((layer_title, layer_icon)) = focus_layer_info {
+                    if active_focus_is_ribbon_deck {
+                        self.render_active_focus_ribbon_deck(
+                            ui,
+                            theme,
+                            universal_canvas,
+                            build_view,
+                            ai_assistant,
+                            members,
+                            projects,
+                            db_components,
+                            vault_projects,
+                            &mut actions,
+                            cap_w,
+                        );
+                        ui.add_space(4.0);
+                    } else if let Some((layer_title, layer_icon)) = focus_layer_info {
                     self.render_smart_layer2_header(
                         ui,
                         theme,
@@ -2064,6 +2077,7 @@ impl SpatialWorkspaceState {
                         layer_icon,
                         cap_w,
                         None,
+                        Some(&mut actions.open_settings),
                     );
                     let expand_max_h = if !self.island_height_expanded {
                         if is_mobile {

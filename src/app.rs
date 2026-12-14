@@ -1337,17 +1337,28 @@ impl EigenGraphApp {
         };
 
         let mut close_embedded = false;
-        let mut collapse_from_settings = false;
+        let mut collapse_from_embedded = false;
+        let mut open_settings_from_embedded = false;
         let mut shortcuts_jump_pillar: Option<NavigationPillar> = None;
 
         // Move SpatialWorkspaceState out momentarily (O(1)) so the Dynamic Island can host
         // full EigenGraphApp panels inside its single morphing glass capsule without borrow conflicts.
         let mut sw = std::mem::take(&mut self.spatial_workspace);
+        let mut shortcuts_layer = sw.shortcuts_ribbon_layer.clone();
+        let mut vault_setup_layer = sw.vault_ribbon_layer.clone();
         let embedded_meta = active_embedded
             .as_ref()
             .map(|(_, title, icon)| (title.as_str(), *icon, &mut close_embedded));
         let embedded_kind = active_embedded.as_ref().map(|(kind, _, _)| *kind);
-        sw.embedded_uses_ribbon_deck = matches!(embedded_kind, Some(SpatialEmbeddedKind::Settings));
+        sw.embedded_uses_ribbon_deck = matches!(
+            embedded_kind,
+            Some(
+                SpatialEmbeddedKind::Settings
+                    | SpatialEmbeddedKind::VaultSetup
+                    | SpatialEmbeddedKind::ImportWorkspace
+                    | SpatialEmbeddedKind::Shortcuts
+            )
+        );
 
         let hud_actions = sw.render_hud_overlays_with_host(
             ctx,
@@ -1375,7 +1386,7 @@ impl EigenGraphApp {
                     if res.close_settings {
                         app.show_settings = false;
                     }
-                    collapse_from_settings |= res.collapse_island;
+                    collapse_from_embedded |= res.collapse_island;
                     if std::mem::take(&mut app.settings_view.vault_state_changed) {
                         app.personal_vault_projects =
                             crate::core::InternalVault::list_personal_vault_projects();
@@ -1389,32 +1400,37 @@ impl EigenGraphApp {
                     }
                 }
                 Some(SpatialEmbeddedKind::VaultSetup) => {
-                    if app.render_vault_startup_body(ui) {
+                    let avail_w = ui.available_width();
+                    let (close_now, collapse_now, open_settings_now) =
+                        app.render_vault_setup_ribbon_deck(ui, &mut vault_setup_layer, avail_w);
+                    if close_now {
                         app.show_vault_startup_modal = false;
                     }
+                    collapse_from_embedded |= collapse_now;
+                    open_settings_from_embedded |= open_settings_now;
                 }
                 Some(SpatialEmbeddedKind::ImportWorkspace) => {
-                    let import_bim_project =
-                        if app.active_pillar == NavigationPillar::ParametricDED {
-                            &mut app.parametric_view.bim_bus.project
-                        } else {
-                            &mut app.build_view.bim_bus.project
-                        };
-                    if app.universal_canvas.render_import_modal_body(
-                        ui,
-                        &app.theme,
-                        import_bim_project,
-                        &mut app.members,
-                        &mut app.parametric_view.variables,
-                    ) {
+                    let avail_w = ui.available_width();
+                    let (close_now, collapse_now, open_settings_now) =
+                        app.render_import_workspace_ribbon_deck(ui, avail_w);
+                    if close_now {
                         app.universal_canvas.import_json_open = false;
                     }
+                    collapse_from_embedded |= collapse_now;
+                    open_settings_from_embedded |= open_settings_now;
                 }
                 Some(SpatialEmbeddedKind::Shortcuts) => {
-                    if let Some(p) = app.render_shortcuts_quick_jump_body(ui) {
+                    let avail_w = ui.available_width();
+                    let (jump_opt, close_now, collapse_now, open_settings_now) =
+                        app.render_shortcuts_ribbon_deck(ui, &mut shortcuts_layer, avail_w);
+                    if let Some(p) = jump_opt {
                         shortcuts_jump_pillar = Some(p);
                         app.universal_canvas.shortcuts_modal_open = false;
+                    } else if close_now {
+                        app.universal_canvas.shortcuts_modal_open = false;
                     }
+                    collapse_from_embedded |= collapse_now;
+                    open_settings_from_embedded |= open_settings_now;
                 }
                 Some(SpatialEmbeddedKind::ModuleSheet(overlay_pillar)) => {
                     app.render_pillar_module_body(ui, overlay_pillar, workspace_snapshot, 0.0);
@@ -1423,10 +1439,18 @@ impl EigenGraphApp {
             },
         );
 
+        sw.shortcuts_ribbon_layer = shortcuts_layer;
+        sw.vault_ribbon_layer = vault_setup_layer;
         self.spatial_workspace = sw;
         self.spatial_workspace.embedded_uses_ribbon_deck = false;
-        if collapse_from_settings {
+        if collapse_from_embedded {
             self.spatial_workspace.collapse_dynamic_island();
+        }
+        if open_settings_from_embedded {
+            self.show_vault_startup_modal = false;
+            self.universal_canvas.import_json_open = false;
+            self.universal_canvas.shortcuts_modal_open = false;
+            self.show_settings = true;
         }
 
         if close_embedded {
@@ -6791,6 +6815,702 @@ impl EigenGraphApp {
                 self.spatial_workspace.active_overlay_pillar = None;
             }
         }
+    }
+
+    /// Pixel-identical multi-layer Dynamic Island Ribbon Deck for `VaultSetup` (`Layer 2 -> Layer 4`).
+    fn render_vault_setup_ribbon_deck(
+        &mut self,
+        ui: &mut egui::Ui,
+        layer: &mut crate::views::spatial_workspace::VaultRibbonLayer,
+        avail_w: f32,
+    ) -> (bool, bool, bool) {
+        use crate::views::spatial_workspace::VaultRibbonLayer;
+        let deck_w = avail_w.max(165.0);
+        let status = crate::core::InternalVault::connection_status();
+        let mut close_now = false;
+        let mut collapse_now = false;
+        let mut open_settings_now = false;
+
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            if let Some(parent) = layer.parent() {
+                *layer = parent;
+            } else {
+                close_now = true;
+            }
+            return (close_now, collapse_now, open_settings_now);
+        }
+
+        let title = match layer {
+            VaultRibbonLayer::Root => "Connect Engineering Vault".to_string(),
+            VaultRibbonLayer::PathConfig => "Vault Setup · Open Folder".to_string(),
+            VaultRibbonLayer::CreateNew => "Vault Setup · Create New".to_string(),
+            VaultRibbonLayer::Files => "Vault Setup · Files".to_string(),
+        };
+        let hdr = SpatialWorkspaceState::render_ribbon_deck_row_a_header(
+            ui,
+            &self.theme,
+            deck_w,
+            AppIcon::Database,
+            &title,
+            "Return to previous layer or close Vault Setup (Esc)",
+            "Close Vault Setup (Esc)",
+            false,
+        );
+        if hdr.back_clicked {
+            if let Some(parent) = layer.parent() {
+                *layer = parent;
+            } else {
+                close_now = true;
+            }
+            return (close_now, collapse_now, open_settings_now);
+        }
+        if hdr.done_clicked {
+            *layer = VaultRibbonLayer::Root;
+            return (true, false, false);
+        }
+        if hdr.minimize_clicked {
+            collapse_now = true;
+            return (true, collapse_now, false);
+        }
+        if hdr.settings_clicked {
+            open_settings_now = true;
+            return (false, false, open_settings_now);
+        }
+
+        let mut next_layer: Option<VaultRibbonLayer> = None;
+        let snapshot_layer = layer.clone();
+        SpatialWorkspaceState::render_ribbon_tray_frame(
+            ui,
+            &self.theme,
+            deck_w,
+            106.0,
+            ("embedded_vault_setup_ribbon", &snapshot_layer),
+            |ui| match snapshot_layer {
+                VaultRibbonLayer::PathConfig => {
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Open Folder", |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.vault_path_input)
+                                    .desired_width(185.0)
+                                    .hint_text("/path/to/EigenGraph_Vault"),
+                            );
+                            ui.label(
+                                RichText::new("Mount existing local Vault")
+                                    .size(8.6)
+                                    .color(self.theme.text_muted),
+                            );
+                        });
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Folder,
+                            "Open Dir",
+                            false,
+                            self.theme.accent_blue,
+                            "Connect selected local Vault directory",
+                        )
+                        .clicked()
+                        {
+                            #[cfg(target_arch = "wasm32")]
+                            {
+                                crate::core::web_bridge::vault_connect_existing();
+                                self.personal_vault_projects =
+                                    crate::core::InternalVault::list_personal_vault_projects();
+                                close_now = true;
+                            }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            {
+                                let p = std::path::PathBuf::from(self.vault_path_input.trim());
+                                match crate::core::InternalVault::connect_existing_vault(p) {
+                                    Ok(connected) => {
+                                        self.vault_modal_feedback = None;
+                                        self.vault_path_input =
+                                            connected.to_string_lossy().to_string();
+                                        self.settings_view.vault_path_input =
+                                            self.vault_path_input.clone();
+                                        self.personal_vault_projects =
+                                            crate::core::InternalVault::list_personal_vault_projects();
+                                        close_now = true;
+                                    }
+                                    Err(err) => {
+                                        self.vault_modal_feedback = Some(err);
+                                    }
+                                }
+                            }
+                        }
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Plus,
+                            "Create New",
+                            false,
+                            self.theme.accent_green,
+                            "Switch to Layer 3: Create brand-new Vault",
+                        )
+                        .clicked()
+                        {
+                            next_layer = Some(VaultRibbonLayer::CreateNew);
+                        }
+                    });
+                }
+                VaultRibbonLayer::CreateNew => {
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Create New Vault", |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.vault_new_name_input)
+                                    .desired_width(175.0)
+                                    .hint_text("EigenGraph_Vault"),
+                            );
+                            ui.label(
+                                RichText::new("Creates Projects/ KnowledgeBase/")
+                                    .size(8.6)
+                                    .color(self.theme.text_muted),
+                            );
+                        });
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Database,
+                            "Create",
+                            false,
+                            self.theme.accent_green,
+                            "Create & connect brand-new Engineering Vault",
+                        )
+                        .clicked()
+                        {
+                            let clean_name = if self.vault_new_name_input.trim().is_empty() {
+                                "EigenGraph_Vault"
+                            } else {
+                                self.vault_new_name_input.trim()
+                            };
+                            #[cfg(target_arch = "wasm32")]
+                            {
+                                crate::core::web_bridge::vault_create_new(clean_name, false);
+                                self.personal_vault_projects =
+                                    crate::core::InternalVault::list_personal_vault_projects();
+                                close_now = true;
+                            }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            {
+                                let base = std::path::PathBuf::from(self.vault_path_input.trim());
+                                let target = if base.as_os_str().is_empty() {
+                                    std::path::PathBuf::from(clean_name)
+                                } else if base.file_name().and_then(|s| s.to_str())
+                                    == Some(clean_name)
+                                {
+                                    base
+                                } else {
+                                    base.join(clean_name)
+                                };
+                                match crate::core::InternalVault::create_new_vault(
+                                    target,
+                                    Some(clean_name.to_string()),
+                                    false,
+                                ) {
+                                    Ok(created) => {
+                                        self.vault_modal_feedback = None;
+                                        self.vault_path_input =
+                                            created.to_string_lossy().to_string();
+                                        self.settings_view.vault_path_input =
+                                            self.vault_path_input.clone();
+                                        self.personal_vault_projects =
+                                            crate::core::InternalVault::list_personal_vault_projects();
+                                        close_now = true;
+                                    }
+                                    Err(err) => {
+                                        self.vault_modal_feedback = Some(err);
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+                _ => {
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Status", |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            let head = if status.connected {
+                                format!("CONNECTED · {}", status.vault_name)
+                            } else {
+                                "LOCAL STORAGE READY".to_string()
+                            };
+                            ui.label(
+                                RichText::new(head)
+                                    .size(9.5)
+                                    .strong()
+                                    .color(if status.connected {
+                                        self.theme.accent_green
+                                    } else {
+                                        self.theme.accent_blue
+                                    }),
+                            );
+                            let sub = self
+                                .vault_modal_feedback
+                                .as_deref()
+                                .unwrap_or(if status.location_label.is_empty() {
+                                    "100% client-side folder / IndexedDB"
+                                } else {
+                                    status.location_label.as_str()
+                                });
+                            ui.label(
+                                RichText::new(sub.chars().take(34).collect::<String>())
+                                    .size(8.6)
+                                    .color(self.theme.text_muted),
+                            );
+                        });
+                    });
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Connect", |ui| {
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Folder,
+                            "Open Dir",
+                            false,
+                            self.theme.accent_blue,
+                            "Open existing Engineering Vault folder",
+                        )
+                        .clicked()
+                        {
+                            next_layer = Some(VaultRibbonLayer::PathConfig);
+                        }
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Plus,
+                            "Create New",
+                            false,
+                            self.theme.accent_green,
+                            "Create new obsidian-style Engineering Vault",
+                        )
+                        .clicked()
+                        {
+                            next_layer = Some(VaultRibbonLayer::CreateNew);
+                        }
+                        #[cfg(target_arch = "wasm32")]
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Database,
+                            "Browser DB",
+                            false,
+                            self.theme.accent_green,
+                            "Use persistent Browser IndexedDB storage",
+                        )
+                        .clicked()
+                        {
+                            crate::core::web_bridge::vault_connect_indexeddb(
+                                "Browser IndexedDB Vault",
+                            );
+                            self.personal_vault_projects =
+                                crate::core::InternalVault::list_personal_vault_projects();
+                            close_now = true;
+                        }
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Globe,
+                            "Explore Guest",
+                            false,
+                            self.theme.accent_orange,
+                            "Explore 15 modules first without binding a Vault",
+                        )
+                        .clicked()
+                        {
+                            crate::core::InternalVault::enter_guest_explore_mode();
+                            close_now = true;
+                        }
+                    });
+                }
+            },
+        );
+        if let Some(nl) = next_layer {
+            *layer = nl;
+        }
+        (close_now, collapse_now, open_settings_now)
+    }
+
+    /// Pixel-identical Dynamic Island Ribbon Deck for `ImportWorkspace` (`Layer 2`).
+    fn render_import_workspace_ribbon_deck(
+        &mut self,
+        ui: &mut egui::Ui,
+        avail_w: f32,
+    ) -> (bool, bool, bool) {
+        let deck_w = avail_w.max(165.0);
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            return (true, false, false);
+        }
+        let hdr = SpatialWorkspaceState::render_ribbon_deck_row_a_header(
+            ui,
+            &self.theme,
+            deck_w,
+            AppIcon::UploadImport,
+            "Import Workspace (.eigen / .ifcx)",
+            "Close Import Deck (Esc)",
+            "Close Import Deck (Esc)",
+            false,
+        );
+        if hdr.back_clicked || hdr.done_clicked {
+            return (true, false, false);
+        }
+        if hdr.minimize_clicked {
+            return (true, true, false);
+        }
+        if hdr.settings_clicked {
+            return (false, false, true);
+        }
+
+        let mut close_now = false;
+        SpatialWorkspaceState::render_ribbon_tray_frame(
+            ui,
+            &self.theme,
+            deck_w,
+            106.0,
+            "embedded_import_workspace_ribbon",
+            |ui| {
+                SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Archive JSON", |ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.add(
+                            egui::TextEdit::singleline(
+                                &mut self.universal_canvas.import_json_buffer,
+                            )
+                            .desired_width(220.0)
+                            .hint_text("Paste .eigen.json archive contents..."),
+                        );
+                        let hint = self
+                            .universal_canvas
+                            .status_message
+                            .as_deref()
+                            .unwrap_or("SHA-256 verified restore across all 15 modules");
+                        ui.label(
+                            RichText::new(hint.chars().take(42).collect::<String>())
+                                .size(8.6)
+                                .color(self.theme.text_muted),
+                        );
+                    });
+                });
+                SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Actions", |ui| {
+                    if SpatialWorkspaceState::ribbon_tool_tile(
+                        ui,
+                        &self.theme,
+                        AppIcon::CheckCircle,
+                        "Restore",
+                        false,
+                        self.theme.accent_green,
+                        "Verify SHA-256 seal & restore synchronized workspace",
+                    )
+                    .clicked()
+                    {
+                        let raw = self.universal_canvas.import_json_buffer.clone();
+                        let res = if self.active_pillar == NavigationPillar::ParametricDED {
+                            self.universal_canvas.apply_unified_archive(
+                                &raw,
+                                &mut self.parametric_view.bim_bus.project,
+                                &mut self.members,
+                                &mut self.parametric_view.variables,
+                            )
+                        } else {
+                            self.universal_canvas.apply_unified_archive(
+                                &raw,
+                                &mut self.build_view.bim_bus.project,
+                                &mut self.members,
+                                &mut self.parametric_view.variables,
+                            )
+                        };
+                        match res {
+                            Ok(settings) => {
+                                self.universal_canvas.pending_imported_settings = Some(settings);
+                                close_now = true;
+                            }
+                            Err(err) => {
+                                self.universal_canvas.status_message =
+                                    Some(format!("Import error: {err}"));
+                            }
+                        }
+                    }
+                    if !self.universal_canvas.import_json_buffer.is_empty()
+                        && SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Trash,
+                            "Clear",
+                            false,
+                            self.theme.accent_orange,
+                            "Clear pasted buffer",
+                        )
+                        .clicked()
+                    {
+                        self.universal_canvas.import_json_buffer.clear();
+                    }
+                    if SpatialWorkspaceState::ribbon_tool_tile(
+                        ui,
+                        &self.theme,
+                        AppIcon::Close,
+                        "Cancel",
+                        false,
+                        self.theme.text_secondary,
+                        "Cancel import (Esc)",
+                    )
+                    .clicked()
+                    {
+                        close_now = true;
+                    }
+                });
+            },
+        );
+        (close_now, false, false)
+    }
+
+    /// Pixel-identical Multi-Layer Dynamic Island Ribbon Deck for `Shortcuts & Quick-Jump` (`Layer 2 -> Layer 3`).
+    fn render_shortcuts_ribbon_deck(
+        &mut self,
+        ui: &mut egui::Ui,
+        layer: &mut crate::views::spatial_workspace::ShortcutsRibbonLayer,
+        avail_w: f32,
+    ) -> (Option<NavigationPillar>, bool, bool, bool) {
+        use crate::views::spatial_workspace::ShortcutsRibbonLayer;
+        let deck_w = avail_w.max(165.0);
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            if let Some(parent) = layer.parent() {
+                *layer = parent;
+                return (None, false, false, false);
+            }
+            return (None, true, false, false);
+        }
+
+        let hdr = SpatialWorkspaceState::render_ribbon_deck_row_a_header(
+            ui,
+            &self.theme,
+            deck_w,
+            layer.header_icon(),
+            &layer.breadcrumb_title(),
+            "Return to previous Shortcuts layer or close (Esc)",
+            "Close Shortcuts & Quick-Jump (Esc)",
+            false,
+        );
+        if hdr.back_clicked {
+            if let Some(parent) = layer.parent() {
+                *layer = parent;
+                return (None, false, false, false);
+            }
+            return (None, true, false, false);
+        }
+        if hdr.done_clicked {
+            *layer = ShortcutsRibbonLayer::Root;
+            return (None, true, false, false);
+        }
+        if hdr.minimize_clicked {
+            return (None, true, true, false);
+        }
+        if hdr.settings_clicked {
+            return (None, false, false, true);
+        }
+
+        let mut next_layer: Option<ShortcutsRibbonLayer> = None;
+        let mut jump_to: Option<NavigationPillar> = None;
+        let mut close_now = false;
+        let snapshot_layer = layer.clone();
+
+        SpatialWorkspaceState::render_ribbon_tray_frame(
+            ui,
+            &self.theme,
+            deck_w,
+            106.0,
+            ("embedded_shortcuts_ribbon", &snapshot_layer),
+            |ui| match snapshot_layer {
+                ShortcutsRibbonLayer::Root => {
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Navigate", |ui| {
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Compass,
+                            "Quick-Jump",
+                            false,
+                            self.theme.accent_blue,
+                            "Jump directly to any of 15 engineering modules",
+                        )
+                        .clicked()
+                        {
+                            next_layer = Some(ShortcutsRibbonLayer::QuickJump);
+                        }
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Bolt,
+                            "CAD Keys",
+                            false,
+                            self.theme.accent_orange,
+                            "Keyboard hotkeys for Earth 3D, 2D CAD & 3D BIM",
+                        )
+                        .clicked()
+                        {
+                            next_layer = Some(ShortcutsRibbonLayer::KeyboardKeys);
+                        }
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Cpu,
+                            "CLI Syntax",
+                            false,
+                            self.theme.accent_green,
+                            "Precision CAD @dx,dy polar & /slash command reference",
+                        )
+                        .clicked()
+                        {
+                            next_layer = Some(ShortcutsRibbonLayer::CliSyntax);
+                        }
+                    });
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "System", |ui| {
+                        if SpatialWorkspaceState::ribbon_tool_tile(
+                            ui,
+                            &self.theme,
+                            AppIcon::Close,
+                            "Done",
+                            false,
+                            self.theme.text_secondary,
+                            "Close Shortcuts & Quick-Jump (Esc)",
+                        )
+                        .clicked()
+                        {
+                            close_now = true;
+                        }
+                    });
+                }
+                ShortcutsRibbonLayer::QuickJump => {
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Filter", |ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.add(
+                                egui::TextEdit::singleline(
+                                    &mut self.universal_canvas.quick_jump_query,
+                                )
+                                .desired_width(130.0)
+                                .hint_text("Filter modules..."),
+                            );
+                            ui.label(
+                                RichText::new("15 Engineering Pillars")
+                                    .size(8.6)
+                                    .color(self.theme.text_muted),
+                            );
+                        });
+                    });
+                    let q = self
+                        .universal_canvas
+                        .quick_jump_query
+                        .trim()
+                        .to_ascii_lowercase();
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Modules", |ui| {
+                        for pillar in ALL_PILLARS {
+                            let label = pillar.clean_name();
+                            if !q.is_empty() && !label.to_ascii_lowercase().contains(&q) {
+                                continue;
+                            }
+                            let short = if label.chars().count() > 11 {
+                                let p: String = label.chars().take(10).collect();
+                                format!("{p}…")
+                            } else {
+                                label.to_string()
+                            };
+                            if SpatialWorkspaceState::ribbon_tool_tile(
+                                ui,
+                                &self.theme,
+                                pillar.app_icon(),
+                                &short,
+                                self.active_pillar == pillar,
+                                self.theme.accent_blue,
+                                &format!("{} ({})", pillar.clean_name(), pillar.badge()),
+                            )
+                            .clicked()
+                            {
+                                jump_to = Some(pillar);
+                            }
+                        }
+                    });
+                }
+                ShortcutsRibbonLayer::KeyboardKeys => {
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Canvas & Draw", |ui| {
+                        for (lbl, tip) in [
+                            ("Space", "Freeze / Unfreeze Canvas scroll lock"),
+                            ("G / [ ]", "Toggle 3D IFCX Earth vs 2D Map / Tilt"),
+                            ("L/R/C/D", "2D Line, Rect, Circle, Dimension"),
+                            ("W/B/C/F", "3D Author Wall, Beam, Column, Footing"),
+                        ] {
+                            let _ = SpatialWorkspaceState::ribbon_tool_tile(
+                                ui,
+                                &self.theme,
+                                AppIcon::Bolt,
+                                lbl,
+                                false,
+                                self.theme.accent_blue,
+                                tip,
+                            );
+                        }
+                    });
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Edit & System", |ui| {
+                        for (lbl, tip) in [
+                            ("M / O / X", "Move (+Step), Offset (+500mm), Mirror X"),
+                            ("F8 / F3 / F4", "Ortho, Grid Snap, OSNAP, Fit Model (Z)"),
+                            ("Ctrl+Z / Y", "Undo / Redo CAD or BIM command"),
+                            ("Ctrl+K / F1", "Open or close Shortcuts & Quick-Jump"),
+                        ] {
+                            let _ = SpatialWorkspaceState::ribbon_tool_tile(
+                                ui,
+                                &self.theme,
+                                AppIcon::SlidersPanel,
+                                lbl,
+                                false,
+                                self.theme.accent_orange,
+                                tip,
+                            );
+                        }
+                    });
+                }
+                ShortcutsRibbonLayer::CliSyntax => {
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "Coordinates", |ui| {
+                        for (lbl, tip) in [
+                            ("@6000,0", "Relative Cartesian vector dx,dy (mm)"),
+                            ("@4500<45", "Polar vector length<angle (mm, deg)"),
+                            ("move @0,12", "Move selected elements cleanly"),
+                            ("ro / cp / o", "Rotate 90 / Copy / Offset 250"),
+                        ] {
+                            let _ = SpatialWorkspaceState::ribbon_tool_tile(
+                                ui,
+                                &self.theme,
+                                AppIcon::Cpu,
+                                lbl,
+                                false,
+                                self.theme.accent_green,
+                                tip,
+                            );
+                        }
+                    });
+                    SpatialWorkspaceState::ribbon_group(ui, &self.theme, "IFCX Commands", |ui| {
+                        for (lbl, tip) in [
+                            ("wall x->y", "Parametric 3D wall authoring via CLI"),
+                            ("/road", "Author arterial road & intersection"),
+                            ("/bridge", "Author multi-span bridge geometry"),
+                            ("/gradepad", "Auto-grade building pad on Earth 3D"),
+                        ] {
+                            let _ = SpatialWorkspaceState::ribbon_tool_tile(
+                                ui,
+                                &self.theme,
+                                AppIcon::Building,
+                                lbl,
+                                false,
+                                self.theme.accent_blue,
+                                tip,
+                            );
+                        }
+                    });
+                }
+            },
+        );
+        if let Some(nl) = next_layer {
+            *layer = nl;
+        }
+        (jump_to, close_now, false, false)
     }
 
     fn render_shortcuts_quick_jump_body(&mut self, ui: &mut egui::Ui) -> Option<NavigationPillar> {

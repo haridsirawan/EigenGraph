@@ -7,7 +7,13 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.6 (1/10)]
+## [Unreleased — Next: v0.9.6 (2/10)]
+
+### Update 2/10 (`v0.9.5.2` -> `v0.9.6`) — Pixel-Identical Multi-Layer Dynamic Island Ribbon Decks for Project Browser, Properties, View Modes, Vault & Core Overlays
+
+- **Unified Fixed-Height Multi-Layer Ribbon Architecture (`src/views/spatial_workspace/{types.rs, mod.rs, ribbon_ui.rs, ribbon_decks.rs, island_ui.rs}`, `src/app.rs`)**:
+  - Replaced vertical scroll drawer forms for **Project Browser** (`Layer 2` → `Layer 5`, 18 layers across Levels/Views, BIM Element Categories, City & CAD, Dossier Sheets, Visibility/Graphics BIM/Overlays/CAD Layers, USD-style IFCX Stack/Variants/Sweep/IFCXQL, and Vault), **Live Properties & Smart Element Inspector** (`Layer 2` → `Layer 4` for Project, Earth Site, 2D CAD Sketch, and 3D Column/Beam/Wall/Slab/Footing), **View Modes**, **Engineering Vault** (`Layer 2` → `Layer 4`), **Attach `@Context`**, **Conversation History**, **Gemini API Key** (`Layer 2` → `Layer 3`), plus embedded **Vault Setup**, **Import Workspace**, and **Shortcuts & Quick-Jump** (`Layer 2` → `Layer 3`) with pixel-identical `106.0px` horizontal-slide Ribbon Decks.
+  - Added shared Row A breadcrumb header [`SpatialWorkspaceState::render_ribbon_deck_row_a_header`](src/views/spatial_workspace/ribbon_ui.rs) (`[< Back] | <Icon> <Breadcrumb> ... [× Done] [⚙] [↓]`) and aligned `render_smart_layer2_header` so every remaining specialized Studio Drawer inherits the exact same Dynamic Island header chrome.
 
 ### Update 1/10 (`v0.9.5.1` -> `v0.9.6`) — Pixel-Identical Multi-Layer Ribbon Settings Deck (`Layer 2` → `Layer 5`)
 

@@ -134,8 +134,128 @@ impl SpatialWorkspaceState {
         );
     }
 
-    /// Renders the sleek 1-row Layer 2 breadcrumb header (`<- Ribbon | Title | x`) above the
-    /// active exclusive focus overlay so switching into Project Browser or a Studio Drawer never stacks height.
+    /// Shared pixel-identical Row A header bar for every Layer 2..5 Dynamic Island Ribbon Deck:
+    /// `[< Back] | <Orange Icon> <Breadcrumb> ... [× Done] [⚙] [↓]`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_ribbon_deck_row_a_header(
+        ui: &mut Ui,
+        theme: &MacTheme,
+        cap_w: f32,
+        icon: AppIcon,
+        title: &str,
+        back_tooltip: &str,
+        done_tooltip: &str,
+        settings_active: bool,
+    ) -> RibbonHeaderOutcome {
+        let mut out = RibbonHeaderOutcome::default();
+        let row_w = cap_w.max(165.0);
+        ui.set_max_width(row_w);
+        ui.horizontal(|ui| {
+            ui.set_width(row_w);
+            ui.set_max_width(row_w);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::ChevronLeft),
+                "Back",
+                false,
+                theme.accent_blue,
+                back_tooltip,
+            )
+            .clicked()
+            {
+                out.back_clicked = true;
+            }
+            ui.separator();
+            let max_label_w = (row_w - 226.0).max(48.0);
+            let title_font = FontId::proportional(11.0);
+            let mut display_title = title.to_string();
+            let measure_w = |s: &str| -> f32 {
+                ui.fonts_mut(|f| {
+                    f.layout_no_wrap(s.to_string(), title_font.clone(), Color32::WHITE)
+                        .size()
+                        .x
+                }) + 18.0
+            };
+            if measure_w(&display_title) > max_label_w {
+                let mut chars: Vec<char> = title.chars().collect();
+                while chars.len() > 4 {
+                    chars.pop();
+                    let cand: String = chars.iter().collect::<String>() + "…";
+                    if measure_w(&cand) <= max_label_w {
+                        display_title = cand;
+                        break;
+                    }
+                    display_title = cand;
+                }
+            }
+            icons::icon_label(
+                ui,
+                icon,
+                13.0,
+                theme.accent_orange,
+                &display_title,
+                11.0,
+                theme.text_primary,
+                true,
+            );
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if Self::glass_icon_button(
+                    ui,
+                    theme,
+                    AppIcon::ChevronDown,
+                    false,
+                    theme.text_secondary,
+                    "Minimize Dynamic Island",
+                )
+                .clicked()
+                {
+                    out.minimize_clicked = true;
+                }
+                if Self::glass_icon_button(
+                    ui,
+                    theme,
+                    AppIcon::SettingsGear,
+                    settings_active,
+                    if settings_active {
+                        theme.accent_orange
+                    } else {
+                        theme.text_secondary
+                    },
+                    if settings_active {
+                        "Close Workspace Settings"
+                    } else {
+                        "Open Workspace Settings"
+                    },
+                )
+                .clicked()
+                {
+                    out.settings_clicked = true;
+                }
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    Some(AppIcon::Close),
+                    "Done",
+                    false,
+                    theme.text_secondary,
+                    done_tooltip,
+                )
+                .clicked()
+                {
+                    out.done_clicked = true;
+                }
+            });
+        });
+        ui.add_space(3.0);
+        out
+    }
+
+    /// Renders the unified Layer 2 breadcrumb header (`[< Back] | <Icon> Title ... [× Done] [⚙] [↓]`)
+    /// above remaining specialized Studio Drawers, Slash Palette, and AI Chat.
     pub(super) fn render_smart_layer2_header(
         &mut self,
         ui: &mut Ui,
@@ -144,79 +264,40 @@ impl SpatialWorkspaceState {
         icon: AppIcon,
         cap_w: f32,
         mut close_embedded: Option<&mut bool>,
+        open_settings: Option<&mut bool>,
     ) -> bool {
         let mut returned_to_ribbon = false;
-        let row_w = cap_w.max(160.0);
-        ui.set_max_width(row_w);
-        ui.horizontal(|ui| {
-            ui.set_width(row_w);
-            ui.set_max_width(row_w);
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-            if Self::glass_pill_button(
-                ui,
-                theme,
-                Some(AppIcon::ChevronLeft),
-                "Ribbon",
-                false,
-                theme.accent_blue,
-                "Return to Categorized Ribbon Deck",
-            )
-            .clicked()
-            {
-                self.close_focus_layer_return_to_ribbon();
-                if let Some(flag) = close_embedded.as_deref_mut() {
-                    *flag = true;
-                }
-                returned_to_ribbon = true;
+        let hdr = Self::render_ribbon_deck_row_a_header(
+            ui,
+            theme,
+            cap_w,
+            icon,
+            title,
+            "Return to Categorized Ribbon Deck (Esc)",
+            "Close overlay and return to Ribbon Deck (Esc)",
+            false,
+        );
+        if hdr.back_clicked {
+            self.close_focus_layer_return_to_ribbon();
+            if let Some(flag) = close_embedded.as_deref_mut() {
+                *flag = true;
             }
-            ui.separator();
-            icons::icon_label(
-                ui,
-                icon,
-                13.0,
-                theme.accent_blue,
-                title,
-                11.0,
-                theme.text_primary,
-                true,
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if Self::glass_icon_button(
-                    ui,
-                    theme,
-                    AppIcon::Close,
-                    false,
-                    theme.text_secondary,
-                    "Close overlay (Esc)",
-                )
-                .clicked()
-                {
-                    if let Some(flag) = close_embedded.as_deref_mut() {
-                        *flag = true;
-                    }
-                    self.collapse_dynamic_island();
-                }
-                let tall_lbl = if self.island_height_expanded {
-                    "Compact"
-                } else {
-                    "Tall"
-                };
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    None,
-                    tall_lbl,
-                    self.island_height_expanded,
-                    theme.accent_blue,
-                    "Toggle between Low-Profile Horizontal-Slide dock and Tall panel height",
-                )
-                .clicked()
-                {
-                    self.island_height_expanded = !self.island_height_expanded;
-                }
-            });
-        });
-        ui.add_space(2.0);
+            returned_to_ribbon = true;
+        } else if hdr.done_clicked {
+            self.close_focus_layer_return_to_ribbon();
+            if let Some(flag) = close_embedded.as_deref_mut() {
+                *flag = true;
+            }
+        } else if hdr.minimize_clicked {
+            if let Some(flag) = close_embedded.as_deref_mut() {
+                *flag = true;
+            }
+            self.collapse_dynamic_island();
+        } else if hdr.settings_clicked {
+            if let Some(os) = open_settings {
+                *os = true;
+            }
+        }
         ui.separator();
         returned_to_ribbon
     }
@@ -547,7 +628,7 @@ impl SpatialWorkspaceState {
             ui,
             theme,
             cap_w,
-            98.0,
+            106.0,
             "layer2_view_modes_tray",
             |ui| {
                 Self::ribbon_group(ui, theme, "Camera Views", |ui| {

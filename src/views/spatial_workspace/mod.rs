@@ -18,6 +18,7 @@ use crate::views::{AiAssistantView, BuildView, UniversalCanvasState};
 mod commands;
 mod drawers;
 mod island_ui;
+mod ribbon_decks;
 mod ribbon_ui;
 mod smart_popup;
 mod types;
@@ -256,6 +257,14 @@ pub struct SpatialWorkspaceState {
     pub geo_stream_radius_m: f64,
     pub geo_stream_busy: bool,
     pub geo_stream_status: String,
+    // Update v0.9.5 (9/10 -> v0.9.6): Multi-layer Dynamic Island Ribbon Deck states
+    pub project_browser_ribbon_layer: ProjectBrowserRibbonLayer,
+    pub properties_ribbon_layer: PropertiesRibbonLayer,
+    pub vault_ribbon_layer: VaultRibbonLayer,
+    pub api_key_ribbon_layer: ApiKeyRibbonLayer,
+    pub shortcuts_ribbon_layer: ShortcutsRibbonLayer,
+    pub vault_ribbon_path_input: String,
+    pub vault_ribbon_new_name_input: String,
     // Update v0.9.1.6 (6/10 -> v0.9.2): EigenThink Autonomous 4-Stage Pipeline & Stepper Card
     pub active_autonomous_pipeline: Option<crate::core::eigen_pipeline::AutonomousPipelineReport>,
     pub autonomous_pipeline_card_visible: bool,
@@ -450,6 +459,15 @@ impl Default for SpatialWorkspaceState {
             geo_stream_radius_m: 220.0,
             geo_stream_busy: false,
             geo_stream_status: "Search any address/coordinates or load real DEM + OSM here.".to_string(),
+            project_browser_ribbon_layer: ProjectBrowserRibbonLayer::default(),
+            properties_ribbon_layer: PropertiesRibbonLayer::default(),
+            vault_ribbon_layer: VaultRibbonLayer::default(),
+            api_key_ribbon_layer: ApiKeyRibbonLayer::default(),
+            shortcuts_ribbon_layer: ShortcutsRibbonLayer::default(),
+            vault_ribbon_path_input: crate::core::InternalVault::default_vault_dir()
+                .to_string_lossy()
+                .to_string(),
+            vault_ribbon_new_name_input: "EigenGraph_Vault".to_string(),
             active_autonomous_pipeline: None,
             autonomous_pipeline_card_visible: false,
         }
@@ -610,8 +628,10 @@ impl SpatialWorkspaceState {
         if drawer != "vault" {
             self.vault_drawer_open = false;
             self.vault_path_popover_open = false;
+            self.vault_ribbon_layer = VaultRibbonLayer::Root;
         } else {
             self.vault_drawer_open = !self.vault_drawer_open;
+            self.vault_ribbon_layer = VaultRibbonLayer::Root;
             if !self.vault_drawer_open {
                 self.vault_path_popover_open = false;
             }
@@ -628,8 +648,10 @@ impl SpatialWorkspaceState {
         }
         if drawer != "api_key" {
             self.api_key_popover_open = false;
+            self.api_key_ribbon_layer = ApiKeyRibbonLayer::Root;
         } else {
             self.api_key_popover_open = !self.api_key_popover_open;
+            self.api_key_ribbon_layer = ApiKeyRibbonLayer::Root;
         }
         if drawer != "ifcx_diff" {
             self.ifcx_diff_drawer_open = false;
@@ -788,8 +810,19 @@ impl SpatialWorkspaceState {
         }
         if drawer != "project_browser" {
             self.project_browser_drawer_open = false;
+            self.project_browser_ribbon_layer = ProjectBrowserRibbonLayer::Root;
         } else {
             self.project_browser_drawer_open = !self.project_browser_drawer_open;
+            if self.project_browser_drawer_open {
+                self.project_browser_ribbon_layer = match self.project_browser_tab {
+                    1 => ProjectBrowserRibbonLayer::VisibilityGraphicsRoot,
+                    2 => ProjectBrowserRibbonLayer::IfcxStackRoot,
+                    3 => ProjectBrowserRibbonLayer::Vault,
+                    _ => ProjectBrowserRibbonLayer::Root,
+                };
+            } else {
+                self.project_browser_ribbon_layer = ProjectBrowserRibbonLayer::Root;
+            }
         }
         if drawer != "view_modes" {
             self.view_mode_menu_open = false;
@@ -798,8 +831,10 @@ impl SpatialWorkspaceState {
         }
         if drawer != "properties" {
             self.properties_drawer_open = false;
+            self.properties_ribbon_layer = PropertiesRibbonLayer::Root;
         } else {
             self.properties_drawer_open = !self.properties_drawer_open;
+            self.properties_ribbon_layer = PropertiesRibbonLayer::Root;
         }
     }
 
@@ -1024,13 +1059,21 @@ impl SpatialWorkspaceState {
     /// Idempotently opens the Unified `Project Browser` drawer (`0` = Model Tree, `1` = Layers / VG, `2` = IFCX Stack, `3` = Vault).
     pub fn open_project_browser_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        self.project_browser_tab = tab.min(3);
+        let clamped = tab.min(3);
+        self.project_browser_tab = clamped;
+        self.project_browser_ribbon_layer = match clamped {
+            1 => ProjectBrowserRibbonLayer::VisibilityGraphicsRoot,
+            2 => ProjectBrowserRibbonLayer::IfcxStackRoot,
+            3 => ProjectBrowserRibbonLayer::Vault,
+            _ => ProjectBrowserRibbonLayer::Root,
+        };
         self.project_browser_drawer_open = true;
     }
 
     /// Idempotently opens the live `Properties` drawer inside the Dynamic Island.
     pub fn open_properties_drawer(&mut self) {
         self.toggle_exclusive_drawer("__none");
+        self.properties_ribbon_layer = PropertiesRibbonLayer::Root;
         self.properties_drawer_open = true;
     }
 
@@ -1125,10 +1168,32 @@ impl SpatialWorkspaceState {
         }
     }
 
+    /// Returns `true` when the highest-priority active Layer-2+ focus menu renders as a
+    /// fixed-height horizontal-slide Ribbon Deck directly inside `antigravity_glass_frame`.
+    pub fn is_active_focus_ribbon_deck(&self, slash_mode: bool) -> bool {
+        if slash_mode {
+            return false;
+        }
+        self.project_browser_drawer_open
+            || self.properties_drawer_open
+            || self.view_mode_menu_open
+            || self.selected_target.is_some()
+            || self.vault_drawer_open
+            || self.vault_path_popover_open
+            || self.context_picker_open
+            || self.history_popover_open
+            || self.api_key_popover_open
+    }
+
     /// Closes any active Layer 2 focus overlay and returns cleanly to Layer 1 Categorized Ribbon
     /// without collapsing an explicitly pinned mobile deck.
     pub fn close_focus_layer_return_to_ribbon(&mut self) {
         self.toggle_exclusive_drawer("__none");
+        self.project_browser_ribbon_layer = ProjectBrowserRibbonLayer::Root;
+        self.properties_ribbon_layer = PropertiesRibbonLayer::Root;
+        self.vault_ribbon_layer = VaultRibbonLayer::Root;
+        self.api_key_ribbon_layer = ApiKeyRibbonLayer::Root;
+        self.shortcuts_ribbon_layer = ShortcutsRibbonLayer::Root;
         self.command_bar_expanded = false;
         self.selected_target = None;
         self.popup_pinned = false;

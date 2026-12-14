@@ -162,6 +162,322 @@ impl SmartPopupTab {
     }
 }
 
+/// Outcome returned by the shared Layer 2..5 Ribbon Deck Row A header (`[< Back] | Icon Title ... [× Done] [⚙] [↓]`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RibbonHeaderOutcome {
+    pub back_clicked: bool,
+    pub done_clicked: bool,
+    pub settings_clicked: bool,
+    pub minimize_clicked: bool,
+}
+
+/// BIM & CAD element category inside the multi-layer Project Browser Ribbon Deck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum BimBrowserCategory {
+    Columns,
+    Beams,
+    Walls,
+    Slabs,
+    Footings,
+    CadShapes,
+}
+
+impl BimBrowserCategory {
+    pub const ALL: [Self; 6] = [
+        Self::Columns,
+        Self::Beams,
+        Self::Walls,
+        Self::Slabs,
+        Self::Footings,
+        Self::CadShapes,
+    ];
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Columns => "Columns",
+            Self::Beams => "Beams",
+            Self::Walls => "Walls",
+            Self::Slabs => "Slabs",
+            Self::Footings => "Footings",
+            Self::CadShapes => "2D CAD",
+        }
+    }
+
+    pub fn icon(&self) -> AppIcon {
+        match self {
+            Self::Columns => AppIcon::Column,
+            Self::Beams => AppIcon::Beam,
+            Self::Walls => AppIcon::Wall,
+            Self::Slabs => AppIcon::Slab,
+            Self::Footings => AppIcon::Target,
+            Self::CadShapes => AppIcon::Pencil,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for the Unified Project Browser (`Layer 2 -> Layer 5`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ProjectBrowserRibbonLayer {
+    #[default]
+    Root,
+    LevelsAndViews,
+    BimElementsRoot,
+    BimCategory(BimBrowserCategory),
+    CityAndCad,
+    DossierSheets,
+    VisibilityGraphicsRoot,
+    VgBim,
+    VgOverlays,
+    VgCadLayers,
+    VgCadLayerDetail(String),
+    IfcxStackRoot,
+    IfcxLayerStack,
+    IfcxLayerDetail(String),
+    IfcxVariants,
+    IfcxSweep,
+    IfcxQuery,
+    Vault,
+}
+
+impl ProjectBrowserRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::LevelsAndViews
+            | Self::BimElementsRoot
+            | Self::CityAndCad
+            | Self::DossierSheets
+            | Self::VisibilityGraphicsRoot
+            | Self::IfcxStackRoot
+            | Self::Vault => Some(Self::Root),
+            Self::BimCategory(_) => Some(Self::BimElementsRoot),
+            Self::VgBim | Self::VgOverlays | Self::VgCadLayers => Some(Self::VisibilityGraphicsRoot),
+            Self::VgCadLayerDetail(_) => Some(Self::VgCadLayers),
+            Self::IfcxLayerStack
+            | Self::IfcxVariants
+            | Self::IfcxSweep
+            | Self::IfcxQuery => Some(Self::IfcxStackRoot),
+            Self::IfcxLayerDetail(_) => Some(Self::IfcxLayerStack),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Project Browser".to_string(),
+            Self::LevelsAndViews => "Project Browser · Levels & Views".to_string(),
+            Self::BimElementsRoot => "Project Browser · BIM Elements".to_string(),
+            Self::BimCategory(cat) => format!("Project Browser · BIM Elements · {}", cat.label()),
+            Self::CityAndCad => "Project Browser · City & CAD".to_string(),
+            Self::DossierSheets => "Project Browser · Dossier Sheets".to_string(),
+            Self::VisibilityGraphicsRoot => "Project Browser · Layers / VG".to_string(),
+            Self::VgBim => "Project Browser · Layers / VG · BIM Categories".to_string(),
+            Self::VgOverlays => "Project Browser · Layers / VG · 3D Overlays".to_string(),
+            Self::VgCadLayers => "Project Browser · Layers / VG · 2D CAD Layers".to_string(),
+            Self::VgCadLayerDetail(name) => format!("Project Browser · Layers / VG · CAD · {name}"),
+            Self::IfcxStackRoot => "Project Browser · IFCX Stack".to_string(),
+            Self::IfcxLayerStack => "Project Browser · IFCX Stack · Layer Stack".to_string(),
+            Self::IfcxLayerDetail(id) => format!("Project Browser · IFCX Stack · Layer · {id}"),
+            Self::IfcxVariants => "Project Browser · IFCX Stack · Variant Sets".to_string(),
+            Self::IfcxSweep => "Project Browser · IFCX Stack · Sweep".to_string(),
+            Self::IfcxQuery => "Project Browser · IFCX Stack · IFCXQL".to_string(),
+            Self::Vault => "Project Browser · Vault".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root | Self::VisibilityGraphicsRoot | Self::IfcxStackRoot => AppIcon::Layers,
+            Self::LevelsAndViews => AppIcon::Cube3D,
+            Self::BimElementsRoot => AppIcon::Building,
+            Self::BimCategory(cat) => cat.icon(),
+            Self::CityAndCad => AppIcon::Compass,
+            Self::DossierSheets => AppIcon::Printer,
+            Self::VgBim => AppIcon::Column,
+            Self::VgOverlays => AppIcon::Sun,
+            Self::VgCadLayers | Self::VgCadLayerDetail(_) => AppIcon::Pencil,
+            Self::IfcxLayerStack | Self::IfcxLayerDetail(_) => AppIcon::Layers,
+            Self::IfcxVariants => AppIcon::Bolt,
+            Self::IfcxSweep => AppIcon::SlidersPanel,
+            Self::IfcxQuery => AppIcon::Search,
+            Self::Vault => AppIcon::Folder,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Live Properties & Smart Element Inspector (`Layer 2 -> Layer 4`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum PropertiesRibbonLayer {
+    #[default]
+    Root,
+    VisualLens,
+    SectionAndView,
+    ActiveStory,
+    SiteOrigin,
+    ElementGeometry,
+    ElementCalculations,
+    ElementLifecycle,
+    ElementAskAi,
+}
+
+impl PropertiesRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::VisualLens
+            | Self::SectionAndView
+            | Self::ActiveStory
+            | Self::SiteOrigin
+            | Self::ElementGeometry
+            | Self::ElementCalculations
+            | Self::ElementLifecycle
+            | Self::ElementAskAi => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self, target_title: Option<&str>) -> String {
+        let base = match target_title {
+            Some(t) if !t.trim().is_empty() => format!("Properties · {t}"),
+            _ => "Properties · Project".to_string(),
+        };
+        match self {
+            Self::Root => base,
+            Self::VisualLens => format!("{base} · Visual Lens"),
+            Self::SectionAndView => format!("{base} · Section & View"),
+            Self::ActiveStory => format!("{base} · Active Story"),
+            Self::SiteOrigin => format!("{base} · Site WGS-84"),
+            Self::ElementGeometry => format!("{base} · Geometry"),
+            Self::ElementCalculations => format!("{base} · Calculations"),
+            Self::ElementLifecycle => format!("{base} · 5D Cost & 6D LCA"),
+            Self::ElementAskAi => format!("{base} · Ask AI"),
+        }
+    }
+
+    pub fn header_icon(&self, target_icon: Option<AppIcon>) -> AppIcon {
+        match self {
+            Self::Root => target_icon.unwrap_or(AppIcon::SlidersPanel),
+            Self::VisualLens => AppIcon::Cube3D,
+            Self::SectionAndView => AppIcon::SectionCut,
+            Self::ActiveStory => AppIcon::Building,
+            Self::SiteOrigin => AppIcon::Globe,
+            Self::ElementGeometry => target_icon.unwrap_or(AppIcon::RulerSquare),
+            Self::ElementCalculations => AppIcon::ChartLine,
+            Self::ElementLifecycle => AppIcon::Coins,
+            Self::ElementAskAi => AppIcon::Sparkles,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for the Engineering Vault Deck (`Layer 2 -> Layer 4`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum VaultRibbonLayer {
+    #[default]
+    Root,
+    Files,
+    PathConfig,
+    CreateNew,
+}
+
+impl VaultRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::Files | Self::PathConfig => Some(Self::Root),
+            Self::CreateNew => Some(Self::PathConfig),
+        }
+    }
+
+    pub fn breadcrumb_title(&self, vault_name: &str) -> String {
+        let root = if vault_name.trim().is_empty() {
+            "Engineering Vault".to_string()
+        } else {
+            format!("Vault · {}", vault_name.trim())
+        };
+        match self {
+            Self::Root => root,
+            Self::Files => format!("{root} · Vault Files"),
+            Self::PathConfig => format!("{root} · Mount Path"),
+            Self::CreateNew => format!("{root} · Mount Path · Create New"),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Folder,
+            Self::Files => AppIcon::Document,
+            Self::PathConfig => AppIcon::SlidersPanel,
+            Self::CreateNew => AppIcon::Database,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for Gemini API Key Setup (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ApiKeyRibbonLayer {
+    #[default]
+    Root,
+    CustomModel,
+}
+
+impl ApiKeyRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::CustomModel => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Gemini API Key".to_string(),
+            Self::CustomModel => "Gemini API Key · Custom Model ID".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::Lock,
+            Self::CustomModel => AppIcon::Sparkles,
+        }
+    }
+}
+
+/// Multi-layer horizontal-slide Ribbon navigation state for CAD Shortcuts & Quick-Jump (`Layer 2 -> Layer 3`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub enum ShortcutsRibbonLayer {
+    #[default]
+    Root,
+    QuickJump,
+    KeyboardKeys,
+    CliSyntax,
+}
+
+impl ShortcutsRibbonLayer {
+    pub fn parent(&self) -> Option<Self> {
+        match self {
+            Self::Root => None,
+            Self::QuickJump | Self::KeyboardKeys | Self::CliSyntax => Some(Self::Root),
+        }
+    }
+
+    pub fn breadcrumb_title(&self) -> String {
+        match self {
+            Self::Root => "Shortcuts & Quick-Jump".to_string(),
+            Self::QuickJump => "Shortcuts · 15-Module Quick-Jump".to_string(),
+            Self::KeyboardKeys => "Shortcuts · Keyboard & CAD Hotkeys".to_string(),
+            Self::CliSyntax => "Shortcuts · Precision CLI Syntax".to_string(),
+        }
+    }
+
+    pub fn header_icon(&self) -> AppIcon {
+        match self {
+            Self::Root => AppIcon::SlidersPanel,
+            Self::QuickJump => AppIcon::Compass,
+            Self::KeyboardKeys => AppIcon::Bolt,
+            Self::CliSyntax => AppIcon::Cpu,
+        }
+    }
+}
+
 /// Active category tab inside the Dynamic Island Hover Studio Deck (Phase 61).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DynamicIslandStudioTab {

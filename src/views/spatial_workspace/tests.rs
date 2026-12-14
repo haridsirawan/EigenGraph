@@ -16048,3 +16048,234 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v0952_all_core_menus_multilayer_ribbon_deck_parity() {
+        // 1. Verify parent chains across all multi-layer Ribbon Deck enums
+        let pb_l5 = ProjectBrowserRibbonLayer::VgCadLayerDetail("0-Sketch".to_string());
+        assert_eq!(pb_l5.parent(), Some(ProjectBrowserRibbonLayer::VgCadLayers));
+        assert_eq!(
+            ProjectBrowserRibbonLayer::VgCadLayers.parent(),
+            Some(ProjectBrowserRibbonLayer::VisibilityGraphicsRoot)
+        );
+        assert_eq!(
+            ProjectBrowserRibbonLayer::VisibilityGraphicsRoot.parent(),
+            Some(ProjectBrowserRibbonLayer::Root)
+        );
+        assert_eq!(ProjectBrowserRibbonLayer::Root.parent(), None);
+
+        let ifcx_l5 = ProjectBrowserRibbonLayer::IfcxLayerDetail("base_bim".to_string());
+        assert_eq!(ifcx_l5.parent(), Some(ProjectBrowserRibbonLayer::IfcxLayerStack));
+        assert_eq!(
+            ProjectBrowserRibbonLayer::IfcxLayerStack.parent(),
+            Some(ProjectBrowserRibbonLayer::IfcxStackRoot)
+        );
+
+        assert_eq!(
+            PropertiesRibbonLayer::ElementCalculations.parent(),
+            Some(PropertiesRibbonLayer::Root)
+        );
+        assert_eq!(
+            VaultRibbonLayer::CreateNew.parent(),
+            Some(VaultRibbonLayer::PathConfig)
+        );
+        assert_eq!(VaultRibbonLayer::PathConfig.parent(), Some(VaultRibbonLayer::Root));
+        assert_eq!(ApiKeyRibbonLayer::CustomModel.parent(), Some(ApiKeyRibbonLayer::Root));
+        assert_eq!(ShortcutsRibbonLayer::CliSyntax.parent(), Some(ShortcutsRibbonLayer::Root));
+
+        struct DummyRibbonHost {
+            theme: MacTheme,
+            canvas: UniversalCanvasState,
+            build: BuildView,
+            ai: AiAssistantView,
+            members: Vec<StructuralMember>,
+            projects: Vec<crate::models::ProjectItem>,
+            db_components: Vec<crate::models::DatabaseComponent>,
+            vault_projects: Vec<crate::core::vault::PersonalVaultProjectEntry>,
+        }
+
+        impl SpatialIslandHost for DummyRibbonHost {
+            fn island_theme(&self) -> MacTheme {
+                self.theme.clone()
+            }
+            fn split_island_refs(
+                &mut self,
+            ) -> (
+                &MacTheme,
+                &mut UniversalCanvasState,
+                &mut BuildView,
+                &mut AiAssistantView,
+                &[StructuralMember],
+                &[crate::models::ProjectItem],
+                &mut Vec<crate::models::DatabaseComponent>,
+                &[crate::core::vault::PersonalVaultProjectEntry],
+            ) {
+                (
+                    &self.theme,
+                    &mut self.canvas,
+                    &mut self.build,
+                    &mut self.ai,
+                    &self.members,
+                    &self.projects,
+                    &mut self.db_components,
+                    &self.vault_projects,
+                )
+            }
+        }
+
+        let mut build = BuildView::default();
+        let _ = build.bim_bus.execute_natural_language("portal 2x2 @6m 2floors");
+        let col_id = build.bim_bus.project.columns.first().map(|c| c.id).unwrap_or(1);
+        let beam_id = build.bim_bus.project.runs.first().map(|r| r.id).unwrap_or(1);
+
+        let mut canvas = UniversalCanvasState::default();
+        canvas.sync_ifcx_base_layer(&build.bim_bus.project);
+
+        let mut host = DummyRibbonHost {
+            theme: MacTheme::for_mode(crate::theme::ThemeMode::ProDark),
+            canvas,
+            build,
+            ai: AiAssistantView::default(),
+            members: Vec::new(),
+            projects: Vec::new(),
+            db_components: Vec::new(),
+            vault_projects: Vec::new(),
+        };
+
+        let ctx = egui::Context::default();
+        let mut run_and_check = |tag: &str, spatial: &mut SpatialWorkspaceState| {
+            assert!(
+                spatial.is_active_focus_ribbon_deck(false),
+                "{tag} must activate Ribbon Deck fast-path"
+            );
+            for (vp_w, vp_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::Vec2::new(vp_w, vp_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |_ui| {
+                    let _ = spatial.render_hud_overlays_with_host(
+                        &ctx,
+                        &mut host,
+                        None,
+                        |_ui, _h| {},
+                    );
+                });
+                out.textures_delta.clear();
+                let r = spatial.dynamic_island_rect;
+                assert!(
+                    r.max.x <= vp_w + 1.0 && r.min.x >= -1.0,
+                    "{tag} overflowed viewport {vp_w}px: {r:?}"
+                );
+                if vp_w >= 1200.0 {
+                    assert!(
+                        r.height() <= 235.0,
+                        "{tag} height {} exceeded compact Ribbon Deck limit (235px)",
+                        r.height()
+                    );
+                }
+            }
+        };
+
+        // 2. Project Browser across Layer 2 -> Layer 5
+        let pb_layers = [
+            ProjectBrowserRibbonLayer::Root,
+            ProjectBrowserRibbonLayer::LevelsAndViews,
+            ProjectBrowserRibbonLayer::BimElementsRoot,
+            ProjectBrowserRibbonLayer::BimCategory(BimBrowserCategory::Columns),
+            ProjectBrowserRibbonLayer::BimCategory(BimBrowserCategory::Beams),
+            ProjectBrowserRibbonLayer::CityAndCad,
+            ProjectBrowserRibbonLayer::DossierSheets,
+            ProjectBrowserRibbonLayer::VisibilityGraphicsRoot,
+            ProjectBrowserRibbonLayer::VgBim,
+            ProjectBrowserRibbonLayer::VgOverlays,
+            ProjectBrowserRibbonLayer::VgCadLayers,
+            ProjectBrowserRibbonLayer::VgCadLayerDetail("0-Sketch".to_string()),
+            ProjectBrowserRibbonLayer::IfcxStackRoot,
+            ProjectBrowserRibbonLayer::IfcxLayerStack,
+            ProjectBrowserRibbonLayer::IfcxLayerDetail("base_bim".to_string()),
+            ProjectBrowserRibbonLayer::IfcxVariants,
+            ProjectBrowserRibbonLayer::IfcxSweep,
+            ProjectBrowserRibbonLayer::IfcxQuery,
+            ProjectBrowserRibbonLayer::Vault,
+        ];
+        for pb_layer in pb_layers {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.open_project_browser_drawer(0);
+            spatial.project_browser_ribbon_layer = pb_layer.clone();
+            run_and_check(&format!("PB::{pb_layer:?}"), &mut spatial);
+        }
+
+        // 3. Properties (empty + selected Column/Beam/EarthSite + sublayers)
+        for prop_layer in [
+            PropertiesRibbonLayer::Root,
+            PropertiesRibbonLayer::VisualLens,
+            PropertiesRibbonLayer::SectionAndView,
+            PropertiesRibbonLayer::ActiveStory,
+            PropertiesRibbonLayer::SiteOrigin,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.open_properties_drawer();
+            spatial.properties_ribbon_layer = prop_layer.clone();
+            run_and_check(&format!("PropsProject::{prop_layer:?}"), &mut spatial);
+        }
+        for elem_target in [
+            SmartSelectionTarget::Column(col_id),
+            SmartSelectionTarget::Beam(beam_id),
+            SmartSelectionTarget::EarthSite {
+                lat: -6.9175,
+                lon: 107.6191,
+            },
+            SmartSelectionTarget::SketchEntity(1),
+        ] {
+            for prop_layer in [
+                PropertiesRibbonLayer::Root,
+                PropertiesRibbonLayer::ElementGeometry,
+                PropertiesRibbonLayer::ElementCalculations,
+                PropertiesRibbonLayer::ElementLifecycle,
+                PropertiesRibbonLayer::ElementAskAi,
+            ] {
+                let mut spatial = SpatialWorkspaceState::default();
+                spatial.selected_target = Some(elem_target);
+                spatial.properties_ribbon_layer = prop_layer.clone();
+                run_and_check(&format!("PropsElem::{elem_target:?}::{prop_layer:?}"), &mut spatial);
+            }
+        }
+
+        // 4. View Modes, Vault, Attach @Context, History, Gemini API Key
+        {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.toggle_exclusive_drawer("view_modes");
+            run_and_check("ViewModes", &mut spatial);
+        }
+        for vlayer in [
+            VaultRibbonLayer::Root,
+            VaultRibbonLayer::Files,
+            VaultRibbonLayer::PathConfig,
+            VaultRibbonLayer::CreateNew,
+        ] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.toggle_exclusive_drawer("vault");
+            spatial.vault_ribbon_layer = vlayer.clone();
+            run_and_check(&format!("Vault::{vlayer:?}"), &mut spatial);
+        }
+        {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.toggle_exclusive_drawer("context");
+            run_and_check("ContextPicker", &mut spatial);
+        }
+        {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.toggle_exclusive_drawer("history");
+            run_and_check("History", &mut spatial);
+        }
+        for klayer in [ApiKeyRibbonLayer::Root, ApiKeyRibbonLayer::CustomModel] {
+            let mut spatial = SpatialWorkspaceState::default();
+            spatial.toggle_exclusive_drawer("api_key");
+            spatial.api_key_ribbon_layer = klayer.clone();
+            run_and_check(&format!("ApiKey::{klayer:?}"), &mut spatial);
+        }
+    }
