@@ -588,3 +588,188 @@ fn benchmark_sparse_fem_multistory_compression_and_equilibrium() {
         "solve_sparse_default vs auto-routed solve mismatch: rel={disp_diff:.3e}"
     );
 }
+
+#[test]
+fn benchmark_sparse_fem_high_rise_15_and_30_story_stress() {
+    use crate::core::model::{
+        BoundaryFixity, CrossSection, Element3D, ElementType, Material, NodalLoad, Node3D,
+        StructuralModel,
+    };
+    use crate::core::sparse_fem::{
+        assemble_sparse_system, solve_sparse_with_backend, SparseBackendPreference,
+        GPU_COMPUTE_AUTO_DOF_THRESHOLD,
+    };
+
+    fn build_regular_rc_tower(
+        name: &str,
+        nx: usize,
+        ny: usize,
+        stories: usize,
+        bay_m: f64,
+        story_h_m: f64,
+    ) -> (StructuralModel, f64, f64) {
+        let nz = stories + 1;
+        let mut frame = StructuralModel::new(name);
+        let conc = Material::reinforced_concrete_fc30();
+        let col_sec = CrossSection::rectangular_rc("C650x650", 0.65, 0.65, 0.70);
+        let beam_sec = CrossSection::rectangular_rc("B350x650", 0.35, 0.65, 0.35);
+        let nid = |ix: usize, iy: usize, iz: usize| -> usize { iz * (nx * ny) + iy * nx + ix + 1 };
+
+        for iz in 0..nz {
+            for iy in 0..ny {
+                for ix in 0..nx {
+                    frame.nodes.push(Node3D {
+                        id: nid(ix, iy, iz),
+                        x: ix as f64 * bay_m,
+                        y: iy as f64 * bay_m,
+                        z: iz as f64 * story_h_m,
+                        fixity: if iz == 0 {
+                            BoundaryFixity::fixed()
+                        } else {
+                            BoundaryFixity::free()
+                        },
+                        spring_stiffness: [0.0; 6],
+                    });
+                }
+            }
+        }
+
+        let mut eid = 1usize;
+        for iz in 0..nz {
+            for iy in 0..ny {
+                for ix in 0..nx {
+                    if iz + 1 < nz {
+                        frame.elements.push(Element3D {
+                            id: eid,
+                            name: format!("C_{ix}_{iy}_{iz}"),
+                            start_node: nid(ix, iy, iz),
+                            end_node: nid(ix, iy, iz + 1),
+                            element_type: ElementType::Frame3D,
+                            material: conc.clone(),
+                            section: col_sec.clone(),
+                        });
+                        eid += 1;
+                    }
+                    if iz > 0 && ix + 1 < nx {
+                        frame.elements.push(Element3D {
+                            id: eid,
+                            name: format!("BX_{ix}_{iy}_{iz}"),
+                            start_node: nid(ix, iy, iz),
+                            end_node: nid(ix + 1, iy, iz),
+                            element_type: ElementType::Frame3D,
+                            material: conc.clone(),
+                            section: beam_sec.clone(),
+                        });
+                        eid += 1;
+                    }
+                    if iz > 0 && iy + 1 < ny {
+                        frame.elements.push(Element3D {
+                            id: eid,
+                            name: format!("BY_{ix}_{iy}_{iz}"),
+                            start_node: nid(ix, iy, iz),
+                            end_node: nid(ix, iy + 1, iz),
+                            element_type: ElementType::Frame3D,
+                            material: conc.clone(),
+                            section: beam_sec.clone(),
+                        });
+                        eid += 1;
+                    }
+                }
+            }
+        }
+
+        let mut sum_fx = 0.0_f64;
+        let mut sum_fz = 0.0_f64;
+        for iz in 1..nz {
+            let lateral = 12_000.0 * (iz as f64 / stories as f64);
+            let gravity = -75_000.0;
+            for iy in 0..ny {
+                for ix in 0..nx {
+                    frame.loads.push(NodalLoad {
+                        node_id: nid(ix, iy, iz),
+                        fx: lateral,
+                        fy: 0.0,
+                        fz: gravity,
+                        mx: 0.0,
+                        my: 0.0,
+                        mz: 0.0,
+                    });
+                    sum_fx += lateral;
+                    sum_fz += gravity;
+                }
+            }
+        }
+        (frame, sum_fx, sum_fz)
+    }
+
+    // 1. 15-story, 3x2-bay RC tower -> 192 nodes, 1,152 total / 1,080 free DOFs (> GPU threshold)
+    let (tower15, fx15, fz15) = build_regular_rc_tower("tower_15f", 4, 3, 15, 6.0, 3.6);
+    let sp15 = assemble_sparse_system(&tower15).expect("15-story assembly must succeed");
+    assert_eq!(sp15.stats.free_dofs, 1_080);
+    assert!(sp15.stats.free_dofs >= GPU_COMPUTE_AUTO_DOF_THRESHOLD);
+    assert!(
+        sp15.stats.compression_ratio > 20.0,
+        "Expected >20x CSR compression at 1,080 free DOFs, got {:.2}x",
+        sp15.stats.compression_ratio
+    );
+    let out15 = solve_sparse_with_backend(
+        &sp15,
+        SparseBackendPreference::Auto,
+        1e-9,
+        8_000,
+        None,
+    )
+    .expect("15-story sparse solve must succeed");
+    assert!(out15.telemetry.converged);
+    assert!(out15.telemetry.fell_back_to_cpu); // No GPU device attached in headless unit tests
+    assert!(out15.telemetry.relative_residual < 1e-8);
+    assert!(out15.telemetry.format_badge(Some(12.3)).contains("1080 free DOFs"));
+
+    let u15 = sp15.scatter_displacements(&out15.solution);
+    let ku15 = sp15.k_global.spmv(&u15);
+    let (mut rx15, mut rz15) = (0.0_f64, 0.0_f64);
+    for (i, n) in tower15.nodes.iter().enumerate() {
+        if n.fixity.ux {
+            rx15 += ku15[i * 6] - sp15.f_global[i * 6];
+        }
+        if n.fixity.uz {
+            rz15 += ku15[i * 6 + 2] - sp15.f_global[i * 6 + 2];
+        }
+    }
+    assert!((rx15 + fx15).abs() / fx15.abs() < 1e-6);
+    assert!((rz15 + fz15).abs() / fz15.abs() < 1e-6);
+
+    // 2. 30-story slender core tower -> 124 nodes, 744 total / 720 free DOFs
+    let (tower30, fx30, fz30) = build_regular_rc_tower("tower_30f_core", 2, 2, 30, 7.5, 3.5);
+    let sp30 = assemble_sparse_system(&tower30).expect("30-story assembly must succeed");
+    assert_eq!(sp30.stats.free_dofs, 720);
+    assert!(
+        sp30.stats.compression_ratio > 15.0,
+        "Expected >15x CSR compression on 30-story core, got {:.2}x",
+        sp30.stats.compression_ratio
+    );
+    let out30 = solve_sparse_with_backend(
+        &sp30,
+        SparseBackendPreference::ForceCpuBlockJacobi,
+        1e-8,
+        10_000,
+        None,
+    )
+    .expect("30-story slender core solve must succeed");
+    assert!(out30.telemetry.converged);
+    assert!(out30.telemetry.relative_residual < 1e-7);
+
+    let u30 = sp30.scatter_displacements(&out30.solution);
+    let ku30 = sp30.k_global.spmv(&u30);
+    let (mut rx30, mut rz30) = (0.0_f64, 0.0_f64);
+    for (i, n) in tower30.nodes.iter().enumerate() {
+        if n.fixity.ux {
+            rx30 += ku30[i * 6] - sp30.f_global[i * 6];
+        }
+        if n.fixity.uz {
+            rz30 += ku30[i * 6 + 2] - sp30.f_global[i * 6 + 2];
+        }
+    }
+    assert!((rx30 + fx30).abs() / fx30.abs() < 1e-5);
+    assert!((rz30 + fz30).abs() / fz30.abs() < 1e-5);
+}

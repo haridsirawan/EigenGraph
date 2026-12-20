@@ -7,7 +7,20 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.8 (7/10)]
+## [Unreleased — Next: v0.9.8 (9/10)]
+
+### Update 9/10 (`v0.9.7.9` -> `v0.9.8`) — Add 15-Story & 30-Story High-Rise Sparse FEM Stress & Equilibrium Benchmarks
+
+- **High-Rise Stress Benchmarks (`src/core/verification_benchmarks.rs`)**:
+  - Added `benchmark_sparse_fem_high_rise_15_and_30_story_stress`:
+    - `15`-story `3×2`-bay RC tower (`192` nodes, `1,152` total / `1,080` free DOFs ≥ `GPU_COMPUTE_AUTO_DOF_THRESHOLD`): verifies `> 20×` CSR memory compression, `Auto` backend fallback telemetry badge formatting, PCG convergence (`< 1e-8`), and global static equilibrium (`< 1e-6`).
+    - `30`-story slender core RC tower (`124` nodes, `744` total / `720` free DOFs): verifies `> 15×` CSR compression, numerical stability on tall aspect ratios, and global static equilibrium (`< 1e-5`).
+
+### Update 8/10 (`v0.9.7.8` -> `v0.9.8`) — Add `/solver-bench` Slash Command & Compact Sparse Backend Telemetry Badge
+
+- **HUD Telemetry & Slash Command (`src/core/sparse_fem/backend.rs`, `src/views/spatial_workspace/{types.rs, commands.rs}`)**:
+  - Added [`SparseSolverTelemetry::format_badge`](../src/core/sparse_fem/backend.rs) generating a single-line WASM-safe telemetry readout (backend, fallback indicator, free DOFs, `nnz`, CSR compression ratio, iteration count, residual, and optional native elapsed ms).
+  - Registered `/solver-bench` (`| /sparse-bench | /fem-bench`, optional `[auto|cpu|gpu]`) in `SLASH_COMMANDS` and wired live execution into `commands.rs` with `#[cfg(not(target_arch = "wasm32"))]` timing guards.
 
 ### Update 7/10 (`v0.9.7.7` -> `v0.9.8`) — Add Batched Parallel `EigenGate` `N-1` Sherman–Morrison WGSL Kernel (`eigengate_sm.wgsl`)
 

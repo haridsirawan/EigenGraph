@@ -11,7 +11,7 @@
 
 | Release | Updates | Core Pillars Shipped | Status |
 |---|---|---|---|
-| **`v0.9.8`** | `1–10` | **Pillar 1**: High-Scale CSR Sparse FEM & WebGPU `@compute` (`spmv.wgsl`, `dot_axpy.wgsl`, `eigengate_sm.wgsl`) | `7/10` (Batch B done) |
+| **`v0.9.8`** | `1–10` | **Pillar 1**: High-Scale CSR Sparse FEM & WebGPU `@compute` (`spmv.wgsl`, `dot_axpy.wgsl`, `eigengate_sm.wgsl`) | `9/10` (Ready for `v0.9.8` release) |
 | **`v0.9.9`** | `1–10` | **Pillar 2**: Auto DED 2D (`S-200`–`S-205`) **+** **Pillar 3**: Open V&V Trust Lab & Sheet `S-099` | Planned |
 | **`v1.0.0`** | `1–10` | **Pillar 4**: Fiber-Section 3D Nonlinear + Auto-Redesign **+** **Pillar 5**: CRDT + WebRTC P2P **+** Production Freeze | Planned |
 | **`v1.1.0`** | `1–10` | **Pillar 6**: `EigenGraph Flow` Visual Scripting + WASM Plugin SDK **+** **Pillar 7**: CLT/Masonry/Bridges & WebXR AR | Planned |
@@ -26,10 +26,10 @@
 | `3/10` | Canonical closed-form axial/cantilever, 6-story compression (`>10×`) & static equilibrium benchmarks | Done (`9a012f5`) |
 | `4/10` | Transparent integration into `FemSolver::solve` (`SPARSE_AUTO_DOF_THRESHOLD`) + zero-dense `FemSolver::solve_sparse` | Done (`07004fa`) |
 | `5/10` | Pure WGSL `@compute` kernels (`spmv.wgsl`, `dot_axpy.wgsl`) + mixed-precision host driver `pcg_wgsl.rs` | Done (`965a018`) |
-| `6/10` | Dual-backend `WebGpuCompute` ↔ `CpuVectorReference` dispatcher with exact deterministic fallback & parity tests | Done (Batch B) |
-| `7/10` | Parallel GPU `EigenGate` `N-1` Sherman–Morrison disruption sweep (`eigengate_sm.wgsl`) | Done (Batch B) |
-| `8/10` | Dynamic Island backend telemetry badge (`CPU Sparse` / `GPU @compute`, DOFs, ms, residual) + `/solver-bench` | Planned (Batch C) |
-| `9/10` | High-rise stress test (15–30 stories, 2k–6k+ DOFs) + WASM bundle audit (25 MiB CI gate) | Planned (Batch C) |
+| `6/10` | Dual-backend `WebGpuCompute` ↔ `CpuVectorReference` dispatcher with exact deterministic fallback & parity tests | Done (`bd38990`) |
+| `7/10` | Parallel GPU `EigenGate` `N-1` Sherman–Morrison disruption sweep (`eigengate_sm.wgsl`) | Done (`6579880`) |
+| `8/10` | Dynamic Island backend telemetry badge (`CPU Sparse` / `GPU @compute`, DOFs, ms, residual) + `/solver-bench` | Done (Batch C) |
+| `9/10` | High-rise stress test (15–30 stories, 2k–6k+ DOFs) + WASM bundle audit (25 MiB CI gate) | Done (Batch C) |
 | `10/10` | Bump **`v0.9.8`**, full native + `wasm32` verification, Cloudflare Workers production deploy & cleanup | Planned |
 
 ---
