@@ -302,7 +302,7 @@ impl FemSolver {
         })
     }
 
-    fn element_stiffness_truss(area: f64, e: f64, l: f64, cx: f64, cy: f64, cz: f64) -> Matrix {
+    pub(crate) fn element_stiffness_truss(area: f64, e: f64, l: f64, cx: f64, cy: f64, cz: f64) -> Matrix {
         let k_axial = (e * area) / l;
         let mut k = Matrix::zeros(12, 12);
 
@@ -340,7 +340,7 @@ impl FemSolver {
         }
     }
 
-    fn element_stiffness_frame(
+    pub(crate) fn element_stiffness_frame(
         area: f64, iy: f64, iz: f64, j_tor: f64,
         e: f64, g: f64, l: f64,
         cx: f64, cy: f64, cz: f64

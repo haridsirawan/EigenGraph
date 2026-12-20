@@ -7,6 +7,22 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.8 (1/10)]
+
+### Update 1/10 (`v0.9.7.1` -> `v0.9.8`) — Publish `v1.0.0` Flagship Roadmap & Add Direct O(nnz) CSR Sparse FEM Assembler (`src/core/sparse_fem/`)
+
+- **Flagship Three-Pillar Roadmap ([`docs/ROADMAP_V1.md`](ROADMAP_V1.md))**:
+  - Defined the sequential 30-update production roadmap from `v0.9.7` to `v1.0.0`:
+    1. **`v0.9.8` (Pillar 1)**: High-Scale CSR Sparse FEM & WebGPU `@compute` Solver (`spmv.wgsl`, `dot_axpy.wgsl`, `eigengate_sm.wgsl`, CPU Block-Jacobi PCG parity).
+    2. **`v0.9.9` (Pillar 2)**: Auto DED 2D Parametric Vector Engine (`S-200`–`S-205` plans, framing, `1:20` RC detailing, sections, BBS & IFCX revision clouds).
+    3. **`v1.0.0` (Pillar 3)**: Open V&V Trust Lab (analytical, SNI/ASCE/ACI, OpenSeesPy golden reference suite, Sheet `S-099` Certificate, public contract freeze).
+- **Direct O(nnz) CSR Sparse Stiffness Assembler (`src/core/sparse_fem/{mod.rs, csr.rs}`, `src/core/solver.rs`, `src/core/mod.rs`)**:
+  - Exposed `FemSolver::element_stiffness_truss` and `FemSolver::element_stiffness_frame` as `pub(crate)` so sparse assembly shares the exact reference element stiffness formulation with zero duplication.
+  - Added [`assemble_sparse_system`](../src/core/sparse_fem/csr.rs), [`SparseLinearSystem`](../src/core/sparse_fem/csr.rs), [`SparseAssemblyStats`](../src/core/sparse_fem/csr.rs), and [`CsrBuffersF32`](../src/core/sparse_fem/csr.rs) reusing `crate::core::linalg::CsrMatrix` to assemble global stiffness, Winkler/SSI foundation springs, nodal loads, and partitioned `K_ff * u_ff = f_ff` directly in CSR format (zero dense global allocation) plus WebGPU `@compute`-ready packed `f32`/`u32` buffer export.
+  - Added unit tests covering exact dense-vs-sparse matrix equivalence (`< 1e-12` relative error), Winkler spring coupling, sorted canonical CSR indices, sparse memory compression ratio, PCG displacement parity, `CsrBuffersF32` export, and error guards.
+
+---
+
 ## [v0.9.7] - 2026-12-20
 
 ### Update 10/10 (`v0.9.7` Milestone Release) — Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment

@@ -6,6 +6,7 @@
 pub mod linalg;
 pub mod model;
 pub mod solver;
+pub mod sparse_fem;
 pub mod eigengate;
 pub mod parametric;
 pub mod interop;
@@ -89,6 +90,9 @@ pub use solver::{
     ForceDiagramKind, MemberEnvelopeResult, MemberForceDiagram, MemberForceStation,
     SecondOrderStabilityResult, SecondOrderStabilitySolver, StructuralForceDiagramSnapshot,
     SupportReactionVector,
+};
+pub use sparse_fem::{
+    assemble_sparse_system, CsrBuffersF32, SparseAssemblyStats, SparseLinearSystem,
 };
 pub use story_drift::{
     evaluate_story_drift_and_irregularity, DriftRiskCategory, PDeltaStatus, SoftStoryStatus,

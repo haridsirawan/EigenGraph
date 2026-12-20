@@ -91,6 +91,7 @@ trunk build --release --public-url /
 ## Documentation & Citation
 
 - [User Guide (End-to-End Workflows)](docs/USER_GUIDE.md)
+- [Roadmap to Production (`v0.9.8` – `v1.0.0`)](docs/ROADMAP_V1.md)
 - [Changelog (`v0.0.1` – `v0.9.7`)](docs/CHANGELOG.md)
 - [IFCX Earth Architecture Roadmap](docs/IFCX%20Earth.md)
 - [Spatial UI Architecture Contract](docs/UI_ARCHITECTURE.md)
