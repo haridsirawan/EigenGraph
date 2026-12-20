@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.7 (3/10)]
+## [Unreleased — Next: v0.9.7 (4/10)]
+
+### Update 4/10 (`v0.9.6.4` -> `v0.9.7`) — Modularize `src/core/agent_tools.rs` (6,211 Lines) into 5 Cohesive Submodules
+
+- **Zero-API-Break Modular Split (`src/core/agent_tools/`)**:
+  - Replaced the monolithic `src/core/agent_tools.rs` (`6,211` lines) with 5 focused submodules under [`src/core/agent_tools/`](src/core/agent_tools/mod.rs):
+    1. [`mod.rs`](src/core/agent_tools/mod.rs) (`366` lines): tool structs/enums, `TOOL_NAMES` (37 tools), `registered_tool_names`, `tool_schema_for_names`, `execute_headless_tool`, and full public re-exports.
+    2. [`schema.rs`](src/core/agent_tools/schema.rs) (`936` lines): `gemini_function_declarations()` JSON schemas.
+    3. [`helpers.rs`](src/core/agent_tools/helpers.rs) (`198` lines): JSON argument parsers, level lookup, opening/VG normalizers, and FEM summary helper.
+    4. [`dispatch.rs`](src/core/agent_tools/dispatch.rs) (`4,434` lines): `execute_headless_tool_with_city` deterministic execution dispatcher.
+    5. [`tests.rs`](src/core/agent_tools/tests.rs) (`294` lines): unit tests for the 37-tool registry and headless execution.
 
 ### Update 3/10 (`v0.9.6.3` -> `v0.9.7`) — Modularize `src/core/vector_dossier.rs` (8,822 Lines) into 7 Cohesive Submodules
 

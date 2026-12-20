@@ -1,0 +1,366 @@
+//! agent_tools.rs — Headless Deterministic Engineering JSON Tool Registry (`wasm32`-safe).
+//!
+//! Exposes EigenGraph's BIM inspection, 6-DOF FEM + EigenGate redundancy audit,
+//! SNI 6389 Solar OTTV, BRE Daylight Autonomy, parametric resizing, and 3D WebGPU Section Box
+//! tools as structured `functionDeclarations` schemas for native Gemini Function Calling
+//! and future autonomous reasoning models.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::core::bim::{
+    BimCommand, BimCommandBus, BimCustomLoadKind, BimElementKind, BuildingPlanShape,
+    BuildingTransformOp, DetailedBuildingSpec, OpeningKind, ParametricBuildingSpec, RebarPreset,
+    RunCategory, RunJustify,
+};
+use crate::core::daylight_interior::{
+    evaluate_daylight_interior, DaylightInteriorConfig, InteriorFinishPalette,
+    InteriorSpaceTypology,
+};
+use crate::core::eigengate::EigenGateEngine;
+use crate::core::geom::P2;
+use crate::core::lifecycle_ops::SiteEnvironmentalCoupling;
+use crate::core::solar_envelope::{
+    evaluate_solar_envelope, GlazingPerformancePreset, SolarEnvelopeConfig, SolarShadingStrategy,
+};
+
+/// Structured tool invocation emitted by Gemini `functionCall` parts or headless agents.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GeminiToolCall {
+    pub name: String,
+    #[serde(default)]
+    pub args: Value,
+}
+
+/// Section box mutation emitted by `set_section_box` for the spatial viewport to apply.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum ToolSectionBoxCommand {
+    Fit,
+    Disable,
+    LevelCut {
+        z_m: Option<f32>,
+        story_idx: Option<usize>,
+    },
+    SetBounds {
+        min_enu_m: [f32; 3],
+        max_enu_m: [f32; 3],
+        clip_terrain: bool,
+    },
+}
+
+/// Visibility/Graphics (VG) & overlay action requested by the Gemini agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ToolVgCommand {
+    ResetAll,
+    ShowAllBim,
+    ClearOverlays,
+    IsolateCategory {
+        category: String,
+    },
+    SetCategory {
+        category: String,
+        visible: Option<bool>,
+        locked: Option<bool>,
+    },
+    ExportVgIfcx,
+}
+
+/// AutoCAD-compatible CAD drafting layer action requested by the Gemini agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ToolCadLayerCommand {
+    AddLayer {
+        name: String,
+        color_rgb: [u8; 3],
+    },
+    SetActiveLayer {
+        name: String,
+    },
+    ConfigureLayer {
+        name: String,
+        visible: Option<bool>,
+        locked: Option<bool>,
+    },
+    SetByLayer {
+        enabled: bool,
+    },
+    IsolateLayer {
+        name: String,
+    },
+    ShowAllLayers,
+    DeleteLayer {
+        name: String,
+    },
+    ApplyPreset {
+        preset: String,
+    },
+    ExportDraftingIfcx,
+}
+
+/// Non-linear EigenFlow Cascade & EigenGate Sensitivity action requested by the Gemini agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum ToolEigenFlowCommand {
+    RunCascade {
+        disrupted_element_id: Option<usize>,
+        lambda: f64,
+        show_3d: bool,
+    },
+    OpenSensitivityAdvisor,
+    SyncFusionReport {
+        open_studio: bool,
+        show_3d: bool,
+        capture_delta_name: Option<String>,
+    },
+}
+
+/// Research workflow action (#20-#23) shared between Gemini Cloud & Local WebGPU Qwen 3.5.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum ToolResearchCommand {
+    QueryIfcxGraph {
+        expression: String,
+        limit: usize,
+    },
+    ManageIfcxStack {
+        action: String,
+        layer_name: Option<String>,
+    },
+    ManageIfcxVariants {
+        action: String,
+        variant_name: Option<String>,
+    },
+    RunParametricSweep {
+        parameter: String,
+        start_value: f64,
+        end_value: f64,
+        steps: usize,
+        apply_top_retrofit: bool,
+    },
+}
+
+/// 3D WebGPU structural force diagrams & Sheet S-121 export action requested by the agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolForceDiagramCommand {
+    pub combination: crate::core::LoadCombinationPreset,
+    pub diagram_kind: Option<crate::core::ForceDiagramKind>,
+    pub export_sheet_s121: bool,
+}
+
+/// Interactive 3D WebGPU measurement & IFCX annotation overlay action requested by the agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum ToolMeasurementCommand {
+    Pin {
+        mode: String,
+        points_enu_m: Vec<[f32; 3]>,
+        note: String,
+    },
+    Activate {
+        mode: Option<String>,
+    },
+    Deactivate,
+    SetVisible(bool),
+    ClearAll,
+    ExportIfcx,
+}
+
+/// SNI 1726 Story Drift / Irregularity & SNI 2847 Slab Audit viewport/export command requested by the agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolDriftSlabCommand {
+    pub drift_config: crate::core::StoryDriftConfig,
+    pub slab_config: Option<crate::core::SlabAuditConfig>,
+    pub show_drift_overlay: Option<bool>,
+    pub show_slab_overlay: Option<bool>,
+    pub export_sheet_s122: bool,
+}
+
+/// Custom structural load, parametric datum/grid & 3D BCF review pin viewport command requested by the agent.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub enum ToolLoadsGridsCommand {
+    ShowLoadArrows(bool),
+    ShowDatumOverlay(bool),
+    AddReviewPin {
+        title: String,
+        note: String,
+        pos_enu_m: [f32; 3],
+        severity: String,
+        linked_element: Option<String>,
+    },
+    ResolveReviewPin {
+        id: u64,
+    },
+    SetReviewPinsVisible(bool),
+    ClearReviewPins,
+    ExportReviewPinsIfcx,
+}
+
+/// Solar lighting, 06:00-18:30 timelapse, PBR glazing/sky, WGSL architectural edge outlines & camera tour command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolCameraSunCommand {
+    pub sun_hour: Option<f32>,
+    pub sun_azimuth_deg: Option<f32>,
+    pub sun_altitude_deg: Option<f32>,
+    pub sun_auto: bool,
+    pub timelapse_playing: Option<bool>,
+    pub timelapse_speed_hrs_per_sec: Option<f32>,
+    pub glazing_reflectivity: Option<f32>,
+    pub sky_dome_intensity: Option<f32>,
+    pub edge_outline_strength: Option<f32>,
+    pub camera_action: Option<String>,
+    pub preset_name: Option<String>,
+    pub tour_leg_secs: Option<f32>,
+}
+
+/// Deterministic outcome returned by [`execute_headless_tool`] and fed back to Gemini via `functionResponse`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolExecutionOutcome {
+    pub name: String,
+    pub ok: bool,
+    pub summary: String,
+    pub result_json: Value,
+    pub mutated_bim: bool,
+    pub sync_fem_and_earth: bool,
+    pub fit_camera: bool,
+    pub section_box_update: Option<ToolSectionBoxCommand>,
+    pub fly_target: Option<(f64, f64, f32)>,
+    pub vg_command: Option<ToolVgCommand>,
+    pub cad_layer_command: Option<ToolCadLayerCommand>,
+    pub eigenflow_command: Option<ToolEigenFlowCommand>,
+    pub research_command: Option<ToolResearchCommand>,
+    pub force_diagram_command: Option<ToolForceDiagramCommand>,
+    pub measurement_command: Option<ToolMeasurementCommand>,
+    pub drift_slab_command: Option<ToolDriftSlabCommand>,
+    pub loads_grids_command: Option<ToolLoadsGridsCommand>,
+    pub camera_sun_command: Option<ToolCameraSunCommand>,
+}
+
+impl ToolExecutionOutcome {
+    fn err(name: &str, msg: impl Into<String>) -> Self {
+        let message = msg.into();
+        Self {
+            name: name.to_string(),
+            ok: false,
+            summary: message.clone(),
+            result_json: json!({ "ok": false, "error": message }),
+            mutated_bim: false,
+            sync_fem_and_earth: false,
+            fit_camera: false,
+            section_box_update: None,
+            fly_target: None,
+            vg_command: None,
+            cad_layer_command: None,
+            eigenflow_command: None,
+            research_command: None,
+            force_diagram_command: None,
+            measurement_command: None,
+            drift_slab_command: None,
+            loads_grids_command: None,
+            camera_sun_command: None,
+        }
+    }
+}
+
+const TOOL_NAMES: [&str; 37] = [
+    "inspect_model",
+    "run_structural_audit",
+    "run_solar_ottv",
+    "run_daylight_analysis",
+    "run_mep_systems",
+    "run_clash_detection",
+    "run_urban_utilities",
+    "evaluate_road_intersections",
+    "promote_city_building_to_bim",
+    "create_building",
+    "design_detailed_building",
+    "run_autonomous_engineering_pipeline",
+    "draw_bim_element",
+    "modify_bim_element",
+    "transform_building",
+    "batch_bim_commands",
+    "run_what_if_branch",
+    "resize_column",
+    "resize_beam",
+    "add_story",
+    "auto_repair_model",
+    "set_section_box",
+    "fly_to_location",
+    "set_visibility_graphics",
+    "manage_cad_layers",
+    "run_eigengate_n2_sensitivity",
+    "run_eigenflow_cascade",
+    "run_eigen_fusion_loop",
+    "query_ifcx_graph",
+    "manage_ifcx_stack",
+    "manage_ifcx_variants",
+    "run_parametric_sweep",
+    "query_force_diagrams",
+    "manage_3d_measurements",
+    "query_story_drift_irregularity",
+    "manage_loads_and_grids",
+    "control_camera_and_sun",
+];
+
+/// Returns all registered headless engineering tool names.
+pub fn registered_tool_names() -> &'static [&'static str] {
+    &TOOL_NAMES
+}
+
+
+/// Returns compact JSON schema declarations matching the requested tool names (for schema self-repair / progressive disclosure).
+pub fn tool_schema_for_names(names: &[&str]) -> Value {
+    let want: Vec<String> = names
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if want.is_empty() {
+        return json!([]);
+    }
+    let decls = gemini_function_declarations();
+    let matched: Vec<Value> = decls[0]["functionDeclarations"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter(|d| {
+                    d.get("name")
+                        .and_then(|v| v.as_str())
+                        .is_some_and(|n| want.iter().any(|w| w == &n.to_ascii_lowercase()))
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    Value::Array(matched)
+}
+
+
+/// Executes a structured engineering tool call deterministically against the headless BIM & physics kernel.
+pub fn execute_headless_tool(
+    call: &GeminiToolCall,
+    bim_bus: &mut BimCommandBus,
+    site: &SiteEnvironmentalCoupling,
+    site_lat_lon: (f64, f64),
+    active_story_idx: usize,
+    section_box_enabled: bool,
+) -> ToolExecutionOutcome {
+    execute_headless_tool_with_city(
+        call,
+        bim_bus,
+        site,
+        site_lat_lon,
+        active_story_idx,
+        section_box_enabled,
+        None,
+        None,
+        0.0,
+    )
+}
+
+
+mod dispatch;
+mod helpers;
+mod schema;
+
+pub use dispatch::execute_headless_tool_with_city;
+use helpers::*;
+pub use schema::gemini_function_declarations;
+
+#[cfg(test)]
+mod tests;
