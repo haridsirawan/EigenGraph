@@ -65,6 +65,31 @@ pub struct SparseSolverTelemetry {
     pub converged: bool,
 }
 
+impl SparseSolverTelemetry {
+    /// Formats a compact single-line HUD/trace telemetry badge (WASM-safe, optional elapsed ms).
+    pub fn format_badge(&self, elapsed_ms: Option<f64>) -> String {
+        let fb = if self.fell_back_to_cpu {
+            " -> CPU fb"
+        } else {
+            ""
+        };
+        let timing = match elapsed_ms {
+            Some(ms) => format!(", {ms:.1} ms"),
+            None => String::new(),
+        };
+        format!(
+            "{}{} | {} free DOFs, nnz={}, {:.1}x CSR | {} iters, res={:.2e}{timing}",
+            self.backend.short_label(),
+            fb,
+            self.free_dofs,
+            self.nnz_free,
+            self.compression_ratio,
+            self.iterations,
+            self.relative_residual
+        )
+    }
+}
+
 /// Unified output returned by `solve_sparse_with_backend`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SparseBackendOutcome {

@@ -5414,6 +5414,40 @@ impl SpatialWorkspaceState {
                         true,
                     );
                 }
+                "/solver-bench" | "/sparse-bench" | "/fem-bench" => {
+                    use crate::core::{
+                        assemble_sparse_system, solve_sparse_with_backend, SparseBackendPreference,
+                    };
+                    let pref = match arg.trim().to_ascii_lowercase().as_str() {
+                        "cpu" | "block-jacobi" => SparseBackendPreference::ForceCpuBlockJacobi,
+                        "gpu" | "webgpu" | "wgpu" => SparseBackendPreference::PreferWebGpuMixed,
+                        _ => SparseBackendPreference::Auto,
+                    };
+                    let model = build_view.bim_bus.project.to_structural_model();
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let t0 = std::time::Instant::now();
+                    match assemble_sparse_system(&model).and_then(|sys| {
+                        solve_sparse_with_backend(&sys, pref, 1e-10, 5_000, None)
+                    }) {
+                        Ok(outcome) => {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            let elapsed_ms = Some(t0.elapsed().as_secs_f64() * 1000.0);
+                            #[cfg(target_arch = "wasm32")]
+                            let elapsed_ms: Option<f64> = None;
+                            self.push_trace(
+                                format!(
+                                    "Sparse FEM [{}]: {}",
+                                    pref.label(),
+                                    outcome.telemetry.format_badge(elapsed_ms)
+                                ),
+                                outcome.telemetry.converged,
+                            );
+                        }
+                        Err(err) => {
+                            self.push_trace(format!("Sparse FEM benchmark failed: {err}"), false);
+                        }
+                    }
+                }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;
                     let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();

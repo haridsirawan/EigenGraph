@@ -4538,6 +4538,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Book,
     },
     SlashCommandSpec {
+        cmd: "/solver-bench",
+        category: "Analysis",
+        description: "Benchmark CSR Sparse FEM backend [auto|cpu|gpu] with DOFs, compression & residual telemetry",
+        icon: AppIcon::ChartBar,
+    },
+    SlashCommandSpec {
         cmd: "/portfolio",
         category: "AI",
         description: "Run autonomous multi-building district EigenGate retrofit Pareto optimization",
