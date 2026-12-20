@@ -437,6 +437,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Retires ~16,100 lines of dead legacy vertical drawers and smart-inspector code (migrating responsive unit tests to live Ribbon Decks), splits monolithic vector_dossier.rs (8,822 lines) into 7 submodules and agent_tools.rs (6,211 lines) into 5 submodules with zero API breaks, adds canonical zero-WASM-overhead SNI 1726/2847/EigenGate/S-122 verification benchmarks, couples footing punching-shear Vu to factored 1.2*DL + 1.6*LL, hardens IFCX 3-way merge semantics (imports union, Delete-vs-Modify KeepLocal default, bundle format_version guard), aligns EigenThink 4B ML scripts, adds PWA/version parity & 25 MiB Cloudflare Workers WASM size CI gates, and publishes docs/USER_GUIDE.md.",
         math_logic: "Punching Load Scale: Vu_ftg ~ (1.2*DL + 1.6*LL) / 9.76 kPa | Bundle Guard: EIGEN-IFCX-COLLAB-1.0 + SHA-256 chain\nCI Budget Gate: raw_wasm < 25 MiB (26,214,400 B) | Zero-Warning Native & wasm32 Release",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v0.9.8 Release",
+        title: "High-Scale CSR Sparse FEM, 6x6 Block-Jacobi PCG & WebGPU @compute Kernels",
+        modules_and_codes: "core/sparse_fem/{csr,pcg_cpu,pcg_wgsl,backend,eigengate_gpu}.rs, shaders/{spmv,dot_axpy,eigengate_sm}.wgsl, core/solver.rs, /solver-bench",
+        capabilities: "Eliminates dense O(N^2) global stiffness allocation with direct O(nnz) CSR assembly, nodal 6x6 Block-Jacobi PCG (equilibrated Cholesky inversion, zero per-iteration heap allocation, SPD breakdown checks), transparent FemSolver auto-routing (SPARSE_AUTO_DOF_THRESHOLD = 360) plus zero-dense FemSolver::solve_sparse, pure WGSL @compute kernels (spmv.wgsl, dot_axpy.wgsl, eigengate_sm.wgsl) with mixed-precision f32 + f64 iterative refinement, dual-backend WebGpuCompute/CPU fallback telemetry, /solver-bench command, and canonical closed-form, 6/15/30-story compression (>20x CSR) & equilibrium benchmarks.",
+        math_logic: "CSR Memory: O(nnz) vs O(N^2) (>20x @ 1,080 DOFs) | Mixed-Precision: f32 SpMV + f64 Refinement\nEigenGate N-1 Sweep: h_e = clamp(k_e * a_e^T * v_e, 0, 1), m_e = 1 - h_e | Eq: sum(R_base + F_applied) = 0",
+    },
 ];
 
 impl SettingsView {
@@ -2932,7 +2940,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 27);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 28);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -2996,7 +3004,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.7");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.8");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

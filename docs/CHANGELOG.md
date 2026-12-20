@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.8 (9/10)]
+## [v0.9.8] - 2026-12-20
+
+### Update 10/10 (`v0.9.8` Milestone Release) — Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment
+
+- **Release Bump (`v0.9.7` -> `v0.9.8`) (`Cargo.toml`, `Cargo.lock`, `index.html`, `sw.js`, `src/views/settings.rs`, `src/core/vector_dossier/sheets_modern_and_binder.rs`, `README.md`, `docs/IFCX Earth.md`, `docs/ROADMAP_V1.md`)**:
+  - Bumped crate version to `0.9.8`, PWA service worker cache (`eigengraph-pwa-v0.9.8-cf1`), boot splash telemetry pill (`v0.9.8`), pure-vector SVG title-block banners (`S-000`, `S-120`), `Settings -> About EigenGraph` (`v0.9.8 Release`, 28 catalog entries), `README.md`, `docs/ROADMAP_V1.md`, and `docs/IFCX Earth.md` (`Phase 98`).
+- **Full Milestone Verification & Deployment Cleanup**:
+  - Verified full native test suite (`cargo test --lib`), `wasm32-unknown-unknown` debug check (`cargo check --bin eigengraph --target wasm32-unknown-unknown`), and optimized WebAssembly release build (`cargo build --bin eigengraph --target wasm32-unknown-unknown --release`), pushed `main` to deploy Cloudflare Workers (`eigengraph.net` / `www.eigengraph.net`), and cleaned local `target/` + stray `.DS_Store` files.
 
 ### Update 9/10 (`v0.9.7.9` -> `v0.9.8`) — Add 15-Story & 30-Story High-Rise Sparse FEM Stress & Equilibrium Benchmarks
 
