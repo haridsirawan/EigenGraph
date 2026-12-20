@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.7 (2/10)]
+## [Unreleased — Next: v0.9.7 (3/10)]
+
+### Update 3/10 (`v0.9.6.3` -> `v0.9.7`) — Modularize `src/core/vector_dossier.rs` (8,822 Lines) into 7 Cohesive Submodules
+
+- **Zero-API-Break Modular Split (`src/core/vector_dossier/`)**:
+  - Replaced the monolithic `src/core/vector_dossier.rs` (`8,822` lines) with 7 focused submodules under [`src/core/vector_dossier/`](src/core/vector_dossier/mod.rs):
+    1. [`mod.rs`](src/core/vector_dossier/mod.rs) (`148` lines): shared types (`VectorDossierInput`, `VectorDossierExport`), `pub(super)` SVG helpers, and full public re-exports.
+    2. [`sheet_s100_general.rs`](src/core/vector_dossier/sheet_s100_general.rs) (`905` lines): Sheet `S-100` General Calculation Dossier SVG.
+    3. [`sheets_core_structural.rs`](src/core/vector_dossier/sheets_core_structural.rs) (`2,160` lines): Sheets `S-102`–`S-108` (Permit, Fabrication BBS, EigenFlow, Extreme Events, Seismic Isolation, Wind, RC Shear Wall).
+    4. [`sheets_advanced_structural.rs`](src/core/vector_dossier/sheets_advanced_structural.rs) (`1,505` lines): Sheets `S-109`–`S-113` (Steel Connection, Prestress Tendon, Composite Deck, Reliability FORM/SORM, Deep Foundation).
+    5. [`sheets_aec_infra.rs`](src/core/vector_dossier/sheets_aec_infra.rs) (`1,609` lines): Sheets `S-114`–`S-118` (4D/5D/6D LCA, Feasibility Brief, MEP, 3D Clash/BCF, Urban Utilities & Smart Intersections).
+    6. [`sheets_modern_and_binder.rs`](src/core/vector_dossier/sheets_modern_and_binder.rs) (`1,863` lines): Sheets `S-000`, `S-119`–`S-122`, and Unified Multi-Sheet Dossier Binder HTML exporter.
+    7. [`tests.rs`](src/core/vector_dossier/tests.rs) (`676` lines): unit tests for pure-vector SVGs, SHA-256 seals, and Unified Binder.
 
 ### Update 2/10 (`v0.9.6.2` -> `v0.9.7`) — Sync Spatial UI Architecture Contract (`v0.9.6+`) & Align `EigenThink 4B` ML Script Naming
 
