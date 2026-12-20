@@ -429,6 +429,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Unifies the entire Spatial Workspace HUD into pixel-identical 106.0px fixed-height multi-layer horizontal-slide Dynamic Island Ribbon Decks across Settings (Layer 2 -> Layer 5), Project Browser, Properties & Smart Inspector, View Modes, Vault, Core Overlays, and all 25 specialized Structural, Hazard/Twin/Nonlinear, Architecture/Massing/Environmental, and MEP/Infrastructure/Construction/Governance Engineering Studios; prunes ~2,710 lines of unreachable legacy vertical drawer fallbacks, aligns focus-layer & Slash precedence, and unifies multi-level Back/Esc keyboard unwinding across Desktop (1280px), Tablet (768px), and Mobile (390px).",
         math_logic: "Fixed-Height Ribbon Tray: h_tray = 106.0px, h_island_desktop <= 235.0px | Zero-Overflow Clamp across 390px / 768px / 1280px\nHierarchical Unwind Stack: L5 -> L4 -> L3 -> L2 -> L1 (Back / Esc) | Pure-Vector Inline Micro-Plots <= 46px",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v0.9.7 Release",
+        title: "Dead-Code Retirement, Modularized Core, SNI 1726/2847 Benchmarks, Hardened IFCX Collab & CI Gates",
+        modules_and_codes: "core/{vector_dossier/,agent_tools/,slab_audit,ifcx_collab,verification_benchmarks}.rs, .github/workflows/deploy.yml, docs/{UI_ARCHITECTURE,USER_GUIDE}.md",
+        capabilities: "Retires ~16,100 lines of dead legacy vertical drawers and smart-inspector code (migrating responsive unit tests to live Ribbon Decks), splits monolithic vector_dossier.rs (8,822 lines) into 7 submodules and agent_tools.rs (6,211 lines) into 5 submodules with zero API breaks, adds canonical zero-WASM-overhead SNI 1726/2847/EigenGate/S-122 verification benchmarks, couples footing punching-shear Vu to factored 1.2*DL + 1.6*LL, hardens IFCX 3-way merge semantics (imports union, Delete-vs-Modify KeepLocal default, bundle format_version guard), aligns EigenThink 4B ML scripts, adds PWA/version parity & 25 MiB Cloudflare Workers WASM size CI gates, and publishes docs/USER_GUIDE.md.",
+        math_logic: "Punching Load Scale: Vu_ftg ~ (1.2*DL + 1.6*LL) / 9.76 kPa | Bundle Guard: EIGEN-IFCX-COLLAB-1.0 + SHA-256 chain\nCI Budget Gate: raw_wasm < 25 MiB (26,214,400 B) | Zero-Warning Native & wasm32 Release",
+    },
 ];
 
 impl SettingsView {
@@ -2924,7 +2932,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 26);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 27);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -2988,7 +2996,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.6");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.7");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()
