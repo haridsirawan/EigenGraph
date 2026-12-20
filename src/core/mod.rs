@@ -92,7 +92,8 @@ pub use solver::{
     SupportReactionVector,
 };
 pub use sparse_fem::{
-    assemble_sparse_system, CsrBuffersF32, SparseAssemblyStats, SparseLinearSystem,
+    assemble_sparse_system, solve_sparse_pcg, BlockJacobiPreconditioner, CsrBuffersF32,
+    SparseAssemblyStats, SparseLinearSystem, SparsePcgConfig, SparsePcgResult,
 };
 pub use story_drift::{
     evaluate_story_drift_and_irregularity, DriftRiskCategory, PDeltaStatus, SoftStoryStatus,

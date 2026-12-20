@@ -5,7 +5,11 @@
 //! WebGPU `@compute`-ready `f32` CSR export buffers built on top of `crate::core::linalg::CsrMatrix`.
 
 pub mod csr;
+pub mod pcg_cpu;
 
 pub use csr::{
     assemble_sparse_system, CsrBuffersF32, SparseAssemblyStats, SparseLinearSystem,
+};
+pub use pcg_cpu::{
+    solve_sparse_pcg, BlockJacobiPreconditioner, SparsePcgConfig, SparsePcgResult,
 };

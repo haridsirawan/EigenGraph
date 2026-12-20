@@ -44,8 +44,8 @@ StructuralModel
 ### 10-Update Breakdown (`v0.9.7` → `v0.9.8`)
 | Update | Scope | Status |
 |---|---|---|
-| `1/10` | `docs/ROADMAP_V1.md` + `src/core/sparse_fem/{mod.rs, csr.rs}` direct CSR assembly, free-DOF partition, `f32` GPU export buffers, memory telemetry & equivalence tests | Done (this update) |
-| `2/10` | `pcg_cpu.rs`: 6×6 Block-Jacobi Preconditioned Conjugate Gradient (`f64`) with deterministic convergence & singular detection | Planned |
+| `1/10` | `docs/ROADMAP_V1.md` + `src/core/sparse_fem/{mod.rs, csr.rs}` direct CSR assembly, free-DOF partition, `f32` GPU export buffers, memory telemetry & equivalence tests | Done |
+| `2/10` | `pcg_cpu.rs`: 6×6 Block-Jacobi Preconditioned Conjugate Gradient (`f64`) with deterministic convergence & singular detection | Done (this update) |
 | `3/10` | Dense-vs-sparse accuracy & memory benchmark expansion in `verification_benchmarks.rs` (`< 1e-9` relative error) | Planned |
 | `4/10` | Transparent integration into `FemSolver::solve` (auto-switch to sparse solver above DOF threshold without changing `AnalysisResult` callers) | Planned |
 | `5/10` | Pure WGSL `@compute` kernels (`spmv.wgsl`, `dot_axpy.wgsl`) and `pcg_wgsl.rs` host dispatch with mixed-precision `f32` + `f64` iterative refinement | Planned |

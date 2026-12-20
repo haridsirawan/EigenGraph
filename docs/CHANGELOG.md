@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.8 (1/10)]
+## [Unreleased — Next: v0.9.8 (2/10)]
+
+### Update 2/10 (`v0.9.7.2` -> `v0.9.8`) — Add Nodal 6×6 Block-Jacobi Sparse PCG Solver (`src/core/sparse_fem/pcg_cpu.rs`)
+
+- **Nodal Block-Jacobi Preconditioned Conjugate Gradient (`src/core/sparse_fem/{pcg_cpu.rs, mod.rs}`, `src/core/mod.rs`)**:
+  - Added [`BlockJacobiPreconditioner`](../src/core/sparse_fem/pcg_cpu.rs), [`SparsePcgConfig`](../src/core/sparse_fem/pcg_cpu.rs), [`SparsePcgResult`](../src/core/sparse_fem/pcg_cpu.rs), and [`solve_sparse_pcg`](../src/core/sparse_fem/pcg_cpu.rs) operating directly on `SparseLinearSystem` with zero per-iteration heap allocations.
+  - Groups active free DOFs by physical node (`global_dof / 6`) into `k×k` (`k ≤ 6`) blocks inverted via diagonally equilibrated SPD Cholesky (with scalar diagonal fallback for ill-conditioned blocks), capturing coupled translational-rotational frame stiffness (`EI/L`, `EI/L²`).
+  - Added true exit residual recomputation against drift, zero-RHS short-circuiting, non-SPD/mechanism breakdown errors, and unit tests verifying dense-Cholesky displacement parity (`< 1e-6`), Block-Jacobi vs scalar Jacobi convergence efficiency, Winkler spring coupling, and indefinite matrix rejection.
 
 ### Update 1/10 (`v0.9.7.1` -> `v0.9.8`) — Publish `v1.0.0` Flagship Roadmap & Add Direct O(nnz) CSR Sparse FEM Assembler (`src/core/sparse_fem/`)
 
