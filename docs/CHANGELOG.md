@@ -7,7 +7,22 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.8 (3/10)]
+## [Unreleased — Next: v0.9.8 (5/10)]
+
+### Update 5/10 (`v0.9.7.5` -> `v0.9.8`) — Add Pure WGSL `@compute` Sparse PCG Kernels (`spmv.wgsl`, `dot_axpy.wgsl`) & Mixed-Precision Driver (`pcg_wgsl.rs`)
+
+- **Pure WebGPU `@compute` Sparse Linear Algebra (`src/core/sparse_fem/shaders/{spmv.wgsl, dot_axpy.wgsl}`, `src/core/sparse_fem/pcg_wgsl.rs`)**:
+  - Added [`SPMV_WGSL`](../src/core/sparse_fem/shaders/spmv.wgsl) (`cs_spmv` CSR matrix-vector product kernel, `@workgroup_size(64)`).
+  - Added [`DOT_AXPY_WGSL`](../src/core/sparse_fem/shaders/dot_axpy.wgsl) (`cs_precond_apply`, `cs_axpy_scale`, `cs_xpby`, and workgroup-tree `cs_dot_reduce`).
+  - Added [`dispatch_spmv_wgpu`](../src/core/sparse_fem/pcg_wgsl.rs), [`validate_sparse_wgsl_pipelines`](../src/core/sparse_fem/pcg_wgsl.rs), [`GpuPcgConfig`](../src/core/sparse_fem/pcg_wgsl.rs), [`GpuPcgResult`](../src/core/sparse_fem/pcg_wgsl.rs), and [`solve_mixed_precision_pcg_cpu_ref`](../src/core/sparse_fem/pcg_wgsl.rs) (scaled `f32` inner PCG with `f64` outer iterative refinement + exact `f64` Block-Jacobi safeguard).
+  - Added shader contract & mixed-precision dense parity unit tests in `pcg_wgsl.rs`.
+
+### Update 4/10 (`v0.9.7.4` -> `v0.9.8`) — Integrate CSR Block-Jacobi PCG into `FemSolver` & Add Zero-Dense `FemSolver::solve_sparse`
+
+- **Transparent Sparse Integration (`src/core/solver.rs`, `src/core/mod.rs`, `src/core/verification_benchmarks.rs`)**:
+  - Added [`SPARSE_AUTO_DOF_THRESHOLD`](../src/core/solver.rs) (`360` free DOFs) so `FemSolver::solve` automatically routes large systems through CSR Block-Jacobi PCG (falling back to dense Cholesky if needed) while keeping `AnalysisResult` 100% backward-compatible.
+  - Added [`SparseAnalysisResult`](../src/core/solver.rs), `FemSolver::solve_sparse`, and `FemSolver::solve_sparse_default` with **zero dense matrix allocation**, sharing member force/moment/DCR post-processing via `post_process_member_forces`.
+  - Updated [`docs/ROADMAP_V1.md`](ROADMAP_V1.md) to the condensed **`v0.9.8` → `v1.1.0`** 40-update plan covering all 7 flagship pillars, and added `solve_sparse_default` vs auto-routed `FemSolver::solve` parity check to `verification_benchmarks.rs`.
 
 ### Update 3/10 (`v0.9.7.3` -> `v0.9.8`) — Add Canonical Sparse FEM Accuracy, Memory Compression & Equilibrium Verification Benchmarks
 

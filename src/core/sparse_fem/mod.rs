@@ -6,10 +6,15 @@
 
 pub mod csr;
 pub mod pcg_cpu;
+pub mod pcg_wgsl;
 
 pub use csr::{
     assemble_sparse_system, CsrBuffersF32, SparseAssemblyStats, SparseLinearSystem,
 };
 pub use pcg_cpu::{
     solve_sparse_pcg, BlockJacobiPreconditioner, SparsePcgConfig, SparsePcgResult,
+};
+pub use pcg_wgsl::{
+    dispatch_spmv_wgpu, solve_mixed_precision_pcg_cpu_ref, validate_sparse_wgsl_pipelines,
+    GpuPcgConfig, GpuPcgResult, DOT_AXPY_WGSL, SPMV_WGSL,
 };

@@ -88,12 +88,14 @@ pub use model::{
 pub use solver::{
     AnalysisResult, AppliedLoadArrow, AppliedLoadKind, EnvelopeAnalysisResult, FemSolver,
     ForceDiagramKind, MemberEnvelopeResult, MemberForceDiagram, MemberForceStation,
-    SecondOrderStabilityResult, SecondOrderStabilitySolver, StructuralForceDiagramSnapshot,
-    SupportReactionVector,
+    SecondOrderStabilityResult, SecondOrderStabilitySolver, SparseAnalysisResult,
+    StructuralForceDiagramSnapshot, SupportReactionVector, SPARSE_AUTO_DOF_THRESHOLD,
 };
 pub use sparse_fem::{
-    assemble_sparse_system, solve_sparse_pcg, BlockJacobiPreconditioner, CsrBuffersF32,
-    SparseAssemblyStats, SparseLinearSystem, SparsePcgConfig, SparsePcgResult,
+    assemble_sparse_system, dispatch_spmv_wgpu, solve_mixed_precision_pcg_cpu_ref,
+    solve_sparse_pcg, validate_sparse_wgsl_pipelines, BlockJacobiPreconditioner, CsrBuffersF32,
+    GpuPcgConfig, GpuPcgResult, SparseAssemblyStats, SparseLinearSystem, SparsePcgConfig,
+    SparsePcgResult, DOT_AXPY_WGSL, SPMV_WGSL,
 };
 pub use story_drift::{
     evaluate_story_drift_and_irregularity, DriftRiskCategory, PDeltaStatus, SoftStoryStatus,
