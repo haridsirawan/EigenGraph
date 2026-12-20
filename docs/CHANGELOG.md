@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.8 (5/10)]
+## [Unreleased — Next: v0.9.8 (7/10)]
+
+### Update 7/10 (`v0.9.7.7` -> `v0.9.8`) — Add Batched Parallel `EigenGate` `N-1` Sherman–Morrison WGSL Kernel (`eigengate_sm.wgsl`)
+
+- **Parallel GPU Disruption Sweep (`src/core/sparse_fem/shaders/eigengate_sm.wgsl`, `src/core/sparse_fem/eigengate_gpu.rs`)**:
+  - Added [`EIGENGATE_SM_WGSL`](../src/core/sparse_fem/shaders/eigengate_sm.wgsl) (`cs_eigengate_sm`, `@workgroup_size(64)`) computing per-member spectral leverage `h_e = clamp(k_elem * a_dot_v, 0, 1)`, stability margin `1 - h_e`, SVD mechanism gating, and exact post-damage force redistribution scale `f_init / (1 - h_e)`.
+  - Added [`dispatch_eigengate_sm_wgpu`](../src/core/sparse_fem/eigengate_gpu.rs), [`evaluate_eigengate_sm_cpu_ref`](../src/core/sparse_fem/eigengate_gpu.rs), [`ShermanMorrisonMemberInput`](../src/core/sparse_fem/eigengate_gpu.rs), [`ShermanMorrisonMemberOutput`](../src/core/sparse_fem/eigengate_gpu.rs), and [`EigenGateSmBatchReport`](../src/core/sparse_fem/eigengate_gpu.rs) with contract and exact formula parity unit tests.
+
+### Update 6/10 (`v0.9.7.6` -> `v0.9.8`) — Add Dual-Backend Sparse FEM Dispatcher (`WebGpuCompute` <-> `CpuVectorReference`)
+
+- **Dual-Backend Dispatcher & Telemetry (`src/core/sparse_fem/backend.rs`, `src/core/sparse_fem/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`SparseBackendPreference`](../src/core/sparse_fem/backend.rs) (`Auto`, `ForceCpuBlockJacobi`, `PreferWebGpuMixed`), [`SparseSolverTelemetry`](../src/core/sparse_fem/backend.rs), [`SparseBackendOutcome`](../src/core/sparse_fem/backend.rs), and [`solve_sparse_with_backend`](../src/core/sparse_fem/backend.rs) mirroring the `gpu_fragility_mc.rs` fallback architecture.
+  - Routes large systems (`>= 1024` free DOFs in `Auto` mode) to live WebGPU mixed-precision `@compute` when attached, transparently falling back to deterministic `f64` nodal Block-Jacobi PCG with explicit fallback reasons when headless or precision-limited.
 
 ### Update 5/10 (`v0.9.7.5` -> `v0.9.8`) — Add Pure WGSL `@compute` Sparse PCG Kernels (`spmv.wgsl`, `dot_axpy.wgsl`) & Mixed-Precision Driver (`pcg_wgsl.rs`)
 

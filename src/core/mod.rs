@@ -92,10 +92,14 @@ pub use solver::{
     StructuralForceDiagramSnapshot, SupportReactionVector, SPARSE_AUTO_DOF_THRESHOLD,
 };
 pub use sparse_fem::{
-    assemble_sparse_system, dispatch_spmv_wgpu, solve_mixed_precision_pcg_cpu_ref,
-    solve_sparse_pcg, validate_sparse_wgsl_pipelines, BlockJacobiPreconditioner, CsrBuffersF32,
-    GpuPcgConfig, GpuPcgResult, SparseAssemblyStats, SparseLinearSystem, SparsePcgConfig,
-    SparsePcgResult, DOT_AXPY_WGSL, SPMV_WGSL,
+    assemble_sparse_system, dispatch_eigengate_sm_wgpu, dispatch_spmv_wgpu,
+    evaluate_eigengate_sm_cpu_ref, solve_mixed_precision_pcg_cpu_ref, solve_sparse_pcg,
+    solve_sparse_with_backend, validate_sparse_wgsl_pipelines, BlockJacobiPreconditioner,
+    CsrBuffersF32, EigenGateSmBatchReport, GpuPcgConfig, GpuPcgResult,
+    ShermanMorrisonMemberInput, ShermanMorrisonMemberOutput, SparseAssemblyStats,
+    SparseBackendOutcome, SparseBackendPreference, SparseLinearSystem, SparsePcgConfig,
+    SparsePcgResult, SparseSolverTelemetry, DOT_AXPY_WGSL, EIGENGATE_SM_MARGIN_TOL,
+    EIGENGATE_SM_WGSL, GPU_COMPUTE_AUTO_DOF_THRESHOLD, SPMV_WGSL,
 };
 pub use story_drift::{
     evaluate_story_drift_and_irregularity, DriftRiskCategory, PDeltaStatus, SoftStoryStatus,
