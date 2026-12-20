@@ -15729,7 +15729,7 @@ use crate::theme::MacTheme;
         // 3. Verify ml/eigenthink scripts & README are synced to 37 tools + Qwen/Qwen3.5-4B
         let gen_py = include_str!("../../../ml/eigenthink/generate_dataset.py");
         let eval_py = include_str!("../../../ml/eigenthink/eval_eigenthink.py");
-        let train_py = include_str!("../../../ml/eigenthink/train_eigenthink_9b_qlora.py");
+        let train_py = include_str!("../../../ml/eigenthink/train_eigenthink_4b_qlora.py");
         let ml_readme = include_str!("../../../ml/eigenthink/README.md");
         for tool in [
             "query_story_drift_irregularity",

@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.7 (1/10)]
+## [Unreleased — Next: v0.9.7 (2/10)]
+
+### Update 2/10 (`v0.9.6.2` -> `v0.9.7`) — Sync Spatial UI Architecture Contract (`v0.9.6+`) & Align `EigenThink 4B` ML Script Naming
+
+- **Spatial UI Architecture Contract (`docs/UI_ARCHITECTURE.md`)**:
+  - Rewrote [`docs/UI_ARCHITECTURE.md`](docs/UI_ARCHITECTURE.md) to reflect the `v0.9.6+` architecture: 100% fixed-height (`106.0px`) multi-layer horizontal-slide Dynamic Island Ribbon Decks across core overlays and all 31 engineering studio decks (`5 + 6 + 7 + 6 + 7`), unified `Back`/`Esc` focus unwinding, retired legacy vertical drawers, `EigenThink (Qwen 3.5 4B)` with 37 deterministic tools and optional read-only Cloudflare R2 weights, and 23 sealed archival sheets (`S-100`–`S-122`) plus `S-000` and `/binder`.
+- **`ml/eigenthink/` Naming Alignment (`ml/eigenthink/`, `src/views/spatial_workspace/tests.rs`)**:
+  - Renamed [`train_eigenthink_4b_qlora.py`](ml/eigenthink/train_eigenthink_4b_qlora.py) (from `train_eigenthink_9b_qlora.py`) and [`EigenThink_4B_Colab_QLoRA_MLC.ipynb`](ml/eigenthink/EigenThink_4B_Colab_QLoRA_MLC.ipynb) (from `EigenThink_9B_Colab_QLoRA_MLC.ipynb`) to match the active `Qwen/Qwen3.5-4B` target model.
+  - Removed the superseded `ml/eigenthink/build_mlc_webgpu_9b.sh` script (replaced by [`build_mlc_webgpu_4b.sh`](ml/eigenthink/build_mlc_webgpu_4b.sh) targeting Cloudflare R2).
+  - Updated active cross-references in [`ml/eigenthink/README.md`](ml/eigenthink/README.md) and `test_v0948_eigenthink_37_tools_and_ml_pipeline_sync` ([`tests.rs`](src/views/spatial_workspace/tests.rs)).
 
 ### Update 1/10 (`v0.9.6.1` -> `v0.9.7`) — Prune Dead Legacy Drawers & Smart Inspector Code (~16,070 Lines Removed) & Migrate Unit Tests to Ribbon Decks
 

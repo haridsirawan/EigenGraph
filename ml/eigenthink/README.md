@@ -37,7 +37,7 @@ python3 ml/eigenthink/generate_dataset.py \
 ## 3. Fine-Tune `Qwen/Qwen3.5-4B` with 4-bit QLoRA
 
 ```bash
-python3 ml/eigenthink/train_eigenthink_9b_qlora.py \
+python3 ml/eigenthink/train_eigenthink_4b_qlora.py \
   --base-model Qwen/Qwen3.5-4B \
   --dataset-dir "$EIGENGRAPH_ML_HOME/datasets" \
   --output-dir "$EIGENGRAPH_ML_HOME/checkpoints/eigenthink-4b-lora" \
