@@ -152,60 +152,6 @@ impl SpatialWorkspaceState {
             });
     }
 
-    /// Places two sub-pill groups side-by-side in equal width-bounded columns when `two_col`
-    /// is true (wide screens), or in a horizontal-slide strip on narrower screens so vertical
-    /// Dynamic Island height stays compact and never covers the 3D viewport.
-    pub(super) fn width_first_pair(
-        ui: &mut Ui,
-        deck_w: f32,
-        two_col: bool,
-        mut render_side: impl FnMut(&mut Ui, bool, f32),
-    ) {
-        if two_col {
-            let col_w = ((deck_w - 8.0) * 0.5).floor().max(220.0);
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                ui.vertical(|ui| {
-                    ui.set_width(col_w);
-                    ui.set_max_width(col_w);
-                    render_side(ui, true, col_w);
-                });
-                ui.vertical(|ui| {
-                    ui.set_width(col_w);
-                    ui.set_max_width(col_w);
-                    render_side(ui, false, col_w);
-                });
-            });
-        } else {
-            let card_w = (deck_w - 16.0).clamp(210.0, 340.0);
-            let mut scroll_style = egui::style::ScrollStyle::solid();
-            scroll_style.bar_width = 5.0;
-            scroll_style.bar_inner_margin = 4.0;
-            scroll_style.bar_outer_margin = 1.5;
-            ui.style_mut().spacing.scroll = scroll_style;
-            ScrollArea::horizontal()
-                .id_salt(("width_first_pair_hslide", ui.next_auto_id()))
-                .max_width(deck_w)
-                .auto_shrink([false, true])
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-                .show(ui, |ui| {
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.vertical(|ui| {
-                            ui.set_width(card_w);
-                            ui.set_max_width(card_w);
-                            render_side(ui, true, card_w);
-                        });
-                        ui.vertical(|ui| {
-                            ui.set_width(card_w);
-                            ui.set_max_width(card_w);
-                            render_side(ui, false, card_w);
-                        });
-                    });
-                });
-        }
-    }
-
     /// Renders a live EigenThink WebGPU download/initialization progress card (or Retry card on error)
     /// constrained strictly to `outer_w` so right edges align with Dynamic Island across all viewports.
     pub(super) fn render_eigenthink_download_card(

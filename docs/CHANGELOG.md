@@ -7,6 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.7 (1/10)]
+
+### Update 1/10 (`v0.9.6.1` -> `v0.9.7`) — Prune Dead Legacy Drawers & Smart Inspector Code (~16,070 Lines Removed) & Migrate Unit Tests to Ribbon Decks
+
+- **Dead Legacy Drawer Removal (`src/views/spatial_workspace/{drawers.rs, smart_popup.rs, island_ui.rs}`)**:
+  - Removed 29 unreachable `#[allow(dead_code)]` legacy vertical drawer functions plus their orphaned helpers (`render_vault_workspace_bar`, `render_project_browser_left_pane`, `render_properties_pane_body`) from [`drawers.rs`](src/views/spatial_workspace/drawers.rs), retaining only the live `render_slash_palette_box` (`12,551` → `129` lines).
+  - Removed the 2 unreachable `#[allow(dead_code)]` inspector wrappers, their orphaned inner bodies, legacy popup body, and unreferenced 2D preview helpers from [`smart_popup.rs`](src/views/spatial_workspace/smart_popup.rs), retaining only the 3 live shared helpers (`sync_edit_draft_from_target`, `describe_target`, `render_active_lens_colorbar_strip`; `3,939` → `345` lines).
+  - Removed the newly unused `width_first_pair` helper from [`island_ui.rs`](src/views/spatial_workspace/island_ui.rs) (`-54` lines) for zero compiler warnings across `eigengraph` lib.
+- **Unit Test Migration (`src/views/spatial_workspace/tests.rs`)**:
+  - Migrated 4 responsive/alignment unit tests (`test_v0910_eigen_fusion_cockpit_ui_and_v091_release_readiness`, `test_v0923_unified_layer2_view_modes_project_browser_and_contextual_tools`, `test_v0929_layer2_smart_inspector_properties_and_eigenthink_finetuned_weights`, and `test_v0945_slab_audit_slash_command_and_responsive_drawer`) from deleted legacy drawer calls to their active Dynamic Island Ribbon Deck counterparts (`render_eigenflow_ribbon_deck`, `render_project_browser_ribbon_deck`, `render_properties_ribbon_deck`, `render_slab_audit_ribbon_deck`).
+
+---
+
 ## [v0.9.6] - 2026-12-14
 
 ### Update 10/10 (`v0.9.6` Milestone Release) — Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment

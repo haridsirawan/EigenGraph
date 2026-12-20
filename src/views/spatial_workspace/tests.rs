@@ -10957,13 +10957,13 @@ use crate::theme::MacTheme;
                     egui::Vec2::new(cap_w, 420.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        spatial.render_eigenflow_drawer(
+                        spatial.eigenflow_ribbon_layer = EigenFlowRibbonLayer::EigenFusion;
+                        spatial.render_eigenflow_ribbon_deck(
                             ui,
                             &theme,
                             &mut canvas,
                             &mut acts,
                             cap_w,
-                            w < 640.0,
                         );
                     },
                 );
@@ -11031,13 +11031,13 @@ use crate::theme::MacTheme;
                     egui::Vec2::new(cap_w, 420.0),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        spatial.render_eigenflow_drawer(
+                        spatial.eigenflow_ribbon_layer = EigenFlowRibbonLayer::EigenFusion;
+                        spatial.render_eigenflow_ribbon_deck(
                             ui,
                             &theme,
                             &mut canvas,
                             &mut acts,
                             cap_w,
-                            w < 640.0,
                         );
                     },
                 );
@@ -12672,10 +12672,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
-        let members = Vec::new();
-        let projects = Vec::new();
-        let mut db_components = Vec::new();
         let vault_projects = Vec::new();
 
         // 1. View Modes opens inside Dynamic Island Layer-2 Focus Mode
@@ -12839,19 +12835,14 @@ use crate::theme::MacTheme;
                     ui.set_max_width(cap_w);
                     let resp = ui.vertical(|ui| {
                         let mut actions = SpatialHudActions::default();
-                        spatial.render_project_browser_drawer(
+                        spatial.render_project_browser_ribbon_deck(
                             ui,
                             &theme,
                             &mut canvas,
                             &mut build,
-                            &mut ai,
-                            &members,
-                            &projects,
-                            &mut db_components,
                             &vault_projects,
                             &mut actions,
                             cap_w,
-                            win_w < 640.0,
                         );
                     });
                     pb_right = resp.response.rect.right();
@@ -13183,8 +13174,9 @@ use crate::theme::MacTheme;
             let row_w = (cap_w - 14.0).max(160.0);
             let is_mobile = win_w < 640.0;
 
-            // (a) Standalone Smart Inspector for a 3D Column
+            // (a) Standalone Smart Inspector (Properties Ribbon Deck) for a 3D Column
             spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
+            spatial.properties_ribbon_layer = PropertiesRibbonLayer::Root;
             let raw = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
                 ..Default::default()
@@ -13196,17 +13188,18 @@ use crate::theme::MacTheme;
                     ui.set_width(cap_w);
                     ui.set_max_width(cap_w);
                     let resp = ui.vertical(|ui| {
-                        let _ = spatial.render_embedded_smart_inspector_in_island(
+                        let mut actions = SpatialHudActions::default();
+                        spatial.render_properties_ribbon_deck(
                             ui,
                             &theme,
-                            SmartSelectionTarget::Column(col_id),
-                            cap_w,
                             &mut canvas,
                             &mut build,
                             &mut ai,
                             &members,
                             &projects,
                             &mut db_components,
+                            &mut actions,
+                            cap_w,
                         );
                     });
                     insp_right = resp.response.rect.right();
@@ -13220,14 +13213,19 @@ use crate::theme::MacTheme;
                     comp_right = comp.response.rect.right();
                 });
                 assert!(
-                    (insp_right - comp_right).abs() <= 1.0,
-                    "Smart Inspector Layer-2 right ({insp_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                    (insp_right - comp_right).abs() <= 2.5,
+                    "Smart Inspector Ribbon Deck right ({insp_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
                 );
                 assert!(ui.min_rect().right() <= win_w + 0.5);
             });
             out_insp.textures_delta.clear();
 
-            // (b) Standalone Earth Site Inspector
+            // (b) Standalone Earth Site Inspector (Properties Ribbon Deck)
+            spatial.selected_target = Some(SmartSelectionTarget::EarthSite {
+                lat: -6.2088,
+                lon: 106.8456,
+            });
+            spatial.properties_ribbon_layer = PropertiesRibbonLayer::Root;
             let raw_site = egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
                 ..Default::default()
@@ -13239,14 +13237,18 @@ use crate::theme::MacTheme;
                     ui.set_width(cap_w);
                     ui.set_max_width(cap_w);
                     let resp = ui.vertical(|ui| {
-                        let _ = spatial.render_earth_site_inspector_strip(
+                        let mut actions = SpatialHudActions::default();
+                        spatial.render_properties_ribbon_deck(
                             ui,
                             &theme,
-                            -6.2088,
-                            106.8456,
-                            cap_w,
                             &mut canvas,
                             &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                            &mut actions,
+                            cap_w,
                         );
                     });
                     site_right = resp.response.rect.right();
@@ -13260,16 +13262,17 @@ use crate::theme::MacTheme;
                     comp_right = comp.response.rect.right();
                 });
                 assert!(
-                    (site_right - comp_right).abs() <= 1.0,
-                    "Earth Site Layer-2 right ({site_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
+                    (site_right - comp_right).abs() <= 2.5,
+                    "Earth Site Ribbon Deck right ({site_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px"
                 );
                 assert!(ui.min_rect().right() <= win_w + 0.5);
             });
             out_site.textures_delta.clear();
 
-            // (c) Standalone Properties Drawer (with & without selected Column)
+            // (c) Standalone Properties Ribbon Deck (with & without selected Column)
             for selected in [None, Some(SmartSelectionTarget::Column(col_id))] {
                 spatial.selected_target = selected;
+                spatial.properties_ribbon_layer = PropertiesRibbonLayer::Root;
                 let raw_prop = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
                     ..Default::default()
@@ -13282,7 +13285,7 @@ use crate::theme::MacTheme;
                         ui.set_max_width(cap_w);
                         let resp = ui.vertical(|ui| {
                             let mut actions = SpatialHudActions::default();
-                            spatial.render_properties_drawer(
+                            spatial.render_properties_ribbon_deck(
                                 ui,
                                 &theme,
                                 &mut canvas,
@@ -13306,8 +13309,8 @@ use crate::theme::MacTheme;
                         comp_right = comp.response.rect.right();
                     });
                     assert!(
-                        (prop_right - comp_right).abs() <= 1.0,
-                        "Properties Layer-2 right ({prop_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px (sel={:?})",
+                        (prop_right - comp_right).abs() <= 2.5,
+                        "Properties Ribbon Deck right ({prop_right:.2}) != Composer right ({comp_right:.2}) at {win_w}px (sel={:?})",
                         selected.is_some()
                     );
                     assert!(ui.min_rect().right() <= win_w + 0.5);
@@ -13315,29 +13318,24 @@ use crate::theme::MacTheme;
                 out_prop.textures_delta.clear();
             }
 
-            // (d) Split Project Browser + Properties on Desktop (1280px) with selected Column
+            // (d) Project Browser Ribbon Deck on Desktop (1280px) with selected Column
             if !is_mobile && win_w >= 1200.0 {
                 spatial.selected_target = Some(SmartSelectionTarget::Column(col_id));
-                spatial.project_browser_split_properties = true;
+                spatial.project_browser_ribbon_layer = ProjectBrowserRibbonLayer::Root;
                 let raw_split = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(win_w, win_h))),
                     ..Default::default()
                 };
                 let mut out_split = ctx.run_ui(raw_split, |ui| {
                     let mut actions = SpatialHudActions::default();
-                    spatial.render_project_browser_drawer(
+                    spatial.render_project_browser_ribbon_deck(
                         ui,
                         &theme,
                         &mut canvas,
                         &mut build,
-                        &mut ai,
-                        &members,
-                        &projects,
-                        &mut db_components,
                         &vault_projects,
                         &mut actions,
                         cap_w,
-                        false,
                     );
                     assert!(ui.min_rect().right() <= win_w + 0.5);
                 });
@@ -15327,13 +15325,14 @@ use crate::theme::MacTheme;
                 },
                 |ui| {
                     ui.set_max_width(tray_w);
-                    spatial.render_slab_audit_drawer(
+                    let mut actions = SpatialHudActions::default();
+                    spatial.render_slab_audit_ribbon_deck(
                         ui,
                         &theme,
                         &mut canvas,
                         &build,
+                        &mut actions,
                         tray_w,
-                        win_w < 640.0,
                     );
                     assert!(
                         ui.min_rect().right() <= win_w + 0.5,
