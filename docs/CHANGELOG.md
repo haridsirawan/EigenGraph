@@ -7,7 +7,13 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.7 (7/10)]
+## [Unreleased — Next: v0.9.7 (8/10)]
+
+### Update 8/10 (`v0.9.6.8` -> `v0.9.7`) — Add PWA/Version Parity & Cloudflare Workers 25 MiB WASM Size Gates to CI
+
+- **CI/CD Hardening (`.github/workflows/deploy.yml`)**:
+  - Added `Verify PWA Manifest, Precache Assets & Version Parity` step in the `test` job validating `manifest.webmanifest` JSON & icon paths, every `sw.js` `PRECACHE_URLS` file, and version parity between `Cargo.toml` and `sw.js` `CACHE_NAME`.
+  - Added `Verify Dist Artifacts & WASM Asset Size Budget` step in `build-and-deploy` after `trunk build --release` asserting `dist/index.html` and `dist/*.wasm` exist, logging raw + gzipped `.wasm` sizes to `$GITHUB_STEP_SUMMARY`, and blocking deployment if any `.wasm` artifact reaches Cloudflare Workers' 25 MiB static asset limit.
 
 ### Update 7/10 (`v0.9.6.7` -> `v0.9.7`) — Harden IFCX 3-Way Merge Semantics & Collaboration Bundle Schema Guard
 

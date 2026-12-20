@@ -44,6 +44,40 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-v1-
 
+      - name: Verify PWA Manifest, Precache Assets & Version Parity
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re, sys
+
+          manifest = json.loads(pathlib.Path("manifest.webmanifest").read_text())
+          assert manifest.get("name") == "EigenGraph", "Unexpected manifest name"
+          for icon in manifest.get("icons", []):
+              p = pathlib.Path(icon["src"].lstrip("/"))
+              assert p.exists(), f"Missing manifest icon: {p}"
+
+          cargo_text = pathlib.Path("Cargo.toml").read_text()
+          m_ver = re.search(r'^version\s*=\s*"([^"]+)"', cargo_text, re.M)
+          assert m_ver, "Could not read version from Cargo.toml"
+          crate_ver = m_ver.group(1)
+
+          sw_text = pathlib.Path("sw.js").read_text()
+          m_cache = re.search(r"CACHE_NAME\s*=\s*'eigengraph-pwa-v([^']+)'", sw_text)
+          assert m_cache, "Could not read CACHE_NAME from sw.js"
+          assert m_cache.group(1).startswith(crate_ver), (
+              f"sw.js CACHE_NAME ({m_cache.group(1)}) does not match Cargo.toml version ({crate_ver})"
+          )
+
+          m_urls = re.search(r"PRECACHE_URLS\s*=\s*\[(.*?)\];", sw_text, re.S)
+          assert m_urls, "Could not parse PRECACHE_URLS in sw.js"
+          for url in re.findall(r"'([^']+)'", m_urls.group(1)):
+              if url == "/":
+                  continue
+              p = pathlib.Path(url.lstrip("/"))
+              assert p.exists(), f"Missing sw.js precache asset: {p}"
+
+          print(f"PWA & version parity OK (v{crate_ver}, cache={m_cache.group(1)})")
+          PY
+
       - name: Run Unit Test Suite
         run: cargo test --lib
 
@@ -81,6 +115,23 @@ jobs:
 
       - name: Build EigenGraph WebAssembly App
         run: trunk build --release --public-url /
+
+      - name: Verify Dist Artifacts & WASM Asset Size Budget
+        run: |
+          test -f dist/index.html
+          WASM_COUNT=$(find dist -maxdepth 1 -name '*.wasm' | wc -l)
+          test "$WASM_COUNT" -ge 1
+          MAX_BYTES=26214400
+          echo "### EigenGraph WASM Bundle Telemetry" >> "$GITHUB_STEP_SUMMARY"
+          for f in dist/*.wasm; do
+            RAW=$(wc -c < "$f")
+            GZ=$(gzip -c "$f" | wc -c)
+            echo "- \`$(basename "$f")\`: raw=${RAW} B ($((RAW / 1024)) KiB), gzip=${GZ} B ($((GZ / 1024)) KiB)" | tee -a "$GITHUB_STEP_SUMMARY"
+            if [ "$RAW" -ge "$MAX_BYTES" ]; then
+              echo "::error::$(basename "$f") exceeds Cloudflare Workers 25 MiB static asset limit (${RAW} >= ${MAX_BYTES})"
+              exit 1
+            fi
+          done
 
       - name: Deploy Static Assets to Cloudflare Workers
         uses: cloudflare/wrangler-action@v4
