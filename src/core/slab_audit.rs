@@ -507,8 +507,10 @@ pub fn evaluate_slab_audit(project: &BimProject, config: SlabAuditConfig) -> Sla
         let phi_vc_kn = compute_sni_punching_phi_vc_kn(fc, c1, c2, d_mm, b0_mm, 40.0);
         let ftg_area_m2 = (ftg.width_mm * ftg.length_mm * 1e-6).max(1.0);
         let crit_area_m2 = ((c1 + d_mm) * (c2 + d_mm) * 1e-6).min(ftg_area_m2 * 0.75);
-        // Net upward soil pressure under tributary column gravity load (~85 kPa * A_f factored net)
-        let col_vu_approx_kn = (ftg_area_m2 * 145.0).max(180.0);
+        // Net upward soil pressure scaled from baseline factored gravity demand (1.2*4.8 + 1.6*2.5 = 9.76 kPa)
+        let baseline_qu_kpa = 1.2 * 4.8 + 1.6 * 2.5;
+        let load_scale = (qu_kpa / baseline_qu_kpa).max(0.15);
+        let col_vu_approx_kn = (ftg_area_m2 * 145.0 * load_scale).max(180.0 * load_scale);
         let vu_kn = col_vu_approx_kn * (1.0 - crit_area_m2 / ftg_area_m2);
         let dcr = vu_kn / phi_vc_kn.max(1.0);
         report.max_punching_dcr = report.max_punching_dcr.max(dcr);

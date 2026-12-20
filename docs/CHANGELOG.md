@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.7 (5/10)]
+## [Unreleased — Next: v0.9.7 (6/10)]
+
+### Update 6/10 (`v0.9.6.6` -> `v0.9.7`) — Couple Footing Punching-Shear Demand (`Vu`) to Factored `1.2*DL + 1.6*LL`
+
+- **Physics Consistency Fix (`src/core/slab_audit.rs`)**:
+  - Scaled footing two-way punching-shear demand (`col_vu_approx_kn`) in [`evaluate_slab_audit`](src/core/slab_audit.rs) by `load_scale = qu_kpa / (1.2 * 4.8 + 1.6 * 2.5)` (exact `1.0` at default service loads for backward compatibility), ensuring both Column and Footing punching-shear `Vu` and DCR respond proportionally to `service_dl_kpa` / `service_ll_kpa`.
+- **Tightened Verification Assertions (`src/core/verification_benchmarks.rs`)**:
+  - Updated `benchmark_sni2847_slab_punching_b0_phi_vc_and_monotonicity` to assert strict monotonicity and exact `qu_ll5 / qu_base` proportionality across **all** punching zones (both `Column` and `Footing`).
 
 ### Update 5/10 (`v0.9.6.5` -> `v0.9.7`) — Add Canonical SNI 1726, SNI 2847, EigenGate & `S-122` Verification Benchmark Suite
 

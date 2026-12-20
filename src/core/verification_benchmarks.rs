@@ -202,24 +202,26 @@ fn benchmark_sni2847_slab_punching_b0_phi_vc_and_monotonicity() {
         assert!(p2.max_deflection_mm >= p1.max_deflection_mm);
         assert!(p2.max_crack_width_mm >= p1.max_crack_width_mm);
     }
+    let qu_base = 1.2 * cfg_30_l240.service_dl_kpa + 1.6 * cfg_30_l240.service_ll_kpa;
+    let qu_ll5 = 1.2 * cfg_30_l240.service_dl_kpa + 1.6 * 5.0;
+    let expected_qu_ratio = qu_ll5 / qu_base;
     for (z1, z2) in rep_30_l240
         .punching_zones
         .iter()
         .zip(rep_ll5.punching_zones.iter())
     {
-        if z1.support_kind == "Column" {
-            assert!(
-                z2.vu_kn > z1.vu_kn,
-                "Column punching demand must rise with slab live load ({})",
-                z1.support_name
-            );
-        } else {
-            assert!(
-                (z2.vu_kn - z1.vu_kn).abs() < 1e-9,
-                "Footing punching uses factored soil pressure proxy independent of slab LL ({})",
-                z1.support_name
-            );
-        }
+        assert!(
+            z2.vu_kn > z1.vu_kn,
+            "{} punching demand must rise strictly with slab live load ({})",
+            z1.support_kind,
+            z1.support_name
+        );
+        assert!(
+            (z2.vu_kn / z1.vu_kn - expected_qu_ratio).abs() < 1e-6,
+            "{} punching demand must scale proportionally with 1.2*DL + 1.6*LL ({})",
+            z1.support_kind,
+            z1.support_name
+        );
     }
 }
 
