@@ -574,4 +574,17 @@ fn benchmark_sparse_fem_multistory_compression_and_equilibrium() {
     assert!(eq_err_x < 1e-7, "Global Fx equilibrium error: {eq_err_x:.3e}");
     assert!(eq_err_z < 1e-7, "Global Fz equilibrium error: {eq_err_z:.3e}");
     assert!(net_fy.abs() < 1e-2, "Unexpected Fy base reaction on symmetric frame: {net_fy:.3e}");
+
+    // Also verify FemSolver::solve_sparse_default matches auto-routed FemSolver::solve
+    let sp_full = crate::core::solver::FemSolver::solve_sparse_default(&frame)
+        .expect("FemSolver::solve_sparse_default must succeed");
+    let dense_auto = crate::core::solver::FemSolver::solve(&frame)
+        .expect("Auto-routed FemSolver::solve must succeed");
+    assert_eq!(sp_full.member_axial_forces.len(), dense_auto.member_axial_forces.len());
+    let disp_diff = (sp_full.max_displacement_mm - dense_auto.max_displacement_mm).abs()
+        / dense_auto.max_displacement_mm.max(1e-9);
+    assert!(
+        disp_diff < 1e-7,
+        "solve_sparse_default vs auto-routed solve mismatch: rel={disp_diff:.3e}"
+    );
 }

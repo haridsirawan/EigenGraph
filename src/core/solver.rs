@@ -1,8 +1,34 @@
 //! solver.rs — Linear Elastic Finite Element Analysis (FEA) & Stiffness Assembly Engine.
 
-use crate::core::linalg::Matrix;
+use crate::core::linalg::{CsrMatrix, Matrix};
 use crate::core::model::{ElementType, LoadCombination, LoadCombinationPreset, StructuralModel};
+use crate::core::sparse_fem::{
+    assemble_sparse_system, solve_sparse_pcg, SparseAssemblyStats, SparsePcgConfig,
+};
 use serde::{Deserialize, Serialize};
+
+/// Free-DOF threshold at which `FemSolver::solve` automatically routes linear equilibrium
+/// through the CSR Block-Jacobi PCG solver (falling back to dense Cholesky if needed).
+pub const SPARSE_AUTO_DOF_THRESHOLD: usize = 360;
+
+/// Zero-dense-allocation Finite Element Analysis result produced by `FemSolver::solve_sparse`.
+#[derive(Debug, Clone)]
+pub struct SparseAnalysisResult {
+    pub nodal_displacements: Vec<[f64; 6]>,
+    pub member_axial_forces: Vec<f64>,
+    pub member_shear_forces: Vec<f64>,
+    pub member_bending_moments: Vec<(f64, f64)>,
+    pub member_capacities: Vec<f64>,
+    pub member_utilizations: Vec<f64>,
+    pub member_dcr_interactions: Vec<f64>,
+    pub k_global: CsrMatrix,
+    pub k_free: CsrMatrix,
+    pub stats: SparseAssemblyStats,
+    pub iterations: usize,
+    pub relative_residual: f64,
+    pub max_displacement_mm: f64,
+    pub free_dofs: Vec<usize>,
+}
 
 /// Governing LRFD Load Combination Envelope Result for a single structural member
 #[derive(Debug, Clone)]
@@ -179,9 +205,21 @@ impl FemSolver {
             }
         }
 
-        // 4. Solve K_ff * u_ff = F_ff via SPD Cholesky / Sparse PCG / Gaussian fallback
-        let u_ff = k_ff.solve_spd(&f_ff)
-            .ok_or_else(|| "Stiffness matrix is singular. The structure contains an unconstrained kinematic mechanism.".to_string())?;
+        // 4. Solve K_ff * u_ff = F_ff (auto-routes large systems through CSR Block-Jacobi PCG)
+        let u_ff = if n_free >= SPARSE_AUTO_DOF_THRESHOLD {
+            let sparse_attempt = assemble_sparse_system(model)
+                .and_then(|sys| solve_sparse_pcg(&sys, &SparsePcgConfig::default()));
+            match sparse_attempt {
+                Ok(res) if res.converged && res.relative_residual <= 1e-7 => res.solution,
+                _ => k_ff.solve_spd(&f_ff).ok_or_else(|| {
+                    "Stiffness matrix is singular. The structure contains an unconstrained kinematic mechanism.".to_string()
+                })?,
+            }
+        } else {
+            k_ff.solve_spd(&f_ff).ok_or_else(|| {
+                "Stiffness matrix is singular. The structure contains an unconstrained kinematic mechanism.".to_string()
+            })?
+        };
 
         let mut u_vec = vec![0.0; total_dofs];
         for (i_f, &dof_i) in free_dofs.iter().enumerate() {
@@ -207,12 +245,113 @@ impl FemSolver {
         }
 
         // 6. Post-Process Member Internal Forces, Moments & AISC P-M-V Interactions
-        let mut member_axial_forces = Vec::new();
-        let mut member_capacities = Vec::new();
-        let mut member_utilizations = Vec::new();
-        let mut member_shear_forces = Vec::new();
-        let mut member_bending_moments = Vec::new();
-        let mut member_dcr_interactions = Vec::new();
+        let (
+            member_axial_forces,
+            member_capacities,
+            member_utilizations,
+            member_shear_forces,
+            member_bending_moments,
+            member_dcr_interactions,
+        ) = Self::post_process_member_forces(model, &node_idx_map, &nodal_displacements);
+
+        Ok(AnalysisResult {
+            nodal_displacements,
+            member_axial_forces,
+            member_shear_forces,
+            member_bending_moments,
+            member_capacities,
+            member_utilizations,
+            member_dcr_interactions,
+            global_k: k_global,
+            k_free: k_ff,
+            max_displacement_mm: max_disp * 1000.0,
+            free_dofs,
+        })
+    }
+
+    /// Zero-dense-allocation linear elastic FEA using direct CSR assembly and nodal 6x6 Block-Jacobi PCG.
+    pub fn solve_sparse(
+        model: &StructuralModel,
+        config: &SparsePcgConfig,
+    ) -> Result<SparseAnalysisResult, String> {
+        let sparse = assemble_sparse_system(model)?;
+        let pcg = solve_sparse_pcg(&sparse, config)?;
+        if !pcg.converged {
+            return Err(format!(
+                "Sparse PCG failed to converge after {} iterations (relative residual {:.3e})",
+                pcg.iterations, pcg.relative_residual
+            ));
+        }
+
+        let u_vec = sparse.scatter_displacements(&pcg.solution);
+        let n_nodes = model.nodes.len();
+        let mut nodal_displacements = Vec::with_capacity(n_nodes);
+        let mut max_disp: f64 = 0.0;
+        for i in 0..n_nodes {
+            let base = i * 6;
+            let disp = [
+                u_vec[base],
+                u_vec[base + 1],
+                u_vec[base + 2],
+                u_vec[base + 3],
+                u_vec[base + 4],
+                u_vec[base + 5],
+            ];
+            let mag = (disp[0] * disp[0] + disp[1] * disp[1] + disp[2] * disp[2]).sqrt();
+            max_disp = max_disp.max(mag);
+            nodal_displacements.push(disp);
+        }
+
+        let (
+            member_axial_forces,
+            member_capacities,
+            member_utilizations,
+            member_shear_forces,
+            member_bending_moments,
+            member_dcr_interactions,
+        ) = Self::post_process_member_forces(model, &sparse.node_idx_map, &nodal_displacements);
+
+        Ok(SparseAnalysisResult {
+            nodal_displacements,
+            member_axial_forces,
+            member_shear_forces,
+            member_bending_moments,
+            member_capacities,
+            member_utilizations,
+            member_dcr_interactions,
+            k_global: sparse.k_global,
+            k_free: sparse.k_free,
+            stats: sparse.stats,
+            iterations: pcg.iterations,
+            relative_residual: pcg.relative_residual,
+            max_displacement_mm: max_disp * 1000.0,
+            free_dofs: sparse.free_dofs,
+        })
+    }
+
+    /// Convenience wrapper invoking `FemSolver::solve_sparse` with default Block-Jacobi PCG settings.
+    pub fn solve_sparse_default(model: &StructuralModel) -> Result<SparseAnalysisResult, String> {
+        Self::solve_sparse(model, &SparsePcgConfig::default())
+    }
+
+    fn post_process_member_forces(
+        model: &StructuralModel,
+        node_idx_map: &std::collections::HashMap<usize, usize>,
+        nodal_displacements: &[[f64; 6]],
+    ) -> (
+        Vec<f64>,
+        Vec<f64>,
+        Vec<f64>,
+        Vec<f64>,
+        Vec<(f64, f64)>,
+        Vec<f64>,
+    ) {
+        let mut member_axial_forces = Vec::with_capacity(model.elements.len());
+        let mut member_capacities = Vec::with_capacity(model.elements.len());
+        let mut member_utilizations = Vec::with_capacity(model.elements.len());
+        let mut member_shear_forces = Vec::with_capacity(model.elements.len());
+        let mut member_bending_moments = Vec::with_capacity(model.elements.len());
+        let mut member_dcr_interactions = Vec::with_capacity(model.elements.len());
 
         for elem in &model.elements {
             let n1_idx = node_idx_map[&elem.start_node];
@@ -241,7 +380,6 @@ impl FemSolver {
                     let iy = elem.section.iy;
                     let iz = elem.section.iz;
 
-                    // Project global displacements and rotations into local member axes (x_l, y_l, z_l)
                     let r = Self::frame_rotation_3x3(cx, cy, cz);
                     let du_g = [u2[0] - u1[0], u2[1] - u1[1], u2[2] - u1[2]];
                     let delta_vy = r[1][0] * du_g[0] + r[1][1] * du_g[1] + r[1][2] * du_g[2];
@@ -287,19 +425,14 @@ impl FemSolver {
             member_dcr_interactions.push(dcr);
         }
 
-        Ok(AnalysisResult {
-            nodal_displacements,
+        (
             member_axial_forces,
-            member_shear_forces,
-            member_bending_moments,
             member_capacities,
             member_utilizations,
+            member_shear_forces,
+            member_bending_moments,
             member_dcr_interactions,
-            global_k: k_global,
-            k_free: k_ff,
-            max_displacement_mm: max_disp * 1000.0,
-            free_dofs,
-        })
+        )
     }
 
     pub(crate) fn element_stiffness_truss(area: f64, e: f64, l: f64, cx: f64, cy: f64, cz: f64) -> Matrix {
