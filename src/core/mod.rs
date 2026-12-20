@@ -76,6 +76,8 @@ pub mod eigen_fusion;
 pub mod eigen_pipeline;
 pub mod story_drift;
 pub mod slab_audit;
+#[cfg(test)]
+mod verification_benchmarks;
 
 pub use linalg::{CsrMatrix, Matrix};
 pub use model::{

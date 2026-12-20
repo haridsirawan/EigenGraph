@@ -7,7 +7,15 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.7 (4/10)]
+## [Unreleased — Next: v0.9.7 (5/10)]
+
+### Update 5/10 (`v0.9.6.5` -> `v0.9.7`) — Add Canonical SNI 1726, SNI 2847, EigenGate & `S-122` Verification Benchmark Suite
+
+- **Zero-WASM-Overhead Verification Suite (`src/core/verification_benchmarks.rs`, `src/core/mod.rs`)**:
+  - Added `#[cfg(test)] mod verification_benchmarks` (`0` bytes in production WebAssembly builds) covering analytical hand-calculation & code-compliance benchmarks:
+    1. `benchmark_sni1726_story_drift_scaling_and_code_limits`: verifies SNI 1726 Table 4 (`Ie`), Table 20 (`Δa/h`), exact `Cd / Ie` inelastic drift linearity, `θ_max = min(0.5 / Cd, 0.25)`, and `Ax ∈ [1.0, 3.0]` bounds.
+    2. `benchmark_sni2847_slab_punching_b0_phi_vc_and_monotonicity`: verifies exact SNI 2847 §22.6.5.2 critical perimeters `b0` (corner/edge/interior) and `φVc` (`φ = 0.75`), exact `L/240` vs `L/360` (`1.5×`) allowable deflection scaling, `f'c` monotonicity (`30 → 45 MPa`), and slab live-load monotonicity (`Column` `Vu` rises strictly; `Footing` soil-pressure proxy stays invariant).
+    3. `benchmark_eigengate_determinism_and_s122_sha256_seal_integrity`: verifies finite `[0, 1]` `ARI` bounds & deterministic repeatability across `EigenGateEngine::evaluate_redundancy_fast`, plus deterministic SHA-256 seals and zero `<image` tags on Sheet `S-122`.
 
 ### Update 4/10 (`v0.9.6.4` -> `v0.9.7`) — Modularize `src/core/agent_tools.rs` (6,211 Lines) into 5 Cohesive Submodules
 
