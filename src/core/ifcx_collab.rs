@@ -394,6 +394,9 @@ pub struct IfcxThreeWayMergeResult {
     pub summary: String,
 }
 
+/// Supported `.ifcx-bundle.json` team handover package schema version.
+pub const COLLAB_BUNDLE_FORMAT_VERSION: &str = "EIGEN-IFCX-COLLAB-1.0";
+
 /// Signed `.ifcx-bundle.json` team handover package encapsulating full checkpoint provenance.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IfcxCollabBundle {
@@ -438,6 +441,12 @@ impl IfcxCollabBundle {
     pub fn from_verified_json(raw: &str) -> Result<Self, String> {
         let bundle: Self = serde_json::from_str(raw)
             .map_err(|e| format!("Invalid .ifcx-bundle.json syntax: {e}"))?;
+        if bundle.format_version != COLLAB_BUNDLE_FORMAT_VERSION {
+            return Err(format!(
+                "Unsupported .ifcx-bundle.json format_version '{}' (expected '{}').",
+                bundle.format_version, COLLAB_BUNDLE_FORMAT_VERSION
+            ));
+        }
         let expected = Self::compute_bundle_hash(
             &bundle.format_version,
             &bundle.project_name,
@@ -715,7 +724,7 @@ impl IfcxCollabState {
     /// Exports all checkpoints into a verified `.ifcx-bundle.json` team handover package.
     pub fn export_bundle_json(&self, project_name: &str) -> Result<String, String> {
         let bundle = IfcxCollabBundle {
-            format_version: "EIGEN-IFCX-COLLAB-1.0".to_string(),
+            format_version: COLLAB_BUNDLE_FORMAT_VERSION.to_string(),
             project_name: project_name.to_string(),
             checkpoints: self.checkpoints.clone(),
             bundle_sha256: String::new(),
@@ -872,6 +881,11 @@ pub fn three_way_merge_ifcx(
 
     let mut merged_doc = IfcxDocument::new(&format!("{}_merged", local.header.id));
     merged_doc.imports = local.imports.clone();
+    for imp in &incoming.imports {
+        if !merged_doc.imports.iter().any(|existing| existing.uri == imp.uri) {
+            merged_doc.imports.push(imp.clone());
+        }
+    }
     merged_doc.schemas = local.schemas.clone();
     for (k, v) in &incoming.schemas {
         merged_doc
@@ -974,7 +988,7 @@ pub fn three_way_merge_ifcx(
                     incoming_val: rv.cloned(),
                     resolution: ConflictResolution::KeepLocal,
                 });
-                if let Some(v) = lv.or(rv) {
+                if let Some(v) = lv {
                     merged_attrs.insert(ak, v.clone());
                 }
             }
@@ -1654,5 +1668,88 @@ mod tests {
         assert_eq!(collab.relay_synced_count, 1);
         collab_relay_disconnect();
         assert!(!collab_relay_snapshot().0);
+    }
+
+    #[test]
+    fn v097_merge_delete_modify_conflict_imports_union_and_bundle_version_guard() {
+        use crate::core::ifcx::IfcxImport;
+
+        // 1. Delete-vs-Modify conflict must match default ConflictResolution::KeepLocal (absent)
+        let mut base = IfcxDocument::new("base");
+        let mut bnode = IfcxNode {
+            path: "elem_1".to_string(),
+            children: BTreeMap::new(),
+            inherits: BTreeMap::new(),
+            attributes: BTreeMap::new(),
+        };
+        bnode.attributes.insert("grade".to_string(), json!("fc30"));
+        base.data.push(bnode);
+
+        let mut local = IfcxDocument::new("local");
+        local.data.push(IfcxNode {
+            path: "elem_1".to_string(),
+            children: BTreeMap::new(),
+            inherits: BTreeMap::new(),
+            attributes: BTreeMap::new(),
+        });
+        local.imports.push(IfcxImport {
+            uri: "https://eigengraph.net/schemas/core.ifcx".to_string(),
+            integrity: None,
+            role: None,
+        });
+
+        let mut incoming = IfcxDocument::new("incoming");
+        let mut rnode = IfcxNode {
+            path: "elem_1".to_string(),
+            children: BTreeMap::new(),
+            inherits: BTreeMap::new(),
+            attributes: BTreeMap::new(),
+        };
+        rnode.attributes.insert("grade".to_string(), json!("fc45"));
+        incoming.data.push(rnode);
+        incoming.imports.push(IfcxImport {
+            uri: "https://eigengraph.net/schemas/core.ifcx".to_string(),
+            integrity: None,
+            role: None,
+        });
+        incoming.imports.push(IfcxImport {
+            uri: "https://eigengraph.net/schemas/geotech.ifcx".to_string(),
+            integrity: None,
+            role: None,
+        });
+
+        let mut merge = three_way_merge_ifcx(&base, &local, &incoming, "Base", "Local", "Peer");
+        assert_eq!(merge.conflicts.len(), 1);
+        assert_eq!(merge.conflicts[0].resolution, ConflictResolution::KeepLocal);
+        assert!(
+            !merge.merged_doc.data[0].attributes.contains_key("grade"),
+            "Default KeepLocal must preserve local deletion instead of resurrecting incoming value"
+        );
+        // Deduplicated union of imports across local and incoming branches
+        assert_eq!(merge.merged_doc.imports.len(), 2);
+        assert!(merge
+            .merged_doc
+            .imports
+            .iter()
+            .any(|i| i.uri.ends_with("geotech.ifcx")));
+
+        // Switching resolution to KeepIncoming restores incoming value
+        apply_conflict_resolution(&mut merge, 0, ConflictResolution::KeepIncoming);
+        assert_eq!(
+            merge.merged_doc.data[0].attributes.get("grade"),
+            Some(&json!("fc45"))
+        );
+
+        // 2. Handover bundle schema version guard rejects unsupported versions even when re-hashed
+        let bad_bundle = IfcxCollabBundle {
+            format_version: "EIGEN-IFCX-COLLAB-9.9".to_string(),
+            project_name: "SchemaTest".to_string(),
+            checkpoints: Vec::new(),
+            bundle_sha256: String::new(),
+        };
+        let bad_json = bad_bundle.to_pretty_json().expect("serialize test bundle");
+        let err = IfcxCollabBundle::from_verified_json(&bad_json)
+            .expect_err("Unsupported format_version must be rejected");
+        assert!(err.contains("Unsupported .ifcx-bundle.json format_version"));
     }
 }

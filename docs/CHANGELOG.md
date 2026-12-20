@@ -7,7 +7,15 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.7 (6/10)]
+## [Unreleased — Next: v0.9.7 (7/10)]
+
+### Update 7/10 (`v0.9.6.7` -> `v0.9.7`) — Harden IFCX 3-Way Merge Semantics & Collaboration Bundle Schema Guard
+
+- **IFCX Collaboration Hardening (`src/core/ifcx_collab.rs`)**:
+  - Added `COLLAB_BUNDLE_FORMAT_VERSION` (`"EIGEN-IFCX-COLLAB-1.0"`) and enforced strict schema-version validation in [`IfcxCollabBundle::from_verified_json`](src/core/ifcx_collab.rs) so unsupported handover package versions are rejected even if re-hashed.
+  - Updated [`three_way_merge_ifcx`](src/core/ifcx_collab.rs) to compute a deduplicated URI union of `local.imports` and `incoming.imports` so peer branch schema imports are never silently dropped.
+  - Fixed Delete-vs-Modify attribute conflict initialization (`lv.or(rv)` → `lv`) so the initial merged document strictly matches the default `ConflictResolution::KeepLocal` state instead of silently resurrecting incoming attributes over local deletions.
+  - Added regression test `v097_merge_delete_modify_conflict_imports_union_and_bundle_version_guard`.
 
 ### Update 6/10 (`v0.9.6.6` -> `v0.9.7`) — Couple Footing Punching-Shear Demand (`Vu`) to Factored `1.2*DL + 1.6*LL`
 
