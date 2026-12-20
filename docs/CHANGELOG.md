@@ -7,7 +7,13 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.8 (2/10)]
+## [Unreleased — Next: v0.9.8 (3/10)]
+
+### Update 3/10 (`v0.9.7.3` -> `v0.9.8`) — Add Canonical Sparse FEM Accuracy, Memory Compression & Equilibrium Verification Benchmarks
+
+- **Zero-WASM-Overhead Canonical Benchmarks (`src/core/verification_benchmarks.rs`)**:
+  - Added `benchmark_sparse_fem_closed_form_cantilever_and_axial_bar`: validates exact uniaxial bar elongation (`δ = PL/EA`, `< 1e-10` relative error), Euler-Bernoulli 3D cantilever tip deflection/rotation (`< 0.5%` covering `1e-3` rotational stabilization), and exact sparse-vs-dense parity (`< 1e-9` relative error).
+  - Added `benchmark_sparse_fem_multistory_compression_and_equilibrium`: validates a `3×3`-bay, `6`-story 3D RC moment frame (`112` nodes, `672` total / `576` free DOFs), asserting `> 10×` CSR memory compression over dense `f64`, Block-Jacobi PCG convergence (`< 1e-10` residual, `0` fallback blocks), and exact global static force equilibrium (`ΣR_base = ΣF_applied` within `< 1e-7` relative error).
 
 ### Update 2/10 (`v0.9.7.2` -> `v0.9.8`) — Add Nodal 6×6 Block-Jacobi Sparse PCG Solver (`src/core/sparse_fem/pcg_cpu.rs`)
 

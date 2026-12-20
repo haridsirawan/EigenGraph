@@ -260,3 +260,318 @@ fn benchmark_eigengate_determinism_and_s122_sha256_seal_integrity() {
     assert!(!s1.svg_content.contains("<image"), "S-122 must stay strictly 0% raster");
     assert!(s1.svg_content.contains("S-122"));
 }
+
+#[test]
+fn benchmark_sparse_fem_closed_form_cantilever_and_axial_bar() {
+    use crate::core::model::{
+        BoundaryFixity, CrossSection, Element3D, ElementType, Material, NodalLoad, Node3D,
+        StructuralModel,
+    };
+    use crate::core::solver::FemSolver;
+    use crate::core::sparse_fem::{assemble_sparse_system, solve_sparse_pcg, SparsePcgConfig};
+
+    let mat = Material::steel_a36();
+    let sec = CrossSection::wf_300x150();
+
+    // 1. Exact closed-form uniaxial bar: delta = P * L / (E * A)
+    let l_bar = 5.0_f64;
+    let p_axial = 120_000.0_f64;
+    let mut bar = StructuralModel::new("benchmark_axial_bar");
+    bar.nodes.push(Node3D {
+        id: 1,
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        fixity: BoundaryFixity::fixed(),
+        spring_stiffness: [0.0; 6],
+    });
+    bar.nodes.push(Node3D {
+        id: 2,
+        x: l_bar,
+        y: 0.0,
+        z: 0.0,
+        fixity: BoundaryFixity {
+            ux: false,
+            uy: true,
+            uz: true,
+            rx: true,
+            ry: true,
+            rz: true,
+        },
+        spring_stiffness: [0.0; 6],
+    });
+    bar.elements.push(Element3D {
+        id: 1,
+        name: "Bar-1".to_string(),
+        start_node: 1,
+        end_node: 2,
+        element_type: ElementType::Truss3D,
+        material: mat.clone(),
+        section: sec.clone(),
+    });
+    bar.loads.push(NodalLoad {
+        node_id: 2,
+        fx: p_axial,
+        fy: 0.0,
+        fz: 0.0,
+        mx: 0.0,
+        my: 0.0,
+        mz: 0.0,
+    });
+
+    let expected_ux = (p_axial * l_bar) / (mat.elastic_modulus * sec.area);
+    let bar_sparse = assemble_sparse_system(&bar).expect("Axial bar sparse assembly must succeed");
+    let bar_sol = solve_sparse_pcg(
+        &bar_sparse,
+        &SparsePcgConfig {
+            tol: 1e-13,
+            max_iter: 100,
+            use_block_jacobi: true,
+        },
+    )
+    .expect("Axial bar sparse PCG must succeed");
+    assert!(bar_sol.converged);
+    let ux_rel_err = (bar_sol.solution[0] - expected_ux).abs() / expected_ux.max(1e-12);
+    assert!(
+        ux_rel_err < 1e-10,
+        "Axial closed-form mismatch: got={}, expected={}, rel={ux_rel_err:.3e}",
+        bar_sol.solution[0],
+        expected_ux
+    );
+
+    // 2. Euler-Bernoulli 3D cantilever beam under transverse tip load Pz:
+    //    delta_z = P * L^3 / (3 * E * I_y), theta_y = -P * L^2 / (2 * E * I_y)
+    let l_cant = 4.0_f64;
+    let p_tip = -25_000.0_f64;
+    let mut cant = StructuralModel::new("benchmark_cantilever_3d");
+    cant.nodes.push(Node3D {
+        id: 1,
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        fixity: BoundaryFixity::fixed(),
+        spring_stiffness: [0.0; 6],
+    });
+    cant.nodes.push(Node3D {
+        id: 2,
+        x: l_cant,
+        y: 0.0,
+        z: 0.0,
+        fixity: BoundaryFixity::free(),
+        spring_stiffness: [0.0; 6],
+    });
+    cant.elements.push(Element3D {
+        id: 1,
+        name: "Cantilever-1".to_string(),
+        start_node: 1,
+        end_node: 2,
+        element_type: ElementType::Frame3D,
+        material: mat.clone(),
+        section: sec.clone(),
+    });
+    cant.loads.push(NodalLoad {
+        node_id: 2,
+        fx: 0.0,
+        fy: 0.0,
+        fz: p_tip,
+        mx: 0.0,
+        my: 0.0,
+        mz: 0.0,
+    });
+
+    let cant_dense = FemSolver::solve(&cant).expect("Cantilever dense solve must succeed");
+    let cant_sparse = assemble_sparse_system(&cant).expect("Cantilever sparse assembly must succeed");
+    let cant_pcg = solve_sparse_pcg(
+        &cant_sparse,
+        &SparsePcgConfig {
+            tol: 1e-12,
+            max_iter: 500,
+            use_block_jacobi: true,
+        },
+    )
+    .expect("Cantilever sparse PCG must succeed");
+    assert!(cant_pcg.converged);
+    let u_full = cant_sparse.scatter_displacements(&cant_pcg.solution);
+
+    // Exact parity between sparse PCG and reference dense FemSolver (< 1e-9 relative error)
+    let mut max_diff = 0.0_f64;
+    let mut max_ref = 1e-12_f64;
+    for d in 0..6 {
+        let ref_val = cant_dense.nodal_displacements[1][d];
+        max_diff = max_diff.max((u_full[6 + d] - ref_val).abs());
+        max_ref = max_ref.max(ref_val.abs());
+    }
+    assert!(
+        max_diff / max_ref < 1e-9,
+        "Cantilever sparse vs dense mismatch: rel={:.3e}",
+        max_diff / max_ref
+    );
+
+    // Closed-form Euler-Bernoulli comparison (0.5% tolerance covers solver's 1e-3 rotational stabilization)
+    let expected_uz = p_tip * l_cant.powi(3) / (3.0 * mat.elastic_modulus * sec.iy);
+    let expected_ry = -p_tip * l_cant.powi(2) / (2.0 * mat.elastic_modulus * sec.iy);
+    let uz_err = (u_full[8] - expected_uz).abs() / expected_uz.abs();
+    let ry_err = (u_full[10] - expected_ry).abs() / expected_ry.abs();
+    assert!(uz_err < 0.005, "Tip deflection Euler-Bernoulli error: {uz_err:.4}");
+    assert!(ry_err < 0.005, "Tip rotation Euler-Bernoulli error: {ry_err:.4}");
+}
+
+#[test]
+fn benchmark_sparse_fem_multistory_compression_and_equilibrium() {
+    use crate::core::model::{
+        BoundaryFixity, CrossSection, Element3D, ElementType, Material, NodalLoad, Node3D,
+        StructuralModel,
+    };
+    use crate::core::sparse_fem::{assemble_sparse_system, solve_sparse_pcg, SparsePcgConfig};
+
+    // Build a 3x3-bay (4x4 grid), 6-story (7 levels) 3D RC moment frame:
+    // 112 nodes -> 672 total DOFs, 96 free nodes -> 576 free DOFs.
+    let nx = 4usize;
+    let ny = 4usize;
+    let nz = 7usize;
+    let bay_x = 6.0_f64;
+    let bay_y = 6.0_f64;
+    let story_h = 3.6_f64;
+
+    let mut frame = StructuralModel::new("benchmark_6story_rc_frame");
+    let conc = Material::reinforced_concrete_fc30();
+    let col_sec = CrossSection::rectangular_rc("C500x500", 0.50, 0.50, 0.70);
+    let beam_sec = CrossSection::rectangular_rc("B300x550", 0.30, 0.55, 0.35);
+
+    let nid = |ix: usize, iy: usize, iz: usize| -> usize { iz * (nx * ny) + iy * nx + ix + 1 };
+
+    for iz in 0..nz {
+        for iy in 0..ny {
+            for ix in 0..nx {
+                frame.nodes.push(Node3D {
+                    id: nid(ix, iy, iz),
+                    x: ix as f64 * bay_x,
+                    y: iy as f64 * bay_y,
+                    z: iz as f64 * story_h,
+                    fixity: if iz == 0 {
+                        BoundaryFixity::fixed()
+                    } else {
+                        BoundaryFixity::free()
+                    },
+                    spring_stiffness: [0.0; 6],
+                });
+            }
+        }
+    }
+
+    let mut eid = 1usize;
+    for iz in 0..nz {
+        for iy in 0..ny {
+            for ix in 0..nx {
+                if iz + 1 < nz {
+                    frame.elements.push(Element3D {
+                        id: eid,
+                        name: format!("C_{ix}_{iy}_{iz}"),
+                        start_node: nid(ix, iy, iz),
+                        end_node: nid(ix, iy, iz + 1),
+                        element_type: ElementType::Frame3D,
+                        material: conc.clone(),
+                        section: col_sec.clone(),
+                    });
+                    eid += 1;
+                }
+                if iz > 0 && ix + 1 < nx {
+                    frame.elements.push(Element3D {
+                        id: eid,
+                        name: format!("BX_{ix}_{iy}_{iz}"),
+                        start_node: nid(ix, iy, iz),
+                        end_node: nid(ix + 1, iy, iz),
+                        element_type: ElementType::Frame3D,
+                        material: conc.clone(),
+                        section: beam_sec.clone(),
+                    });
+                    eid += 1;
+                }
+                if iz > 0 && iy + 1 < ny {
+                    frame.elements.push(Element3D {
+                        id: eid,
+                        name: format!("BY_{ix}_{iy}_{iz}"),
+                        start_node: nid(ix, iy, iz),
+                        end_node: nid(ix, iy + 1, iz),
+                        element_type: ElementType::Frame3D,
+                        material: conc.clone(),
+                        section: beam_sec.clone(),
+                    });
+                    eid += 1;
+                }
+            }
+        }
+    }
+
+    // Apply gravity + lateral seismic-equivalent story loads across elevated floors.
+    let mut sum_fx = 0.0_f64;
+    let mut sum_fz = 0.0_f64;
+    for iz in 1..nz {
+        let lateral = 18_000.0 * iz as f64;
+        let gravity = -65_000.0;
+        for iy in 0..ny {
+            for ix in 0..nx {
+                frame.loads.push(NodalLoad {
+                    node_id: nid(ix, iy, iz),
+                    fx: lateral,
+                    fy: 0.0,
+                    fz: gravity,
+                    mx: 0.0,
+                    my: 0.0,
+                    mz: 0.0,
+                });
+                sum_fx += lateral;
+                sum_fz += gravity;
+            }
+        }
+    }
+
+    let sparse = assemble_sparse_system(&frame).expect("6-story sparse assembly must succeed");
+    assert_eq!(sparse.stats.node_count, 112);
+    assert_eq!(sparse.stats.total_dofs, 672);
+    assert_eq!(sparse.stats.free_dofs, 576);
+    assert!(
+        sparse.stats.compression_ratio > 10.0,
+        "Expected >10x CSR memory compression at 576 free DOFs, got {:.2}x (csr={}B, dense={}B)",
+        sparse.stats.compression_ratio,
+        sparse.stats.csr_free_bytes,
+        sparse.stats.dense_free_bytes
+    );
+
+    let res = solve_sparse_pcg(
+        &sparse,
+        &SparsePcgConfig {
+            tol: 1e-11,
+            max_iter: 5_000,
+            use_block_jacobi: true,
+        },
+    )
+    .expect("6-story Block-Jacobi PCG must succeed");
+    assert!(res.converged, "PCG did not converge: rel_res={:.3e}", res.relative_residual);
+    assert!(res.relative_residual < 1e-10);
+    assert_eq!(res.fallback_blocks, 0);
+
+    // Global static equilibrium: K_global * u_full - F_global gives exact base reactions;
+    // sum of reactions + applied loads must vanish to high accuracy.
+    let u_full = sparse.scatter_displacements(&res.solution);
+    let ku = sparse.k_global.spmv(&u_full);
+    let mut net_fx = 0.0_f64;
+    let mut net_fy = 0.0_f64;
+    let mut net_fz = 0.0_f64;
+    for (i, node) in frame.nodes.iter().enumerate() {
+        if node.fixity.ux {
+            net_fx += ku[i * 6] - sparse.f_global[i * 6];
+        }
+        if node.fixity.uy {
+            net_fy += ku[i * 6 + 1] - sparse.f_global[i * 6 + 1];
+        }
+        if node.fixity.uz {
+            net_fz += ku[i * 6 + 2] - sparse.f_global[i * 6 + 2];
+        }
+    }
+    let eq_err_x = (net_fx + sum_fx).abs() / sum_fx.abs();
+    let eq_err_z = (net_fz + sum_fz).abs() / sum_fz.abs();
+    assert!(eq_err_x < 1e-7, "Global Fx equilibrium error: {eq_err_x:.3e}");
+    assert!(eq_err_z < 1e-7, "Global Fz equilibrium error: {eq_err_z:.3e}");
+    assert!(net_fy.abs() < 1e-2, "Unexpected Fy base reaction on symmetric frame: {net_fy:.3e}");
+}
