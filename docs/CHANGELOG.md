@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.7 (8/10)]
+## [Unreleased — Next: v0.9.7 (9/10)]
+
+### Update 9/10 (`v0.9.6.9` -> `v0.9.7`) — Add End-to-End `docs/USER_GUIDE.md` & Sync `README.md` Modular Links
+
+- **End-User Workflow Documentation ([`docs/USER_GUIDE.md`](docs/USER_GUIDE.md))**:
+  - Added a concise workflow guide covering browser/WebGPU requirements, local-first privacy, Multi-Layer Dynamic Island navigation (`Layer 1 → Layer 5`, unified `Esc`/`Back` unwinding), end-to-end modeling/analysis/code-audit workflows (`SNI 1726` drift, `SNI 2847` slab & footing punching, `EigenGate`, `EigenFlow`), 3D BCF review pins, pure-vector `S-100`–`S-122` & `/binder` exports, `EigenThink (Qwen 3.5 4B)` (37 deterministic tools), and IFCX collaboration (`EIGEN-IFCX-COLLAB-1.0`, 3-way peer merge).
+- **`README.md` Modular Path Sync ([`README.md`](README.md))**:
+  - Updated links for the newly modularized [`src/core/agent_tools/`](src/core/agent_tools/mod.rs) and [`src/core/vector_dossier/`](src/core/vector_dossier/mod.rs) directories and indexed [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md).
 
 ### Update 8/10 (`v0.9.6.8` -> `v0.9.7`) — Add PWA/Version Parity & Cloudflare Workers 25 MiB WASM Size Gates to CI
 
