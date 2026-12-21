@@ -5414,6 +5414,13 @@ impl SpatialWorkspaceState {
                         true,
                     );
                 }
+                "/ded" | "/ded-set" | "/export-ded" => {
+                    actions.export_ded_drawing_set = true;
+                    self.push_trace(
+                        "Auto DED 2D Drawing Set export queued (S-200–S-205, true-scale ISO 128 A3 HTML/SVG)",
+                        true,
+                    );
+                }
                 "/solver-bench" | "/sparse-bench" | "/fem-bench" => {
                     use crate::core::{
                         assemble_sparse_system, solve_sparse_with_backend, SparseBackendPreference,

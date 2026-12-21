@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.9 (4/10)]
+## [Unreleased — Next: v0.9.9 (6/10)]
+
+### Update 6/10 (`v0.9.8.6` -> `v0.9.9`) — Wire `/ded` Command, `export_ded_drawing_set` & Include `S-200`–`S-205` in `/binder`
+
+- **End-to-End DED Export Integration (`src/views/spatial_workspace/{types.rs, commands.rs}`, `src/app.rs`)**:
+  - Registered `/ded` (`| /ded-set | /export-ded`) in `SLASH_COMMANDS`, added `SpatialHudActions::export_ded_drawing_set`, wired live A3 HTML/SVG download (`{project}_ded_drawing_set.html`) in `app.rs`, and automatically appended Sheets `S-200`–`S-205` into the Unified Multi-Sheet Dossier Binder (`/binder`).
+
+### Update 5/10 (`v0.9.8.5` -> `v0.9.9`) — Add IFCX Diff Revision Clouds & 6-Sheet DED HTML/SVG Bundler (`diff_cloud.rs`)
+
+- **Revision Clouds & Drawing Set Bundler (`src/core/ded_engine/diff_cloud.rs`, `src/core/ded_engine/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`extract_revision_clouds_from_diff`](../src/core/ded_engine/diff_cloud.rs), [`draw_revision_cloud_svg`](../src/core/ded_engine/diff_cloud.rs) (scalloped ISO revision red cloud + `Δ` tag), [`build_all_ded_sheets`](../src/core/ded_engine/diff_cloud.rs), and [`build_ded_drawing_set_html`](../src/core/ded_engine/diff_cloud.rs) packaging `S-200`–`S-205` with a master SHA-256 provenance seal and zero raster pixels.
 
 ### Update 4/10 (`v0.9.8.4` -> `v0.9.9`) — Add DED 2D Sheets `S-202`–`S-205` (Columns, Foundations, Sections `A-A`/`B-B` & BBS Schedule)
 

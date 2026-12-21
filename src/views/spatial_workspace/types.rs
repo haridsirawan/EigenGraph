@@ -4538,6 +4538,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Book,
     },
     SlashCommandSpec {
+        cmd: "/ded",
+        category: "Export",
+        description: "Export 6-sheet true-scale Auto DED 2D construction drawing set (S-200–S-205, ISO 128 A3 HTML/SVG)",
+        icon: AppIcon::Printer,
+    },
+    SlashCommandSpec {
         cmd: "/solver-bench",
         category: "Analysis",
         description: "Benchmark CSR Sparse FEM backend [auto|cpu|gpu] with DOFs, compression & residual telemetry",
@@ -5870,6 +5876,7 @@ pub struct SpatialHudActions {
     pub export_review_pins_ifcx: bool,
     // Update v0.9.5 (9/10): Unified Multi-Sheet Dossier Binder (S-000 + active sheets A3 HTML/SVG)
     pub export_unified_dossier_binder: bool,
+    pub export_ded_drawing_set: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -6402,5 +6409,6 @@ impl SpatialHudActions {
         self.export_sheet_s122_drift_slab |= other.export_sheet_s122_drift_slab;
         self.export_review_pins_ifcx |= other.export_review_pins_ifcx;
         self.export_unified_dossier_binder |= other.export_unified_dossier_binder;
+        self.export_ded_drawing_set |= other.export_ded_drawing_set;
     }
 }

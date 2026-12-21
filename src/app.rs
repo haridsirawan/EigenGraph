@@ -5108,6 +5108,21 @@ impl EigenGraphApp {
                 s122,
             ));
 
+            let (ded_sheets, _) = crate::core::build_all_ded_sheets(
+                &self.build_view.bim_bus.project,
+                &crate::core::DedPlanConfig::default(),
+                self.universal_canvas.last_ifcx_visual_diff.as_ref(),
+            );
+            for ds in ded_sheets {
+                sheets.push(DossierBinderSheet {
+                    sheet_code: ds.sheet_code,
+                    title: ds.title,
+                    category: "Construction DED".to_string(),
+                    svg_content: ds.svg_content,
+                    sha256_seal: ds.sha256_seal,
+                });
+            }
+
             let binder = crate::core::build_unified_dossier_binder_html(
                 &self.build_view.bim_bus.project.project_name,
                 &sheets,
@@ -5125,6 +5140,28 @@ impl EigenGraphApp {
                     self.universal_canvas.last_vector_dossier_seal =
                         Some(binder.binder_sha256.clone());
                     self.spatial_workspace.push_trace(binder.summary, true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_ded_drawing_set {
+            let ded = crate::core::build_ded_drawing_set_html(
+                &self.build_view.bim_bus.project,
+                &crate::core::DedPlanConfig::default(),
+                self.universal_canvas.last_ifcx_visual_diff.as_ref(),
+            );
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_ded_drawing_set.html");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &ded.html_content,
+                "text/html;charset=utf-8",
+            ) {
+                Ok(_) => {
+                    self.universal_canvas.last_vector_dossier_seal =
+                        Some(ded.master_sha256.clone());
+                    self.spatial_workspace.push_trace(ded.summary, true);
                 }
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
