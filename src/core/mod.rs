@@ -291,13 +291,15 @@ pub use vector_dossier::{
     MasterDossierSheetEntry, UnifiedDossierBinderExport, VectorDossierExport, VectorDossierInput,
 };
 pub use ded_engine::{
-    build_ded_sheet_s200_floor_plan, build_ded_sheet_s201_framing_plan,
-    build_ded_sheet_s202_column_details, build_ded_sheet_s203_foundation_plan,
-    build_ded_sheet_s204_sections, build_ded_sheet_s205_schedules_and_bbs,
-    draw_chained_dimensions, draw_footing_section_detail_1_20, draw_grid_axes_and_bubbles,
-    draw_rc_section_detail_1_20, project_point_to_2d, AntiCollisionPlacer, CutPlaneKind,
-    DedPlanConfig, DedScale, DedSheetExport, Iso128LineWeight, LabelRect, OrthogonalViewport2D,
-    RcSectionDetailSpec, PAPER_A3_HEIGHT_MM, PAPER_A3_WIDTH_MM,
+    build_all_ded_sheets, build_ded_drawing_set_html, build_ded_sheet_s200_floor_plan,
+    build_ded_sheet_s201_framing_plan, build_ded_sheet_s202_column_details,
+    build_ded_sheet_s203_foundation_plan, build_ded_sheet_s204_sections,
+    build_ded_sheet_s205_schedules_and_bbs, draw_chained_dimensions,
+    draw_footing_section_detail_1_20, draw_grid_axes_and_bubbles, draw_rc_section_detail_1_20,
+    draw_revision_cloud_svg, extract_revision_clouds_from_diff, project_point_to_2d,
+    AntiCollisionPlacer, CutPlaneKind, DedDrawingSetExport, DedPlanConfig, DedScale,
+    DedSheetExport, Iso128LineWeight, LabelRect, OrthogonalViewport2D, RcSectionDetailSpec,
+    RevisionCloudMarker, PAPER_A3_HEIGHT_MM, PAPER_A3_WIDTH_MM,
 };
 pub use portfolio_retrofit::{
     optimize_district_portfolio_retrofit, DistrictPortfolioRetrofitReport,

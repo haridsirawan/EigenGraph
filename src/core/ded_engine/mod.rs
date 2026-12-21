@@ -5,6 +5,7 @@
 //! hierarchy (`0.50mm` cut, `0.25mm` projection, `0.18mm` hidden, `0.13mm` dimension),
 //! deterministic anti-collision tagging, chained auto-dimensions, and SHA-256 provenance seals.
 
+pub mod diff_cloud;
 pub mod layout_2d;
 pub mod projection;
 pub mod rebar_detail;
@@ -16,6 +17,11 @@ use std::fmt::Write as _;
 use serde::{Deserialize, Serialize};
 
 use crate::core::interop::Sha256Hasher;
+
+pub use diff_cloud::{
+    build_all_ded_sheets, build_ded_drawing_set_html, draw_revision_cloud_svg,
+    extract_revision_clouds_from_diff, DedDrawingSetExport, RevisionCloudMarker,
+};
 
 pub use layout_2d::{
     draw_chained_dimensions, draw_grid_axes_and_bubbles, AntiCollisionPlacer, LabelRect,
