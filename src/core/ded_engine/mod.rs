@@ -1,0 +1,279 @@
+//! core/ded_engine — Auto DED 2D Parametric Vector Drawing Engine (v0.9.9 Pillar 2).
+//!
+//! Generates true-scale, 100% pure-vector A3 landscape (`420mm x 297mm`) construction drawings
+//! (`S-200`–`S-205`) directly from `BimProject` / IFCX geometry using ISO 128 line-weight
+//! hierarchy (`0.50mm` cut, `0.25mm` projection, `0.18mm` hidden, `0.13mm` dimension),
+//! deterministic anti-collision tagging, chained auto-dimensions, and SHA-256 provenance seals.
+
+pub mod layout_2d;
+pub mod projection;
+pub mod sheets_ded_plans;
+
+use std::fmt::Write as _;
+
+use serde::{Deserialize, Serialize};
+
+use crate::core::interop::Sha256Hasher;
+
+pub use layout_2d::{
+    draw_chained_dimensions, draw_grid_axes_and_bubbles, AntiCollisionPlacer, LabelRect,
+};
+pub use projection::{
+    project_point_to_2d, CutPlaneKind, DedScale, Iso128LineWeight, OrthogonalViewport2D,
+    PAPER_A3_HEIGHT_MM, PAPER_A3_WIDTH_MM,
+};
+pub use sheets_ded_plans::{
+    build_ded_sheet_s200_floor_plan, build_ded_sheet_s201_framing_plan,
+};
+
+/// Configuration options for generating a DED 2D construction sheet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DedPlanConfig {
+    pub scale: DedScale,
+    pub revision: String,
+    pub drawn_by: String,
+    pub show_dimensions: bool,
+    pub show_grid_bubbles: bool,
+    pub show_member_tags: bool,
+}
+
+impl Default for DedPlanConfig {
+    fn default() -> Self {
+        Self {
+            scale: DedScale::Auto,
+            revision: "Rev A".to_string(),
+            drawn_by: "EigenGraph Auto-DED".to_string(),
+            show_dimensions: true,
+            show_grid_bubbles: true,
+            show_member_tags: true,
+        }
+    }
+}
+
+/// Verified pure-vector DED 2D construction drawing payload (0% raster, 0 `<image>` tags).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DedSheetExport {
+    pub sheet_code: String,
+    pub title: String,
+    pub scale_label: String,
+    pub scale_denom: f64,
+    pub svg_content: String,
+    pub sha256_seal: String,
+    pub element_count: usize,
+    pub summary: String,
+}
+
+pub(super) fn escape_xml(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 8);
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+pub(super) fn compute_sha256_hex(content: &str) -> String {
+    Sha256Hasher::digest_hex(content.as_bytes())
+}
+
+/// Opens a pure-vector A3 landscape (`420mm x 297mm`) SVG document with ISO 128 border,
+/// reusable hatch patterns, and standard architectural/structural marker definitions.
+pub(super) fn begin_a3_ded_svg(svg: &mut String, title: &str) {
+    let w = PAPER_A3_WIDTH_MM;
+    let h = PAPER_A3_HEIGHT_MM;
+    let _ = writeln!(
+        svg,
+        r##"<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:.1} {h:.1}" width="{w:.1}mm" height="{h:.1}mm" font-family="Helvetica, Arial, sans-serif">
+  <title>{}</title>
+  <defs>
+    <pattern id="iso_cut_hatch" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="2.4" stroke="#334155" stroke-width="0.14"/>
+    </pattern>
+    <pattern id="iso_col_hatch" width="1.6" height="1.6" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="1.6" stroke="#1e293b" stroke-width="0.16"/>
+    </pattern>
+  </defs>
+  <rect x="0" y="0" width="{w:.1}" height="{h:.1}" fill="#ffffff"/>
+  <rect x="10.0" y="10.0" width="400.0" height="277.0" fill="none" stroke="#0f172a" stroke-width="0.60"/>
+  <rect x="12.0" y="12.0" width="396.0" height="273.0" fill="none" stroke="#334155" stroke-width="0.22"/>"##,
+        escape_xml(title),
+    );
+}
+
+/// Draws the right-hand ISO A3 consultant title block (`x = 330..408`, `y = 12..285`),
+/// north arrow, graphic scale bar, ISO 128 line-weight legend, and SHA-256 provenance seal.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_a3_title_block(
+    svg: &mut String,
+    project_name: &str,
+    sheet_code: &str,
+    sheet_title: &str,
+    level_label: &str,
+    scale_denom: f64,
+    revision: &str,
+    drawn_by: &str,
+    notes: &[String],
+    seal_preview: &str,
+) {
+    let bx = 330.0_f64;
+    let bw = 78.0_f64;
+    let _ = writeln!(
+        svg,
+        r##"  <line x1="{bx:.1}" y1="12.0" x2="{bx:.1}" y2="285.0" stroke="#0f172a" stroke-width="0.45"/>
+  <rect x="{bx:.1}" y="12.0" width="{bw:.1}" height="16.0" fill="#0b1427"/>
+  <text x="{:.1}" y="19.0" font-size="3.6" font-weight="bold" fill="#d0ebe1">EIGENGRAPH AUTO-DED</text>
+  <text x="{:.1}" y="24.2" font-size="2.3" fill="#93c5fd">100% PURE-VECTOR • IFCX • ISO 128</text>"##,
+        bx + 3.0,
+        bx + 3.0,
+    );
+
+    // North arrow (top of title block info zone)
+    let nx = bx + 14.0;
+    let ny = 42.0;
+    let _ = writeln!(
+        svg,
+        r##"  <circle cx="{nx:.1}" cy="{ny:.1}" r="6.8" fill="none" stroke="#0f172a" stroke-width="0.25"/>
+  <polygon points="{nx:.1},{:.1} {:.1},{:.1} {nx:.1},{:.1}" fill="#0f172a"/>
+  <polygon points="{nx:.1},{:.1} {:.1},{:.1} {nx:.1},{:.1}" fill="#ffffff" stroke="#0f172a" stroke-width="0.20"/>
+  <text x="{nx:.1}" y="{:.1}" font-size="2.8" font-weight="bold" text-anchor="middle" fill="#0f172a">N</text>"##,
+        ny - 6.0,
+        nx - 2.3,
+        ny + 1.5,
+        ny + 0.0,
+        ny - 6.0,
+        nx + 2.3,
+        ny + 1.5,
+        ny + 0.0,
+        ny - 8.2,
+    );
+
+    // Graphic scale bar (true physical length in paper mm!)
+    let bar_world_m = if scale_denom >= 90.0 {
+        4.0
+    } else if scale_denom >= 40.0 {
+        2.0
+    } else {
+        1.0
+    };
+    let bar_paper_mm = (bar_world_m * 1000.0 / scale_denom).clamp(12.0, 44.0);
+    let sx = bx + 28.0;
+    let sy = 43.0;
+    let half = bar_paper_mm * 0.5;
+    let _ = writeln!(
+        svg,
+        r##"  <text x="{sx:.1}" y="{:.1}" font-size="2.5" font-weight="bold" fill="#0f172a">SCALE 1:{:.0}</text>
+  <rect x="{sx:.1}" y="{sy:.1}" width="{half:.2}" height="2.0" fill="#0f172a" stroke="#0f172a" stroke-width="0.18"/>
+  <rect x="{:.2}" y="{sy:.1}" width="{half:.2}" height="2.0" fill="#ffffff" stroke="#0f172a" stroke-width="0.18"/>
+  <text x="{sx:.1}" y="{:.1}" font-size="2.0" fill="#334155">0</text>
+  <text x="{:.2}" y="{:.1}" font-size="2.0" text-anchor="middle" fill="#334155">{:.1}m</text>
+  <text x="{:.2}" y="{:.1}" font-size="2.0" text-anchor="end" fill="#334155">{:.1}m</text>
+  <line x1="{bx:.1}" y1="53.0" x2="408.0" y2="53.0" stroke="#334155" stroke-width="0.25"/>"##,
+        sy - 2.0,
+        scale_denom,
+        sx + half,
+        sy + 4.4,
+        sx + half,
+        sy + 4.4,
+        bar_world_m * 0.5,
+        sx + bar_paper_mm,
+        sy + 4.4,
+        bar_world_m,
+    );
+
+    // ISO 128 Line Weight Legend
+    let mut ly = 60.0;
+    let _ = writeln!(
+        svg,
+        r##"  <text x="{:.1}" y="{ly:.1}" font-size="2.6" font-weight="bold" fill="#0f172a">ISO 128 LINE WEIGHTS</text>"##,
+        bx + 3.0,
+    );
+    ly += 4.5;
+    for (label, sw, dash) in [
+        ("Cut Element (0.50mm)", 0.50, ""),
+        ("Projection (0.25mm)", 0.25, ""),
+        ("Hidden / Soffit (0.18mm)", 0.18, r#" stroke-dasharray="1.8,1.0""#),
+        ("Grid Centerline (0.15mm)", 0.15, r#" stroke-dasharray="3.2,0.8,0.5,0.8""#),
+        ("Dimension / Tag (0.13mm)", 0.13, ""),
+    ] {
+        let _ = writeln!(
+            svg,
+            r##"  <line x1="{:.1}" y1="{ly:.1}" x2="{:.1}" y2="{ly:.1}" stroke="#0f172a" stroke-width="{sw:.2}"{dash}/>
+  <text x="{:.1}" y="{:.1}" font-size="2.1" fill="#334155">{label}</text>"##,
+            bx + 3.5,
+            bx + 18.0,
+            bx + 20.5,
+            ly + 0.7,
+        );
+        ly += 4.4;
+    }
+
+    // Engineering Notes
+    let _ = writeln!(
+        svg,
+        r##"  <line x1="{bx:.1}" y1="86.0" x2="408.0" y2="86.0" stroke="#334155" stroke-width="0.25"/>
+  <text x="{:.1}" y="92.0" font-size="2.6" font-weight="bold" fill="#0f172a">GENERAL NOTES</text>"##,
+        bx + 3.0,
+    );
+    let mut ny_line = 97.0;
+    for note in notes.iter().take(10) {
+        let _ = writeln!(
+            svg,
+            r##"  <text x="{:.1}" y="{ny_line:.1}" font-size="2.0" fill="#334155">• {}</text>"##,
+            bx + 3.2,
+            escape_xml(note),
+        );
+        ny_line += 4.2;
+    }
+
+    // Bottom Drawing Metadata Block
+    let _ = writeln!(
+        svg,
+        r##"  <line x1="{bx:.1}" y1="210.0" x2="408.0" y2="210.0" stroke="#0f172a" stroke-width="0.40"/>
+  <text x="{:.1}" y="216.0" font-size="2.0" fill="#64748b">PROJECT</text>
+  <text x="{:.1}" y="221.2" font-size="3.1" font-weight="bold" fill="#0f172a">{}</text>
+  <line x1="{bx:.1}" y1="226.0" x2="408.0" y2="226.0" stroke="#94a3b8" stroke-width="0.20"/>
+  <text x="{:.1}" y="231.0" font-size="2.0" fill="#64748b">DRAWING TITLE</text>
+  <text x="{:.1}" y="236.2" font-size="3.0" font-weight="bold" fill="#0f172a">{}</text>
+  <text x="{:.1}" y="241.0" font-size="2.3" fill="#334155">{}</text>
+  <line x1="{bx:.1}" y1="246.0" x2="408.0" y2="246.0" stroke="#94a3b8" stroke-width="0.20"/>
+  <text x="{:.1}" y="251.0" font-size="2.0" fill="#64748b">DRAWN BY</text>
+  <text x="{:.1}" y="255.6" font-size="2.4" fill="#0f172a">{}</text>
+  <text x="{:.1}" y="251.0" font-size="2.0" fill="#64748b">REVISION</text>
+  <text x="{:.1}" y="255.6" font-size="2.4" font-weight="bold" fill="#0f172a">{}</text>
+  <line x1="{bx:.1}" y1="260.0" x2="408.0" y2="260.0" stroke="#0f172a" stroke-width="0.35"/>
+  <text x="{:.1}" y="265.0" font-size="2.0" fill="#64748b">SHEET NO.</text>
+  <text x="{:.1}" y="274.2" font-size="7.6" font-weight="bold" fill="#0b1427">{}</text>
+  <text x="{:.1}" y="274.2" font-size="3.2" font-weight="bold" text-anchor="end" fill="#0284c7">1:{:.0}</text>
+  <line x1="{bx:.1}" y1="278.0" x2="408.0" y2="278.0" stroke="#94a3b8" stroke-width="0.18"/>
+  <text x="{:.1}" y="282.4" font-size="1.7" fill="#64748b">SHA-256: {}</text>
+</svg>"##,
+        bx + 3.0,
+        bx + 3.0,
+        escape_xml(project_name),
+        bx + 3.0,
+        bx + 3.0,
+        escape_xml(sheet_title),
+        bx + 3.0,
+        escape_xml(level_label),
+        bx + 3.0,
+        bx + 3.0,
+        escape_xml(drawn_by),
+        bx + 52.0,
+        bx + 52.0,
+        escape_xml(revision),
+        bx + 3.0,
+        bx + 3.0,
+        escape_xml(sheet_code),
+        bx + 75.0,
+        scale_denom,
+        bx + 3.0,
+        escape_xml(seal_preview),
+    );
+}
