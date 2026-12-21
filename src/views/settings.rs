@@ -445,6 +445,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Eliminates dense O(N^2) global stiffness allocation with direct O(nnz) CSR assembly, nodal 6x6 Block-Jacobi PCG (equilibrated Cholesky inversion, zero per-iteration heap allocation, SPD breakdown checks), transparent FemSolver auto-routing (SPARSE_AUTO_DOF_THRESHOLD = 360) plus zero-dense FemSolver::solve_sparse, pure WGSL @compute kernels (spmv.wgsl, dot_axpy.wgsl, eigengate_sm.wgsl) with mixed-precision f32 + f64 iterative refinement, dual-backend WebGpuCompute/CPU fallback telemetry, /solver-bench command, and canonical closed-form, 6/15/30-story compression (>20x CSR) & equilibrium benchmarks.",
         math_logic: "CSR Memory: O(nnz) vs O(N^2) (>20x @ 1,080 DOFs) | Mixed-Precision: f32 SpMV + f64 Refinement\nEigenGate N-1 Sweep: h_e = clamp(k_e * a_e^T * v_e, 0, 1), m_e = 1 - h_e | Eq: sum(R_base + F_applied) = 0",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v0.9.9 Release",
+        title: "Auto DED 2D Parametric Drawing Engine (S-200..S-205) & Open V&V Trust Lab (S-099)",
+        modules_and_codes: "core/ded_engine/{projection,layout_2d,rebar_detail,sheets_ded_plans,sheets_ded_details,diff_cloud}.rs, core/vv_suite/{mod,sheet_s099_cert}.rs, verification/opensees_ref/, /ded, /vv-cert",
+        capabilities: "Generates true-scale ISO A3 (420x297mm) 100% pure-vector construction drawings (S-200 Floor Plan 1:100, S-201 Framing Plan 1:50, S-202 Column Details 1:20 with 135-deg seismic hoops, S-203 Foundation Plan & Footing Detail 1:20, S-204 Orthogonal Sections A-A/B-B, S-205 Member Schedule & SNI 2847 BBS) with ISO 128 line-weight hierarchy, grid bubbles, two-tier chained dimensions, anti-collision tags, and IFCX diff revision clouds bundled via /ded and /binder. Pairs with the Open V&V Trust Lab running 10 live canonical benchmarks plus independent OpenSeesPy scripts/golden fixtures and exporting Sheet S-099 Trust Certificate via /vv-cert.",
+        math_logic: "True Scale: paper_mm = world_mm / denom (1:20..1:200) | ISO 128: 0.50 / 0.25 / 0.18 / 0.15 / 0.13 / 0.10 mm\nV&V Gates: < 0.5% Closed-Form Analytical | < 2.0% OpenSeesPy Golden Fixture | SHA-256 Sealed (0% Raster)",
+    },
 ];
 
 impl SettingsView {
@@ -2940,7 +2948,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 28);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 29);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -3004,7 +3012,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.8");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.9");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()
