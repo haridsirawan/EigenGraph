@@ -1,0 +1,26 @@
+{
+  "schema": "EIGEN-VV-GOLDEN-1.0",
+  "tolerance_analytical_rel": 0.005,
+  "tolerance_opensees_rel": 0.02,
+  "cases": [
+    {
+      "id": "OPENSEES-AXIAL-5M",
+      "description": "Uniaxial WF300x150 steel bar L=5m, P=120kN, E=200GPa",
+      "expected_disp_m": 0.0006413,
+      "tolerance_rel": 0.005
+    },
+    {
+      "id": "OPENSEES-CANT-4M",
+      "description": "3D Euler-Bernoulli cantilever L=4m, Pz=-25kN, E=200GPa, Iy=5.08e-6m4 (WF300x150)",
+      "expected_disp_m": -0.5249344,
+      "tolerance_rel": 0.005
+    },
+    {
+      "id": "OPENSEES-FRAME6-EQ",
+      "description": "6-story 3x3-bay RC frame base reaction equilibrium check (576 free DOFs)",
+      "expected_rx_n": -6048000.0,
+      "expected_rz_n": 6240000.0,
+      "tolerance_rel": 0.0001
+    }
+  ]
+}
