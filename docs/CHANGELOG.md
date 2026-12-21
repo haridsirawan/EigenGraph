@@ -7,6 +7,21 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v0.9.9 (2/10)]
+
+### Update 2/10 (`v0.9.8.2` -> `v0.9.9`) — Add DED 2D Auto-Layout, Grid Bubbles, Chained Dimensions & Sheets `S-200` / `S-201`
+
+- **2D Annotation & Plan Sheet Generators (`src/core/ded_engine/{layout_2d.rs, sheets_ded_plans.rs}`)**:
+  - Added [`AntiCollisionPlacer`](../src/core/ded_engine/layout_2d.rs), [`draw_grid_axes_and_bubbles`](../src/core/ded_engine/layout_2d.rs), and two-tier [`draw_chained_dimensions`](../src/core/ded_engine/layout_2d.rs) (bay spacings + total overall dimensions with 45° architectural tick marks).
+  - Added [`build_ded_sheet_s200_floor_plan`](../src/core/ded_engine/sheets_ded_plans.rs) (**Sheet `S-200`**, true-scale `1:100` target architectural/structural plan) and [`build_ded_sheet_s201_framing_plan`](../src/core/ded_engine/sheets_ded_plans.rs) (**Sheet `S-201`**, true-scale `1:50` target beam/column/slab framing layout with dashed hidden soffits & member mark tags).
+
+### Update 1/10 (`v0.9.8.1` -> `v0.9.9`) — Add Pure-Vector DED 2D Engine Foundation, Orthogonal Projection & ISO 128 Hierarchy
+
+- **Auto DED 2D Kernel (`src/core/ded_engine/{mod.rs, projection.rs}`, `src/core/mod.rs`)**:
+  - Added [`OrthogonalViewport2D`](../src/core/ded_engine/projection.rs) (`420mm x 297mm` ISO A3 landscape exact scale mapping `1:20`–`1:200` / `Auto`), [`CutPlaneKind`](../src/core/ded_engine/projection.rs) (`PlanZ`, `SectionX`, `SectionY`), [`Iso128LineWeight`](../src/core/ded_engine/projection.rs) (`0.50mm` cut, `0.25mm` projection, `0.18mm` hidden, `0.15mm` grid, `0.13mm` dimension, `0.10mm` hatch), reusable A3 ISO title block + true graphic scale bar + north arrow, and SHA-256 provenance seals.
+
+---
+
 ## [v0.9.8] - 2026-12-20
 
 ### Update 10/10 (`v0.9.8` Milestone Release) — Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment

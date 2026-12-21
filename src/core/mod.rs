@@ -70,6 +70,7 @@ pub mod shm_watchdog;
 pub mod evacuation_routing;
 pub mod web_bridge;
 pub mod vector_dossier;
+pub mod ded_engine;
 pub mod agent_tools;
 pub mod mep_engine;
 pub mod clash_engine;
@@ -288,6 +289,12 @@ pub use vector_dossier::{
     build_unified_dossier_binder_html, build_urban_utilities_intersections_annex_svg,
     build_wind_aero_annex_svg, evaluate_master_dossier_entries, DossierBinderSheet,
     MasterDossierSheetEntry, UnifiedDossierBinderExport, VectorDossierExport, VectorDossierInput,
+};
+pub use ded_engine::{
+    build_ded_sheet_s200_floor_plan, build_ded_sheet_s201_framing_plan,
+    draw_chained_dimensions, draw_grid_axes_and_bubbles, project_point_to_2d,
+    AntiCollisionPlacer, CutPlaneKind, DedPlanConfig, DedScale, DedSheetExport,
+    Iso128LineWeight, LabelRect, OrthogonalViewport2D, PAPER_A3_HEIGHT_MM, PAPER_A3_WIDTH_MM,
 };
 pub use portfolio_retrofit::{
     optimize_district_portfolio_retrofit, DistrictPortfolioRetrofitReport,

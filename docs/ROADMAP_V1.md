@@ -12,7 +12,7 @@
 | Release | Updates | Core Pillars Shipped | Status |
 |---|---|---|---|
 | **`v0.9.8`** | `1–10` | **Pillar 1**: High-Scale CSR Sparse FEM & WebGPU `@compute` (`spmv.wgsl`, `dot_axpy.wgsl`, `eigengate_sm.wgsl`) | **Complete (`v0.9.8`)** |
-| **`v0.9.9`** | `1–10` | **Pillar 2**: Auto DED 2D (`S-200`–`S-205`) **+** **Pillar 3**: Open V&V Trust Lab & Sheet `S-099` | Planned |
+| **`v0.9.9`** | `1–10` | **Pillar 2**: Auto DED 2D (`S-200`–`S-205`) **+** **Pillar 3**: Open V&V Trust Lab & Sheet `S-099` | `2/10` (Batch A done) |
 | **`v1.0.0`** | `1–10` | **Pillar 4**: Fiber-Section 3D Nonlinear + Auto-Redesign **+** **Pillar 5**: CRDT + WebRTC P2P **+** Production Freeze | Planned |
 | **`v1.1.0`** | `1–10` | **Pillar 6**: `EigenGraph Flow` Visual Scripting + WASM Plugin SDK **+** **Pillar 7**: CLT/Masonry/Bridges & WebXR AR | Planned |
 
