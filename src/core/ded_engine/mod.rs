@@ -7,6 +7,8 @@
 
 pub mod layout_2d;
 pub mod projection;
+pub mod rebar_detail;
+pub mod sheets_ded_details;
 pub mod sheets_ded_plans;
 
 use std::fmt::Write as _;
@@ -21,6 +23,13 @@ pub use layout_2d::{
 pub use projection::{
     project_point_to_2d, CutPlaneKind, DedScale, Iso128LineWeight, OrthogonalViewport2D,
     PAPER_A3_HEIGHT_MM, PAPER_A3_WIDTH_MM,
+};
+pub use rebar_detail::{
+    draw_footing_section_detail_1_20, draw_rc_section_detail_1_20, RcSectionDetailSpec,
+};
+pub use sheets_ded_details::{
+    build_ded_sheet_s202_column_details, build_ded_sheet_s203_foundation_plan,
+    build_ded_sheet_s204_sections, build_ded_sheet_s205_schedules_and_bbs,
 };
 pub use sheets_ded_plans::{
     build_ded_sheet_s200_floor_plan, build_ded_sheet_s201_framing_plan,

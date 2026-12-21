@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.9 (2/10)]
+## [Unreleased — Next: v0.9.9 (4/10)]
+
+### Update 4/10 (`v0.9.8.4` -> `v0.9.9`) — Add DED 2D Sheets `S-202`–`S-205` (Columns, Foundations, Sections `A-A`/`B-B` & BBS Schedule)
+
+- **Construction Detail & Schedule Sheets (`src/core/ded_engine/sheets_ded_details.rs`)**:
+  - Added [`build_ded_sheet_s202_column_details`](../src/core/ded_engine/sheets_ded_details.rs) (`1:20` RC column details & confinement table), [`build_ded_sheet_s203_foundation_plan`](../src/core/ded_engine/sheets_ded_details.rs) (foundation plan + `1:20` footing section), [`build_ded_sheet_s204_sections`](../src/core/ded_engine/sheets_ded_details.rs) (orthogonal cross-sections `A-A` & `B-B`), and [`build_ded_sheet_s205_schedules_and_bbs`](../src/core/ded_engine/sheets_ded_details.rs) (member count schedule + SNI 2847 rebar BBS summary).
+
+### Update 3/10 (`v0.9.8.3` -> `v0.9.9`) — Add True-Scale `1:20` Parametric RC Rebar Detailing Kernel (`rebar_detail.rs`)
+
+- **Parametric RC Detailing (`src/core/ded_engine/rebar_detail.rs`, `src/core/ded_engine/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`RcSectionDetailSpec`](../src/core/ded_engine/rebar_detail.rs), [`draw_rc_section_detail_1_20`](../src/core/ded_engine/rebar_detail.rs) (ISO 128 cut outline, closed seismic hoop with 135° hooks, longitudinal bars, dimensions & callouts), and [`draw_footing_section_detail_1_20`](../src/core/ded_engine/rebar_detail.rs) (pad footing with pedestal, bottom mat hooks & 50mm blinding).
 
 ### Update 2/10 (`v0.9.8.2` -> `v0.9.9`) — Add DED 2D Auto-Layout, Grid Bubbles, Chained Dimensions & Sheets `S-200` / `S-201`
 
