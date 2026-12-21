@@ -71,6 +71,7 @@ pub mod evacuation_routing;
 pub mod web_bridge;
 pub mod vector_dossier;
 pub mod ded_engine;
+pub mod vv_suite;
 pub mod agent_tools;
 pub mod mep_engine;
 pub mod clash_engine;
@@ -300,6 +301,10 @@ pub use ded_engine::{
     AntiCollisionPlacer, CutPlaneKind, DedDrawingSetExport, DedPlanConfig, DedScale,
     DedSheetExport, Iso128LineWeight, LabelRect, OrthogonalViewport2D, RcSectionDetailSpec,
     RevisionCloudMarker, PAPER_A3_HEIGHT_MM, PAPER_A3_WIDTH_MM,
+};
+pub use vv_suite::{
+    build_vv_certificate_sheet_s099, run_open_vv_suite, VvCaseResult, VvCategory,
+    VvSuiteManifest, OPENSEES_GOLDEN_JSON,
 };
 pub use portfolio_retrofit::{
     optimize_district_portfolio_retrofit, DistrictPortfolioRetrofitReport,
