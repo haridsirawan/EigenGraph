@@ -5421,6 +5421,13 @@ impl SpatialWorkspaceState {
                         true,
                     );
                 }
+                "/vv-cert" | "/vv" | "/verify-cert" => {
+                    actions.export_vv_certificate_s099 = true;
+                    self.push_trace(
+                        "Open V&V Trust Lab run & Sheet S-099 certificate export queued",
+                        true,
+                    );
+                }
                 "/solver-bench" | "/sparse-bench" | "/fem-bench" => {
                     use crate::core::{
                         assemble_sparse_system, solve_sparse_with_backend, SparseBackendPreference,

@@ -5166,6 +5166,29 @@ impl EigenGraphApp {
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
         }
+        if hud_actions.export_vv_certificate_s099 {
+            let manifest = crate::core::run_open_vv_suite(&self.build_view.bim_bus.project);
+            let s099 = crate::core::build_vv_certificate_sheet_s099(
+                &self.build_view.bim_bus.project.project_name,
+                &manifest,
+                "Rev A",
+            );
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_S099_vv_certificate.svg");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &s099.svg_content,
+                "image/svg+xml;charset=utf-8",
+            ) {
+                Ok(_) => {
+                    self.universal_canvas.last_vector_dossier_seal =
+                        Some(s099.sha256_seal.clone());
+                    self.spatial_workspace.push_trace(s099.summary, manifest.failed_cases == 0);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
         if hud_actions.export_review_pins_ifcx {
             let raw_name =
                 Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);

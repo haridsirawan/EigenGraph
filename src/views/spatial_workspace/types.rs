@@ -4544,6 +4544,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Printer,
     },
     SlashCommandSpec {
+        cmd: "/vv-cert",
+        category: "Analysis",
+        description: "Run Open V&V Trust Lab (10 canonical + OpenSeesPy checks) & export Sheet S-099 SVG certificate",
+        icon: AppIcon::Shield,
+    },
+    SlashCommandSpec {
         cmd: "/solver-bench",
         category: "Analysis",
         description: "Benchmark CSR Sparse FEM backend [auto|cpu|gpu] with DOFs, compression & residual telemetry",
@@ -5877,6 +5883,7 @@ pub struct SpatialHudActions {
     // Update v0.9.5 (9/10): Unified Multi-Sheet Dossier Binder (S-000 + active sheets A3 HTML/SVG)
     pub export_unified_dossier_binder: bool,
     pub export_ded_drawing_set: bool,
+    pub export_vv_certificate_s099: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -6410,5 +6417,6 @@ impl SpatialHudActions {
         self.export_review_pins_ifcx |= other.export_review_pins_ifcx;
         self.export_unified_dossier_binder |= other.export_unified_dossier_binder;
         self.export_ded_drawing_set |= other.export_ded_drawing_set;
+        self.export_vv_certificate_s099 |= other.export_vv_certificate_s099;
     }
 }

@@ -7,7 +7,23 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v0.9.9 (6/10)]
+## [Unreleased — Next: v0.9.9 (9/10)]
+
+### Update 9/10 (`v0.9.8.9` -> `v0.9.9`) — Add Pure-Vector Sheet `S-099` V&V Certificate & `/vv-cert` Command
+
+- **Certification Sheet & Command (`src/core/vv_suite/sheet_s099_cert.rs`, `src/views/spatial_workspace/{types.rs, commands.rs}`, `src/app.rs`)**:
+  - Added [`build_vv_certificate_sheet_s099`](../src/core/vv_suite/sheet_s099_cert.rs) rendering A3 pure-vector **Sheet `S-099`** displaying all 10 live V&V checks, PASS/FAIL pills, max relative error, and SHA-256 provenance seal.
+  - Registered `/vv-cert` (`| /vv | /verify-cert`) in `SLASH_COMMANDS` and wired live SVG export (`{project}_S099_vv_certificate.svg`) in `app.rs`.
+
+### Update 8/10 (`v0.9.8.8` -> `v0.9.9`) — Add Independent OpenSeesPy Reference Scripts & Golden JSON Fixtures (`verification/opensees_ref/`)
+
+- **Reproducible External Verification (`verification/opensees_ref/`)**:
+  - Added `README.md`, `cantilever_3d.py`, `frame_6story_rc.py`, and `golden_cases.json` (`EIGEN-VV-GOLDEN-1.0`) cross-validated continuously inside `VV-10`.
+
+### Update 7/10 (`v0.9.8.7` -> `v0.9.9`) — Add Open V&V Trust Lab Suite (`src/core/vv_suite/mod.rs`)
+
+- **Canonical 10-Case Live V&V Engine (`src/core/vv_suite/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`run_open_vv_suite`](../src/core/vv_suite/mod.rs), [`VvSuiteManifest`](../src/core/vv_suite/mod.rs), [`VvCaseResult`](../src/core/vv_suite/mod.rs), and [`VvCategory`](../src/core/vv_suite/mod.rs) covering closed-form axial/cantilever, CSR Block-Jacobi PCG vs dense parity, BIM frame compression, SNI 1726 design spectrum, modal period ordering, SNI 1726 drift limits, SNI 2847 punching factored coupling, `EigenGate` determinism, and `OpenSeesPy` golden fixture parity.
 
 ### Update 6/10 (`v0.9.8.6` -> `v0.9.9`) — Wire `/ded` Command, `export_ded_drawing_set` & Include `S-200`–`S-205` in `/binder`
 
