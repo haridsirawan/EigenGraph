@@ -926,6 +926,7 @@ impl UniversalCanvasState {
                                 is_structural: true,
                                 layers: crate::core::BimWall::default_compound_layers(200.0),
                                 openings: Vec::new(),
+                                alignment: None,
                             });
                             walls_added += 1;
 
@@ -946,6 +947,7 @@ impl UniversalCanvasState {
                                 is_round: false,
                                 is_wf_profile: true,
                                 system_name: "CAD Promote".to_string(),
+                                alignment: None,
                             });
                             runs_added += 1;
 
@@ -1003,6 +1005,7 @@ impl UniversalCanvasState {
                                     is_structural: true,
                                     layers: crate::core::BimWall::default_compound_layers(200.0),
                                     openings: Vec::new(),
+                                    alignment: None,
                                 });
                                 walls_added += 1;
                             }

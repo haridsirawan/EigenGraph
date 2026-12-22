@@ -20,8 +20,8 @@ EigenGraph combines the **fluid, direct-manipulation authoring feel** pioneered 
 ### Stage 1 — `v1.0.0`: Curve & Topological BIM Kernel + Delta Undo
 | Update | Scope | Status |
 |---|---|---|
-| `1/10` | Publish `docs/FLUID_BIM_ROADMAP.md`, align `docs/ROADMAP_V1.md`, and add `src/core/bim_topology.rs` (`AlignmentCurve`, `BimTopologyGraph`, junction welding, L/T classification, elastic drag preview/commit, Smart Bulldoze dependency lookup, IFCX curve attr round-trip). | **In Progress** |
-| `2/10` | Optional `alignment: Option<AlignmentCurve>` support on `BimWall` and `BimRun` with backward-compatible `.eigen.json` / IFCX serialization and adaptive chord tessellation for 3D meshing. | Planned |
+| `1/10` | Publish `docs/FLUID_BIM_ROADMAP.md`, align `docs/ROADMAP_V1.md`, and add `src/core/bim_topology.rs` (`AlignmentCurve`, `BimTopologyGraph`, junction welding, L/T classification, elastic drag preview/commit, Smart Bulldoze dependency lookup, IFCX curve attr round-trip). | **Done (`01fdf1c`)** |
+| `2/10` | Optional `alignment: Option<AlignmentCurve>` support on `BimWall` and `BimRun` with backward-compatible `.eigen.json` / IFCX serialization and adaptive chord tessellation for 3D meshing. | **Done (this update)** |
 | `3/10` | Curved edge support on `BimSlab` footprints and shaft openings (`boundary_curves`) with ear-clipping safe tessellation and net area parity. | Planned |
 | `4/10` | Auto L-corner mitring, T-junction wall/beam auto-splitting, and wall location-line justification (`Center`, `ExteriorFace`, `InteriorFace`) inside `bim_topology.rs`. | Planned |
 | `5/10` | Analytical FEM chord discretization pipeline coupling curved `BimWall`/`BimRun` elements directly into `FemSolver::solve_sparse` with equilibrium verification. | Planned |

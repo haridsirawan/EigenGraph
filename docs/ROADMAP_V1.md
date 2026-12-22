@@ -12,7 +12,7 @@
 |---|---|---|---|
 | **`v0.9.8`** | `1–10` | **Pillar 1**: High-Scale CSR Sparse FEM & WebGPU `@compute` (`spmv.wgsl`, `dot_axpy.wgsl`, `eigengate_sm.wgsl`) | **Complete (`v0.9.8`)** |
 | **`v0.9.9`** | `1–10` | **Pillar 2**: Auto DED 2D (`S-200`–`S-205`) **+** **Pillar 3**: Open V&V Trust Lab & Sheet `S-099` | **Complete (`v0.9.9`)** |
-| **`v1.0.0`** | `1–10` | **Fluid BIM Stage 1**: Unified `AlignmentCurve`, Topological Node-Edge Graph, Auto-Mitre/Split & `BimDelta` Undo | **Active (`1/10`)** |
+| **`v1.0.0`** | `1–10` | **Fluid BIM Stage 1**: Unified `AlignmentCurve`, Topological Node-Edge Graph, Auto-Mitre/Split & `BimDelta` Undo | **Active (`2/10`)** |
 | **`v1.0.1`** | `1–10` | **Fluid BIM Stage 2**: Direct-Manipulation Toolset, WebGPU Ghost Preview, Cursor HUD Pill, Upgrade & Smart Bulldoze | Planned |
 | **`v1.0.2`** | `1–10` | **Fluid BIM Stage 3**: Dirty-Region Rebuilds, Live Reactive Info Views, Auto-Frame Generator & Walkthrough Camera | Planned |
 | **`v1.0.3+`** | `10/patch` | **Pillar 4**: Fiber-Section 3D Nonlinear + Auto-Redesign **+** **Pillar 5**: CRDT + WebRTC P2P **+** Public Contract Freeze | Planned |

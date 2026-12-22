@@ -4430,22 +4430,27 @@ impl IfcxDocument {
             let sp = format!("{bldg_path}/storeys/L{}", run.level_id);
             let path = format!("{sp}/runs/{key}");
             attach_to_storey(&mut storey_nodes, run.level_id, key, path.clone());
-            element_nodes.push(
-                IfcxNode::new(path)
-                    .with_class(class_code)
-                    .with_prop(&run.name, &run.profile_name, &run.system_name)
-                    .with_attr(
-                        ns::EG_BIM_ELEMENT,
-                        json!({
-                            "kind": "run",
-                            "id": run.id,
-                            "widthMm": run.width_mm,
-                            "depthMm": run.depth_mm,
-                            "profile": run.profile_name
-                        }),
-                    )
-                    .with_mesh(&mesh),
-            );
+            let mut node = IfcxNode::new(path)
+                .with_class(class_code)
+                .with_prop(&run.name, &run.profile_name, &run.system_name)
+                .with_attr(
+                    ns::EG_BIM_ELEMENT,
+                    json!({
+                        "kind": "run",
+                        "id": run.id,
+                        "widthMm": run.width_mm,
+                        "depthMm": run.depth_mm,
+                        "profile": run.profile_name
+                    }),
+                )
+                .with_mesh(&mesh);
+            if let Some(curve) = &run.alignment {
+                node = node.with_attr(
+                    crate::core::bim_topology::NS_EG_ALIGNMENT_CURVE,
+                    curve.to_ifcx_attr(),
+                );
+            }
+            element_nodes.push(node);
         }
 
         // Walls
@@ -4461,29 +4466,34 @@ impl IfcxDocument {
             let sp = format!("{bldg_path}/storeys/L{}", wall.base_level_id);
             let path = format!("{sp}/walls/{key}");
             attach_to_storey(&mut storey_nodes, wall.base_level_id, key, path.clone());
-            element_nodes.push(
-                IfcxNode::new(path)
-                    .with_class("IfcWall")
-                    .with_prop(
-                        &wall.name,
-                        if wall.is_structural {
-                            "Reinforced Concrete Shear Wall"
-                        } else {
-                            "Architectural Compound Wall"
-                        },
-                        &format!("t = {:.0} mm, {} openings", wall.thickness_mm, wall.openings.len()),
-                    )
-                    .with_attr(
-                        ns::EG_BIM_ELEMENT,
-                        json!({
-                            "kind": "wall",
-                            "id": wall.id,
-                            "thicknessMm": wall.thickness_mm,
-                            "isStructural": wall.is_structural
-                        }),
-                    )
-                    .with_mesh(&mesh),
-            );
+            let mut node = IfcxNode::new(path)
+                .with_class("IfcWall")
+                .with_prop(
+                    &wall.name,
+                    if wall.is_structural {
+                        "Reinforced Concrete Shear Wall"
+                    } else {
+                        "Architectural Compound Wall"
+                    },
+                    &format!("t = {:.0} mm, {} openings", wall.thickness_mm, wall.openings.len()),
+                )
+                .with_attr(
+                    ns::EG_BIM_ELEMENT,
+                    json!({
+                        "kind": "wall",
+                        "id": wall.id,
+                        "thicknessMm": wall.thickness_mm,
+                        "isStructural": wall.is_structural
+                    }),
+                )
+                .with_mesh(&mesh);
+            if let Some(curve) = &wall.alignment {
+                node = node.with_attr(
+                    crate::core::bim_topology::NS_EG_ALIGNMENT_CURVE,
+                    curve.to_ifcx_attr(),
+                );
+            }
+            element_nodes.push(node);
         }
 
         // Slabs & Roofs
@@ -4851,7 +4861,19 @@ impl IfcxDocument {
                 }
                 "IfcBeam" | "IfcMember" => {
                     let lvl_id = nearest_level_id(z1_mm, &proj.levels);
-                    let (start, end, w_mm) = if dx_mm >= dy_mm {
+                    let imported_curve = node
+                        .attributes
+                        .get(crate::core::bim_topology::NS_EG_ALIGNMENT_CURVE)
+                        .and_then(|v| crate::core::bim_topology::AlignmentCurve::from_ifcx_attr(v).ok());
+                    let (start, end, w_mm) = if let Some(ref c) = imported_curve {
+                        let w_attr = node
+                            .attributes
+                            .get(ns::EG_BIM_ELEMENT)
+                            .and_then(|v| v.get("widthMm"))
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(dx_mm.min(dy_mm).clamp(180.0, 800.0));
+                        (c.start(), c.end(), w_attr)
+                    } else if dx_mm >= dy_mm {
                         (P2(mn[0] * 1000.0, cy_mm), P2(mx[0] * 1000.0, cy_mm), dy_mm.clamp(180.0, 800.0))
                     } else {
                         (P2(cx_mm, mn[1] * 1000.0), P2(cx_mm, mx[1] * 1000.0), dx_mm.clamp(180.0, 800.0))
@@ -4883,12 +4905,25 @@ impl IfcxDocument {
                         is_round: false,
                         is_wf_profile: false,
                         system_name: "IFCX Primary Frame".to_string(),
+                        alignment: imported_curve,
                     });
                 }
                 "IfcWall" => {
                     let base_id = nearest_level_id(z0_mm, &proj.levels);
                     let top_id = nearest_level_id(z1_mm, &proj.levels);
-                    let (start, end, t_mm) = if dx_mm >= dy_mm {
+                    let imported_curve = node
+                        .attributes
+                        .get(crate::core::bim_topology::NS_EG_ALIGNMENT_CURVE)
+                        .and_then(|v| crate::core::bim_topology::AlignmentCurve::from_ifcx_attr(v).ok());
+                    let (start, end, t_mm) = if let Some(ref c) = imported_curve {
+                        let t_attr = node
+                            .attributes
+                            .get(ns::EG_BIM_ELEMENT)
+                            .and_then(|v| v.get("thicknessMm"))
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(dx_mm.min(dy_mm).clamp(120.0, 600.0));
+                        (c.start(), c.end(), t_attr)
+                    } else if dx_mm >= dy_mm {
                         (P2(mn[0] * 1000.0, cy_mm), P2(mx[0] * 1000.0, cy_mm), dy_mm.clamp(120.0, 600.0))
                     } else {
                         (P2(cx_mm, mn[1] * 1000.0), P2(cx_mm, mx[1] * 1000.0), dx_mm.clamp(120.0, 600.0))
@@ -4907,6 +4942,7 @@ impl IfcxDocument {
                         is_structural: true,
                         layers: BimWall::default_compound_layers(t_mm),
                         openings: Vec::new(),
+                        alignment: imported_curve,
                     });
                 }
                 "IfcSlab" | "IfcRoof" => {
@@ -5112,6 +5148,7 @@ impl IfcxDocument {
                                 is_round: false,
                                 is_wf_profile: false,
                                 system_name: "AI Inferred Frame".to_string(),
+                                alignment: None,
                             });
                             added_beams += 1;
                         }
@@ -5139,6 +5176,7 @@ impl IfcxDocument {
                                 is_round: false,
                                 is_wf_profile: false,
                                 system_name: "AI Inferred Frame".to_string(),
+                                alignment: None,
                             });
                             added_beams += 1;
                         }
@@ -5215,6 +5253,7 @@ impl IfcxDocument {
                             is_round: false,
                             is_wf_profile: false,
                             system_name: "AI Inferred Frame".to_string(),
+                            alignment: None,
                         });
                         added_beams += 1;
                     }
@@ -5788,6 +5827,7 @@ impl IfcxDocument {
                         is_round: false,
                         is_wf_profile: false,
                         system_name: "Primary RC Frame".to_string(),
+                        alignment: None,
                     });
                 }
             }
@@ -5809,6 +5849,7 @@ impl IfcxDocument {
                     is_round: false,
                     is_wf_profile: false,
                     system_name: "Primary RC Frame".to_string(),
+                    alignment: None,
                 });
             }
             id += 1;

@@ -549,6 +549,7 @@ fn apply_brb_bracing_pass(
                     is_round: false,
                     is_wf_profile: true,
                     system_name: "EigenAI BRB Retrofit".to_string(),
+                    alignment: None,
                 });
                 added_braces += 1;
                 actions.push(RetrofitElementAction {
@@ -701,6 +702,7 @@ fn apply_shear_wall_infill_pass(
                 is_structural: true,
                 layers: BimWall::default_compound_layers(thickness_mm),
                 openings: Vec::new(),
+                alignment: None,
             });
             actions.push(RetrofitElementAction {
                 kind: RetrofitActionKind::ShearWallInfill,

@@ -1552,6 +1552,7 @@ pub fn apply_eigengate_retrofit_to_bim(
                             is_round: false,
                             is_wf_profile: false,
                             system_name: "EigenGate Retrofit".to_string(),
+                            alignment: None,
                         });
                     }
                 }

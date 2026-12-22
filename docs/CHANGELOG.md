@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.0 (1/10)]
+## [Unreleased — Next: v1.0.0 (2/10)]
+
+### Update 2/10 (`v0.9.9` -> `v1.0.0`) — Curved `BimWall` & `BimRun` Alignments, Adaptive 3D Meshing & Native IFCX Round-Trip
+
+- **Curved Alignments on Walls & Runs (`src/core/bim.rs`)**:
+  - Added backward-compatible `#[serde(default, skip_serializing_if = "Option::is_none")] pub alignment: Option<AlignmentCurve>` to `BimWall` and `BimRun`, with `effective_alignment`, `is_curved`, `set_alignment`, and `centerline_chords`.
+  - Added shared `swept_ribbon_ring` helper and updated `length_mm`, `footprint_ring`, and `mesh_3d` so curved walls extrude clean mitered segments (plus arc-length projected CSG openings) and curved beams/braces/pipes chain 3D interpolated solids seamlessly while keeping straight elements zero-overhead.
+  - Updated all 49 existing `BimWall`/`BimRun` struct literals across 9 modules cleanly with `alignment: None`.
+- **Native IFCX & Topology Sync (`src/core/ifcx.rs`, `src/core/bim_topology.rs`)**:
+  - Wired `eigengraph::bim::alignmentCurve` export in `IfcxDocument::from_bim_project` and lossless import in `IfcxDocument::to_bim_project` for `IfcWall`, `IfcBeam`, and `IfcMember`.
+  - Updated `BimTopologyGraph::apply_node_drag_to_project` to keep curved `alignment` start/end coordinates synchronized during elastic corner dragging.
 
 ### Update 1/10 (`v0.9.9` -> `v1.0.0`) — Fluid BIM Roadmap (`FLUID_BIM_ROADMAP.md`) & Topological Curve Kernel (`src/core/bim_topology.rs`)
 

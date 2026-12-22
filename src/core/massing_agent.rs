@@ -1107,6 +1107,7 @@ pub fn convert_massing_option_to_bim(
                             is_round: false,
                             is_wf_profile: use_wf_steel,
                             system_name: report.config.structural_system.short_label().to_string(),
+                            alignment: None,
                         });
                     }
                 }
@@ -1131,6 +1132,7 @@ pub fn convert_massing_option_to_bim(
                             is_round: false,
                             is_wf_profile: use_wf_steel,
                             system_name: report.config.structural_system.short_label().to_string(),
+                            alignment: None,
                         });
                     }
                 }
@@ -1191,6 +1193,7 @@ pub fn convert_massing_option_to_bim(
                 is_structural: true,
                 layers: Vec::new(),
                 openings: Vec::new(),
+                alignment: None,
             };
             if has_access && cw.length_mm() > 2600.0 {
                 let oid = next_id;
@@ -1233,6 +1236,7 @@ pub fn convert_massing_option_to_bim(
                 is_structural: false,
                 layers: BimWall::default_compound_layers(220.0),
                 openings: Vec::new(),
+                alignment: None,
             };
             openings_count += populate_facade_openings(
                 &mut fw,
@@ -1272,6 +1276,7 @@ pub fn convert_massing_option_to_bim(
                     is_structural: false,
                     layers: BimWall::default_compound_layers(200.0),
                     openings: Vec::new(),
+                    alignment: None,
                 };
                 openings_count += populate_facade_openings(
                     &mut aw,

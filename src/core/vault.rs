@@ -1734,6 +1734,7 @@ impl InternalVault {
                                     is_round: false,
                                     is_wf_profile: true,
                                     system_name: "Structure".to_string(),
+                                    alignment: None,
                                 });
                             }
                         }

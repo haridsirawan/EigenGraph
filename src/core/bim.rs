@@ -85,7 +85,8 @@ pub struct BimOpening {
     pub flip_hand: bool,
 }
 
-/// A parametric Wall element with compound layers, level attachment, and hosted openings.
+/// A parametric Wall element with compound layers, level attachment, hosted openings, and optional
+/// analytical curve alignment (`Line`, `Arc3Pt`, `QuadBezier`, `PolylineChain`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BimWall {
     pub id: usize,
@@ -99,6 +100,8 @@ pub struct BimWall {
     pub is_structural: bool,
     pub layers: Vec<CompoundLayer>,
     pub openings: Vec<BimOpening>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alignment: Option<crate::core::bim_topology::AlignmentCurve>,
 }
 
 impl BimWall {
@@ -135,7 +138,37 @@ impl BimWall {
         ]
     }
 
+    /// Returns the effective analytical plan alignment curve (defaults to straight `start -> end`).
+    pub fn effective_alignment(&self) -> crate::core::bim_topology::AlignmentCurve {
+        self.alignment
+            .clone()
+            .unwrap_or_else(|| crate::core::bim_topology::AlignmentCurve::from_line(self.start, self.end))
+    }
+
+    /// Returns `true` when this wall follows a non-straight curve (`Arc3Pt`, `QuadBezier`, or multi-segment chain).
+    pub fn is_curved(&self) -> bool {
+        self.alignment.as_ref().is_some_and(|c| !c.is_straight())
+    }
+
+    /// Assigns an analytical alignment curve and keeps `start`/`end` synchronized.
+    pub fn set_alignment(&mut self, curve: crate::core::bim_topology::AlignmentCurve) {
+        self.start = curve.start();
+        self.end = curve.end();
+        self.alignment = if curve.is_straight() { None } else { Some(curve) };
+    }
+
+    /// Returns chord-bounded centerline vertices suitable for meshing, DED 2D, and FEM discretization.
+    pub fn centerline_chords(&self, max_angle_deg: f64, max_segments: usize) -> Vec<P2> {
+        self.effective_alignment()
+            .adaptive_tessellate(max_angle_deg, max_segments)
+    }
+
     pub fn length_mm(&self) -> f64 {
+        if let Some(curve) = &self.alignment {
+            if !curve.is_straight() {
+                return curve.length_mm();
+            }
+        }
         self.start.dist(self.end)
     }
 
@@ -149,8 +182,12 @@ impl BimWall {
         P2(-d.1, d.0)
     }
 
-    /// Computes the 2D plan footprint ring of the wall, optionally mitred against adjacent walls.
+    /// Computes the 2D plan footprint ring of the wall (swept ribbon when curved).
     pub fn footprint_ring(&self) -> Vec<P2> {
+        if self.is_curved() {
+            let pts = self.centerline_chords(8.0, 48);
+            return swept_ribbon_ring(&pts, self.thickness_mm * 0.5);
+        }
         let n = self.normal_outward() * (self.thickness_mm * 0.5);
         vec![
             self.start - n,
@@ -163,6 +200,50 @@ impl BimWall {
     /// Generates the closed 3D triangle mesh of the wall with all hosted door/window openings
     /// subtracted using the non-recursive BSP CSG engine.
     pub fn mesh_3d(&self, z_base: f64, z_top: f64) -> Vec<[P3; 3]> {
+        if self.is_curved() {
+            let pts = self.centerline_chords(8.0, 48);
+            let half_t = self.thickness_mm * 0.5;
+            let mut solid = Vec::new();
+            for w in pts.windows(2) {
+                let d = (w[1] - w[0]).unit();
+                if d.length() <= 1e-9 {
+                    continue;
+                }
+                let n = d.perp() * half_t;
+                let seg_ring = vec![w[0] - n, w[1] - n, w[1] + n, w[0] + n];
+                solid.extend(extrude_ring_mesh(&seg_ring, z_base, z_top));
+            }
+            if !self.openings.is_empty() {
+                let curve = self.effective_alignment();
+                let total_len = curve.length_mm().max(1.0);
+                let void_half_t = self.thickness_mm * 0.65;
+                let mut meter = CsgMeter::default();
+                for op in &self.openings {
+                    let t_mid = ((op.offset_along_mm + op.width_mm * 0.5) / total_len).clamp(0.0, 1.0);
+                    let p_mid = curve.point_at(t_mid);
+                    let d = curve.tangent_at(t_mid);
+                    let n = d.perp();
+                    let hw = op.width_mm * 0.5;
+                    let p_start = p_mid - d * hw;
+                    let p_end = p_mid + d * hw;
+                    let void_ring = vec![
+                        p_start - n * void_half_t,
+                        p_end - n * void_half_t,
+                        p_end + n * void_half_t,
+                        p_start + n * void_half_t,
+                    ];
+                    let z0 = z_base + op.sill_height_mm;
+                    let z1 = (z0 + op.height_mm).min(z_top - 50.0);
+                    if z1 > z0 {
+                        let void_mesh = extrude_ring_mesh(&void_ring, z0, z1);
+                        if let Ok(cut) = csg_subtract(&solid, &void_mesh, &mut meter) {
+                            solid = cut;
+                        }
+                    }
+                }
+            }
+            return solid;
+        }
         let ring = self.footprint_ring();
         let mut solid = extrude_ring_mesh(&ring, z_base, z_top);
         if self.openings.is_empty() {
@@ -229,7 +310,38 @@ impl RunCategory {
     }
 }
 
-/// A straight or sloped 3D linear element (`Beam`, `Brace`, `StripFooting`, `Pipe`, `CableTray`).
+/// Builds a closed left/right offset ribbon polygon along a polyline centerline.
+pub fn swept_ribbon_ring(pts: &[P2], half_w: f64) -> Vec<P2> {
+    if pts.len() < 2 {
+        return Vec::new();
+    }
+    let mut right = Vec::with_capacity(pts.len());
+    let mut left = Vec::with_capacity(pts.len());
+    let n_pts = pts.len();
+    for i in 0..n_pts {
+        let n = if i == 0 {
+            (pts[1] - pts[0]).unit().perp()
+        } else if i + 1 == n_pts {
+            (pts[n_pts - 1] - pts[n_pts - 2]).unit().perp()
+        } else {
+            let n0 = (pts[i] - pts[i - 1]).unit().perp();
+            let n1 = (pts[i + 1] - pts[i]).unit().perp();
+            let avg = n0 + n1;
+            if avg.length() > 1e-6 {
+                avg.unit()
+            } else {
+                n1
+            }
+        };
+        right.push(pts[i] - n * half_w);
+        left.push(pts[i] + n * half_w);
+    }
+    left.reverse();
+    right.extend(left);
+    right
+}
+
+/// A straight, sloped, or curved 3D linear element (`Beam`, `Brace`, `StripFooting`, `Pipe`, `CableTray`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BimRun {
     pub id: usize,
@@ -247,9 +359,36 @@ pub struct BimRun {
     pub is_round: bool,
     pub is_wf_profile: bool,
     pub system_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alignment: Option<crate::core::bim_topology::AlignmentCurve>,
 }
 
 impl BimRun {
+    /// Returns the effective analytical plan alignment curve (defaults to straight `start -> end`).
+    pub fn effective_alignment(&self) -> crate::core::bim_topology::AlignmentCurve {
+        self.alignment
+            .clone()
+            .unwrap_or_else(|| crate::core::bim_topology::AlignmentCurve::from_line(self.start, self.end))
+    }
+
+    /// Returns `true` when this run follows a non-straight curve (`Arc3Pt`, `QuadBezier`, or multi-segment chain).
+    pub fn is_curved(&self) -> bool {
+        self.alignment.as_ref().is_some_and(|c| !c.is_straight())
+    }
+
+    /// Assigns an analytical alignment curve and keeps `start`/`end` synchronized.
+    pub fn set_alignment(&mut self, curve: crate::core::bim_topology::AlignmentCurve) {
+        self.start = curve.start();
+        self.end = curve.end();
+        self.alignment = if curve.is_straight() { None } else { Some(curve) };
+    }
+
+    /// Returns chord-bounded centerline vertices suitable for meshing, DED 2D, and FEM discretization.
+    pub fn centerline_chords(&self, max_angle_deg: f64, max_segments: usize) -> Vec<P2> {
+        self.effective_alignment()
+            .adaptive_tessellate(max_angle_deg, max_segments)
+    }
+
     /// Returns the 3D centerline endpoints `(a, b)` adjusted for `RunJustify` (`Top`, `Centre`, `Bottom`).
     pub fn centerline_3d(&self, level_elev_mm: f64) -> (P3, P3) {
         let z0_raw = level_elev_mm + self.start_offset_mm;
@@ -274,11 +413,22 @@ impl BimRun {
     }
 
     pub fn length_mm(&self, level_elev_mm: f64) -> f64 {
+        if let Some(curve) = &self.alignment {
+            if !curve.is_straight() {
+                let plan_len = curve.length_mm();
+                let dz = self.end_offset_mm - self.start_offset_mm;
+                return plan_len.hypot(dz);
+            }
+        }
         let (a, b) = self.centerline_3d(level_elev_mm);
         ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2) + (b[2] - a[2]).powi(2)).sqrt()
     }
 
     pub fn footprint_ring(&self) -> Vec<P2> {
+        if self.is_curved() {
+            let pts = self.centerline_chords(8.0, 48);
+            return swept_ribbon_ring(&pts, self.width_mm * 0.5);
+        }
         let d = self.end - self.start;
         if d.length() <= 1.0 {
             let r = self.width_mm * 0.5;
@@ -299,6 +449,49 @@ impl BimRun {
     }
 
     pub fn mesh_3d(&self, level_elev_mm: f64) -> Vec<[P3; 3]> {
+        if self.is_curved() {
+            let pts = self.centerline_chords(8.0, 48);
+            if pts.len() >= 2 {
+                let total_len = pts.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>().max(1.0);
+                let z0_raw = level_elev_mm + self.start_offset_mm;
+                let z1_raw = level_elev_mm + self.end_offset_mm;
+                let shift = match self.justify {
+                    RunJustify::Top => -self.depth_mm * 0.5,
+                    RunJustify::Centre => 0.0,
+                    RunJustify::Bottom => self.depth_mm * 0.5,
+                };
+                let mut tris = Vec::new();
+                let mut accum = 0.0;
+                for w in pts.windows(2) {
+                    let seg = w[0].dist(w[1]);
+                    if seg <= 1e-3 {
+                        continue;
+                    }
+                    let t0 = accum / total_len;
+                    accum += seg;
+                    let t1 = (accum / total_len).min(1.0);
+                    let za = z0_raw + (z1_raw - z0_raw) * t0 + shift;
+                    let zb = z0_raw + (z1_raw - z0_raw) * t1 + shift;
+                    let a = [w[0].0, w[0].1, za];
+                    let b = [w[1].0, w[1].1, zb];
+                    if self.is_round {
+                        tris.extend(extrude_tube_mesh(a, b, self.width_mm, 16));
+                    } else if self.is_wf_profile {
+                        tris.extend(extrude_wf_section_mesh(
+                            a,
+                            b,
+                            self.depth_mm,
+                            self.width_mm,
+                            (self.depth_mm * 0.045).max(10.0),
+                            (self.width_mm * 0.045).max(8.0),
+                        ));
+                    } else {
+                        tris.extend(extrude_box_run_mesh(a, b, self.width_mm, self.depth_mm));
+                    }
+                }
+                return tris;
+            }
+        }
         let (a, b) = self.centerline_3d(level_elev_mm);
         if self.is_round {
             extrude_tube_mesh(a, b, self.width_mm, 24)
@@ -1224,6 +1417,7 @@ impl BimProject {
                         is_round: false,
                         is_wf_profile: true,
                         system_name: "Primary Structural Frame".to_string(),
+                        alignment: None,
                     });
                 }
             }
@@ -1247,6 +1441,7 @@ impl BimProject {
                         is_round: false,
                         is_wf_profile: true,
                         system_name: "Primary Structural Frame".to_string(),
+                        alignment: None,
                     });
                 }
             }
@@ -1315,6 +1510,7 @@ impl BimProject {
                 is_structural: true,
                 layers: BimWall::default_compound_layers(240.0),
                 openings,
+                alignment: None,
             });
         }
 
@@ -1343,6 +1539,7 @@ impl BimProject {
                 flip_facing: false,
                 flip_hand: false,
             }],
+            alignment: None,
         });
 
         let part2_id = proj.alloc_id();
@@ -1369,6 +1566,7 @@ impl BimProject {
                 flip_facing: true,
                 flip_hand: false,
             }],
+            alignment: None,
         });
 
         // 6. Structural Floor Slab on Level 2 with an Elevator/Stair Shaft Opening
@@ -4528,6 +4726,7 @@ impl BimCommandBus {
                     is_structural,
                     layers: BimWall::default_compound_layers(thickness_mm),
                     openings: Vec::new(),
+                    alignment: None,
                 });
                 self.project.detect_rooms_on_level(base_level_id);
                 Ok(format!(
@@ -4637,6 +4836,7 @@ impl BimCommandBus {
                     ),
                     is_wf_profile: category == RunCategory::StructuralBeam,
                     system_name: "General".to_string(),
+                    alignment: None,
                 });
                 Ok(format!(
                     "Created {:?} Run R-{id} (L={:.0} mm)",
@@ -4920,6 +5120,7 @@ impl BimCommandBus {
                     is_structural: orig.is_structural,
                     layers: orig.layers,
                     openings: Vec::new(),
+                    alignment: None,
                 });
                 Ok(format!(
                     "Split Wall #{wall_id} into #{wall_id} and #{new_id} at ({:.0}, {:.0})",
@@ -4948,6 +5149,7 @@ impl BimCommandBus {
                     is_structural: orig.is_structural,
                     layers: orig.layers,
                     openings: Vec::new(),
+                    alignment: None,
                 });
                 self.project.detect_rooms_on_level(orig.base_level_id);
                 Ok(format!(
@@ -5747,6 +5949,7 @@ impl BimCommandBus {
                     is_round: orig.is_round,
                     is_wf_profile: orig.is_wf_profile,
                     system_name: orig.system_name,
+                    alignment: None,
                 });
                 Ok(format!(
                     "Split Beam/Run #{run_id} at {:.0}% -> created Beam/Run #{new_id}",
@@ -5860,6 +6063,7 @@ impl BimCommandBus {
                         || profile_name.to_uppercase().contains("CHS"),
                     is_wf_profile: is_wf,
                     system_name: "Lateral Bracing".to_string(),
+                    alignment: None,
                 });
                 let mut count = 1usize;
                 if x_brace {
@@ -5881,6 +6085,7 @@ impl BimCommandBus {
                             || profile_name.to_uppercase().contains("CHS"),
                         is_wf_profile: is_wf,
                         system_name: "Lateral Bracing".to_string(),
+                        alignment: None,
                     });
                     count = 2;
                 }
@@ -6036,6 +6241,7 @@ impl BimCommandBus {
                         is_round: false,
                         is_wf_profile: true,
                         system_name: "EigenAI Alternate Path".to_string(),
+                        alignment: None,
                     });
                     added_braces += 1;
                 }
@@ -6448,6 +6654,7 @@ impl BimCommandBus {
                         is_round: false,
                         is_wf_profile: is_steel,
                         system_name: "Primary Structural Frame".to_string(),
+                        alignment: None,
                     });
                 }
             }
@@ -6473,6 +6680,7 @@ impl BimCommandBus {
                         is_round: false,
                         is_wf_profile: is_steel,
                         system_name: "Primary Structural Frame".to_string(),
+                        alignment: None,
                     });
                 }
             }
@@ -6515,6 +6723,7 @@ impl BimCommandBus {
                         is_structural: true,
                         layers: BimWall::default_compound_layers(wall_t_mm),
                         openings: Vec::new(),
+                        alignment: None,
                     });
                     if spec.include_openings {
                         let wlen = a.dist(b);
@@ -6901,6 +7110,7 @@ impl BimCommandBus {
                             is_structural: true,
                             layers: BimWall::default_compound_layers(t),
                             openings: Vec::new(),
+                            alignment: None,
                         });
                         added_walls += 1;
                         if include_openings {
@@ -7334,6 +7544,7 @@ impl BimCommandBus {
                         is_round: false,
                         is_wf_profile: is_steel,
                         system_name: "Primary Structural Frame".to_string(),
+                        alignment: None,
                     });
 
                     if !spec.base.include_walls {
@@ -7355,6 +7566,7 @@ impl BimCommandBus {
                             is_structural: true,
                             layers: BimWall::default_compound_layers(wall_t_mm),
                             openings: Vec::new(),
+                            alignment: None,
                         });
                         if spec.base.include_openings {
                             let wlen = w_start.dist(w_end);
@@ -7413,6 +7625,7 @@ impl BimCommandBus {
                             is_structural: is_core_edge,
                             layers: BimWall::default_compound_layers(pt_thick),
                             openings: Vec::new(),
+                            alignment: None,
                         });
                         interior_partitions += 1;
                         let wlen = start.dist(end);
@@ -7459,6 +7672,7 @@ impl BimCommandBus {
                         is_round: false,
                         is_wf_profile: is_steel,
                         system_name: "Primary Structural Frame".to_string(),
+                        alignment: None,
                     });
 
                     if !spec.base.include_walls {
@@ -7480,6 +7694,7 @@ impl BimCommandBus {
                             is_structural: true,
                             layers: BimWall::default_compound_layers(wall_t_mm),
                             openings: Vec::new(),
+                            alignment: None,
                         });
                         if spec.base.include_openings {
                             let wlen = w_start.dist(w_end);
@@ -7523,6 +7738,7 @@ impl BimCommandBus {
                             is_structural: is_core_edge,
                             layers: BimWall::default_compound_layers(pt_thick),
                             openings: Vec::new(),
+                            alignment: None,
                         });
                         interior_partitions += 1;
                         let wlen = start.dist(end);
@@ -7644,6 +7860,7 @@ impl BimCommandBus {
                         is_structural: false,
                         layers: BimWall::default_compound_layers(120.0),
                         openings: Vec::new(),
+                        alignment: None,
                     });
                 }
             }

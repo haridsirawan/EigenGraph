@@ -1806,6 +1806,7 @@ fn build_grid_typology_project(spec: TypologyGridSpec<'_>) -> crate::core::BimPr
                     is_round: false,
                     is_wf_profile: spec.is_steel_wf,
                     system_name: "Primary Gravity & Lateral Frame".to_string(),
+                    alignment: None,
                 });
             }
         }
@@ -1828,6 +1829,7 @@ fn build_grid_typology_project(spec: TypologyGridSpec<'_>) -> crate::core::BimPr
                     is_round: false,
                     is_wf_profile: spec.is_steel_wf,
                     system_name: "Transverse Tie Frame".to_string(),
+                    alignment: None,
                 });
             }
         }
@@ -1873,6 +1875,7 @@ fn build_grid_typology_project(spec: TypologyGridSpec<'_>) -> crate::core::BimPr
                     layers: BimWall::default_compound_layers(350.0),
                     is_structural: true,
                     openings: Vec::new(),
+                    alignment: None,
                 });
             }
         }

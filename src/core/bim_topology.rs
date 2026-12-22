@@ -738,24 +738,36 @@ impl BimTopologyGraph {
                 (BimElementKind::Wall, TopologyAttachmentRole::Start) => {
                     if let Some(w) = project.walls.iter_mut().find(|w| w.id == att.element.id) {
                         w.start = new_pos;
+                        if let Some(curve) = w.alignment.as_mut() {
+                            curve.set_start(new_pos);
+                        }
                         updated += 1;
                     }
                 }
                 (BimElementKind::Wall, TopologyAttachmentRole::End) => {
                     if let Some(w) = project.walls.iter_mut().find(|w| w.id == att.element.id) {
                         w.end = new_pos;
+                        if let Some(curve) = w.alignment.as_mut() {
+                            curve.set_end(new_pos);
+                        }
                         updated += 1;
                     }
                 }
                 (BimElementKind::Run, TopologyAttachmentRole::Start) => {
                     if let Some(r) = project.runs.iter_mut().find(|r| r.id == att.element.id) {
                         r.start = new_pos;
+                        if let Some(curve) = r.alignment.as_mut() {
+                            curve.set_start(new_pos);
+                        }
                         updated += 1;
                     }
                 }
                 (BimElementKind::Run, TopologyAttachmentRole::End) => {
                     if let Some(r) = project.runs.iter_mut().find(|r| r.id == att.element.id) {
                         r.end = new_pos;
+                        if let Some(curve) = r.alignment.as_mut() {
+                            curve.set_end(new_pos);
+                        }
                         updated += 1;
                     }
                 }
@@ -976,6 +988,7 @@ mod tests {
             is_structural: true,
             layers: BimWall::default_compound_layers(200.0),
             openings: Vec::new(),
+            alignment: None,
         });
         p.walls.push(BimWall {
             id: 11,
@@ -989,6 +1002,7 @@ mod tests {
             is_structural: true,
             layers: BimWall::default_compound_layers(200.0),
             openings: Vec::new(),
+            alignment: None,
         });
         p.runs.push(BimRun {
             id: 20,
@@ -1006,6 +1020,7 @@ mod tests {
             is_round: false,
             is_wf_profile: false,
             system_name: "Gravity".into(),
+            alignment: None,
         });
         p.columns.push(BimColumn {
             id: 30,
@@ -1122,5 +1137,67 @@ mod tests {
         let report = graph.dependent_elements_if_removed(col_ref);
         assert_eq!(report.dependent_elements.len(), 4); // W1, W2, B1, S1
         assert!(report.safety_warning.as_deref().unwrap().contains("4 connected"));
+    }
+
+    #[test]
+    fn curved_wall_and_run_mesh_ifcx_roundtrip_and_drag_sync() {
+        let mut project = sample_project();
+        let lvl = project.levels[0].id;
+
+        // Upgrade W1 to a circular arc wall
+        let arc = AlignmentCurve::Arc3Pt {
+            start: P2(0.0, 0.0),
+            mid: P2(3000.0, 1500.0),
+            end: P2(6000.0, 0.0),
+        };
+        project.walls[0].set_alignment(arc.clone());
+        assert!(project.walls[0].is_curved());
+        assert!(project.walls[0].length_mm() > 6000.0);
+        assert!(project.walls[0].footprint_ring().len() >= 8);
+        assert!(project.walls[0].mesh_3d(0.0, 3000.0).len() > 24);
+
+        // Upgrade B1 to a quadratic Bézier beam
+        let bez = AlignmentCurve::QuadBezier {
+            start: P2(6000.0, 0.0),
+            control: P2(9000.0, 2200.0),
+            end: P2(12000.0, 0.0),
+        };
+        project.runs[0].set_alignment(bez.clone());
+        assert!(project.runs[0].is_curved());
+        assert!(project.runs[0].length_mm(0.0) > 6000.0);
+        assert!(project.runs[0].mesh_3d(0.0).len() > 24);
+
+        // Elastic drag of shared junction updates analytical curve endpoints on BOTH wall and run
+        let mut graph = BimTopologyGraph::from_bim_project(&project, DEFAULT_JUNCTION_WELD_TOL_MM);
+        let corner = graph
+            .find_nearest_junction(P2(6000.0, 0.0), lvl, 50.0)
+            .expect("shared corner");
+        let _ = graph.apply_node_drag_to_project(&mut project, corner, P2(6200.0, 300.0));
+        assert_eq!(project.walls[0].alignment.as_ref().unwrap().end(), P2(6200.0, 300.0));
+        assert_eq!(project.runs[0].alignment.as_ref().unwrap().start(), P2(6200.0, 300.0));
+
+        // Backward-compatible serde: straight wall without "alignment" key still parses cleanly
+        let json_str = serde_json::to_string(&project).expect("serialize project");
+        let restored: BimProject = serde_json::from_str(&json_str).expect("deserialize project");
+        assert!(restored.walls[0].is_curved());
+        assert!(restored.walls[1].alignment.is_none());
+        assert!(restored.runs[0].is_curved());
+
+        // Native IFCX export -> import round-trip preserves curved alignment attributes
+        let ifcx_doc = crate::core::ifcx::IfcxDocument::from_bim_project(
+            &project,
+            None,
+            0.0,
+            None,
+            None,
+            None,
+        );
+        let (imported, _) = ifcx_doc
+            .to_bim_project("Curved BIM Roundtrip")
+            .expect("IFCX import");
+        let imp_wall = imported.walls.iter().find(|w| w.is_curved()).expect("imported curved wall");
+        let imp_run = imported.runs.iter().find(|r| r.is_curved()).expect("imported curved run");
+        assert_eq!(imp_wall.alignment.as_ref().unwrap().end(), P2(6200.0, 300.0));
+        assert_eq!(imp_run.alignment.as_ref().unwrap().start(), P2(6200.0, 300.0));
     }
 }
