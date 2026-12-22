@@ -7,7 +7,29 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.0 (6/10)]
+## [v1.0.0] - 2026-12-22
+
+### Update 10/10 (`v1.0.0` Milestone Release) — Fluid BIM Stage 1 Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment
+
+- **Release Bump (`v0.9.9` -> `v1.0.0`) (`Cargo.toml`, `Cargo.lock`, `index.html`, `sw.js`, `src/views/settings.rs`, `src/core/vector_dossier/sheets_modern_and_binder.rs`, `README.md`, `docs/IFCX Earth.md`, `docs/ROADMAP_V1.md`, `docs/FLUID_BIM_ROADMAP.md`)**:
+  - Bumped crate version to `1.0.0`, PWA service worker cache (`eigengraph-pwa-v1.0.0-cf1`), boot splash telemetry pill (`v1.0.0`), pure-vector SVG title-block banners (`S-000`, `S-120`), `Settings -> About EigenGraph` (`v1.0.0 Release`), `README.md`, `docs/ROADMAP_V1.md`, `docs/FLUID_BIM_ROADMAP.md`, and `docs/IFCX Earth.md` (`Phase 100`).
+- **Full Milestone Verification & Deployment Cleanup**:
+  - Verified full native test suite (`cargo test --lib`), `wasm32-unknown-unknown` debug check (`cargo check --bin eigengraph --target wasm32-unknown-unknown`), and optimized WebAssembly release build (`cargo build --bin eigengraph --target wasm32-unknown-unknown --release`), pushed `main` to deploy Cloudflare Workers (`eigengraph.net` / `www.eigengraph.net`), and cleaned local `target/` + stray `.DS_Store` files.
+
+### Update 9/10 (`v0.9.9` -> `v1.0.0`) — High-Rise 15- & 30-Story Fluid Topology, DED & IFCX 3-Way Merge Benchmarks
+
+- **Scale & Collaboration Verification (`src/core/bim_topology.rs`)**:
+  - Added `high_rise_15_and_30_story_topology_ded_and_ifcx_merge` verifying `15`-story (`>= 90` junctions) and `30`-story (`>= 180` junctions) curved perimeter towers, pure-vector curved `<polyline>` output on Sheet `S-201` with zero raster `<image>` pixels, and conflict-free 3-way IFCX merge preserving `eigengraph::bim::alignmentCurve`.
+
+### Update 8/10 (`v0.9.9` -> `v1.0.0`) — `EigenThink` Tool Telemetry Hook (`inspect_model` Fluid BIM Readout)
+
+- **Agent Tool Visibility (`src/core/agent_tools/dispatch.rs`)**:
+  - Extended `inspect_model` JSON response with live `fluid_bim` counts (`curved_walls`, `curved_runs`, `curved_slabs`, and `junctions` breakdown) while preserving the frozen 37-tool `EigenThink 4B` schema contract.
+
+### Update 7/10 (`v0.9.9` -> `v1.0.0`) — Pure-Vector DED 2D Curved Projection (`S-200`, `S-201`)
+
+- **Curved Construction Plans (`src/core/ded_engine/sheets_ded_plans.rs`)**:
+  - Upgraded Sheets `S-200` and `S-201` to project curved slab boundaries via `effective_boundary_ring(8.0, 48)` and emit `<polyline>` centerlines with true arc-length span tags for curved beams.
 
 ### Update 6/10 (`v0.9.9` -> `v1.0.0`) — Lightweight `BimDelta` Patch-Based Undo/Redo Engine (`src/core/bim_delta.rs`)
 

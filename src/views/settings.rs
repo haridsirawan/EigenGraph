@@ -453,6 +453,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Generates true-scale ISO A3 (420x297mm) 100% pure-vector construction drawings (S-200 Floor Plan 1:100, S-201 Framing Plan 1:50, S-202 Column Details 1:20 with 135-deg seismic hoops, S-203 Foundation Plan & Footing Detail 1:20, S-204 Orthogonal Sections A-A/B-B, S-205 Member Schedule & SNI 2847 BBS) with ISO 128 line-weight hierarchy, grid bubbles, two-tier chained dimensions, anti-collision tags, and IFCX diff revision clouds bundled via /ded and /binder. Pairs with the Open V&V Trust Lab running 10 live canonical benchmarks plus independent OpenSeesPy scripts/golden fixtures and exporting Sheet S-099 Trust Certificate via /vv-cert.",
         math_logic: "True Scale: paper_mm = world_mm / denom (1:20..1:200) | ISO 128: 0.50 / 0.25 / 0.18 / 0.15 / 0.13 / 0.10 mm\nV&V Gates: < 0.5% Closed-Form Analytical | < 2.0% OpenSeesPy Golden Fixture | SHA-256 Sealed (0% Raster)",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v1.0.0 Release",
+        title: "Fluid BIM Stage 1: AlignmentCurve, Topological Junction Graph & BimDelta Undo",
+        modules_and_codes: "core/{bim_topology,bim_delta,bim,ifcx}.rs, core/ded_engine/sheets_ded_plans.rs, core/agent_tools/dispatch.rs",
+        capabilities: "Unifies analytical AlignmentCurve geometry (Line, Arc3Pt, QuadBezier, PolylineChain) across BimWall, BimRun, and BimSlab with backward-compatible native IFCX (IFC 5) round-trip serialization, adaptive chord 3D meshing, curved DED S-200/S-201 pure-vector polylines, L-corner mitring, T-junction auto-splitting, wall location-line justification, curved beam FEM chord discretization into FemSolver::solve_sparse, elastic node drag previews, Smart Bulldoze load-path dependency warnings, and coalesced O(touched) BimDeltaHistory undo/redo transactions.",
+        math_logic: "Curved Chords: dTheta <= max_angle_deg | De Casteljau Split + Golden-Section Closest Point\nTopology: Weld Tol = 150 mm | Undo: O(touched) reversible BimDelta patches with drag coalescing",
+    },
 ];
 
 impl SettingsView {
@@ -2948,7 +2956,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 29);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 30);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -3012,7 +3020,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "0.9.9");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.0");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

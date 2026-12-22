@@ -133,6 +133,14 @@ pub fn execute_headless_tool_with_city(
                     "max_m": [max_x * 0.001, max_y * 0.001],
                 })
             });
+            let curved_walls = proj.walls.iter().filter(|w| w.is_curved()).count();
+            let curved_runs = proj.runs.iter().filter(|r| r.is_curved()).count();
+            let curved_slabs = proj.slabs.iter().filter(|s| s.is_curved()).count();
+            let topo = crate::core::bim_topology::BimTopologyGraph::from_bim_project(
+                proj,
+                crate::core::bim_topology::DEFAULT_JUNCTION_WELD_TOL_MM,
+            );
+            let (j_free, j_l, j_t, j_hub, j_iso) = topo.junction_stats();
             let summary = format!(
                 "{}: {} elements ({} cols, {} beams, {} walls, {} slabs, {} footings), {} levels",
                 proj.project_name,
@@ -159,6 +167,19 @@ pub fn execute_headless_tool_with_city(
                         "walls": proj.walls.len(),
                         "slabs": proj.slabs.len(),
                         "footings": proj.footings.len(),
+                    },
+                    "fluid_bim": {
+                        "curved_walls": curved_walls,
+                        "curved_runs": curved_runs,
+                        "curved_slabs": curved_slabs,
+                        "junctions": {
+                            "total": topo.junctions.len(),
+                            "free_ends": j_free,
+                            "corners_l": j_l,
+                            "tee": j_t,
+                            "hub_cross": j_hub,
+                            "isolated_points": j_iso,
+                        }
                     },
                     "plan_extents_m": plan_extents_m,
                     "site": {

@@ -1610,4 +1610,128 @@ mod tests {
         let sol = crate::core::solver::FemSolver::solve_sparse_default(&fem).expect("sparse FEM solve");
         assert!(sol.nodal_displacements.iter().any(|d| d[2].abs() > 1e-6));
     }
+
+    #[test]
+    fn high_rise_15_and_30_story_topology_ded_and_ifcx_merge() {
+        let build_tower = |stories: usize| -> BimProject {
+            let mut p = BimProject::empty();
+            p.project_name = format!("Fluid Tower {stories}F");
+            let mut next_id = 10usize;
+            p.levels.clear();
+            for s in 0..=stories {
+                p.levels.push(crate::core::bim::BimLevel {
+                    id: s + 1,
+                    name: format!("L{s}"),
+                    elevation_mm: s as f64 * 3500.0,
+                });
+            }
+            for s in 0..stories {
+                let l_base = s + 1;
+                let l_top = s + 2;
+                for &x in &[0.0, 6000.0, 12000.0] {
+                    for &y in &[0.0, 6000.0] {
+                        p.columns.push(BimColumn {
+                            id: next_id,
+                            name: format!("C{s}-{next_id}"),
+                            base_level_id: l_base,
+                            top_level_id: l_top,
+                            pos: P2(x, y),
+                            width_mm: 500.0,
+                            depth_mm: 500.0,
+                            rotation_deg: 0.0,
+                            is_round: false,
+                            is_wf_profile: false,
+                            profile_name: "K500x500".into(),
+                        });
+                        next_id += 1;
+                    }
+                }
+                let mut front_beam = BimRun {
+                    id: next_id,
+                    name: format!("B{s}-A"),
+                    category: RunCategory::StructuralBeam,
+                    level_id: l_top,
+                    start: P2(0.0, 0.0),
+                    end: P2(12000.0, 0.0),
+                    start_offset_mm: 0.0,
+                    end_offset_mm: 0.0,
+                    justify: RunJustify::Top,
+                    profile_name: "B300x550".into(),
+                    width_mm: 300.0,
+                    depth_mm: 550.0,
+                    is_round: false,
+                    is_wf_profile: false,
+                    system_name: "Perimeter".into(),
+                    alignment: None,
+                };
+                front_beam.set_alignment(AlignmentCurve::QuadBezier {
+                    start: P2(0.0, 0.0),
+                    control: P2(6000.0, -1200.0),
+                    end: P2(12000.0, 0.0),
+                });
+                p.runs.push(front_beam);
+                next_id += 1;
+
+                let mut slab = BimSlab {
+                    id: next_id,
+                    name: format!("S{s}"),
+                    level_id: l_top,
+                    boundary: vec![
+                        P2(0.0, 0.0),
+                        P2(12000.0, 0.0),
+                        P2(12000.0, 6000.0),
+                        P2(0.0, 6000.0),
+                    ],
+                    openings: Vec::new(),
+                    thickness_mm: 160.0,
+                    is_roof: s + 1 == stories,
+                    roof_slope_deg: 0.0,
+                    boundary_curves: Vec::new(),
+                };
+                slab.set_boundary_curves(vec![
+                    AlignmentCurve::QuadBezier {
+                        start: P2(0.0, 0.0),
+                        control: P2(6000.0, -1200.0),
+                        end: P2(12000.0, 0.0),
+                    },
+                    AlignmentCurve::from_line(P2(12000.0, 0.0), P2(12000.0, 6000.0)),
+                    AlignmentCurve::from_line(P2(12000.0, 6000.0), P2(0.0, 6000.0)),
+                    AlignmentCurve::from_line(P2(0.0, 6000.0), P2(0.0, 0.0)),
+                ]);
+                p.slabs.push(slab);
+                next_id += 1;
+            }
+            p.next_id = next_id;
+            p
+        };
+
+        let t15 = build_tower(15);
+        let g15 = BimTopologyGraph::from_bim_project(&t15, DEFAULT_JUNCTION_WELD_TOL_MM);
+        assert!(g15.junctions.len() >= 90);
+
+        let t30 = build_tower(30);
+        let g30 = BimTopologyGraph::from_bim_project(&t30, DEFAULT_JUNCTION_WELD_TOL_MM);
+        assert!(g30.junctions.len() >= 180);
+
+        // Verify DED 2D Sheets S-200 / S-201 emit curved polyline chords with zero raster pixels
+        let cfg = crate::core::ded_engine::DedPlanConfig::default();
+        let s201 = crate::core::ded_engine::build_ded_sheet_s201_framing_plan(&t15, Some(2), &cfg);
+        assert!(s201.svg_content.contains("<polyline"));
+        assert!(!s201.svg_content.contains("<image"));
+
+        // Verify 3-way IFCX merge preserves curved geometry cleanly across branches
+        let base_doc = crate::core::ifcx::IfcxDocument::from_bim_project(&t15, None, 0.0, None, None, None);
+        let mut local_t15 = t15.clone();
+        local_t15.runs[0].width_mm = 350.0;
+        let local_doc = crate::core::ifcx::IfcxDocument::from_bim_project(&local_t15, None, 0.0, None, None, None);
+        let merge = crate::core::ifcx_collab::three_way_merge_ifcx(
+            &base_doc, &local_doc, &base_doc, "base", "local", "peer",
+        );
+        assert!(merge.conflicts.is_empty());
+        assert!(merge
+            .merged_doc
+            .data
+            .iter()
+            .any(|n| n.attributes.contains_key(NS_EG_ALIGNMENT_CURVE)));
+    }
 }

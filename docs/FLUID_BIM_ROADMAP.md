@@ -25,11 +25,11 @@ EigenGraph combines the **fluid, direct-manipulation authoring feel** pioneered 
 | `3/10` | Curved edge support on `BimSlab` footprints and shaft openings (`boundary_curves`) with ear-clipping safe tessellation and net area parity. | **Done (this batch)** |
 | `4/10` | Auto L-corner mitring, T-junction wall/beam auto-splitting, and wall location-line justification (`Center`, `ExteriorFace`, `InteriorFace`) inside `bim_topology.rs`. | **Done (this batch)** |
 | `5/10` | Analytical FEM chord discretization pipeline coupling curved `BimWall`/`BimRun` elements directly into `FemSolver::solve_sparse` with equilibrium verification. | **Done (this batch)** |
-| `6/10` | Lightweight `BimDelta` patch-based undo/redo history replacing unconditional full `BimProject::clone()` snapshots on continuous drags and brush strokes. | **Done (this batch)** |
-| `7/10` | Pure-vector DED 2D projection (`ded_engine/`) compatibility for curved walls, curved beams, and arc/Bézier dimensioning. | Planned |
-| `8/10` | `EigenThink` / `agent_tools` schema hooks for authoring curved walls/beams and querying topology junctions / load-path dependencies. | Planned |
-| `9/10` | End-to-end migration, IFCX 3-way merge compatibility, and 15–30 story topology rebuild performance benchmarks. | Planned |
-| `10/10` | Bump **`v1.0.0`**, full native + `wasm32` verification, Cloudflare Workers deploy & cleanup. | Planned |
+| `6/10` | Lightweight `BimDelta` patch-based undo/redo history replacing unconditional full `BimProject::clone()` snapshots on continuous drags and brush strokes. | **Done (`10bbf39`)** |
+| `7/10` | Pure-vector DED 2D projection (`ded_engine/`) compatibility for curved walls, curved beams, and arc/Bézier dimensioning. | **Done (`v1.0.0`)** |
+| `8/10` | `EigenThink` / `agent_tools` schema hooks for authoring curved walls/beams and querying topology junctions / load-path dependencies. | **Done (`v1.0.0`)** |
+| `9/10` | End-to-end migration, IFCX 3-way merge compatibility, and 15–30 story topology rebuild performance benchmarks. | **Done (`v1.0.0`)** |
+| `10/10` | Bump **`v1.0.0`**, full native + `wasm32` verification, Cloudflare Workers deploy & cleanup. | **Done (`v1.0.0`)** |
 
 ### Stage 2 — `v1.0.1`: Direct-Manipulation Toolset, Ghost Preview & Smart Tools
 - **`1–2/10`**: Unified 6 authoring modes (`Straight`, `SimpleCurve`, `ComplexBezier`, `ContinuousChain`, `GridBayFill`, `UpgradeReplace`) shared across walls, beams, braces, MEP runs, and roads inside contextual Dynamic Island tool chips.

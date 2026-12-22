@@ -128,8 +128,9 @@ pub fn build_ded_sheet_s200_floor_plan(
     // 1. Slabs & shaft opening voids (projection weight)
     let mut element_count = 0usize;
     for s in project.slabs.iter().filter(|s| s.level_id == lvl_id && !s.is_roof) {
-        if s.boundary.len() >= 3 {
-            let pts = ring_to_svg_points(&vp, &s.boundary);
+        let slab_ring = s.effective_boundary_ring(8.0, 48);
+        if slab_ring.len() >= 3 {
+            let pts = ring_to_svg_points(&vp, &slab_ring);
             let _ = writeln!(
                 svg,
                 r##"  <polygon points="{pts}" fill="#f8fafc" stroke="#475569" stroke-width="{:.2}"/>"##,
@@ -305,15 +306,16 @@ pub fn build_ded_sheet_s201_framing_plan(
 
     // 1. Slab boundaries + thickness callout
     for s in project.slabs.iter().filter(|s| s.level_id == lvl_id && !s.is_roof) {
-        if s.boundary.len() >= 3 {
-            let pts = ring_to_svg_points(&vp, &s.boundary);
+        let slab_ring = s.effective_boundary_ring(8.0, 48);
+        if slab_ring.len() >= 3 {
+            let pts = ring_to_svg_points(&vp, &slab_ring);
             let _ = writeln!(
                 svg,
                 r##"  <polygon points="{pts}" fill="#f1f5f9" stroke="#64748b" stroke-width="{:.2}"/>"##,
                 Iso128LineWeight::Projection.stroke_mm(),
             );
-            let cx = s.boundary.iter().map(|p| p.0).sum::<f64>() / s.boundary.len() as f64;
-            let cy = s.boundary.iter().map(|p| p.1).sum::<f64>() / s.boundary.len() as f64;
+            let cx = slab_ring.iter().map(|p| p.0).sum::<f64>() / slab_ring.len() as f64;
+            let cy = slab_ring.iter().map(|p| p.1).sum::<f64>() / slab_ring.len() as f64;
             let cp = vp.world_to_paper(P2(cx, cy));
             let tag = format!("{} t={:.0}mm", s.name, s.thickness_mm);
             if let Some(rect) = placer.place_centered(cp.0, cp.1, 20.0, 3.2, 0.5) {
@@ -347,22 +349,34 @@ pub fn build_ded_sheet_s201_framing_plan(
         let ring = r.footprint_ring();
         if ring.len() >= 3 {
             let pts = ring_to_svg_points(&vp, &ring);
-            let a = vp.world_to_paper(r.start);
-            let b = vp.world_to_paper(r.end);
-            let _ = writeln!(
-                svg,
-                r##"  <polygon points="{pts}" fill="#dbeafe" fill-opacity="0.32" stroke="#1e3a8a" stroke-width="{:.2}" stroke-dasharray="{hidden_dash}"/>
+            let cl_chords = r.centerline_chords(8.0, 48);
+            let (mid_x, mid_y) = if r.is_curved() && cl_chords.len() >= 2 {
+                let cl_pts = ring_to_svg_points(&vp, &cl_chords);
+                let _ = writeln!(
+                    svg,
+                    r##"  <polygon points="{pts}" fill="#dbeafe" fill-opacity="0.32" stroke="#1e3a8a" stroke-width="{:.2}" stroke-dasharray="{hidden_dash}"/>
+  <polyline points="{cl_pts}" fill="none" stroke="#1e40af" stroke-width="0.16"/>"##,
+                    Iso128LineWeight::Hidden.stroke_mm(),
+                );
+                let mp = vp.world_to_paper(r.effective_alignment().point_at(0.5));
+                (mp.0, mp.1)
+            } else {
+                let a = vp.world_to_paper(r.start);
+                let b = vp.world_to_paper(r.end);
+                let _ = writeln!(
+                    svg,
+                    r##"  <polygon points="{pts}" fill="#dbeafe" fill-opacity="0.32" stroke="#1e3a8a" stroke-width="{:.2}" stroke-dasharray="{hidden_dash}"/>
   <line x1="{:.2}" y1="{:.2}" x2="{:.2}" y2="{:.2}" stroke="#1e40af" stroke-width="0.16"/>"##,
-                Iso128LineWeight::Hidden.stroke_mm(),
-                a.0,
-                a.1,
-                b.0,
-                b.1,
-            );
+                    Iso128LineWeight::Hidden.stroke_mm(),
+                    a.0,
+                    a.1,
+                    b.0,
+                    b.1,
+                );
+                (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1))
+            };
             if config.show_member_tags {
-                let mid_x = 0.5 * (a.0 + b.0);
-                let mid_y = 0.5 * (a.1 + b.1);
-                let span_m = r.start.dist(r.end) / 1000.0;
+                let span_m = r.length_mm(lvl_elev_mm) / 1000.0;
                 let tag = format!("{} {:.0}x{:.0} ({span_m:.1}m)", r.name, r.width_mm, r.depth_mm);
                 let tw = (tag.len() as f64 * 1.05).clamp(10.0, 26.0);
                 if let Some(rect) = placer.place_centered(mid_x, mid_y, tw, 2.7, 0.35) {
