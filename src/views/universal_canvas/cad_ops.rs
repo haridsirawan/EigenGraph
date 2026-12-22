@@ -989,6 +989,7 @@ impl UniversalCanvasState {
                                 thickness_mm: 160.0,
                                 is_roof: false,
                                 roof_slope_deg: 0.0,
+                                boundary_curves: Vec::new(),
                             });
                             slabs_added += 1;
                             for (p0, p1) in [(c0, c1), (c1, c2), (c2, c3), (c3, c0)] {

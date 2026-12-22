@@ -21,11 +21,11 @@ EigenGraph combines the **fluid, direct-manipulation authoring feel** pioneered 
 | Update | Scope | Status |
 |---|---|---|
 | `1/10` | Publish `docs/FLUID_BIM_ROADMAP.md`, align `docs/ROADMAP_V1.md`, and add `src/core/bim_topology.rs` (`AlignmentCurve`, `BimTopologyGraph`, junction welding, L/T classification, elastic drag preview/commit, Smart Bulldoze dependency lookup, IFCX curve attr round-trip). | **Done (`01fdf1c`)** |
-| `2/10` | Optional `alignment: Option<AlignmentCurve>` support on `BimWall` and `BimRun` with backward-compatible `.eigen.json` / IFCX serialization and adaptive chord tessellation for 3D meshing. | **Done (this update)** |
-| `3/10` | Curved edge support on `BimSlab` footprints and shaft openings (`boundary_curves`) with ear-clipping safe tessellation and net area parity. | Planned |
-| `4/10` | Auto L-corner mitring, T-junction wall/beam auto-splitting, and wall location-line justification (`Center`, `ExteriorFace`, `InteriorFace`) inside `bim_topology.rs`. | Planned |
-| `5/10` | Analytical FEM chord discretization pipeline coupling curved `BimWall`/`BimRun` elements directly into `FemSolver::solve_sparse` with equilibrium verification. | Planned |
-| `6/10` | Lightweight `BimDelta` patch-based undo/redo history replacing unconditional full `BimProject::clone()` snapshots on continuous drags and brush strokes. | Planned |
+| `2/10` | Optional `alignment: Option<AlignmentCurve>` support on `BimWall` and `BimRun` with backward-compatible `.eigen.json` / IFCX serialization and adaptive chord tessellation for 3D meshing. | **Done (`3b57ade`)** |
+| `3/10` | Curved edge support on `BimSlab` footprints and shaft openings (`boundary_curves`) with ear-clipping safe tessellation and net area parity. | **Done (this batch)** |
+| `4/10` | Auto L-corner mitring, T-junction wall/beam auto-splitting, and wall location-line justification (`Center`, `ExteriorFace`, `InteriorFace`) inside `bim_topology.rs`. | **Done (this batch)** |
+| `5/10` | Analytical FEM chord discretization pipeline coupling curved `BimWall`/`BimRun` elements directly into `FemSolver::solve_sparse` with equilibrium verification. | **Done (this batch)** |
+| `6/10` | Lightweight `BimDelta` patch-based undo/redo history replacing unconditional full `BimProject::clone()` snapshots on continuous drags and brush strokes. | **Done (this batch)** |
 | `7/10` | Pure-vector DED 2D projection (`ded_engine/`) compatibility for curved walls, curved beams, and arc/Bézier dimensioning. | Planned |
 | `8/10` | `EigenThink` / `agent_tools` schema hooks for authoring curved walls/beams and querying topology junctions / load-path dependencies. | Planned |
 | `9/10` | End-to-end migration, IFCX 3-way merge compatibility, and 15–30 story topology rebuild performance benchmarks. | Planned |

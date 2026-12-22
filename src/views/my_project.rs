@@ -1848,6 +1848,7 @@ fn build_grid_typology_project(spec: TypologyGridSpec<'_>) -> crate::core::BimPr
             thickness_mm: spec.slab_thickness_mm,
             is_roof: false,
             roof_slope_deg: 0.0,
+            boundary_curves: Vec::new(),
         });
     }
 

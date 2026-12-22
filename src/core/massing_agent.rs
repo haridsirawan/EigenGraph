@@ -1001,6 +1001,7 @@ pub fn convert_massing_option_to_bim(
         thickness_mm: 200.0,
         is_roof: false,
         roof_slope_deg: 0.0,
+        boundary_curves: Vec::new(),
     });
 
     // Core footprint
@@ -1169,6 +1170,7 @@ pub fn convert_massing_option_to_bim(
             thickness_mm: if use_wf_steel { 150.0 } else { 180.0 },
             is_roof: s + 1 == opt.stories,
             roof_slope_deg: 0.0,
+            boundary_curves: Vec::new(),
         });
 
         // Structural Shear-Wall Core box

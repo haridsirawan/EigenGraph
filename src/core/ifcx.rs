@@ -4506,25 +4506,35 @@ impl IfcxDocument {
             let sp = format!("{bldg_path}/storeys/L{}", slab.level_id);
             let path = format!("{sp}/slabs/{key}");
             attach_to_storey(&mut storey_nodes, slab.level_id, key, path.clone());
-            element_nodes.push(
-                IfcxNode::new(path)
-                    .with_class(class_code)
-                    .with_prop(
-                        &slab.name,
-                        "Reinforced Concrete Slab",
-                        &format!("t = {:.0} mm, Area = {:.1} m2", slab.thickness_mm, slab.net_area_m2()),
-                    )
-                    .with_attr(
-                        ns::EG_BIM_ELEMENT,
-                        json!({
-                            "kind": "slab",
-                            "id": slab.id,
-                            "thicknessMm": slab.thickness_mm,
-                            "isRoof": slab.is_roof
-                        }),
-                    )
-                    .with_mesh(&mesh),
-            );
+            let mut node = IfcxNode::new(path)
+                .with_class(class_code)
+                .with_prop(
+                    &slab.name,
+                    "Reinforced Concrete Slab",
+                    &format!("t = {:.0} mm, Area = {:.1} m2", slab.thickness_mm, slab.net_area_m2()),
+                )
+                .with_attr(
+                    ns::EG_BIM_ELEMENT,
+                    json!({
+                        "kind": "slab",
+                        "id": slab.id,
+                        "thicknessMm": slab.thickness_mm,
+                        "isRoof": slab.is_roof
+                    }),
+                )
+                .with_mesh(&mesh);
+            if !slab.boundary_curves.is_empty() {
+                let curve_attrs: Vec<_> = slab
+                    .boundary_curves
+                    .iter()
+                    .map(|c| c.to_ifcx_attr())
+                    .collect();
+                node = node.with_attr(
+                    crate::core::bim_topology::NS_EG_SLAB_BOUNDARY_CURVES,
+                    json!({ "curves": curve_attrs }),
+                );
+            }
+            element_nodes.push(node);
         }
 
         // Footings
@@ -4949,7 +4959,21 @@ impl IfcxDocument {
                     let lvl_id = nearest_level_id(z1_mm, &proj.levels);
                     let id = next_id;
                     next_id += 1;
-                    proj.slabs.push(BimSlab {
+                    let imported_curves: Vec<crate::core::bim_topology::AlignmentCurve> = node
+                        .attributes
+                        .get(crate::core::bim_topology::NS_EG_SLAB_BOUNDARY_CURVES)
+                        .and_then(|v| v.get("curves"))
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|item| {
+                                    crate::core::bim_topology::AlignmentCurve::from_ifcx_attr(item)
+                                        .ok()
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let mut slab = BimSlab {
                         id,
                         name,
                         level_id: lvl_id,
@@ -4963,7 +4987,12 @@ impl IfcxDocument {
                         thickness_mm: dz_mm.clamp(120.0, 600.0),
                         is_roof: class_code == "IfcRoof",
                         roof_slope_deg: 0.0,
-                    });
+                        boundary_curves: Vec::new(),
+                    };
+                    if !imported_curves.is_empty() {
+                        slab.set_boundary_curves(imported_curves);
+                    }
+                    proj.slabs.push(slab);
                 }
                 "IfcFooting" => {
                     let lvl_id = nearest_level_id(z1_mm, &proj.levels);
@@ -5205,6 +5234,7 @@ impl IfcxDocument {
                         thickness_mm: if is_roof { 140.0 } else { 160.0 },
                         is_roof,
                         roof_slope_deg: 0.0,
+                        boundary_curves: Vec::new(),
                     });
                     added_slabs += 1;
                 }
@@ -5295,6 +5325,7 @@ impl IfcxDocument {
                         thickness_mm: 150.0,
                         is_roof,
                         roof_slope_deg: 0.0,
+                        boundary_curves: Vec::new(),
                     });
                     added_slabs += 1;
                 }
@@ -5867,6 +5898,7 @@ impl IfcxDocument {
                 thickness_mm: 160.0,
                 is_roof: lvl_id == 3,
                 roof_slope_deg: 0.0,
+                boundary_curves: Vec::new(),
             });
         }
         proj.next_id = id + 1;

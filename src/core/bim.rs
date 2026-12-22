@@ -590,7 +590,7 @@ impl BimFooting {
     }
 }
 
-/// Structural Floor Slab or Roof by Footprint with interior shaft openings.
+/// Structural Floor Slab or Roof by Footprint with interior shaft openings and optional curved edges.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BimSlab {
     pub id: usize,
@@ -601,16 +601,53 @@ pub struct BimSlab {
     pub thickness_mm: f64,
     pub is_roof: bool,
     pub roof_slope_deg: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub boundary_curves: Vec<crate::core::bim_topology::AlignmentCurve>,
 }
 
 impl BimSlab {
+    /// Returns `true` when at least one outer boundary edge is a non-straight curve.
+    pub fn is_curved(&self) -> bool {
+        self.boundary_curves.iter().any(|c| !c.is_straight())
+    }
+
+    /// Assigns analytical boundary edge curves and updates the polygon `boundary` cache.
+    pub fn set_boundary_curves(&mut self, curves: Vec<crate::core::bim_topology::AlignmentCurve>) {
+        self.boundary_curves = curves;
+        self.boundary = self.effective_boundary_ring(8.0, 48);
+    }
+
+    /// Computes the effective closed 2D plan boundary ring (tessellating curved edges if present).
+    pub fn effective_boundary_ring(&self, max_angle_deg: f64, max_segments: usize) -> Vec<P2> {
+        if !self.is_curved() {
+            return self.boundary.clone();
+        }
+        let mut ring = Vec::new();
+        for c in &self.boundary_curves {
+            let pts = c.adaptive_tessellate(max_angle_deg, max_segments);
+            if pts.is_empty() {
+                continue;
+            }
+            for (i, p) in pts.iter().copied().enumerate() {
+                if i + 1 == pts.len() {
+                    break;
+                }
+                if ring.last().is_none_or(|last: &P2| last.dist(p) > 1e-3) {
+                    ring.push(p);
+                }
+            }
+        }
+        ring
+    }
+
     pub fn mesh_3d(&self, level_elev_mm: f64) -> Vec<[P3; 3]> {
         let (z0, z1) = if self.is_roof {
             (level_elev_mm, level_elev_mm + self.thickness_mm)
         } else {
             (level_elev_mm - self.thickness_mm, level_elev_mm)
         };
-        let mut solid = extrude_ring_mesh(&self.boundary, z0, z1);
+        let outer_ring = self.effective_boundary_ring(8.0, 48);
+        let mut solid = extrude_ring_mesh(&outer_ring, z0, z1);
         let mut meter = CsgMeter::default();
         for hole in &self.openings {
             let void_mesh = extrude_ring_mesh(hole, z0 - 20.0, z1 + 20.0);
@@ -620,7 +657,7 @@ impl BimSlab {
         }
         if self.is_roof && self.roof_slope_deg > 1.0 {
             let skel =
-                straight_skeleton_roof(&self.boundary, level_elev_mm, self.roof_slope_deg, &[]);
+                straight_skeleton_roof(&outer_ring, level_elev_mm, self.roof_slope_deg, &[]);
             for face in skel.faces_3d {
                 if face.len() == 3 {
                     solid.push([face[0], face[1], face[2]]);
@@ -646,7 +683,8 @@ impl BimSlab {
             }
             0.5 * sum.abs()
         };
-        let outer = ring_area_mm2(&self.boundary);
+        let outer_ring = self.effective_boundary_ring(6.0, 64);
+        let outer = ring_area_mm2(&outer_ring);
         let holes: f64 = self.openings.iter().map(|h| ring_area_mm2(h)).sum();
         ((outer - holes).max(0.0)) * 1e-6
     }
@@ -1590,6 +1628,7 @@ impl BimProject {
             thickness_mm: 180.0,
             is_roof: false,
             roof_slope_deg: 0.0,
+            boundary_curves: Vec::new(),
         });
 
         // 7. Associative Plan Dimensions
@@ -4890,6 +4929,7 @@ impl BimCommandBus {
                     thickness_mm,
                     is_roof,
                     roof_slope_deg,
+                    boundary_curves: Vec::new(),
                 });
                 Ok(format!("Created Slab/Roof #{id} (t={thickness_mm:.0} mm)"))
             }

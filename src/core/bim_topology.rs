@@ -17,6 +17,40 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Native IFCX namespace for analytical fluid BIM alignment curves.
 pub const NS_EG_ALIGNMENT_CURVE: &str = "eigengraph::bim::alignmentCurve";
 
+/// Native IFCX namespace for curved slab/roof boundary edge loops.
+pub const NS_EG_SLAB_BOUNDARY_CURVES: &str = "eigengraph::bim::slabBoundaryCurves";
+
+/// Wall location-line justification matching Revit / CS2 reference-line flipping (`Space`/`Tab`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum WallJustify {
+    #[default]
+    Center,
+    ExteriorFace,
+    InteriorFace,
+}
+
+impl WallJustify {
+    /// Converts a drawn reference curve into the wall centerline curve.
+    pub fn to_centerline(self, reference: &AlignmentCurve, thickness_mm: f64) -> AlignmentCurve {
+        match self {
+            Self::Center => reference.clone(),
+            Self::ExteriorFace => reference.offset_parallel(-thickness_mm * 0.5),
+            Self::InteriorFace => reference.offset_parallel(thickness_mm * 0.5),
+        }
+    }
+}
+
+/// Clean mitered corner geometry between two meeting walls.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CornerMitreResult {
+    pub wall_a_id: usize,
+    pub wall_b_id: usize,
+    pub centerline_corner: P2,
+    pub left_corner: P2,
+    pub right_corner: P2,
+    pub turn_angle_deg: f64,
+}
+
 /// Default welding tolerance (mm) when merging nearly coincident endpoints into one junction.
 pub const DEFAULT_JUNCTION_WELD_TOL_MM: f64 = 150.0;
 
@@ -931,6 +965,285 @@ impl BimTopologyGraph {
     }
 }
 
+/// Computes an L-corner mitered intersection between two straight/curved walls meeting near an endpoint.
+pub fn compute_l_corner_mitre(
+    wall_a: &crate::core::bim::BimWall,
+    wall_b: &crate::core::bim::BimWall,
+    weld_tol_mm: f64,
+) -> Option<CornerMitreResult> {
+    let corners = [
+        (wall_a.start, wall_b.start, wall_a.direction(), wall_b.direction()),
+        (wall_a.start, wall_b.end, wall_a.direction(), wall_b.direction() * -1.0),
+        (wall_a.end, wall_b.start, wall_a.direction() * -1.0, wall_b.direction()),
+        (wall_a.end, wall_b.end, wall_a.direction() * -1.0, wall_b.direction() * -1.0),
+    ];
+    let (pa, pb, da, db) = corners
+        .into_iter()
+        .find(|(a, b, _, _)| a.dist(*b) <= weld_tol_mm.max(1.0))?;
+    let center = (pa + pb) * 0.5;
+    let turn_angle_deg = da.dot(db).clamp(-1.0, 1.0).acos().to_degrees();
+    if turn_angle_deg < 2.0 || turn_angle_deg > 178.0 {
+        return None;
+    }
+    let na = da.perp() * (wall_a.thickness_mm * 0.5);
+    let nb = db.perp() * (wall_b.thickness_mm * 0.5);
+    let left_corner = intersect_infinite_lines(center + na, da, center - nb, db)
+        .unwrap_or(center + na);
+    let right_corner = intersect_infinite_lines(center - na, da, center + nb, db)
+        .unwrap_or(center - na);
+    Some(CornerMitreResult {
+        wall_a_id: wall_a.id,
+        wall_b_id: wall_b.id,
+        centerline_corner: center,
+        left_corner,
+        right_corner,
+        turn_angle_deg,
+    })
+}
+
+/// Splits an existing wall cleanly at any interior T-junction where `point` lies within `tol_mm`.
+///
+/// Supports both straight and curved walls via [`AlignmentCurve::split_at_t`]. Returns the newly
+/// allocated wall ID if split occurred.
+pub fn auto_split_wall_at_t_junctions(
+    project: &mut BimProject,
+    wall_id: usize,
+    point: P2,
+    tol_mm: f64,
+) -> Option<usize> {
+    let idx = project.walls.iter().position(|w| w.id == wall_id)?;
+    let curve = project.walls[idx].effective_alignment();
+    let (t, dist) = curve.closest_t_to_point(point);
+    if dist > tol_mm.max(1.0) || t <= 0.03 || t >= 0.97 {
+        return None;
+    }
+    let (left, right) = curve.split_at_t(t);
+    let new_id = project.next_id;
+    project.next_id += 1;
+
+    let mut new_wall = project.walls[idx].clone();
+    new_wall.id = new_id;
+    new_wall.name = format!("{}-B", new_wall.name);
+    new_wall.set_alignment(right);
+    new_wall.openings.clear();
+
+    project.walls[idx].set_alignment(left);
+    project.walls.push(new_wall);
+    Some(new_id)
+}
+
+/// Splits an existing beam/run cleanly at an interior T-junction `point` within `tol_mm`.
+///
+/// Supports both straight and curved runs via [`AlignmentCurve::split_at_t`], linearly interpolating
+/// `start_offset_mm`/`end_offset_mm`. Returns the new run ID if split occurred.
+pub fn auto_split_beam_at_t_junctions(
+    project: &mut BimProject,
+    run_id: usize,
+    point: P2,
+    tol_mm: f64,
+) -> Option<usize> {
+    let idx = project.runs.iter().position(|r| r.id == run_id)?;
+    let curve = project.runs[idx].effective_alignment();
+    let (t, dist) = curve.closest_t_to_point(point);
+    if dist > tol_mm.max(1.0) || t <= 0.03 || t >= 0.97 {
+        return None;
+    }
+    let (left, right) = curve.split_at_t(t);
+    let z0 = project.runs[idx].start_offset_mm;
+    let z1 = project.runs[idx].end_offset_mm;
+    let z_mid = z0 + (z1 - z0) * t;
+    let new_id = project.next_id;
+    project.next_id += 1;
+
+    let mut new_run = project.runs[idx].clone();
+    new_run.id = new_id;
+    new_run.name = format!("{}-B", new_run.name);
+    new_run.start_offset_mm = z_mid;
+    new_run.end_offset_mm = z1;
+    new_run.set_alignment(right);
+
+    project.runs[idx].end_offset_mm = z_mid;
+    project.runs[idx].set_alignment(left);
+    project.runs.push(new_run);
+    Some(new_id)
+}
+
+/// Summary metrics for curved BIM-to-FEM chord discretization (`Update 5/10`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CurvedFemDiscretizationReport {
+    pub curved_runs: usize,
+    pub total_chords: usize,
+    pub total_nodes: usize,
+    pub max_angle_deg: f64,
+}
+
+/// Discretizes a single `BimRun` (straight or curved) into connected 3D chord segments `(a_m, b_m)`.
+pub fn discretize_curved_run_to_fem_chords(
+    run: &crate::core::bim::BimRun,
+    level_elev_mm: f64,
+    max_angle_deg: f64,
+    max_segments: usize,
+) -> Vec<([f64; 3], [f64; 3])> {
+    let pts = run.centerline_chords(max_angle_deg, max_segments);
+    if pts.len() < 2 {
+        return Vec::new();
+    }
+    let total_len = pts.windows(2).map(|w| w[0].dist(w[1])).sum::<f64>().max(1.0);
+    let z0 = level_elev_mm + run.start_offset_mm;
+    let z1 = level_elev_mm + run.end_offset_mm;
+    let mut accum = 0.0;
+    let mut out = Vec::with_capacity(pts.len() - 1);
+    for w in pts.windows(2) {
+        let seg = w[0].dist(w[1]);
+        if seg <= 1e-3 {
+            continue;
+        }
+        let t0 = accum / total_len;
+        accum += seg;
+        let t1 = (accum / total_len).min(1.0);
+        let za = z0 + (z1 - z0) * t0;
+        let zb = z0 + (z1 - z0) * t1;
+        out.push((
+            [w[0].0 * 1e-3, w[0].1 * 1e-3, za * 1e-3],
+            [w[1].0 * 1e-3, w[1].1 * 1e-3, zb * 1e-3],
+        ));
+    }
+    out
+}
+
+/// Builds a 3D analytical `StructuralModel` from `BimProject` columns and straight/curved beams,
+/// welding intermediate chord nodes so curved spans couple directly into `FemSolver::solve_sparse`.
+pub fn build_curved_frame_fem_model(
+    project: &BimProject,
+    max_angle_deg: f64,
+    max_segments_per_curve: usize,
+) -> (crate::core::model::StructuralModel, CurvedFemDiscretizationReport) {
+    use crate::core::model::{
+        BoundaryFixity, CrossSection, Element3D, ElementType, Material, Node3D, StructuralModel,
+    };
+
+    let mut model = StructuralModel::new(format!("{} (Curved BIM Frame)", project.project_name));
+    let mut report = CurvedFemDiscretizationReport {
+        max_angle_deg,
+        ..Default::default()
+    };
+    let level_elev = |id: usize| -> f64 {
+        project
+            .levels
+            .iter()
+            .find(|l| l.id == id)
+            .map(|l| l.elevation_mm)
+            .unwrap_or(0.0)
+    };
+    let min_elev_m = project
+        .levels
+        .iter()
+        .map(|l| l.elevation_mm * 1e-3)
+        .fold(f64::INFINITY, f64::min);
+
+    let mut node_coords: Vec<[f64; 3]> = Vec::new();
+    let get_or_add_node = |coords: [f64; 3],
+                           model: &mut StructuralModel,
+                           node_coords: &mut Vec<[f64; 3]>|
+     -> usize {
+        for (idx, p) in node_coords.iter().enumerate() {
+            let d = ((p[0] - coords[0]).powi(2)
+                + (p[1] - coords[1]).powi(2)
+                + (p[2] - coords[2]).powi(2))
+            .sqrt();
+            if d <= 0.15 {
+                return idx;
+            }
+        }
+        let id = node_coords.len();
+        let mut node = Node3D::new(id, coords[0], coords[1], coords[2]);
+        if min_elev_m.is_finite() && (coords[2] - min_elev_m).abs() <= 0.15 {
+            node.fixity = BoundaryFixity::fixed();
+        }
+        model.add_node(node);
+        node_coords.push(coords);
+        id
+    };
+
+    let mut next_elem_id = 0usize;
+    let mat_rc = Material::reinforced_concrete_fc30();
+    let mat_steel = Material::steel_q355();
+
+    for col in &project.columns {
+        let z0 = level_elev(col.base_level_id) * 1e-3;
+        let z1 = level_elev(col.top_level_id) * 1e-3;
+        if (z1 - z0).abs() <= 0.05 {
+            continue;
+        }
+        let n0 = get_or_add_node([col.pos.0 * 1e-3, col.pos.1 * 1e-3, z0], &mut model, &mut node_coords);
+        let n1 = get_or_add_node([col.pos.0 * 1e-3, col.pos.1 * 1e-3, z1], &mut model, &mut node_coords);
+        let mut el = Element3D::new(next_elem_id, col.name.clone(), n0, n1);
+        next_elem_id += 1;
+        el.element_type = ElementType::Frame3D;
+        el.material = if Material::is_steel_profile(&col.profile_name) {
+            mat_steel.clone()
+        } else {
+            mat_rc.clone()
+        };
+        el.section = CrossSection::rectangular_rc(
+            &col.profile_name,
+            col.width_mm * 1e-3,
+            col.depth_mm * 1e-3,
+            0.70,
+        );
+        model.add_element(el);
+    }
+
+    for run in &project.runs {
+        if run.is_curved() {
+            report.curved_runs += 1;
+        }
+        let chords = discretize_curved_run_to_fem_chords(
+            run,
+            level_elev(run.level_id),
+            max_angle_deg,
+            max_segments_per_curve,
+        );
+        let mat = if Material::is_steel_profile(&run.profile_name) {
+            mat_steel.clone()
+        } else {
+            mat_rc.clone()
+        };
+        let section = CrossSection::rectangular_rc(
+            &run.profile_name,
+            run.width_mm * 1e-3,
+            run.depth_mm * 1e-3,
+            0.35,
+        );
+        for (idx, (a, b)) in chords.into_iter().enumerate() {
+            let n0 = get_or_add_node(a, &mut model, &mut node_coords);
+            let n1 = get_or_add_node(b, &mut model, &mut node_coords);
+            if n0 == n1 {
+                continue;
+            }
+            let mut el = Element3D::new(next_elem_id, format!("{}-{}", run.name, idx + 1), n0, n1);
+            next_elem_id += 1;
+            el.element_type = ElementType::Frame3D;
+            el.material = mat.clone();
+            el.section = section.clone();
+            model.add_element(el);
+            report.total_chords += 1;
+        }
+    }
+
+    report.total_nodes = model.nodes.len();
+    (model, report)
+}
+
+fn intersect_infinite_lines(p1: P2, d1: P2, p2: P2, d2: P2) -> Option<P2> {
+    let denom = d1.cross(d2);
+    if denom.abs() < 1e-6 {
+        return None;
+    }
+    let t = (p2 - p1).cross(d2) / denom;
+    Some(p1 + d1 * t)
+}
+
 /// Computes the circumcircle `(center, radius)` of three 2D points, or `None` if collinear.
 fn circumcircle(a: P2, b: P2, c: P2) -> Option<(P2, f64)> {
     let d = 2.0 * (a.0 * (b.1 - c.1) + b.0 * (c.1 - a.1) + c.0 * (a.1 - b.1));
@@ -1049,6 +1362,7 @@ mod tests {
             thickness_mm: 150.0,
             is_roof: false,
             roof_slope_deg: 0.0,
+            boundary_curves: Vec::new(),
         });
         p
     }
@@ -1199,5 +1513,101 @@ mod tests {
         let imp_run = imported.runs.iter().find(|r| r.is_curved()).expect("imported curved run");
         assert_eq!(imp_wall.alignment.as_ref().unwrap().end(), P2(6200.0, 300.0));
         assert_eq!(imp_run.alignment.as_ref().unwrap().start(), P2(6200.0, 300.0));
+    }
+
+    #[test]
+    fn curved_slab_area_parity_and_ifcx_roundtrip() {
+        let mut project = sample_project();
+        let lvl = project.levels[0].id;
+        // D-shaped slab: straight bottom 10m + semicircular top arc of radius 5m
+        let base_line = AlignmentCurve::from_line(P2(10000.0, 0.0), P2(0.0, 0.0));
+        let semi_arc = AlignmentCurve::Arc3Pt {
+            start: P2(0.0, 0.0),
+            mid: P2(5000.0, 5000.0),
+            end: P2(10000.0, 0.0),
+        };
+        project.slabs[0].level_id = lvl;
+        project.slabs[0].set_boundary_curves(vec![base_line, semi_arc]);
+        assert!(project.slabs[0].is_curved());
+        let expected_m2 = 0.5 * std::f64::consts::PI * 25.0; // ~39.27 m2
+        assert!((project.slabs[0].net_area_m2() - expected_m2).abs() < 0.35);
+        assert!(project.slabs[0].mesh_3d(0.0).len() > 20);
+
+        let ifcx_doc = crate::core::ifcx::IfcxDocument::from_bim_project(
+            &project, None, 0.0, None, None, None,
+        );
+        let (imported, _) = ifcx_doc.to_bim_project("Curved Slab Test").expect("IFCX import");
+        let imp_slab = imported.slabs.iter().find(|s| s.is_curved()).expect("curved slab");
+        assert!((imp_slab.net_area_m2() - expected_m2).abs() < 0.5);
+    }
+
+    #[test]
+    fn mitre_t_split_and_curved_beam_sparse_fem_equilibrium() {
+        let mut project = sample_project();
+        let mitre = compute_l_corner_mitre(&project.walls[0], &project.walls[1], 150.0)
+            .expect("90-deg corner mitre");
+        assert!((mitre.turn_angle_deg - 90.0).abs() < 1e-3);
+
+        // Wall justify shifts reference curve outward by half wall thickness
+        let ref_line = AlignmentCurve::from_line(P2(0.0, 0.0), P2(5000.0, 0.0));
+        let ext_center = WallJustify::ExteriorFace.to_centerline(&ref_line, 200.0);
+        assert!((ext_center.start().1 - (-100.0)).abs() < 1e-6);
+
+        // T-split straight wall at mid-span (3000, 0)
+        let new_wall_id = auto_split_wall_at_t_junctions(&mut project, 10, P2(3000.0, 10.0), 50.0)
+            .expect("wall split");
+        assert_eq!(project.walls.len(), 3);
+        assert!(project.walls.iter().any(|w| w.id == new_wall_id));
+
+        // T-split curved beam at midpoint
+        project.runs[0].set_alignment(AlignmentCurve::QuadBezier {
+            start: P2(6000.0, 0.0),
+            control: P2(9000.0, 2000.0),
+            end: P2(12000.0, 0.0),
+        });
+        let mid_pt = project.runs[0].effective_alignment().point_at(0.5);
+        let new_run_id = auto_split_beam_at_t_junctions(&mut project, 20, mid_pt, 50.0)
+            .expect("curved beam split");
+        assert!(project.runs.iter().any(|r| r.id == new_run_id));
+
+        // Build curved frame portal model with two columns and solve via sparse FEM
+        let mut portal = BimProject::empty();
+        let l0 = portal.levels[0].id;
+        portal.levels.push(crate::core::bim::BimLevel {
+            id: 2,
+            name: "Roof (+4.0m)".into(),
+            elevation_mm: 4000.0,
+        });
+        portal.columns.push(BimColumn {
+            id: 1, name: "C1".into(), base_level_id: l0, top_level_id: 2,
+            pos: P2(0.0, 0.0), width_mm: 400.0, depth_mm: 400.0, rotation_deg: 0.0,
+            is_round: false, is_wf_profile: false, profile_name: "K400x400".into(),
+        });
+        portal.columns.push(BimColumn {
+            id: 2, name: "C2".into(), base_level_id: l0, top_level_id: 2,
+            pos: P2(8000.0, 0.0), width_mm: 400.0, depth_mm: 400.0, rotation_deg: 0.0,
+            is_round: false, is_wf_profile: false, profile_name: "K400x400".into(),
+        });
+        let mut curved_beam = BimRun {
+            id: 3, name: "CB1".into(), category: RunCategory::StructuralBeam, level_id: 2,
+            start: P2(0.0, 0.0), end: P2(8000.0, 0.0), start_offset_mm: 0.0, end_offset_mm: 0.0,
+            justify: RunJustify::Top, profile_name: "B300x500".into(), width_mm: 300.0, depth_mm: 500.0,
+            is_round: false, is_wf_profile: false, system_name: "Arch".into(), alignment: None,
+        };
+        curved_beam.set_alignment(AlignmentCurve::Arc3Pt {
+            start: P2(0.0, 0.0),
+            mid: P2(4000.0, 2000.0),
+            end: P2(8000.0, 0.0),
+        });
+        portal.runs.push(curved_beam);
+
+        let (mut fem, rep) = build_curved_frame_fem_model(&portal, 15.0, 24);
+        assert_eq!(rep.curved_runs, 1);
+        assert!(rep.total_chords >= 4);
+        // Apply downward gravity load at mid-span node of curved beam
+        let mid_node = fem.nodes.iter().find(|n| n.z > 3.5 && (n.x - 4.0).abs() < 1.0).expect("mid node").id;
+        fem.loads.push(crate::core::model::NodalLoad::new(mid_node, 0.0, 0.0, -50_000.0, 0.0, 0.0, 0.0));
+        let sol = crate::core::solver::FemSolver::solve_sparse_default(&fem).expect("sparse FEM solve");
+        assert!(sol.nodal_displacements.iter().any(|d| d[2].abs() > 1e-6));
     }
 }

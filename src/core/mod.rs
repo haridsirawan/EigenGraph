@@ -24,6 +24,7 @@ pub mod vault;
 pub mod geom;
 pub mod csg;
 pub mod bim;
+pub mod bim_delta;
 pub mod bim_topology;
 pub mod cso;
 pub mod concrete;
@@ -484,10 +485,15 @@ pub use gis::real_world_stream::{
     OsmRoofShape, RealWorldGeocodeHit, RealWorldSiteBundle, RealWorldSiteHazardProfile,
     NS_EG_REAL_WORLD_SITE,
 };
+pub use bim_delta::{BimDelta, BimDeltaEntry, BimDeltaHistory};
 pub use bim_topology::{
-    AlignmentCurve, BimTopologyGraph, BulldozeDependencyReport, ElasticPreviewSegment,
-    JunctionKind, NodeDragPreview, TopologyAttachment, TopologyAttachmentRole, TopologyElementRef,
-    TopologyJunction, TopologyNodeId, DEFAULT_JUNCTION_WELD_TOL_MM, NS_EG_ALIGNMENT_CURVE,
+    auto_split_beam_at_t_junctions, auto_split_wall_at_t_junctions,
+    build_curved_frame_fem_model, compute_l_corner_mitre, discretize_curved_run_to_fem_chords,
+    AlignmentCurve, BimTopologyGraph, BulldozeDependencyReport, CornerMitreResult,
+    CurvedFemDiscretizationReport, ElasticPreviewSegment, JunctionKind, NodeDragPreview,
+    TopologyAttachment, TopologyAttachmentRole, TopologyElementRef, TopologyJunction,
+    TopologyNodeId, WallJustify, DEFAULT_JUNCTION_WELD_TOL_MM, NS_EG_ALIGNMENT_CURVE,
+    NS_EG_SLAB_BOUNDARY_CURVES,
 };
 pub use ifcx::{
     evaluate_bim_variant_metrics, evaluate_bim_variant_metrics_with_lambda, parse_ifcxql_expression,

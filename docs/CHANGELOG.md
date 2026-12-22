@@ -7,7 +7,28 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.0 (2/10)]
+## [Unreleased — Next: v1.0.0 (6/10)]
+
+### Update 6/10 (`v0.9.9` -> `v1.0.0`) — Lightweight `BimDelta` Patch-Based Undo/Redo Engine (`src/core/bim_delta.rs`)
+
+- **O(touched) Reversible Delta History (`src/core/bim_delta.rs`, `src/core/mod.rs`)**:
+  - Added [`BimDelta`](../src/core/bim_delta.rs), [`BimDeltaEntry`](../src/core/bim_delta.rs), and [`BimDeltaHistory`](../src/core/bim_delta.rs) with `apply`/`revert`, bounded depth, and transaction coalescing (`begin_transaction` / `commit_transaction` / `cancel_transaction`) so continuous drags and brush strokes collapse into a single atomic undo step without cloning the entire `BimProject`.
+
+### Update 5/10 (`v0.9.9` -> `v1.0.0`) — Curved BIM-to-FEM Chord Discretization (`FemSolver::solve_sparse`)
+
+- **Analytical Chord Pipeline (`src/core/bim_topology.rs`)**:
+  - Added [`CurvedFemDiscretizationReport`](../src/core/bim_topology.rs), [`discretize_curved_run_to_fem_chords`](../src/core/bim_topology.rs), and [`build_curved_frame_fem_model`](../src/core/bim_topology.rs) welding intermediate chord nodes of curved beams directly into 3D `StructuralModel` chains solved via `FemSolver::solve_sparse_default`.
+
+### Update 4/10 (`v0.9.9` -> `v1.0.0`) — Auto L-Mitre, T-Junction Auto-Split & Wall Location-Line Justification
+
+- **Topological Joining & Splitting (`src/core/bim_topology.rs`)**:
+  - Added [`WallJustify`](../src/core/bim_topology.rs) (`Center`, `ExteriorFace`, `InteriorFace`), [`CornerMitreResult`](../src/core/bim_topology.rs), [`compute_l_corner_mitre`](../src/core/bim_topology.rs), [`auto_split_wall_at_t_junctions`](../src/core/bim_topology.rs), and [`auto_split_beam_at_t_junctions`](../src/core/bim_topology.rs) supporting both straight and curved elements via `AlignmentCurve::split_at_t`.
+
+### Update 3/10 (`v0.9.9` -> `v1.0.0`) — Curved `BimSlab` Boundaries, Area Parity & IFCX Round-Trip
+
+- **Curved Slab Edges (`src/core/bim.rs`, `src/core/ifcx.rs`)**:
+  - Added backward-compatible `#[serde(default, skip_serializing_if = "Vec::is_empty")] pub boundary_curves: Vec<AlignmentCurve>` on `BimSlab` with `is_curved`, `set_boundary_curves`, and `effective_boundary_ring`, feeding `mesh_3d` and `net_area_m2` directly.
+  - Exported/imported `eigengraph::bim::slabBoundaryCurves` on `IfcSlab`/`IfcRoof` in `src/core/ifcx.rs` and updated all 10 existing `BimSlab` struct literals across 6 files.
 
 ### Update 2/10 (`v0.9.9` -> `v1.0.0`) — Curved `BimWall` & `BimRun` Alignments, Adaptive 3D Meshing & Native IFCX Round-Trip
 
