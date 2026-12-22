@@ -1,9 +1,8 @@
-# EigenGraph Condensed Master Roadmap (`v0.9.8` → `v1.1.0`)
+# EigenGraph Master Roadmap (`v0.9.8` → `v1.1.0`)
 
-> **Status**: Active Flagship Roadmap (superseding completed `v0.6.4`–`v0.9.7` phases in [`IFCX Earth.md`](IFCX%20Earth.md))  
-> **Scope**: All **7 flagship platform pillars** condensed into **40 focused updates** (`37` remaining from `v0.9.8` `3/10`).  
+> **Status**: Active Flagship Roadmap (updated post-`v0.9.9` to prioritize **Fluid BIM** prior to public contract freeze — see [`FLUID_BIM_ROADMAP.md`](FLUID_BIM_ROADMAP.md)).  
 > **Architectural DNA**: 100% Pure-Rust • 100% Pure WebGPU (`wgpu` + WGSL + `@compute`) • 100% IFCX (IFC 5 JSON ECS) • 0% WebGL • 0% Raster • 100% Client-Side User Data.  
-> **Versioning Note**: `v0.9.8` → `v0.9.9` → `v1.0.0` follow strict 10-update sequential patch progression; `v1.0.0` → `v1.1.0` is an explicitly agreed condensed minor milestone grouping the final 10 platform expansion updates.
+> **Versioning Note**: Strict 10-update sequential patch progression (`v0.9.8` → `v0.9.9` → `v1.0.0` → `v1.0.1` → `v1.0.2`).
 
 ---
 
@@ -13,7 +12,10 @@
 |---|---|---|---|
 | **`v0.9.8`** | `1–10` | **Pillar 1**: High-Scale CSR Sparse FEM & WebGPU `@compute` (`spmv.wgsl`, `dot_axpy.wgsl`, `eigengate_sm.wgsl`) | **Complete (`v0.9.8`)** |
 | **`v0.9.9`** | `1–10` | **Pillar 2**: Auto DED 2D (`S-200`–`S-205`) **+** **Pillar 3**: Open V&V Trust Lab & Sheet `S-099` | **Complete (`v0.9.9`)** |
-| **`v1.0.0`** | `1–10` | **Pillar 4**: Fiber-Section 3D Nonlinear + Auto-Redesign **+** **Pillar 5**: CRDT + WebRTC P2P **+** Production Freeze | Planned |
+| **`v1.0.0`** | `1–10` | **Fluid BIM Stage 1**: Unified `AlignmentCurve`, Topological Node-Edge Graph, Auto-Mitre/Split & `BimDelta` Undo | **Active (`1/10`)** |
+| **`v1.0.1`** | `1–10` | **Fluid BIM Stage 2**: Direct-Manipulation Toolset, WebGPU Ghost Preview, Cursor HUD Pill, Upgrade & Smart Bulldoze | Planned |
+| **`v1.0.2`** | `1–10` | **Fluid BIM Stage 3**: Dirty-Region Rebuilds, Live Reactive Info Views, Auto-Frame Generator & Walkthrough Camera | Planned |
+| **`v1.0.3+`** | `10/patch` | **Pillar 4**: Fiber-Section 3D Nonlinear + Auto-Redesign **+** **Pillar 5**: CRDT + WebRTC P2P **+** Public Contract Freeze | Planned |
 | **`v1.1.0`** | `1–10` | **Pillar 6**: `EigenGraph Flow` Visual Scripting + WASM Plugin SDK **+** **Pillar 7**: CLT/Masonry/Bridges & WebXR AR | Planned |
 
 ---

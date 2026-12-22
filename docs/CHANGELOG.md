@@ -7,6 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v1.0.0 (1/10)]
+
+### Update 1/10 (`v0.9.9` -> `v1.0.0`) — Fluid BIM Roadmap (`FLUID_BIM_ROADMAP.md`) & Topological Curve Kernel (`src/core/bim_topology.rs`)
+
+- **Approved Fluid BIM Roadmap ([`docs/FLUID_BIM_ROADMAP.md`](FLUID_BIM_ROADMAP.md), [`docs/ROADMAP_V1.md`](ROADMAP_V1.md))**:
+  - Published the 30-update English specification delivering *Cities: Skylines 2*-grade direct-manipulation ergonomics backed by pure-Rust WebGPU, native IFCX (IFC 5), CSR sparse FEM, SNI code compliance, DED `S-200`–`S-205`, and Open V&V (`S-099`).
+  - Re-sequenced `docs/ROADMAP_V1.md` (Option A) so Fluid BIM Stage 1 lands as **`v1.0.0`**, Stage 2 as **`v1.0.1`**, and Stage 3 as **`v1.0.2`** prior to public contract freeze and downstream nonlinear/multiplayer milestones.
+- **Unified Curve & Topological Node-Edge Kernel (`src/core/bim_topology.rs`, `src/core/mod.rs`)**:
+  - Added [`AlignmentCurve`](../src/core/bim_topology.rs) (`Line`, `Arc3Pt`, `QuadBezier`, `PolylineChain`) with exact analytical evaluation (`point_at`, `tangent_at`, `normal_at`, `length_mm`, `radius_mm`), adaptive chord tessellation, De Casteljau/arc splitting, golden-section closest-point projection, parallel offsetting, and native IFCX JSON ECS round-trip (`eigengraph::bim::alignmentCurve`).
+  - Added [`BimTopologyGraph`](../src/core/bim_topology.rs), [`TopologyJunction`](../src/core/bim_topology.rs), [`JunctionKind`](../src/core/bim_topology.rs), [`NodeDragPreview`](../src/core/bim_topology.rs), and [`BulldozeDependencyReport`](../src/core/bim_topology.rs) supporting coincident endpoint welding, L/T/hub classification, non-mutating elastic drag previews, atomic project drag commits, and Smart Bulldoze load-path dependency warnings.
+
+---
+
 ## [v0.9.9] - 2026-12-21
 
 ### Update 10/10 (`v0.9.9` Milestone Release) — Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment

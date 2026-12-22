@@ -914,7 +914,7 @@ pub enum BimCommand {
 }
 
 /// Physical BIM element classification used for bidirectional spatial picking and FEM linkage.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum BimElementKind {
     Column,
     Run,

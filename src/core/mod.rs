@@ -24,6 +24,7 @@ pub mod vault;
 pub mod geom;
 pub mod csg;
 pub mod bim;
+pub mod bim_topology;
 pub mod cso;
 pub mod concrete;
 pub mod pushover;
@@ -482,6 +483,11 @@ pub use gis::real_world_stream::{
     search_offline_city_catalog, synthesize_offline_real_world_bundle, OsmBuildingSemantics,
     OsmRoofShape, RealWorldGeocodeHit, RealWorldSiteBundle, RealWorldSiteHazardProfile,
     NS_EG_REAL_WORLD_SITE,
+};
+pub use bim_topology::{
+    AlignmentCurve, BimTopologyGraph, BulldozeDependencyReport, ElasticPreviewSegment,
+    JunctionKind, NodeDragPreview, TopologyAttachment, TopologyAttachmentRole, TopologyElementRef,
+    TopologyJunction, TopologyNodeId, DEFAULT_JUNCTION_WELD_TOL_MM, NS_EG_ALIGNMENT_CURVE,
 };
 pub use ifcx::{
     evaluate_bim_variant_metrics, evaluate_bim_variant_metrics_with_lambda, parse_ifcxql_expression,
