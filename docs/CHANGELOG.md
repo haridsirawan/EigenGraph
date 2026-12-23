@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.3 (7/10)]
+## [Unreleased — Next: v1.0.3 (8/10)]
+
+### Update 8/10 (`v1.0.2` -> `v1.0.3`) — Custom Engineering Title-Block Profile (`S-000`–`S-205`)
+
+- **Firm Title-Block Profile & Pure-Vector Logo Sanitizer (`src/core/title_block.rs`, `src/core/mod.rs`)**:
+  - Added [`TitleBlockProfile`](../src/core/title_block.rs), [`RevisionLogEntry`](../src/core/title_block.rs), and [`sanitize_vector_logo_svg`](../src/core/title_block.rs) storing firm name, tagline, project number, client, Engineer of Record, PE/SKA/IPTB license, checker, capped 6-row revision history, and strictly sanitized pure-vector SVG firm logos (rejects `<script>`, `<image>`, `<iframe>`, `data:image/`, and event handlers — falling back to crisp vector monogram emblems).
+  - Added `stamp_vector_sheet_svg` helper to stamp `S-000`, `S-099`, and `S-100`–`S-122` with zero raster leakage.
+- **DED `S-200`–`S-205` & Vault Integration (`src/core/ded_engine/{mod.rs, sheets_ded_plans.rs, sheets_ded_details.rs}`, `src/core/web_bridge.rs`, `src/views/spatial_workspace/{mod.rs, types.rs, commands.rs}`, `src/app.rs`)**:
+  - Extended `DedPlanConfig` with `title_block: Option<TitleBlockProfile>` and added `draw_a3_title_block_with_profile` auto-stamping firm logo, license, checker, project no., and revision log across all 6 DED sheets (`S-200`–`S-205`) and stamped `S-099`.
+  - Persisted `title_block_json` locally via `save_title_block_profile` / `load_title_block_profile` and added `/titleblock`, `/titleblock-set`, and `/titleblock-rev`.
+- **Verification**:
+  - Added unit tests for SVG logo XSS/raster rejection, KV updates, revision cap, JSON round-trip, and stamping all 6 DED sheets (`S-200`–`S-205`) with zero `<image>` tags.
 
 ### Update 7/10 (`v1.0.2` -> `v1.0.3`) — WebGPU Hardware Readiness Diagnostic, Automatic `DeviceLost` Recovery & Adaptive Quality Tiers
 

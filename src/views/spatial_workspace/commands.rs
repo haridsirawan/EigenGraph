@@ -5843,6 +5843,57 @@ impl SpatialWorkspaceState {
                         true,
                     );
                 }
+                "/titleblock" | "/tb" => {
+                    self.push_trace(self.title_block_profile.format_badge(), true);
+                }
+                "/titleblock-set" => {
+                    match self.title_block_profile.apply_kv_updates(arg) {
+                        Ok(n) if n > 0 => {
+                            crate::core::web_bridge::save_title_block_profile(
+                                &self.title_block_profile,
+                            );
+                            self.push_trace(
+                                format!(
+                                    "Updated {n} field(s) -> {}",
+                                    self.title_block_profile.format_badge()
+                                ),
+                                true,
+                            );
+                        }
+                        Ok(_) => {
+                            self.push_trace(
+                                "Usage: /titleblock-set firm=Name; proj=NO; client=Owner; eor=Name; license=SKA; checker=Name",
+                                false,
+                            );
+                        }
+                        Err(err) => self.push_trace(err, false),
+                    }
+                }
+                "/titleblock-rev" => {
+                    let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();
+                    let rev_code = parts.first().copied().unwrap_or("").trim();
+                    let desc = parts.get(1).copied().unwrap_or("Revision Issue").trim();
+                    if rev_code.is_empty() {
+                        self.push_trace(
+                            "Usage: /titleblock-rev <Rev B> <Description>",
+                            false,
+                        );
+                    } else {
+                        let author = self.title_block_profile.engineer_of_record.clone();
+                        self.title_block_profile
+                            .push_revision(rev_code, desc, &author);
+                        crate::core::web_bridge::save_title_block_profile(
+                            &self.title_block_profile,
+                        );
+                        self.push_trace(
+                            format!(
+                                "Added revision '{rev_code}' -> {}",
+                                self.title_block_profile.format_badge()
+                            ),
+                            true,
+                        );
+                    }
+                }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;
                     let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();

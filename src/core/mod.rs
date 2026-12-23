@@ -84,6 +84,7 @@ pub mod eigen_pipeline;
 pub mod story_drift;
 pub mod slab_audit;
 pub mod starter_templates;
+pub mod title_block;
 pub mod vault_recovery;
 #[cfg(test)]
 mod verification_benchmarks;
@@ -503,6 +504,10 @@ pub use bim::BimUndoSource;
 pub use starter_templates::{
     all_starter_templates, build_starter_template, FtueChecklistState, LaunchpadState,
     StarterTemplateId, StarterTemplateSpec, STARTER_TEMPLATES,
+};
+pub use title_block::{
+    sanitize_vector_logo_svg, RevisionLogEntry, TitleBlockProfile, MAX_TITLE_BLOCK_REVISIONS,
+    MAX_VECTOR_LOGO_BYTES,
 };
 pub use vault_recovery::{
     RecoveryCheckpointMeta, RecoveryCheckpointRecord, StorageQuotaTelemetry, VaultRecoveryStore,

@@ -9555,6 +9555,7 @@ use crate::theme::MacTheme;
             workspace_profile_key: Some("core".to_string()),
             launchpad_dismissed: false,
             gpu_quality_tier_key: Some("balanced".to_string()),
+            title_block_json: None,
         };
         webllm_save_prefs_at(&prefs_path, &saved_prefs);
         let loaded_prefs = webllm_load_prefs_at(&prefs_path);
@@ -13371,6 +13372,7 @@ use crate::theme::MacTheme;
             workspace_profile_key: None,
             launchpad_dismissed: false,
             gpu_quality_tier_key: None,
+            title_block_json: None,
         });
         assert!(custom_target.is_finetuned_custom);
         assert_eq!(custom_target.model_id, EIGENTHINK_FINETUNED_MODEL_ID);
@@ -18169,6 +18171,39 @@ use crate::theme::MacTheme;
         assert!(html.contains("eg-webgpu-diag-card"));
         assert!(html.contains("Copy Diagnostic Report"));
         assert!(html.contains("Safari 26+"));
+    }
+
+    #[test]
+    fn test_v103_update08_title_block_stamps_all_ded_sheets_with_zero_raster() {
+        for cmd in ["/titleblock", "/titleblock-set", "/titleblock-rev"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "Missing slash command {cmd}"
+            );
+        }
+        let mut tb = crate::core::TitleBlockProfile::default();
+        tb.apply_kv_updates(
+            "firm=Garuda Civil Lab; proj=GCL-2026-42; client=PT Infra; eor=Ir. Adi; license=SKA-Utama-9988; checker=Ir. Maya",
+        )
+        .unwrap();
+        tb.set_logo_svg(r##"<svg viewBox="0 0 100 100"><polygon points="50,8 92,90 8,90" fill="#0f766e"/></svg>"##)
+            .unwrap();
+        tb.push_revision("Rev B", "Issued for Permit", "Ir. Adi");
+
+        let mut cfg = crate::core::DedPlanConfig::default();
+        cfg.title_block = Some(tb);
+        let proj = crate::core::build_starter_template(
+            crate::core::StarterTemplateId::MidRiseOffice6Story,
+        );
+        let (sheets, _) = crate::core::build_all_ded_sheets(&proj, &cfg, None);
+        assert_eq!(sheets.len(), 6);
+        for sh in &sheets {
+            assert!(sh.svg_content.contains("GARUDA CIVIL LAB"), "{} missing firm", sh.sheet_code);
+            assert!(sh.svg_content.contains("SKA-Utama-9988"), "{} missing license", sh.sheet_code);
+            assert!(sh.svg_content.contains("GCL-2026-42"), "{} missing project no", sh.sheet_code);
+            assert!(sh.svg_content.contains("Rev B"), "{} missing revision", sh.sheet_code);
+            assert!(!sh.svg_content.to_ascii_lowercase().contains("<image"), "{} contains raster!", sh.sheet_code);
+        }
     }
 
     #[test]

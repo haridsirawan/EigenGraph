@@ -206,6 +206,8 @@ pub struct SpatialWorkspaceState {
     pub launchpad: crate::core::LaunchpadState,
     // Update v1.0.3 (6/10): Crash-safe OPFS/IndexedDB Vault Recovery (10 rolling checkpoints)
     pub vault_recovery: crate::core::VaultRecoveryStore,
+    // Update v1.0.3 (8/10): Custom Engineering Firm Title-Block Profile (S-000..S-205)
+    pub title_block_profile: crate::core::TitleBlockProfile,
     // Update v0.8.7.4 (4/10 -> v0.8.8): Native Gemini Function Calling Loop & Custom Model ID
     pub custom_gemini_model_id: String,
     pub gemini_native_tools_enabled: bool,
@@ -462,6 +464,7 @@ impl Default for SpatialWorkspaceState {
             workspace_profile_picker_open: false,
             launchpad: crate::core::LaunchpadState::default(),
             vault_recovery: crate::core::VaultRecoveryStore::new(),
+            title_block_profile: crate::core::TitleBlockProfile::default(),
             custom_gemini_model_id: String::new(),
             gemini_native_tools_enabled: true,
             gemini_tool_loop_contents: Vec::new(),

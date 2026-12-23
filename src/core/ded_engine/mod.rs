@@ -50,6 +50,8 @@ pub struct DedPlanConfig {
     pub show_dimensions: bool,
     pub show_grid_bubbles: bool,
     pub show_member_tags: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_block: Option<crate::core::TitleBlockProfile>,
 }
 
 impl Default for DedPlanConfig {
@@ -61,6 +63,7 @@ impl Default for DedPlanConfig {
             show_dimensions: true,
             show_grid_bubbles: true,
             show_member_tags: true,
+            title_block: None,
         }
     }
 }
@@ -137,16 +140,58 @@ pub(super) fn draw_a3_title_block(
     notes: &[String],
     seal_preview: &str,
 ) {
+    draw_a3_title_block_with_profile(
+        svg,
+        project_name,
+        sheet_code,
+        sheet_title,
+        level_label,
+        scale_denom,
+        revision,
+        drawn_by,
+        notes,
+        seal_preview,
+        None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_a3_title_block_with_profile(
+    svg: &mut String,
+    project_name: &str,
+    sheet_code: &str,
+    sheet_title: &str,
+    level_label: &str,
+    scale_denom: f64,
+    revision: &str,
+    drawn_by: &str,
+    notes: &[String],
+    seal_preview: &str,
+    profile: Option<&crate::core::TitleBlockProfile>,
+) {
     let bx = 330.0_f64;
     let bw = 78.0_f64;
+    let firm_title = profile
+        .map(|p| p.firm_name.as_str())
+        .unwrap_or("EIGENGRAPH AUTO-DED");
+    let firm_tagline = profile
+        .map(|p| p.firm_tagline.as_str())
+        .unwrap_or("100% PURE-VECTOR • IFCX • ISO 128");
+    let logo_svg = profile
+        .map(|p| p.render_logo_badge_svg(bx + 2.5, 14.5, 11.0))
+        .unwrap_or_default();
+    let title_x = if profile.is_some() { bx + 15.5 } else { bx + 3.0 };
+    let firm_short: String = firm_title.chars().take(26).collect();
+    let tag_short: String = firm_tagline.chars().take(34).collect();
     let _ = writeln!(
         svg,
         r##"  <line x1="{bx:.1}" y1="12.0" x2="{bx:.1}" y2="285.0" stroke="#0f172a" stroke-width="0.45"/>
   <rect x="{bx:.1}" y="12.0" width="{bw:.1}" height="16.0" fill="#0b1427"/>
-  <text x="{:.1}" y="19.0" font-size="3.6" font-weight="bold" fill="#d0ebe1">EIGENGRAPH AUTO-DED</text>
-  <text x="{:.1}" y="24.2" font-size="2.3" fill="#93c5fd">100% PURE-VECTOR • IFCX • ISO 128</text>"##,
-        bx + 3.0,
-        bx + 3.0,
+  {logo_svg}
+  <text x="{title_x:.1}" y="19.0" font-size="3.1" font-weight="bold" fill="#d0ebe1">{}</text>
+  <text x="{title_x:.1}" y="24.2" font-size="2.0" fill="#93c5fd">{}</text>"##,
+        escape_xml(&firm_short.to_ascii_uppercase()),
+        escape_xml(&tag_short),
     );
 
     // North arrow (top of title block info zone)
@@ -247,6 +292,35 @@ pub(super) fn draw_a3_title_block(
         ny_line += 4.2;
     }
 
+    // Custom firm revision log & PE/SKA/IPTB authorization block (`y = 148..208`)
+    if let Some(p) = profile {
+        crate::core::title_block::append_revision_log_rows_svg(svg, bx, 148.0, &p.revisions);
+        let _ = writeln!(
+            svg,
+            r##"  <line x1="{bx:.1}" y1="178.0" x2="408.0" y2="178.0" stroke="#334155" stroke-width="0.22"/>
+  <text x="{:.1}" y="183.0" font-size="1.9" fill="#64748b">PROJECT NO. / CLIENT</text>
+  <text x="{:.1}" y="187.4" font-size="2.2" font-weight="bold" fill="#0f172a">{} · {}</text>
+  <text x="{:.1}" y="192.8" font-size="1.9" fill="#64748b">ENGINEER OF RECORD (EOR)</text>
+  <text x="{:.1}" y="197.2" font-size="2.2" font-weight="bold" fill="#0f172a">{}</text>
+  <text x="{:.1}" y="201.4" font-size="1.9" fill="#0284c7">License: {}</text>
+  <text x="{:.1}" y="206.0" font-size="1.9" fill="#334155">Checked By: {}</text>"##,
+            bx + 3.0,
+            bx + 3.0,
+            escape_xml(&p.project_number),
+            escape_xml(&p.client_name.chars().take(20).collect::<String>()),
+            bx + 3.0,
+            bx + 3.0,
+            escape_xml(&p.engineer_of_record),
+            bx + 3.0,
+            escape_xml(&p.license_number),
+            bx + 3.0,
+            escape_xml(&p.checked_by),
+        );
+    }
+
+    let eff_drawn_by = profile.map(|p| p.drawn_by.as_str()).unwrap_or(drawn_by);
+    let eff_rev = profile.map(|p| p.current_revision.as_str()).unwrap_or(revision);
+
     // Bottom Drawing Metadata Block
     let _ = writeln!(
         svg,
@@ -279,10 +353,10 @@ pub(super) fn draw_a3_title_block(
         escape_xml(level_label),
         bx + 3.0,
         bx + 3.0,
-        escape_xml(drawn_by),
+        escape_xml(eff_drawn_by),
         bx + 52.0,
         bx + 52.0,
-        escape_xml(revision),
+        escape_xml(eff_rev),
         bx + 3.0,
         bx + 3.0,
         escape_xml(sheet_code),

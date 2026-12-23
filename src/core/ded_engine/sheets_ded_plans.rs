@@ -8,7 +8,8 @@ use crate::core::ded_engine::layout_2d::{
 };
 use crate::core::ded_engine::projection::{DedScale, Iso128LineWeight, OrthogonalViewport2D};
 use crate::core::ded_engine::{
-    begin_a3_ded_svg, compute_sha256_hex, draw_a3_title_block, escape_xml, DedPlanConfig,
+    begin_a3_ded_svg, compute_sha256_hex, draw_a3_title_block_with_profile, escape_xml,
+    DedPlanConfig,
     DedSheetExport,
 };
 use crate::core::geom::P2;
@@ -244,7 +245,7 @@ pub fn build_ded_sheet_s200_floor_plan(
     let seal = compute_sha256_hex(&format!("S-200|{}|{}|{}|{element_count}", project.project_name, lvl_name, config.revision));
     let seal_short = &seal[..16];
 
-    draw_a3_title_block(
+    draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,
         "S-200",
@@ -255,6 +256,7 @@ pub fn build_ded_sheet_s200_floor_plan(
         &config.drawn_by,
         &notes,
         seal_short,
+        config.title_block.as_ref(),
     );
 
     DedSheetExport {
@@ -433,7 +435,7 @@ pub fn build_ded_sheet_s201_framing_plan(
     let seal = compute_sha256_hex(&format!("S-201|{}|{}|{}|{element_count}", project.project_name, lvl_name, config.revision));
     let seal_short = &seal[..16];
 
-    draw_a3_title_block(
+    draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,
         "S-201",
@@ -444,6 +446,7 @@ pub fn build_ded_sheet_s201_framing_plan(
         &config.drawn_by,
         &notes,
         seal_short,
+        config.title_block.as_ref(),
     );
 
     DedSheetExport {

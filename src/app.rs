@@ -202,6 +202,8 @@ impl EigenGraphApp {
         let launchpad_dismissed = crate::core::web_bridge::load_launchpad_dismissed();
         app.spatial_workspace.launchpad.checklist.dismissed_permanently = launchpad_dismissed;
         app.spatial_workspace.vault_recovery = crate::core::web_bridge::load_recovery_store();
+        app.spatial_workspace.title_block_profile =
+            crate::core::web_bridge::load_title_block_profile();
         if let Some(tier_key) = crate::core::web_bridge::load_gpu_quality_tier_key() {
             if let Some(tier) = crate::views::webgpu_earth::GpuQualityTier::from_key(&tier_key) {
                 app.universal_canvas.webgpu_earth.gpu_resilience.set_quality_tier(tier);
@@ -5222,9 +5224,13 @@ impl EigenGraphApp {
             }
         }
         if hud_actions.export_ded_drawing_set {
+            let mut ded_cfg = crate::core::DedPlanConfig::default();
+            ded_cfg.revision = self.spatial_workspace.title_block_profile.current_revision.clone();
+            ded_cfg.drawn_by = self.spatial_workspace.title_block_profile.drawn_by.clone();
+            ded_cfg.title_block = Some(self.spatial_workspace.title_block_profile.clone());
             let ded = crate::core::build_ded_drawing_set_html(
                 &self.build_view.bim_bus.project,
-                &crate::core::DedPlanConfig::default(),
+                &ded_cfg,
                 self.universal_canvas.last_ifcx_visual_diff.as_ref(),
             );
             let raw_name =
@@ -5248,14 +5254,18 @@ impl EigenGraphApp {
             let s099 = crate::core::build_vv_certificate_sheet_s099(
                 &self.build_view.bim_bus.project.project_name,
                 &manifest,
-                "Rev A",
+                &self.spatial_workspace.title_block_profile.current_revision,
             );
+            let stamped_s099 = self
+                .spatial_workspace
+                .title_block_profile
+                .stamp_vector_sheet_svg(&s099.svg_content);
             let raw_name =
                 Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
             let fname = format!("{raw_name}_S099_vv_certificate.svg");
             match crate::core::web_bridge::save_text_file(
                 &fname,
-                &s099.svg_content,
+                &stamped_s099,
                 "image/svg+xml;charset=utf-8",
             ) {
                 Ok(_) => {

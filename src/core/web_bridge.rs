@@ -1883,6 +1883,8 @@ pub struct WebLlmConfigPrefs {
     pub launchpad_dismissed: bool,
     #[serde(default)]
     pub gpu_quality_tier_key: Option<String>,
+    #[serde(default)]
+    pub title_block_json: Option<String>,
 }
 
 fn default_webllm_model_id() -> String {
@@ -1903,6 +1905,7 @@ impl Default for WebLlmConfigPrefs {
             workspace_profile_key: None,
             launchpad_dismissed: false,
             gpu_quality_tier_key: None,
+            title_block_json: None,
         }
     }
 }
@@ -2103,6 +2106,24 @@ pub fn save_gpu_quality_tier_key(key: &str) {
 /// Loads the persisted adaptive WebGPU quality tier key, if any.
 pub fn load_gpu_quality_tier_key() -> Option<String> {
     webllm_load_prefs().gpu_quality_tier_key
+}
+
+/// Persists the custom engineering firm [`crate::core::TitleBlockProfile`] locally on Web & Native.
+pub fn save_title_block_profile(profile: &crate::core::TitleBlockProfile) {
+    if let Ok(json) = profile.to_json() {
+        let mut prefs = webllm_load_prefs();
+        prefs.title_block_json = Some(json);
+        webllm_save_prefs(&prefs);
+    }
+}
+
+/// Loads the persisted custom engineering firm [`crate::core::TitleBlockProfile`], if any.
+pub fn load_title_block_profile() -> crate::core::TitleBlockProfile {
+    webllm_load_prefs()
+        .title_block_json
+        .as_deref()
+        .and_then(|raw| crate::core::TitleBlockProfile::from_json(raw).ok())
+        .unwrap_or_default()
 }
 
 /// Persists the rolling 10-slot crash-recovery store via OPFS/IndexedDB (WASM) or atomic disk file (Native).

@@ -14,7 +14,8 @@ use crate::core::ded_engine::rebar_detail::{
     draw_footing_section_detail_1_20, draw_rc_section_detail_1_20, RcSectionDetailSpec,
 };
 use crate::core::ded_engine::{
-    begin_a3_ded_svg, compute_sha256_hex, draw_a3_title_block, escape_xml, DedPlanConfig,
+    begin_a3_ded_svg, compute_sha256_hex, draw_a3_title_block_with_profile, escape_xml,
+    DedPlanConfig,
     DedSheetExport,
 };
 use crate::core::geom::P2;
@@ -108,7 +109,7 @@ pub fn build_ded_sheet_s202_column_details(
         "Cross-check column axial-moment ratios with Sheet S-100.".to_string(),
     ];
     let seal = compute_sha256_hex(&format!("S-202|{}|{}|{}", project.project_name, config.revision, specs.len()));
-    draw_a3_title_block(
+    draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,
         "S-202",
@@ -119,6 +120,7 @@ pub fn build_ded_sheet_s202_column_details(
         &config.drawn_by,
         &notes,
         &seal[..16],
+        config.title_block.as_ref(),
     );
 
     DedSheetExport {
@@ -224,7 +226,7 @@ pub fn build_ded_sheet_s203_foundation_plan(
         "Minimum concrete cover against cast-in-earth: 75mm.".to_string(),
     ];
     let seal = compute_sha256_hex(&format!("S-203|{}|{}|{}", project.project_name, config.revision, project.footings.len()));
-    draw_a3_title_block(
+    draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,
         "S-203",
@@ -235,6 +237,7 @@ pub fn build_ded_sheet_s203_foundation_plan(
         &config.drawn_by,
         &notes,
         &seal[..16],
+        config.title_block.as_ref(),
     );
 
     DedSheetExport {
@@ -366,7 +369,7 @@ pub fn build_ded_sheet_s204_sections(
         "Verify story drift limits against Sheet S-122.".to_string(),
     ];
     let seal = compute_sha256_hex(&format!("S-204|{}|{}|{}", project.project_name, config.revision, project.levels.len()));
-    draw_a3_title_block(
+    draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,
         "S-204",
@@ -377,6 +380,7 @@ pub fn build_ded_sheet_s204_sections(
         &config.drawn_by,
         &notes,
         &seal[..16],
+        config.title_block.as_ref(),
     );
 
     DedSheetExport {
@@ -492,7 +496,7 @@ pub fn build_ded_sheet_s205_schedules_and_bbs(
         "Confirm laps & hooks before shop bending fabrication.".to_string(),
     ];
     let seal = compute_sha256_hex(&format!("S-205|{}|{}|{total_steel_kg:.1}", project.project_name, config.revision));
-    draw_a3_title_block(
+    draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,
         "S-205",
@@ -503,6 +507,7 @@ pub fn build_ded_sheet_s205_schedules_and_bbs(
         &config.drawn_by,
         &notes,
         &seal[..16],
+        config.title_block.as_ref(),
     );
 
     DedSheetExport {

@@ -4806,6 +4806,24 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Wrench,
     },
     SlashCommandSpec {
+        cmd: "/titleblock",
+        category: "Export",
+        description: "Show custom firm title-block profile (EOR, PE/SKA/IPTB, Project No., rev log)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/titleblock-set",
+        category: "Export",
+        description: "Update title block: firm=...; proj=...; client=...; eor=...; license=...; checker=...",
+        icon: AppIcon::Pencil,
+    },
+    SlashCommandSpec {
+        cmd: "/titleblock-rev",
+        category: "Export",
+        description: "Append revision row to title block: /titleblock-rev <Rev B> <Description>",
+        icon: AppIcon::Clock,
+    },
+    SlashCommandSpec {
         cmd: "/portfolio",
         category: "AI",
         description: "Run autonomous multi-building district EigenGate retrofit Pareto optimization",
