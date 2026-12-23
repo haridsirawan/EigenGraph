@@ -202,6 +202,11 @@ impl EigenGraphApp {
         let launchpad_dismissed = crate::core::web_bridge::load_launchpad_dismissed();
         app.spatial_workspace.launchpad.checklist.dismissed_permanently = launchpad_dismissed;
         app.spatial_workspace.vault_recovery = crate::core::web_bridge::load_recovery_store();
+        if let Some(tier_key) = crate::core::web_bridge::load_gpu_quality_tier_key() {
+            if let Some(tier) = crate::views::webgpu_earth::GpuQualityTier::from_key(&tier_key) {
+                app.universal_canvas.webgpu_earth.gpu_resilience.set_quality_tier(tier);
+            }
+        }
         if !launchpad_dismissed && app.build_view.bim_bus.project.is_empty() {
             app.spatial_workspace.launchpad.open = true;
         }
@@ -593,6 +598,60 @@ impl App for EigenGraphApp {
                     self.autosave_hydrated = true;
                 }
             }
+        }
+
+        // Poll WebGPU DeviceLost events & adaptive GPU frame-time tiering
+        let frame_ms = ctx.input(|i| i.predicted_dt * 1000.0);
+        if let Some(new_tier) = self
+            .universal_canvas
+            .webgpu_earth
+            .gpu_resilience
+            .observe_frame_time_ms(frame_ms)
+        {
+            self.spatial_workspace.push_trace(
+                format!(
+                    "Adaptive GPU Quality stepped down -> {} (sustained slow frames)",
+                    new_tier.label()
+                ),
+                true,
+            );
+        }
+        if let Some(lost_reason) = self.universal_canvas.webgpu_earth.poll_device_health() {
+            // Immediately persist an emergency recovery checkpoint to OPFS/IndexedDB before re-init
+            let ws_snap = self.settings_view.workspace_settings_snapshot(
+                &self.theme,
+                &self.universal_canvas,
+                self.ai_assistant_view.is_visible,
+            );
+            let archive = self.universal_canvas.build_unified_archive(
+                &self.build_view.bim_bus.project,
+                &self.members,
+                &self.parametric_view.variables,
+                ws_snap,
+            );
+            if let Ok(json) = serde_json::to_string(&archive) {
+                let elem_cnt = self.build_view.bim_bus.project.columns.len()
+                    + self.build_view.bim_bus.project.runs.len()
+                    + self.build_view.bim_bus.project.walls.len()
+                    + self.build_view.bim_bus.project.slabs.len()
+                    + self.build_view.bim_bus.project.footings.len();
+                self.spatial_workspace.vault_recovery.push_checkpoint(
+                    &self.build_view.bim_bus.project.project_name,
+                    "Emergency GPU Recovery Snapshot",
+                    elem_cnt,
+                    &json,
+                    false,
+                );
+                crate::core::web_bridge::save_recovery_store(
+                    &self.spatial_workspace.vault_recovery,
+                );
+            }
+            self.spatial_workspace.push_trace(
+                format!(
+                    "WebGPU DeviceLost ({lost_reason}) — emergency snapshot saved; caches invalidated for recovery"
+                ),
+                false,
+            );
         }
 
         self.spatial_workspace.observe_undo_stacks(

@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.3 (6/10)]
+## [Unreleased — Next: v1.0.3 (7/10)]
+
+### Update 7/10 (`v1.0.2` -> `v1.0.3`) — WebGPU Hardware Readiness Diagnostic, Automatic `DeviceLost` Recovery & Adaptive Quality Tiers
+
+- **GPU Resilience & Adaptive Quality Tiers (`src/views/webgpu_earth/gpu_resilience.rs`, `src/views/webgpu_earth/mod.rs`)**:
+  - Added [`GpuQualityTier`](../src/views/webgpu_earth/gpu_resilience.rs) (`Auto`, `Ultra`, `Balanced`, `MobileLowVram`) with adapter-based recommendation (`DiscreteGpu` -> `Ultra 2048px`, `IntegratedGpu` -> `Balanced 1024px`, software/mobile -> `MobileLowVram`) and EMA frame-time step-down protection.
+  - Added [`GpuResilienceState`](../src/views/webgpu_earth/gpu_resilience.rs) and lock-free atomic signaling wired to `wgpu::Device::set_device_lost_callback` and `on_uncaptured_error`, automatically invalidating GPU caches without losing live BIM/undo state.
+- **Pre-Boot Readiness Diagnostic Card (`index.html`)**:
+  - Added actionable WebGPU Hardware Readiness card when `navigator.gpu` is unavailable (browser matrix: Chrome/Edge 113+, Safari 26+, Firefox 141+, hardware acceleration guidance, and one-click **Copy Diagnostic Report**).
+- **Emergency Recovery Checkpoint, Persistence & Slash Commands (`src/app.rs`, `src/core/web_bridge.rs`, `src/views/spatial_workspace/{types.rs, commands.rs}`)**:
+  - Automatically saves an emergency OPFS/IndexedDB recovery snapshot upon `DeviceLost`, persists preferred `gpu_quality_tier_key` locally, and registers `/gpu-diag`, `/gpu-tier [auto|ultra|balanced|mobile]`, and `/gpu-recover`.
+- **Verification**:
+  - Added unit tests covering adapter tier recommendations, slow-frame auto step-down, `DeviceLost` signal recovery, diagnostic report output, slash command parity, and `index.html` pre-boot card assertions.
 
 ### Update 6/10 (`v1.0.2` -> `v1.0.3`) — Crash-Safe OPFS/IndexedDB Vault, 10 Rolling Recovery Checkpoints, Quota Telemetry & Direct Disk Sync
 

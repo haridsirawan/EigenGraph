@@ -5789,6 +5789,60 @@ impl SpatialWorkspaceState {
                     actions.save_direct_disk = true;
                     self.push_trace("Direct disk save triggered (Ctrl/Cmd+S)", true);
                 }
+                "/gpu-diag" | "/gpu-health" => {
+                    let badge = universal_canvas.webgpu_earth.gpu_resilience.format_badge();
+                    self.push_trace(badge, true);
+                }
+                "/gpu-tier" => {
+                    use crate::views::webgpu_earth::GpuQualityTier;
+                    let key = arg.trim();
+                    let next = if key.is_empty() {
+                        match universal_canvas.webgpu_earth.gpu_resilience.requested_tier {
+                            GpuQualityTier::Auto => GpuQualityTier::Ultra,
+                            GpuQualityTier::Ultra => GpuQualityTier::Balanced,
+                            GpuQualityTier::Balanced => GpuQualityTier::MobileLowVram,
+                            GpuQualityTier::MobileLowVram => GpuQualityTier::Auto,
+                        }
+                    } else if let Some(parsed) = GpuQualityTier::from_key(key) {
+                        parsed
+                    } else {
+                        self.push_trace(
+                            "Usage: /gpu-tier [auto|ultra|balanced|mobile]",
+                            false,
+                        );
+                        universal_canvas.webgpu_earth.gpu_resilience.requested_tier
+                    };
+                    universal_canvas
+                        .webgpu_earth
+                        .gpu_resilience
+                        .set_quality_tier(next);
+                    crate::core::web_bridge::save_gpu_quality_tier_key(next.as_key());
+                    self.push_trace(
+                        format!(
+                            "GPU Quality Tier -> {} (active: {}, {}px shadow)",
+                            next.label(),
+                            universal_canvas
+                                .webgpu_earth
+                                .gpu_resilience
+                                .active_tier
+                                .label(),
+                            universal_canvas
+                                .webgpu_earth
+                                .gpu_resilience
+                                .active_tier
+                                .shadow_map_size()
+                        ),
+                        true,
+                    );
+                }
+                "/gpu-recover" => {
+                    universal_canvas.webgpu_earth.bim_dirty_cache.invalidate_all();
+                    universal_canvas.webgpu_earth.gpu_resilience.mark_recovered();
+                    self.push_trace(
+                        "WebGPU caches invalidated & recovery state marked healthy.",
+                        true,
+                    );
+                }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;
                     let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();

@@ -1881,6 +1881,8 @@ pub struct WebLlmConfigPrefs {
     pub workspace_profile_key: Option<String>,
     #[serde(default)]
     pub launchpad_dismissed: bool,
+    #[serde(default)]
+    pub gpu_quality_tier_key: Option<String>,
 }
 
 fn default_webllm_model_id() -> String {
@@ -1900,6 +1902,7 @@ impl Default for WebLlmConfigPrefs {
             use_json_tool_router: true,
             workspace_profile_key: None,
             launchpad_dismissed: false,
+            gpu_quality_tier_key: None,
         }
     }
 }
@@ -2088,6 +2091,18 @@ pub fn save_launchpad_dismissed(dismissed: bool) {
 /// Loads whether the user permanently dismissed the FTUE Launchpad on startup.
 pub fn load_launchpad_dismissed() -> bool {
     webllm_load_prefs().launchpad_dismissed
+}
+
+/// Persists the preferred adaptive WebGPU quality tier (`auto` | `ultra` | `balanced` | `mobile`).
+pub fn save_gpu_quality_tier_key(key: &str) {
+    let mut prefs = webllm_load_prefs();
+    prefs.gpu_quality_tier_key = Some(key.to_string());
+    webllm_save_prefs(&prefs);
+}
+
+/// Loads the persisted adaptive WebGPU quality tier key, if any.
+pub fn load_gpu_quality_tier_key() -> Option<String> {
+    webllm_load_prefs().gpu_quality_tier_key
 }
 
 /// Persists the rolling 10-slot crash-recovery store via OPFS/IndexedDB (WASM) or atomic disk file (Native).

@@ -27,9 +27,11 @@ use crate::views::universal_canvas::EarthBimLens;
 
 mod compute_pass;
 mod dirty_cache;
+mod gpu_resilience;
 mod mesh_builders;
 pub use compute_pass::*;
 pub use dirty_cache::*;
+pub use gpu_resilience::*;
 pub use mesh_builders::*;
 
 /// Compact GPU vertex layout (`56 bytes`, `14 x f32`) shared by Planetary and RTC Site WebGPU passes.
@@ -2734,6 +2736,7 @@ pub struct WebGpuEarthState {
     cached_site_hash: u64,
     cached_bim_hash: u64,
     pub(crate) bim_dirty_cache: dirty_cache::BimDirtyMeshCache,
+    pub gpu_resilience: gpu_resilience::GpuResilienceState,
     cached_bim_shadows_hash: u64,
     cached_force_diagrams_hash: u64,
     cached_load_arrows_hash: u64,
@@ -2856,6 +2859,7 @@ impl Default for WebGpuEarthState {
             cached_site_hash: 0,
             cached_bim_hash: 0,
             bim_dirty_cache: dirty_cache::BimDirtyMeshCache::default(),
+            gpu_resilience: gpu_resilience::GpuResilienceState::default(),
             cached_bim_shadows_hash: 0,
             cached_force_diagrams_hash: 0,
             cached_load_arrows_hash: 0,
@@ -2995,11 +2999,24 @@ impl WebGpuEarthState {
         render_state
             .device
             .on_uncaptured_error(std::sync::Arc::new(|err| {
+                let msg = err.to_string();
+                gpu_resilience::signal_uncaptured_error(msg.clone());
                 #[cfg(target_arch = "wasm32")]
-                log::error!("WebGPU uncaptured device error: {err}");
+                log::error!("WebGPU uncaptured device error: {msg}");
                 #[cfg(not(target_arch = "wasm32"))]
-                eprintln!("WebGPU uncaptured device error: {err}");
+                eprintln!("WebGPU uncaptured device error: {msg}");
             }));
+        render_state
+            .device
+            .set_device_lost_callback(|reason, msg| {
+                let text = format!("{reason:?}: {msg}");
+                gpu_resilience::signal_device_lost(text.clone());
+                #[cfg(target_arch = "wasm32")]
+                log::error!("WebGPU device lost: {text}");
+                #[cfg(not(target_arch = "wasm32"))]
+                eprintln!("WebGPU device lost: {text}");
+            });
+        self.gpu_resilience.record_adapter(&info);
         let resources = WebGpuEarthResources::new(&render_state.device, render_state.target_format);
         render_state
             .renderer
@@ -3015,6 +3032,20 @@ impl WebGpuEarthState {
         self.enabled = true;
         self.adapter_label = backend_lbl.to_string();
         self.last_init_error = None;
+    }
+
+    /// Polls lock-free `DeviceLost` & uncaptured-error signals; when a loss event occurs,
+    /// invalidates GPU mesh caches so the next render pass rebuilds cleanly without losing BIM state.
+    pub fn poll_device_health(&mut self) -> Option<String> {
+        if let Some(reason) = self.gpu_resilience.poll_device_events() {
+            self.bim_dirty_cache.invalidate_all();
+            self.cached_bim_hash = 0;
+            self.cached_bim_shadows_hash = 0;
+            self.cached_site_hash = 0;
+            self.last_init_error = Some(format!("WebGPU DeviceLost: {reason}"));
+            return Some(reason);
+        }
+        None
     }
 
     /// Attempts hardware `@compute` WGSL FEMA P-58 Monte Carlo execution when native `wgpu` Device & Queue are available.

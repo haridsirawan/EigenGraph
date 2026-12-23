@@ -9554,6 +9554,7 @@ use crate::theme::MacTheme;
             use_json_tool_router: true,
             workspace_profile_key: Some("core".to_string()),
             launchpad_dismissed: false,
+            gpu_quality_tier_key: Some("balanced".to_string()),
         };
         webllm_save_prefs_at(&prefs_path, &saved_prefs);
         let loaded_prefs = webllm_load_prefs_at(&prefs_path);
@@ -13369,6 +13370,7 @@ use crate::theme::MacTheme;
             use_json_tool_router: true,
             workspace_profile_key: None,
             launchpad_dismissed: false,
+            gpu_quality_tier_key: None,
         });
         assert!(custom_target.is_finetuned_custom);
         assert_eq!(custom_target.model_id, EIGENTHINK_FINETUNED_MODEL_ID);
@@ -18153,6 +18155,20 @@ use crate::theme::MacTheme;
             out.textures_delta.clear();
             assert_eq!(sp.hud_rects.len(), 1);
         }
+    }
+
+    #[test]
+    fn test_v103_update07_gpu_resilience_commands_and_index_diag() {
+        for cmd in ["/gpu-diag", "/gpu-tier", "/gpu-recover"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "Missing slash command {cmd}"
+            );
+        }
+        let html = include_str!("../../../index.html");
+        assert!(html.contains("eg-webgpu-diag-card"));
+        assert!(html.contains("Copy Diagnostic Report"));
+        assert!(html.contains("Safari 26+"));
     }
 
     #[test]

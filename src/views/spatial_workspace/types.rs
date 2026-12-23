@@ -4788,6 +4788,24 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::SaveDisk,
     },
     SlashCommandSpec {
+        cmd: "/gpu-diag",
+        category: "View",
+        description: "Inspect WebGPU adapter, DeviceLost recovery count, shadow tier & EMA frame time",
+        icon: AppIcon::Cpu,
+    },
+    SlashCommandSpec {
+        cmd: "/gpu-tier",
+        category: "View",
+        description: "Set adaptive WebGPU quality tier [auto|ultra|balanced|mobile]",
+        icon: AppIcon::SlidersPanel,
+    },
+    SlashCommandSpec {
+        cmd: "/gpu-recover",
+        category: "View",
+        description: "Invalidate GPU caches and mark WebGPU recovery state healthy",
+        icon: AppIcon::Wrench,
+    },
+    SlashCommandSpec {
         cmd: "/portfolio",
         category: "AI",
         description: "Run autonomous multi-building district EigenGate retrofit Pareto optimization",
