@@ -1,4 +1,4 @@
-# EigenThink — GeoBIM & IFCX Fine-Tuning + MLC WebGPU Pipeline (`Qwen 3.5 4B` + Cloudflare R2)
+# EigenThink — GeoBIM & IFCX Fine-Tuning + MLC WebGPU Pipeline
 
 This directory contains the end-to-end dataset generator, QLoRA fine-tuning script, deterministic tool-call evaluator, and MLC-LLM WebGPU build script for **EigenThink** (`Qwen/Qwen3.5-4B` quantized to `q4f16_1` and hosted as static read-only model shards on **Cloudflare R2** at `https://models.eigengraph.net/eigenthink-4b/`, with zero user project storage in the cloud).
 
