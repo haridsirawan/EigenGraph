@@ -201,6 +201,7 @@ impl EigenGraphApp {
         }
         let launchpad_dismissed = crate::core::web_bridge::load_launchpad_dismissed();
         app.spatial_workspace.launchpad.checklist.dismissed_permanently = launchpad_dismissed;
+        app.spatial_workspace.vault_recovery = crate::core::web_bridge::load_recovery_store();
         if !launchpad_dismissed && app.build_view.bim_bus.project.is_empty() {
             app.spatial_workspace.launchpad.open = true;
         }
@@ -595,7 +596,7 @@ impl App for EigenGraphApp {
         }
 
         self.spatial_workspace.observe_undo_stacks(
-            self.build_view.bim_bus.undo_stack.len(),
+            self.build_view.bim_bus.total_undo_len(),
             self.universal_canvas.undo_stack.len(),
         );
 
@@ -1372,7 +1373,7 @@ impl EigenGraphApp {
             )
         );
 
-        let hud_actions = sw.render_hud_overlays_with_host(
+        let mut hud_actions = sw.render_hud_overlays_with_host(
             ctx,
             self,
             embedded_meta,
@@ -1522,6 +1523,11 @@ impl EigenGraphApp {
                 self.spatial_workspace.webllm_custom_model_lib_url.clone();
             self.settings_view.webllm_json_tools_enabled =
                 self.spatial_workspace.webllm_json_tools_enabled;
+        }
+        if !ctx.egui_wants_keyboard_input()
+            && ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S))
+        {
+            hud_actions.save_direct_disk = true;
         }
         self.apply_spatial_hud_actions(hud_actions, workspace_snapshot);
     }
@@ -5232,6 +5238,106 @@ impl EigenGraphApp {
             self.universal_canvas.earth_world.camera.heading_deg = 35.0;
             self.spatial_workspace.push_trace(summary, true);
         }
+        if let Some(slot_id) = hud_actions.restore_recovery_slot {
+            let restored = self
+                .spatial_workspace
+                .vault_recovery
+                .get_verified_archive(Some(slot_id))
+                .map(|(m, json)| (m.project_name.clone(), m.element_count, json.to_string()));
+            if let Some((pname, elem_cnt, json)) = restored {
+                match self.universal_canvas.apply_unified_archive(
+                    &json,
+                    &mut self.build_view.bim_bus.project,
+                    &mut self.members,
+                    &mut self.parametric_view.variables,
+                ) {
+                    Ok(ws_cfg) => {
+                        self.settings_view.apply_workspace_settings(
+                            &ws_cfg,
+                            &mut self.theme,
+                            &mut self.ai_assistant_view.is_visible,
+                        );
+                        self.parametric_view.bim_bus.project =
+                            self.build_view.bim_bus.project.clone();
+                        self.universal_canvas
+                            .webgpu_earth
+                            .bim_dirty_cache
+                            .invalidate_all();
+                        self.sync_bim_to_fem();
+                        self.sync_earth_maps();
+                        self.sync_lifecycle_from_canvas();
+                        self.spatial_workspace.vault_recovery.dismiss_crash_banner();
+                        self.spatial_workspace.push_trace(
+                            format!(
+                                "Restored verified session '{pname}' (Slot #{slot_id}, {elem_cnt} elems)"
+                            ),
+                            true,
+                        );
+                    }
+                    Err(err) => self.spatial_workspace.push_trace(
+                        format!("Failed to apply recovery slot #{slot_id}: {err}"),
+                        false,
+                    ),
+                }
+            } else {
+                self.spatial_workspace.push_trace(
+                    format!("Recovery slot #{slot_id} missing or failed SHA-256 verification."),
+                    false,
+                );
+            }
+        }
+        if hud_actions.save_direct_disk {
+            let ws_snap = self.settings_view.workspace_settings_snapshot(
+                &self.theme,
+                &self.universal_canvas,
+                self.ai_assistant_view.is_visible,
+            );
+            let archive = self.universal_canvas.build_unified_archive(
+                &self.build_view.bim_bus.project,
+                &self.members,
+                &self.parametric_view.variables,
+                ws_snap,
+            );
+            if let Ok(json) = serde_json::to_string_pretty(&archive) {
+                let raw_name =
+                    Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+                let fname = format!("{raw_name}.eigen.json");
+                let elem_cnt = self.build_view.bim_bus.project.columns.len()
+                    + self.build_view.bim_bus.project.runs.len()
+                    + self.build_view.bim_bus.project.walls.len()
+                    + self.build_view.bim_bus.project.slabs.len()
+                    + self.build_view.bim_bus.project.footings.len();
+                self.spatial_workspace.vault_recovery.push_checkpoint(
+                    &self.build_view.bim_bus.project.project_name,
+                    "Manual Save (Ctrl/Cmd+S)",
+                    elem_cnt,
+                    &json,
+                    true,
+                );
+                crate::core::web_bridge::save_recovery_store(&self.spatial_workspace.vault_recovery);
+                if crate::core::web_bridge::try_save_direct_file(&json) {
+                    let bound = crate::core::web_bridge::direct_save_file_name()
+                        .unwrap_or_else(|| fname.clone());
+                    self.spatial_workspace.push_trace(
+                        format!("Saved directly to '{bound}' (clean SHA-256 checkpoint)"),
+                        true,
+                    );
+                } else {
+                    crate::core::web_bridge::bind_direct_save_file(&fname);
+                    match crate::core::web_bridge::save_text_file(
+                        &fname,
+                        &json,
+                        "application/json;charset=utf-8",
+                    ) {
+                        Ok(_) => self.spatial_workspace.push_trace(
+                            format!("Saved workspace -> {fname} (clean SHA-256 checkpoint)"),
+                            true,
+                        ),
+                        Err(err) => self.spatial_workspace.push_trace(err, false),
+                    }
+                }
+            }
+        }
         if hud_actions.export_review_pins_ifcx {
             let raw_name =
                 Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
@@ -8534,6 +8640,21 @@ impl EigenGraphApp {
             if h != self.last_autosave_hash {
                 self.last_autosave_hash = h;
                 let _ = crate::core::InternalVault::autosave_workspace_json(&json);
+                let elem_cnt = self.build_view.bim_bus.project.columns.len()
+                    + self.build_view.bim_bus.project.runs.len()
+                    + self.build_view.bim_bus.project.walls.len()
+                    + self.build_view.bim_bus.project.slabs.len()
+                    + self.build_view.bim_bus.project.footings.len();
+                self.spatial_workspace.vault_recovery.push_checkpoint(
+                    &self.build_view.bim_bus.project.project_name,
+                    "Autosave",
+                    elem_cnt,
+                    &json,
+                    false,
+                );
+                crate::core::web_bridge::save_recovery_store(
+                    &self.spatial_workspace.vault_recovery,
+                );
             }
         }
     }

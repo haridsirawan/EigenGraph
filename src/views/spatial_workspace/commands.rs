@@ -5724,6 +5724,71 @@ impl SpatialWorkspaceState {
                         );
                     }
                 }
+                "/vault-health" | "/quota" => {
+                    let q = crate::core::web_bridge::storage_quota_snapshot(&self.vault_recovery);
+                    let (valid, total) = self.vault_recovery.verify_all_checkpoints();
+                    let warn = if q.is_near_quota() { " [NEAR QUOTA]" } else { "" };
+                    self.push_trace(
+                        format!(
+                            "{} · Integrity {valid}/{total} OK{warn}",
+                            q.format_badge()
+                        ),
+                        valid == total && !q.is_near_quota(),
+                    );
+                }
+                "/checkpoints" | "/recovery" => {
+                    if self.vault_recovery.checkpoints.is_empty() {
+                        self.push_trace("No rolling recovery checkpoints stored yet.", true);
+                    } else {
+                        let summary = self
+                            .vault_recovery
+                            .checkpoints
+                            .iter()
+                            .rev()
+                            .map(|r| {
+                                let ok = if r.verify_integrity() { "OK" } else { "TAMPER" };
+                                let state = if r.meta.clean_shutdown { "clean" } else { "unclean" };
+                                format!(
+                                    "#{} {} ({}e, {:.1}KB, {}, {state}, {ok})",
+                                    r.meta.slot_id,
+                                    r.meta.project_name,
+                                    r.meta.element_count,
+                                    r.meta.size_bytes as f64 / 1024.0,
+                                    r.meta.sha256_prefix
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" | ");
+                        self.push_trace(format!("Checkpoints: {summary}"), true);
+                    }
+                }
+                "/restore-slot" | "/checkpoint-restore" => {
+                    let slot = if arg.trim().is_empty() {
+                        self.vault_recovery.checkpoints.last().map(|r| r.meta.slot_id)
+                    } else {
+                        arg.trim().parse::<u64>().ok()
+                    };
+                    if let Some(slot_id) = slot {
+                        if self.vault_recovery.verify_checkpoint(slot_id) {
+                            actions.restore_recovery_slot = Some(slot_id);
+                            self.push_trace(
+                                format!("Restoring verified checkpoint #{slot_id}..."),
+                                true,
+                            );
+                        } else {
+                            self.push_trace(
+                                format!("Checkpoint #{slot_id} missing or failed SHA-256 verification."),
+                                false,
+                            );
+                        }
+                    } else {
+                        self.push_trace("Usage: /restore-slot [slot_id]", false);
+                    }
+                }
+                "/save-direct" | "/bind-save" => {
+                    actions.save_direct_disk = true;
+                    self.push_trace("Direct disk save triggered (Ctrl/Cmd+S)", true);
+                }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;
                     let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();

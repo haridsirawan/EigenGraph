@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.3 (5/10)]
+## [Unreleased — Next: v1.0.3 (6/10)]
+
+### Update 6/10 (`v1.0.2` -> `v1.0.3`) — Crash-Safe OPFS/IndexedDB Vault, 10 Rolling Recovery Checkpoints, Quota Telemetry & Direct Disk Sync
+
+- **Rolling Crash-Recovery Engine (`src/core/vault_recovery.rs`, `src/core/ded_engine/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`VaultRecoveryStore`](../src/core/vault_recovery.rs) (`MAX_RECOVERY_CHECKPOINTS = 10`) with SHA-256 deduplication and tamper verification (reusing `ded_engine::compute_sha256_hex`), unclean-session detection on startup, clean shutdown marking, and atomic native disk save/load (`~/.eigengraph/recovery_store.json`).
+  - Added [`StorageQuotaTelemetry`](../src/core/vault_recovery.rs) (`used_mb`, `quota_mb`, `usage_ratio`, `is_near_quota`, `format_badge`).
+- **Browser OPFS + Quota + Direct Disk Save Bridge (`index.html`, `src/core/web_bridge.rs`)**:
+  - Upgraded `EigenGraphVaultBridge` to mirror large archives (`> 256 KB`) strictly into **OPFS + IndexedDB** (preventing `localStorage` quota crashes), added `navigator.storage.estimate()` quota telemetry, and integrated **File System Access API** (`showSaveFilePicker`) in-place saves with seamless Blob fallback.
+- **Recovery Banner, `Ctrl/Cmd+S` Direct Save & Slash Commands (`src/views/spatial_workspace/{launchpad_ui.rs, types.rs, commands.rs}`, `src/app.rs`)**:
+  - Added non-blocking *"Restore Unsaved Session"* banner clamped across `1280px` / `768px` / `390px`, wired `Ctrl/Cmd+S` direct disk sync + clean SHA-256 checkpoint, recorded rolling checkpoints on autosave, updated undo HUD tracking to `total_undo_len()`, and added `/vault-health`, `/checkpoints`, `/restore-slot [slot_id]`, and `/save-direct`.
+- **Verification**:
+  - Added unit tests covering 10-slot rolling cap, SHA-256 deduplication/tamper rejection, unclean startup detection, native atomic round-trip, quota badge warnings, and responsive recovery banner rendering.
 
 ### Update 5/10 (`v1.0.2` -> `v1.0.3`) — 60-Second FTUE Launchpad, 3-Step Micro-Checklist & 5 Curated Parametric Starter Templates
 

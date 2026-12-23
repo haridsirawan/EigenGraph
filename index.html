@@ -165,8 +165,58 @@
     (function () {
       const STORAGE_KEY = "eigengraph_vault_state_v1";
       const AUTOSAVE_KEY = "eigengraph_workspace_autosave_v1";
+      const RECOVERY_KEY = "eigengraph_recovery_store_v1";
+      const LOCAL_STORAGE_SAFE_LIMIT = 256 * 1024;
       const DB_NAME = "EigenGraphVaultDB";
       const DB_VERSION = 1;
+      let directSaveHandle = null;
+      let directSaveName = "";
+      let cachedRecoveryJson = "";
+      let cachedQuota = {
+        backend_label: "OPFS / IndexedDB",
+        used_bytes: 0,
+        quota_bytes: 0,
+        opfs_supported: typeof navigator !== "undefined" && Boolean(navigator.storage && navigator.storage.getDirectory),
+        idb_supported: typeof indexedDB !== "undefined",
+        fs_access_supported: typeof window.showSaveFilePicker === "function",
+        checkpoint_count: 0,
+        direct_file_name: null,
+        last_error: null
+      };
+      async function refreshStorageQuotaAsync() {
+        try {
+          if (navigator.storage && typeof navigator.storage.estimate === "function") {
+            const est = await navigator.storage.estimate();
+            cachedQuota.used_bytes = Number(est.usage || 0);
+            cachedQuota.quota_bytes = Number(est.quota || 0);
+            cachedQuota.last_error = null;
+          }
+        } catch (err) {
+          cachedQuota.last_error = String(err || "Quota estimate unavailable");
+        }
+      }
+      async function opfsWriteText(filename, content) {
+        if (!navigator.storage || typeof navigator.storage.getDirectory !== "function") return false;
+        const root = await navigator.storage.getDirectory();
+        const dir = await root.getDirectoryHandle("eigengraph_vault", { create: true });
+        const fh = await dir.getFileHandle(filename, { create: true });
+        const writable = await fh.createWritable();
+        await writable.write(String(content || ""));
+        await writable.close();
+        return true;
+      }
+      async function opfsReadText(filename) {
+        if (!navigator.storage || typeof navigator.storage.getDirectory !== "function") return "";
+        const root = await navigator.storage.getDirectory();
+        const dir = await root.getDirectoryHandle("eigengraph_vault", { create: false });
+        const fh = await dir.getFileHandle(filename, { create: false });
+        const file = await fh.getFile();
+        return await file.text();
+      }
+      void refreshStorageQuotaAsync();
+      void opfsReadText("recovery_store.json").then((txt) => {
+        if (txt && txt.length > 0) cachedRecoveryJson = txt;
+      }).catch(() => {});
       let cachedAutosaveJson = "";
       try {
         cachedAutosaveJson = window.localStorage.getItem(AUTOSAVE_KEY) || "";
@@ -1188,10 +1238,64 @@
         saveAutosaveArchive: (json) => {
           const str = String(json || "");
           cachedAutosaveJson = str;
-          try { window.localStorage.setItem(AUTOSAVE_KEY, str); } catch (_) {}
+          // Only mirror small snapshots into localStorage; large projects use OPFS + IndexedDB.
+          if (str.length <= LOCAL_STORAGE_SAFE_LIMIT) {
+            try { window.localStorage.setItem(AUTOSAVE_KEY, str); } catch (_) {}
+          }
+          void opfsWriteText("workspace_autosave.eigen.json", str).catch(() => {});
           void idbPut("meta", { json: str, updated_at: Date.now() }, "workspace_autosave").catch(() => {});
+          void refreshStorageQuotaAsync();
         },
         loadAutosaveArchive: () => cachedAutosaveJson || "",
+        saveRecoveryStoreJson: (json) => {
+          const str = String(json || "");
+          cachedRecoveryJson = str;
+          void opfsWriteText("recovery_store.json", str).catch(() => {});
+          void idbPut("meta", { json: str, updated_at: Date.now() }, RECOVERY_KEY).catch(() => {});
+          void refreshStorageQuotaAsync();
+        },
+        loadRecoveryStoreJson: () => cachedRecoveryJson || "",
+        pollStorageQuotaJson: () => {
+          cachedQuota.direct_file_name = directSaveName || null;
+          void refreshStorageQuotaAsync();
+          return JSON.stringify(cachedQuota);
+        },
+        bindDirectSaveFile: async (suggestedName) => {
+          if (typeof window.showSaveFilePicker !== "function") return false;
+          try {
+            directSaveHandle = await window.showSaveFilePicker({
+              suggestedName: String(suggestedName || "project.eigen.json"),
+              types: [{
+                description: "EigenGraph Workspace Archive",
+                accept: { "application/json": [".eigen.json", ".json", ".ifcx"] }
+              }]
+            });
+            directSaveName = (directSaveHandle && directSaveHandle.name) || String(suggestedName || "project.eigen.json");
+            cachedQuota.direct_file_name = directSaveName;
+            return true;
+          } catch (_) {
+            return false;
+          }
+        },
+        saveDirectFile: (content) => {
+          if (!directSaveHandle) return false;
+          const payload = String(content || "");
+          void (async () => {
+            try {
+              const writable = await directSaveHandle.createWritable();
+              await writable.write(payload);
+              await writable.close();
+              state.status_msg = `Saved directly to '${directSaveName}'.`;
+              persistSnapshot();
+              void refreshStorageQuotaAsync();
+            } catch (err) {
+              state.error_msg = `Direct save failed: ${err}`;
+              persistSnapshot();
+            }
+          })();
+          return true;
+        },
+        getDirectFileName: () => directSaveName || "",
         openFilePicker: (accept) => {
           if (!activeFileInput) {
             activeFileInput = document.createElement("input");

@@ -30,9 +30,78 @@ impl SpatialWorkspaceState {
                 self.render_launchpad_card(ctx, theme, actions);
             }
         }
+        if self.vault_recovery.pending_crash_recovery.is_some() {
+            self.render_crash_recovery_banner(ctx, theme, actions);
+        }
         if self.launchpad.checklist.active && !self.launchpad.open {
             self.render_ftue_checklist_pill(ctx, theme, actions);
         }
+    }
+
+    fn render_crash_recovery_banner(
+        &mut self,
+        ctx: &Context,
+        theme: &MacTheme,
+        actions: &mut SpatialHudActions,
+    ) {
+        let Some(meta) = self.vault_recovery.pending_crash_recovery.clone() else {
+            return;
+        };
+        let screen = ctx.content_rect();
+        let w = (screen.width() - 24.0).clamp(260.0, 560.0);
+        let pos = Pos2::new(
+            (screen.center().x - w * 0.5).max(screen.left() + 8.0),
+            screen.top() + 10.0,
+        );
+        egui::Area::new(egui::Id::new("eigengraph_crash_recovery_banner"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos)
+            .show(ctx, |ui| {
+                Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(120, 53, 15, 240))
+                    .stroke(Stroke::new(1.0, theme.accent_orange))
+                    .corner_radius(CornerRadius::same(10))
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(w - 24.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(format!(
+                                    "Restore Unsaved Session? '{}' · Slot #{} · {} elems · {:.1} KB · SHA-256 {}",
+                                    meta.project_name,
+                                    meta.slot_id,
+                                    meta.element_count,
+                                    meta.size_bytes as f64 / 1024.0,
+                                    meta.sha256_prefix
+                                ))
+                                .size(10.5)
+                                .strong()
+                                .color(Color32::WHITE),
+                            );
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Restore Session")
+                                            .size(10.0)
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    )
+                                    .fill(theme.accent_green)
+                                    .corner_radius(CornerRadius::same(6)),
+                                )
+                                .clicked()
+                            {
+                                actions.restore_recovery_slot = Some(meta.slot_id);
+                                self.vault_recovery.dismiss_crash_banner();
+                            }
+                            if ui.small_button("Dismiss").clicked() {
+                                self.vault_recovery.dismiss_crash_banner();
+                                self.vault_recovery.mark_clean_shutdown();
+                                crate::core::web_bridge::save_recovery_store(&self.vault_recovery);
+                            }
+                        });
+                    });
+            });
     }
 
     fn render_launchpad_card(

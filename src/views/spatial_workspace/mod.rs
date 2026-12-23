@@ -204,6 +204,8 @@ pub struct SpatialWorkspaceState {
     pub workspace_profile_picker_open: bool,
     // Update v1.0.3 (5/10): Non-blocking 60-second FTUE Launchpad & 3-step micro-checklist
     pub launchpad: crate::core::LaunchpadState,
+    // Update v1.0.3 (6/10): Crash-safe OPFS/IndexedDB Vault Recovery (10 rolling checkpoints)
+    pub vault_recovery: crate::core::VaultRecoveryStore,
     // Update v0.8.7.4 (4/10 -> v0.8.8): Native Gemini Function Calling Loop & Custom Model ID
     pub custom_gemini_model_id: String,
     pub gemini_native_tools_enabled: bool,
@@ -459,6 +461,7 @@ impl Default for SpatialWorkspaceState {
             workspace_profile: WorkspaceProfile::CoreStructural,
             workspace_profile_picker_open: false,
             launchpad: crate::core::LaunchpadState::default(),
+            vault_recovery: crate::core::VaultRecoveryStore::new(),
             custom_gemini_model_id: String::new(),
             gemini_native_tools_enabled: true,
             gemini_tool_loop_contents: Vec::new(),

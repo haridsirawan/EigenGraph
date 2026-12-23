@@ -84,6 +84,7 @@ pub mod eigen_pipeline;
 pub mod story_drift;
 pub mod slab_audit;
 pub mod starter_templates;
+pub mod vault_recovery;
 #[cfg(test)]
 mod verification_benchmarks;
 
@@ -502,6 +503,10 @@ pub use bim::BimUndoSource;
 pub use starter_templates::{
     all_starter_templates, build_starter_template, FtueChecklistState, LaunchpadState,
     StarterTemplateId, StarterTemplateSpec, STARTER_TEMPLATES,
+};
+pub use vault_recovery::{
+    RecoveryCheckpointMeta, RecoveryCheckpointRecord, StorageQuotaTelemetry, VaultRecoveryStore,
+    LOCAL_STORAGE_SAFE_LIMIT_BYTES, MAX_RECOVERY_CHECKPOINTS,
 };
 pub use fluid_authoring::{
     apply_upgrade_brush_to_element, build_ghost_preview, evaluate_fluid_snap,

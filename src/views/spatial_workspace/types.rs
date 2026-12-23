@@ -4764,6 +4764,30 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Building,
     },
     SlashCommandSpec {
+        cmd: "/vault-health",
+        category: "Vault",
+        description: "Inspect OPFS/IndexedDB storage quota, capabilities & SHA-256 checkpoint health",
+        icon: AppIcon::Shield,
+    },
+    SlashCommandSpec {
+        cmd: "/checkpoints",
+        category: "Vault",
+        description: "List up to 10 rolling crash-recovery checkpoints with integrity status",
+        icon: AppIcon::Clock,
+    },
+    SlashCommandSpec {
+        cmd: "/restore-slot",
+        category: "Vault",
+        description: "Restore a verified rolling crash-recovery checkpoint [slot_id]",
+        icon: AppIcon::Undo,
+    },
+    SlashCommandSpec {
+        cmd: "/save-direct",
+        category: "Vault",
+        description: "Bind or save in-place .eigen.json via File System Access API (fallback download)",
+        icon: AppIcon::SaveDisk,
+    },
+    SlashCommandSpec {
         cmd: "/portfolio",
         category: "AI",
         description: "Run autonomous multi-building district EigenGate retrofit Pareto optimization",
@@ -6093,6 +6117,8 @@ pub struct SpatialHudActions {
     pub export_ded_drawing_set: bool,
     pub export_vv_certificate_s099: bool,
     pub load_starter_template: Option<crate::core::StarterTemplateId>,
+    pub restore_recovery_slot: Option<u64>,
+    pub save_direct_disk: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -6630,5 +6656,9 @@ impl SpatialHudActions {
         if other.load_starter_template.is_some() {
             self.load_starter_template = other.load_starter_template;
         }
+        if other.restore_recovery_slot.is_some() {
+            self.restore_recovery_slot = other.restore_recovery_slot;
+        }
+        self.save_direct_disk |= other.save_direct_disk;
     }
 }

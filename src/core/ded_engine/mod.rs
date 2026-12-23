@@ -93,7 +93,7 @@ pub(super) fn escape_xml(raw: &str) -> String {
     out
 }
 
-pub(super) fn compute_sha256_hex(content: &str) -> String {
+pub(crate) fn compute_sha256_hex(content: &str) -> String {
     Sha256Hasher::digest_hex(content.as_bytes())
 }
 

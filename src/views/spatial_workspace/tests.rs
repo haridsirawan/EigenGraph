@@ -18104,6 +18104,58 @@ use crate::theme::MacTheme;
     }
 
     #[test]
+    fn test_v103_update06_crash_recovery_banner_and_vault_commands() {
+        for cmd in ["/vault-health", "/checkpoints", "/restore-slot", "/save-direct"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "Missing slash command {cmd}"
+            );
+        }
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::EngineeringLight);
+        let mut build = crate::views::build::BuildView::default();
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let mut sp = SpatialWorkspaceState::default();
+            let mut canvas = UniversalCanvasState::default();
+            sp.vault_recovery.push_checkpoint(
+                "Crash Test Tower",
+                "Autosave",
+                128,
+                r#"{"project":"Crash Test Tower"}"#,
+                false,
+            );
+            sp.vault_recovery.detect_unclean_session_on_startup();
+            assert!(sp.vault_recovery.pending_crash_recovery.is_some());
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(win_w, win_h),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = sp.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+            });
+            out.textures_delta.clear();
+            assert_eq!(sp.hud_rects.len(), 1);
+        }
+    }
+
+    #[test]
     fn test_v103_update01_workspace_profiles_and_responsive_ribbon() {
         let mut spatial = SpatialWorkspaceState::default();
         assert_eq!(spatial.workspace_profile, WorkspaceProfile::CoreStructural);

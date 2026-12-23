@@ -148,6 +148,24 @@ mod js_vault {
         #[wasm_bindgen(js_namespace = EigenGraphVaultBridge, js_name = loadAutosaveArchive)]
         pub fn load_autosave_archive() -> String;
 
+        #[wasm_bindgen(js_namespace = EigenGraphVaultBridge, js_name = saveRecoveryStoreJson)]
+        pub fn save_recovery_store_json(json: &str);
+
+        #[wasm_bindgen(js_namespace = EigenGraphVaultBridge, js_name = loadRecoveryStoreJson)]
+        pub fn load_recovery_store_json() -> String;
+
+        #[wasm_bindgen(js_namespace = EigenGraphVaultBridge, js_name = pollStorageQuotaJson)]
+        pub fn poll_storage_quota_json() -> String;
+
+        #[wasm_bindgen(js_namespace = EigenGraphVaultBridge, js_name = bindDirectSaveFile)]
+        pub fn bind_direct_save_file(suggested_name: &str);
+
+        #[wasm_bindgen(js_namespace = EigenGraphVaultBridge, js_name = saveDirectFile)]
+        pub fn save_direct_file(content: &str) -> bool;
+
+        #[wasm_bindgen(js_namespace = EigenGraphVaultBridge, js_name = getDirectFileName)]
+        pub fn get_direct_file_name() -> String;
+
         #[wasm_bindgen(js_namespace = EigenGraphVaultBridge, js_name = openFilePicker)]
         pub fn open_file_picker(accept: &str);
 
@@ -2070,6 +2088,98 @@ pub fn save_launchpad_dismissed(dismissed: bool) {
 /// Loads whether the user permanently dismissed the FTUE Launchpad on startup.
 pub fn load_launchpad_dismissed() -> bool {
     webllm_load_prefs().launchpad_dismissed
+}
+
+/// Persists the rolling 10-slot crash-recovery store via OPFS/IndexedDB (WASM) or atomic disk file (Native).
+pub fn save_recovery_store(store: &crate::core::VaultRecoveryStore) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Ok(json) = store.to_json() {
+            js_vault::save_recovery_store_json(&json);
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = crate::core::VaultRecoveryStore::native_default_path();
+        let _ = store.save_to_disk_at(&path);
+    }
+}
+
+/// Loads the rolling 10-slot crash-recovery store and detects any unclean prior session.
+pub fn load_recovery_store() -> crate::core::VaultRecoveryStore {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let raw = js_vault::load_recovery_store_json();
+        if let Ok(mut store) = crate::core::VaultRecoveryStore::from_json(&raw) {
+            store.detect_unclean_session_on_startup();
+            return store;
+        }
+        crate::core::VaultRecoveryStore::new()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let path = crate::core::VaultRecoveryStore::native_default_path();
+        crate::core::VaultRecoveryStore::load_from_disk_at(&path)
+            .unwrap_or_else(crate::core::VaultRecoveryStore::new)
+    }
+}
+
+/// Returns live browser storage quota telemetry (`OPFS`, `IndexedDB`, `File System Access`) or native disk summary.
+pub fn storage_quota_snapshot(store: &crate::core::VaultRecoveryStore) -> crate::core::StorageQuotaTelemetry {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let raw = js_vault::poll_storage_quota_json();
+        if let Ok(mut q) = serde_json::from_str::<crate::core::StorageQuotaTelemetry>(&raw) {
+            q.checkpoint_count = store.checkpoints.len();
+            return q;
+        }
+    }
+    let mut q = store.quota.clone();
+    q.checkpoint_count = store.checkpoints.len();
+    q.used_bytes = q.used_bytes.max(store.total_archive_bytes());
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        q.fs_access_supported = true;
+    }
+    q
+}
+
+/// Triggers browser File System Access save-handle binding (`showSaveFilePicker`) when available.
+pub fn bind_direct_save_file(suggested_name: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_vault::bind_direct_save_file(suggested_name);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = suggested_name;
+    }
+}
+
+/// Attempts an in-place write via the bound File System Access handle; returns `false` if no handle is bound.
+pub fn try_save_direct_file(content: &str) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_vault::save_direct_file(content)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = content;
+        false
+    }
+}
+
+/// Returns the filename of the currently bound direct-save handle, if any.
+pub fn direct_save_file_name() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let name = js_vault::get_direct_file_name();
+        if name.trim().is_empty() { None } else { Some(name) }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
 }
 
 /// Dispatches a non-blocking multi-turn chat request to the WebGPU WebLLM worker.
