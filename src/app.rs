@@ -192,6 +192,13 @@ impl EigenGraphApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut app = Self::default();
         app.spatial_workspace.mobile_deck_pinned = true;
+        if let Some(saved_key) = crate::core::web_bridge::load_workspace_profile_key() {
+            if let Some(profile) =
+                crate::views::spatial_workspace::WorkspaceProfile::from_key(&saved_key)
+            {
+                app.spatial_workspace.set_workspace_profile(profile);
+            }
+        }
         if let Some(render_state) = &cc.wgpu_render_state {
             app.universal_canvas.init_webgpu_earth(render_state);
         }

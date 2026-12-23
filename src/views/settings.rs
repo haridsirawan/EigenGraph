@@ -2040,7 +2040,7 @@ impl SettingsView {
         // Dormant EigenThink settings card (hidden while SHOW_EIGENTHINK_SETTINGS_CARD is false)
         if SHOW_EIGENTHINK_SETTINGS_CARD {
             use crate::core::web_bridge::{
-                EIGENTHINK_MODEL_ID, WebLlmConfigPrefs, webllm_save_prefs,
+                EIGENTHINK_MODEL_ID, webllm_save_prefs,
             };
             use crate::icons;
 
@@ -2129,12 +2129,12 @@ impl SettingsView {
                     )
                     .changed()
                 {
-                    webllm_save_prefs(&WebLlmConfigPrefs {
-                        model_id: EIGENTHINK_MODEL_ID.to_string(),
-                        custom_model_url: String::new(),
-                        custom_model_lib_url: String::new(),
-                        use_json_tool_router: self.webllm_json_tools_enabled,
-                    });
+                    let mut prefs = crate::core::web_bridge::webllm_load_prefs();
+                    prefs.model_id = EIGENTHINK_MODEL_ID.to_string();
+                    prefs.custom_model_url.clear();
+                    prefs.custom_model_lib_url.clear();
+                    prefs.use_json_tool_router = self.webllm_json_tools_enabled;
+                    webllm_save_prefs(&prefs);
                 }
                 if SHOW_EIGENTHINK_RUNTIME_DIAGNOSTICS {
                     let snap = crate::core::web_bridge::webllm_state_snapshot();

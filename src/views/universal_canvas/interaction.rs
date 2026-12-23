@@ -218,17 +218,53 @@ impl UniversalCanvasState {
             )
         });
 
-        // Fluid BIM Stage 2 (v1.0.1): Elevation stepping (`PageUp`/`PageDown`), justify cycle (`Tab`),
+        // Fluid BIM Stage 2 (v1.0.1) + v1.0.3 (2/10): Elevation stepping (`PageUp`/`PageDown`),
+        // justify cycle (`Tab`), mid-stroke numeric entry (`6.5`, `@45`, `R12`, `6.5@30`, `Enter`),
         // and live Ghost Preview + Cursor HUD Pill update while authoring is active.
         if self.fluid_authoring.active {
+            let wants_kb = ui.ctx().egui_wants_keyboard_input();
             if page_up {
                 self.fluid_authoring.elevation.step_up();
             }
             if page_down {
                 self.fluid_authoring.elevation.step_down();
             }
-            if tab_pressed {
+            if tab_pressed && !wants_kb {
                 self.fluid_authoring.cycle_wall_justify();
+            }
+            if !wants_kb {
+                let (typed_chars, bksp, enter, esc) = ui.input(|i| {
+                    let mut chars = Vec::new();
+                    for ev in &i.events {
+                        if let egui::Event::Text(t) = ev {
+                            for ch in t.chars() {
+                                if ch.is_ascii_digit() || matches!(ch, '.' | '@' | 'r' | 'R' | '-') {
+                                    chars.push(ch);
+                                }
+                            }
+                        }
+                    }
+                    (
+                        chars,
+                        i.key_pressed(egui::Key::Backspace),
+                        i.key_pressed(egui::Key::Enter),
+                        i.key_pressed(egui::Key::Escape),
+                    )
+                });
+                for ch in typed_chars {
+                    self.fluid_authoring.numeric_input.push_char(ch);
+                }
+                if bksp {
+                    self.fluid_authoring.numeric_input.pop_char();
+                }
+                if enter && !self.fluid_authoring.numeric_input.buffer.is_empty() {
+                    if let Err(err) = self.fluid_authoring.numeric_input.parse_and_lock() {
+                        self.fluid_authoring.numeric_input.last_error = Some(err);
+                    }
+                }
+                if esc {
+                    self.fluid_authoring.cancel_stroke();
+                }
             }
             if response.hovered() {
                 self.fluid_authoring.update_hover_preview(
@@ -240,6 +276,25 @@ impl UniversalCanvasState {
                     false,
                 );
             }
+        }
+
+        // Quick-Focus (`F`) smoothly aims `spring_camera` and viewport camera at the BIM site
+        if !ui.ctx().egui_wants_keyboard_input()
+            && ui.input(|i| i.key_pressed(egui::Key::F) && !i.modifiers.ctrl && !i.modifiers.command)
+        {
+            self.fluid_authoring.spring_camera.target_pitch_deg = 32.0;
+            self.fluid_authoring.spring_camera.target_yaw_deg = 35.0;
+            self.fluid_authoring.spring_camera.target_zoom = 14.0;
+            self.earth_world.camera.tilt_deg = 32.0;
+            self.earth_world.camera.heading_deg = 35.0;
+            self.earth_world.camera.angular_vel_lat = 0.0;
+            self.earth_world.camera.angular_vel_lon = 0.0;
+            self.status_message = Some(format!(
+                "Camera focused on {} ({} cols, {} beams)",
+                bim_project.project_name,
+                bim_project.columns.len(),
+                bim_project.runs.len()
+            ));
         }
 
         // Fluid BIM Stage 3 (v1.0.2): Live Info View refresh & WASD Eye-Level Walkthrough stepping
@@ -1417,7 +1472,7 @@ impl UniversalCanvasState {
             }
         }
 
-        // 3. Compact 1-line Floating Cursor HUD Pill (`L · θ · R · Z [SNAP]`)
+        // 3. Compact 1-line Floating Cursor HUD Pill (`L · θ · R · Z [SNAP]`) + numeric entry badge
         if let Some(ref pill) = self.fluid_authoring.cursor_pill {
             let line = pill.format_line();
             let cursor_pt = world_to_screen(self.cursor_world_mm);
@@ -1440,6 +1495,43 @@ impl UniversalCanvasState {
                     theme.text_primary,
                 );
             }
+        } else if let Some(hint) = self.fluid_authoring.numeric_input.format_hint() {
+            let pos = Pos2::new(rect.center().x, rect.bottom() - 56.0);
+            let w = (hint.len() as f32 * 7.2 + 24.0).min(rect.width() - 24.0);
+            let pill_rect = Rect::from_center_size(pos, Vec2::new(w, 24.0));
+            clip.rect_filled(pill_rect, 12.0, theme.bg_card.gamma_multiply(0.92));
+            clip.rect_stroke(pill_rect, 12.0, Stroke::new(1.2, theme.accent_blue), egui::StrokeKind::Inside);
+            clip.text(
+                pill_rect.center(),
+                Align2::CENTER_CENTER,
+                hint,
+                egui::FontId::monospace(11.0),
+                theme.text_primary,
+            );
+        }
+
+        // 4. Compact eye-level WASD Walkthrough telemetry chip when active
+        if self.fluid_authoring.walkthrough.active {
+            let wt = &self.fluid_authoring.walkthrough;
+            let text = format!(
+                "WALKTHROUGH (WASD) · Eye {:.2}m · Pos ({:.1}m, {:.1}m) · Yaw {:.0}°",
+                wt.eye_height_mm * 1e-3,
+                wt.eye_pos_mm[0] * 1e-3,
+                wt.eye_pos_mm[1] * 1e-3,
+                wt.yaw_deg,
+            );
+            let pos = Pos2::new(rect.center().x, rect.bottom() - 84.0);
+            let w = (text.len() as f32 * 6.5 + 24.0).min(rect.width() - 24.0);
+            let badge_rect = Rect::from_center_size(pos, Vec2::new(w, 24.0));
+            clip.rect_filled(badge_rect, 12.0, theme.bg_card.gamma_multiply(0.92));
+            clip.rect_stroke(badge_rect, 12.0, Stroke::new(1.2, theme.accent_green), egui::StrokeKind::Inside);
+            clip.text(
+                badge_rect.center(),
+                Align2::CENTER_CENTER,
+                text,
+                egui::FontId::monospace(10.5),
+                theme.text_primary,
+            );
         }
     }
 

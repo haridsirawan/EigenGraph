@@ -1855,6 +1855,33 @@ impl WorkspaceProfile {
             Self::FullAecSuite => Self::CoreStructural,
         }
     }
+
+    /// Whether Row B `Modeling` exposes `Force Diagrams` (BMD/SFD/AFD/Deflection/Shear).
+    pub fn show_force_diagrams(self) -> bool {
+        matches!(self, Self::CoreStructural | Self::ResilienceAndResearch | Self::FullAecSuite)
+    }
+
+    /// Whether Row B `Modeling` exposes specialist `Section Box` & `MEP Systems` groups.
+    pub fn show_modeling_specialists(self) -> bool {
+        matches!(self, Self::FullAecSuite)
+    }
+
+    /// Whether Row B `Safety` exposes `Life Safety` (Evacuation, Extreme Events, Risk Field).
+    pub fn show_life_safety(self) -> bool {
+        matches!(self, Self::ResilienceAndResearch | Self::FullAecSuite)
+    }
+
+    /// Number of Row B studio groups hidden inside the given category tab for this profile.
+    pub fn hidden_row_b_groups(self, tab: RibbonCategoryTab) -> usize {
+        match tab {
+            RibbonCategoryTab::Modeling => {
+                usize::from(!self.show_force_diagrams())
+                    + usize::from(!self.show_modeling_specialists()) * 2
+            }
+            RibbonCategoryTab::Safety => usize::from(!self.show_life_safety()),
+            _ => 0,
+        }
+    }
 }
 
 /// Domain provenance used to maintain chronological LIFO Undo/Redo across 3D BIM & 2D Canvas.
@@ -4687,6 +4714,36 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         category: "View",
         description: "Switch Dynamic Island Workspace Profile [core|arch|resilience|full]",
         icon: AppIcon::SlidersPanel,
+    },
+    SlashCommandSpec {
+        cmd: "/infoview",
+        category: "Analysis",
+        description: "Toggle live reactive Fluid BIM Info View [off|dcr|load|eigengate|sni|cost|clash]",
+        icon: AppIcon::Target,
+    },
+    SlashCommandSpec {
+        cmd: "/autoframe",
+        category: "BIM",
+        description: "Generate Polygon Auto-Frame [rc|core|steel|clt] [stories] [bay_m] as atomic BimDelta",
+        icon: AppIcon::Building,
+    },
+    SlashCommandSpec {
+        cmd: "/walkthrough",
+        category: "View",
+        description: "Toggle 1.65m eye-level WASD walkthrough camera [on|off]",
+        icon: AppIcon::Compass,
+    },
+    SlashCommandSpec {
+        cmd: "/fluid",
+        category: "BIM",
+        description: "Switch Fluid BIM authoring mode [straight|arc|bezier|chain|bay|upgrade|off]",
+        icon: AppIcon::Pencil,
+    },
+    SlashCommandSpec {
+        cmd: "/stair",
+        category: "BIM",
+        description: "Compute Blondel ergonomic adaptive stair geometry [story_height_m]",
+        icon: AppIcon::RulerSquare,
     },
     SlashCommandSpec {
         cmd: "/portfolio",

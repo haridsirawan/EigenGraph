@@ -9552,6 +9552,7 @@ use crate::theme::MacTheme;
             custom_model_url: "https://huggingface.co/test/Qwen3.5-4B-GeoBIM/resolve/main/".to_string(),
             custom_model_lib_url: "https://huggingface.co/test/qwen35.wasm".to_string(),
             use_json_tool_router: true,
+            workspace_profile_key: Some("core".to_string()),
         };
         webllm_save_prefs_at(&prefs_path, &saved_prefs);
         let loaded_prefs = webllm_load_prefs_at(&prefs_path);
@@ -13365,6 +13366,7 @@ use crate::theme::MacTheme;
             custom_model_url: "https://models.eigengraph.net/eigenthink-4b".to_string(),
             custom_model_lib_url: EIGENTHINK_FINETUNED_DEFAULT_WASM_URL.to_string(),
             use_json_tool_router: true,
+            workspace_profile_key: None,
         });
         assert!(custom_target.is_finetuned_custom);
         assert_eq!(custom_target.model_id, EIGENTHINK_FINETUNED_MODEL_ID);
@@ -17909,6 +17911,123 @@ use crate::theme::MacTheme;
         let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
         assert!(ifcx_earth.contains("v1.0.2"));
         assert!(ifcx_earth.contains("Phase 102"));
+    }
+
+    #[test]
+    fn test_v103_updates02_03_delta_undo_numeric_stroke_and_fluid_ui() {
+        use crate::core::{
+            AutoFrameSpec, BimCommand, BimCommandBus, BimProject, FluidAuthoringState,
+            FluidDrawMode, FluidInfoViewMode, NumericStrokeInput, StructuralSystemKind,
+        };
+
+        // 1. Interleaved Snapshot + Delta LIFO undo/redo on BimCommandBus + atomic Auto-Frame delta
+        let mut bus = BimCommandBus::from_project(BimProject::empty());
+        let base_cols = bus.project.columns.len();
+        let poly = [
+            crate::core::geom::P2(0.0, 0.0),
+            crate::core::geom::P2(14_000.0, 0.0),
+            crate::core::geom::P2(14_000.0, 10_000.0),
+            crate::core::geom::P2(0.0, 10_000.0),
+        ];
+        let spec = AutoFrameSpec {
+            system: StructuralSystemKind::RcMomentFrame,
+            stories: 3,
+            target_bay_mm: 7_000.0,
+            ..AutoFrameSpec::default()
+        };
+        let prev = bus.commit_auto_frame_delta(&poly, &spec);
+        assert!(prev.estimated_columns > 0);
+        assert_eq!(bus.delta_history.undo_len(), 1);
+        assert_eq!(bus.project.columns.len(), base_cols + prev.estimated_columns);
+
+        // Execute a snapshot command on top of the delta transaction
+        let lvl = bus.project.levels[0].id;
+        bus.execute(BimCommand::AddColumn {
+            base_level_id: lvl,
+            top_level_id: lvl,
+            pos: crate::core::geom::P2(3_000.0, 3_000.0),
+            width_mm: 400.0,
+            depth_mm: 400.0,
+            is_round: false,
+            profile_name: "K400x400".to_string(),
+        })
+        .unwrap();
+        assert_eq!(bus.project.columns.len(), base_cols + prev.estimated_columns + 1);
+        assert_eq!(bus.total_undo_len(), 2);
+
+        // Undo #1 reverts the snapshot column only
+        let u1 = bus.undo().unwrap();
+        assert!(u1.contains("Undo"));
+        assert_eq!(bus.project.columns.len(), base_cols + prev.estimated_columns);
+
+        // Undo #2 reverts the ENTIRE 3-story Auto-Frame delta in one step
+        let u2 = bus.undo().unwrap();
+        assert!(u2.contains("[Δ]"));
+        assert_eq!(bus.project.columns.len(), base_cols);
+
+        // Redo brings back Auto-Frame then snapshot column in exact LIFO order
+        let r1 = bus.redo().unwrap();
+        assert!(r1.contains("[Δ]"));
+        assert_eq!(bus.project.columns.len(), base_cols + prev.estimated_columns);
+        let _r2 = bus.redo().unwrap();
+        assert_eq!(bus.project.columns.len(), base_cols + prev.estimated_columns + 1);
+
+        // 2. Mid-stroke numeric entry parser & constraint solver
+        let mut num = NumericStrokeInput::default();
+        for ch in "6.5@30".chars() {
+            num.push_char(ch);
+        }
+        assert!(num.format_hint().unwrap().contains("6.5@30"));
+        let locked = num.parse_and_lock().unwrap();
+        assert!(locked.contains("L=6.50m") && locked.contains("30.0"));
+        let pt = num.apply_constraint(
+            crate::core::geom::P2(0.0, 0.0),
+            crate::core::geom::P2(1000.0, 0.0),
+        );
+        assert!((pt.0 - 6500.0 * 30.0_f64.to_radians().cos()).abs() < 1e-3);
+        assert!((pt.1 - 6500.0 * 30.0_f64.to_radians().sin()).abs() < 1e-3);
+
+        num.clear();
+        for ch in "R12".chars() {
+            num.push_char(ch);
+        }
+        assert_eq!(num.parse_and_lock().unwrap(), "R=12.00m");
+        assert_eq!(num.locked_radius_mm, Some(12_000.0));
+
+        num.clear();
+        for ch in "9999".chars() {
+            num.push_char(ch);
+        }
+        assert!(num.parse_and_lock().is_err());
+
+        // 3. Fluid BIM mode & Info View cycling + slash commands registered
+        let mut fa = FluidAuthoringState::default();
+        let mut modes = Vec::new();
+        for _ in 0..FluidDrawMode::ALL.len() {
+            modes.push(fa.draw_mode);
+            fa.cycle_draw_mode();
+        }
+        assert_eq!(modes.len(), 6);
+        assert_eq!(fa.draw_mode, FluidDrawMode::Straight);
+        for _ in 0..FluidInfoViewMode::ALL.len() {
+            fa.cycle_info_view_mode();
+        }
+        assert_eq!(fa.info_view_mode, FluidInfoViewMode::Off);
+        for cmd in ["/profile", "/infoview", "/autoframe", "/walkthrough", "/fluid", "/stair"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "Missing slash command {cmd}"
+            );
+        }
+
+        // 4. WorkspaceProfile Row B filtering counts
+        assert!(WorkspaceProfile::CoreStructural.show_force_diagrams());
+        assert!(!WorkspaceProfile::CoreStructural.show_modeling_specialists());
+        assert!(!WorkspaceProfile::CoreStructural.show_life_safety());
+        assert_eq!(WorkspaceProfile::CoreStructural.hidden_row_b_groups(RibbonCategoryTab::Modeling), 2);
+        assert_eq!(WorkspaceProfile::CoreStructural.hidden_row_b_groups(RibbonCategoryTab::Safety), 1);
+        assert_eq!(WorkspaceProfile::FullAecSuite.hidden_row_b_groups(RibbonCategoryTab::Modeling), 0);
+        assert_eq!(WorkspaceProfile::FullAecSuite.hidden_row_b_groups(RibbonCategoryTab::Safety), 0);
     }
 
     #[test]

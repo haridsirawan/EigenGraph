@@ -4087,13 +4087,25 @@ trailer << /Size 6 /Root 1 0 R >>\n%%EOF\n"
     }
 }
 
-/// Transactional Command Bus with Unlimited Undo/Redo and JSON Agent/CLI Execution.
+/// Discriminates whether an undo/redo slot stores a full `BimProject` snapshot or an O(touched)
+/// [`crate::core::bim_delta::BimDelta`] transaction patch so LIFO ordering stays exact.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BimUndoSource {
+    Snapshot,
+    Delta,
+}
+
+/// Transactional Command Bus with Unlimited Undo/Redo, O(touched) `BimDeltaHistory` patching,
+/// and JSON Agent/CLI Execution.
 #[derive(Clone, Debug, Default)]
 pub struct BimCommandBus {
     pub project: BimProject,
     pub revision: u64,
     pub undo_stack: Vec<BimProject>,
     pub redo_stack: Vec<BimProject>,
+    pub delta_history: crate::core::bim_delta::BimDeltaHistory,
+    undo_kinds: Vec<BimUndoSource>,
+    redo_kinds: Vec<BimUndoSource>,
     pub log: Vec<String>,
 }
 
@@ -4104,6 +4116,9 @@ impl BimCommandBus {
             revision: 0,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            delta_history: crate::core::bim_delta::BimDeltaHistory::default(),
+            undo_kinds: Vec::new(),
+            redo_kinds: Vec::new(),
             log: vec![
                 "Blank Ground BIM Canvas initialized (0 demo elements)".to_string(),
             ],
@@ -4116,8 +4131,122 @@ impl BimCommandBus {
             revision: 1,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
+            delta_history: crate::core::bim_delta::BimDeltaHistory::default(),
+            undo_kinds: Vec::new(),
+            redo_kinds: Vec::new(),
             log: vec!["Loaded project into Relational BIM Command Bus".to_string()],
         }
+    }
+
+    /// Total reversible undo steps across both full snapshots and `BimDelta` patches.
+    pub fn total_undo_len(&self) -> usize {
+        self.undo_stack.len() + self.delta_history.undo_len()
+    }
+
+    /// Total redo steps across both full snapshots and `BimDelta` patches.
+    pub fn total_redo_len(&self) -> usize {
+        self.redo_stack.len() + self.delta_history.redo_len()
+    }
+
+    /// Starts a coalesced O(touched) `BimDelta` transaction for continuous drags/brush strokes.
+    pub fn begin_delta_tx(&mut self, label: impl Into<String>) {
+        self.delta_history.begin_transaction(label);
+    }
+
+    /// Applies and records a single reversible `BimDeltaEntry` without cloning the entire project.
+    pub fn record_delta(
+        &mut self,
+        label: &str,
+        entry: crate::core::bim_delta::BimDeltaEntry,
+    ) {
+        let in_tx = self.delta_history.in_transaction();
+        self.delta_history
+            .record_and_apply(&mut self.project, label, entry);
+        if !in_tx {
+            self.revision = self.revision.wrapping_add(1);
+            self.undo_kinds.push(BimUndoSource::Delta);
+            self.redo_stack.clear();
+            self.redo_kinds.clear();
+            self.log.push(label.to_string());
+            crate::core::InternalVault::sync_live_bim_state(&self.project, label);
+        }
+    }
+
+    /// Commits an open `BimDelta` transaction as one atomic undo step.
+    pub fn commit_delta_tx(&mut self) -> bool {
+        if !self.delta_history.commit_transaction() {
+            return false;
+        }
+        self.revision = self.revision.wrapping_add(1);
+        self.undo_kinds.push(BimUndoSource::Delta);
+        self.redo_stack.clear();
+        self.redo_kinds.clear();
+        true
+    }
+
+    /// Cancels and rolls back an open `BimDelta` transaction without polluting history.
+    pub fn cancel_delta_tx(&mut self) -> bool {
+        self.delta_history.cancel_transaction(&mut self.project)
+    }
+
+    /// Runs Polygon → Auto-Frame generation and records all newly inserted elements inside one
+    /// atomic `BimDelta` transaction so `Undo` reverts the entire frame in O(touched).
+    pub fn commit_auto_frame_delta(
+        &mut self,
+        polygon: &[P2],
+        spec: &crate::core::fluid_info_views::AutoFrameSpec,
+    ) -> crate::core::fluid_info_views::AutoFramePreview {
+        use crate::core::bim_delta::BimDeltaEntry;
+        let col_before = self.project.columns.len();
+        let run_before = self.project.runs.len();
+        let wall_before = self.project.walls.len();
+        let slab_before = self.project.slabs.len();
+        let footing_before = self.project.footings.len();
+        let preview = crate::core::fluid_info_views::commit_auto_frame_to_project(
+            &mut self.project,
+            polygon,
+            spec,
+        );
+        if preview.estimated_columns == 0 {
+            return preview;
+        }
+        let added_cols: Vec<BimColumn> = self.project.columns.drain(col_before..).collect();
+        let added_runs: Vec<BimRun> = self.project.runs.drain(run_before..).collect();
+        let added_walls: Vec<BimWall> = self.project.walls.drain(wall_before..).collect();
+        let added_slabs: Vec<BimSlab> = self.project.slabs.drain(slab_before..).collect();
+        let added_footings: Vec<BimFooting> =
+            self.project.footings.drain(footing_before..).collect();
+
+        let label = format!(
+            "Auto-Frame {:?} ({}F, {}x{} bays)",
+            spec.system, spec.stories, preview.bay_count_x, preview.bay_count_y
+        );
+        self.delta_history.begin_transaction(label.clone());
+        for c in added_cols {
+            self.delta_history
+                .record_and_apply(&mut self.project, &label, BimDeltaEntry::ColumnUpsert { before: None, after: c });
+        }
+        for r in added_runs {
+            self.delta_history
+                .record_and_apply(&mut self.project, &label, BimDeltaEntry::RunUpsert { before: None, after: r });
+        }
+        for w in added_walls {
+            self.delta_history
+                .record_and_apply(&mut self.project, &label, BimDeltaEntry::WallUpsert { before: None, after: w });
+        }
+        for s in added_slabs {
+            self.delta_history
+                .record_and_apply(&mut self.project, &label, BimDeltaEntry::SlabUpsert { before: None, after: s });
+        }
+        for f in added_footings {
+            self.delta_history
+                .record_and_apply(&mut self.project, &label, BimDeltaEntry::FootingUpsert { before: None, after: f });
+        }
+        if self.commit_delta_tx() {
+            self.log.push(label.clone());
+            crate::core::InternalVault::sync_live_bim_state(&self.project, &label);
+        }
+        preview
     }
 
     /// Executes a `BimCommand` transactionally, recording a snapshot on `undo_stack`.
@@ -4126,7 +4255,9 @@ impl BimCommandBus {
         let msg = self.apply_command(cmd)?;
         self.revision = self.revision.wrapping_add(1);
         self.undo_stack.push(snapshot);
+        self.undo_kinds.push(BimUndoSource::Snapshot);
         self.redo_stack.clear();
+        self.redo_kinds.clear();
         self.log.push(msg.clone());
         crate::core::InternalVault::sync_live_bim_state(&self.project, &msg);
         Ok(msg)
@@ -4140,22 +4271,60 @@ impl BimCommandBus {
     }
 
     pub fn undo(&mut self) -> Option<String> {
-        let prev = self.undo_stack.pop()?;
-        let cur = std::mem::replace(&mut self.project, prev);
-        self.redo_stack.push(cur);
+        let source = self.undo_kinds.pop().or_else(|| {
+            if !self.undo_stack.is_empty() {
+                Some(BimUndoSource::Snapshot)
+            } else if self.delta_history.undo_len() > 0 {
+                Some(BimUndoSource::Delta)
+            } else {
+                None
+            }
+        })?;
+        let msg = match source {
+            BimUndoSource::Delta => {
+                let label = self.delta_history.undo(&mut self.project)?;
+                self.redo_kinds.push(BimUndoSource::Delta);
+                format!("Undo [Δ]: {label} ({} steps left)", self.total_undo_len())
+            }
+            BimUndoSource::Snapshot => {
+                let prev = self.undo_stack.pop()?;
+                let cur = std::mem::replace(&mut self.project, prev);
+                self.redo_stack.push(cur);
+                self.redo_kinds.push(BimUndoSource::Snapshot);
+                format!("Undo applied ({} steps remaining)", self.total_undo_len())
+            }
+        };
         self.revision = self.revision.wrapping_add(1);
-        let msg = format!("Undo applied ({} steps remaining)", self.undo_stack.len());
         self.log.push(msg.clone());
         crate::core::InternalVault::sync_live_bim_state(&self.project, &msg);
         Some(msg)
     }
 
     pub fn redo(&mut self) -> Option<String> {
-        let next = self.redo_stack.pop()?;
-        let cur = std::mem::replace(&mut self.project, next);
-        self.undo_stack.push(cur);
+        let source = self.redo_kinds.pop().or_else(|| {
+            if !self.redo_stack.is_empty() {
+                Some(BimUndoSource::Snapshot)
+            } else if self.delta_history.redo_len() > 0 {
+                Some(BimUndoSource::Delta)
+            } else {
+                None
+            }
+        })?;
+        let msg = match source {
+            BimUndoSource::Delta => {
+                let label = self.delta_history.redo(&mut self.project)?;
+                self.undo_kinds.push(BimUndoSource::Delta);
+                format!("Redo [Δ]: {label} ({} steps left)", self.total_redo_len())
+            }
+            BimUndoSource::Snapshot => {
+                let next = self.redo_stack.pop()?;
+                let cur = std::mem::replace(&mut self.project, next);
+                self.undo_stack.push(cur);
+                self.undo_kinds.push(BimUndoSource::Snapshot);
+                format!("Redo applied ({} steps remaining)", self.total_redo_len())
+            }
+        };
         self.revision = self.revision.wrapping_add(1);
-        let msg = format!("Redo applied ({} steps remaining)", self.redo_stack.len());
         self.log.push(msg.clone());
         crate::core::InternalVault::sync_live_bim_state(&self.project, &msg);
         Some(msg)

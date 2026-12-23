@@ -1859,6 +1859,8 @@ pub struct WebLlmConfigPrefs {
     pub custom_model_lib_url: String,
     #[serde(default = "default_true_flag")]
     pub use_json_tool_router: bool,
+    #[serde(default)]
+    pub workspace_profile_key: Option<String>,
 }
 
 fn default_webllm_model_id() -> String {
@@ -1876,6 +1878,7 @@ impl Default for WebLlmConfigPrefs {
             custom_model_url: String::new(),
             custom_model_lib_url: String::new(),
             use_json_tool_router: true,
+            workspace_profile_key: None,
         }
     }
 }
@@ -2040,6 +2043,18 @@ pub fn webllm_load_prefs() -> WebLlmConfigPrefs {
     prefs.custom_model_url = resolved.model_url;
     prefs.custom_model_lib_url = resolved.model_lib_url;
     prefs
+}
+
+/// Persists the active Dynamic Island Workspace Profile key locally on Web & Native.
+pub fn save_workspace_profile_key(profile_key: &str) {
+    let mut prefs = webllm_load_prefs();
+    prefs.workspace_profile_key = Some(profile_key.to_string());
+    webllm_save_prefs(&prefs);
+}
+
+/// Loads the previously persisted Dynamic Island Workspace Profile key, if any.
+pub fn load_workspace_profile_key() -> Option<String> {
+    webllm_load_prefs().workspace_profile_key
 }
 
 /// Dispatches a non-blocking multi-turn chat request to the WebGPU WebLLM worker.

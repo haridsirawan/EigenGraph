@@ -707,6 +707,145 @@ pub fn generate_grid_bay_fill(
     (added_cols, added_beams, 1)
 }
 
+/// Mid-stroke numeric keyboard entry buffer (`6.5`, `@45`, `R12`, `6.5@30`) for exact Fluid BIM
+/// dimension locking directly inside the live Cursor HUD Pill.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NumericStrokeInput {
+    pub buffer: String,
+    pub locked_length_mm: Option<f64>,
+    pub locked_angle_deg: Option<f64>,
+    pub locked_radius_mm: Option<f64>,
+    pub last_error: Option<String>,
+}
+
+impl NumericStrokeInput {
+    pub fn push_char(&mut self, ch: char) {
+        if self.buffer.len() >= 24 {
+            return;
+        }
+        if ch.is_ascii_digit() || matches!(ch, '.' | '@' | 'r' | 'R' | '-') {
+            self.buffer.push(ch);
+            self.last_error = None;
+        }
+    }
+
+    pub fn pop_char(&mut self) {
+        self.buffer.pop();
+        self.last_error = None;
+    }
+
+    pub fn clear(&mut self) {
+        self.buffer.clear();
+        self.locked_length_mm = None;
+        self.locked_angle_deg = None;
+        self.locked_radius_mm = None;
+        self.last_error = None;
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.buffer.is_empty()
+            && self.locked_length_mm.is_none()
+            && self.locked_angle_deg.is_none()
+            && self.locked_radius_mm.is_none()
+    }
+
+    /// Parses the current buffer (`6.5`, `6.5m`, `@45`, `6.5@30`, `R12`) and locks exact constraints.
+    pub fn parse_and_lock(&mut self) -> Result<String, String> {
+        let raw = self.buffer.trim();
+        if raw.is_empty() {
+            return Err("Empty numeric entry".to_string());
+        }
+        let lower = raw.to_ascii_lowercase();
+        let summary = if let Some(rest) = lower.strip_prefix('r') {
+            let clean = rest.trim_end_matches('m').trim();
+            let rad_m = clean
+                .parse::<f64>()
+                .map_err(|_| format!("Invalid radius '{raw}' (use e.g. R12)"))?;
+            if !(0.25..=500.0).contains(&rad_m) {
+                return Err("Radius must be between 0.25m and 500m".to_string());
+            }
+            self.locked_radius_mm = Some(rad_m * 1000.0);
+            format!("R={rad_m:.2}m")
+        } else if let Some((len_s, ang_s)) = lower.split_once('@') {
+            let mut parts = Vec::new();
+            if !len_s.trim().is_empty() {
+                let len_m = len_s
+                    .trim()
+                    .trim_end_matches('m')
+                    .parse::<f64>()
+                    .map_err(|_| format!("Invalid length in '{raw}' (use e.g. 6.5@45)"))?;
+                if !(0.1..=500.0).contains(&len_m) {
+                    return Err("Length must be between 0.1m and 500m".to_string());
+                }
+                self.locked_length_mm = Some(len_m * 1000.0);
+                parts.push(format!("L={len_m:.2}m"));
+            }
+            let ang_clean = ang_s.trim().trim_end_matches("deg").trim();
+            let ang_deg = ang_clean
+                .parse::<f64>()
+                .map_err(|_| format!("Invalid angle in '{raw}' (use e.g. @45)"))?;
+            if !(-360.0..=360.0).contains(&ang_deg) {
+                return Err("Angle must be between -360° and 360°".to_string());
+            }
+            self.locked_angle_deg = Some(ang_deg);
+            parts.push(format!("θ={ang_deg:.1}°"));
+            parts.join(" ")
+        } else {
+            let clean = lower.trim_end_matches('m').trim();
+            let len_m = clean
+                .parse::<f64>()
+                .map_err(|_| format!("Invalid numeric value '{raw}' (use 6.5, @45, R12, 6.5@30)"))?;
+            if !(0.1..=500.0).contains(&len_m) {
+                return Err("Length must be between 0.1m and 500m".to_string());
+            }
+            self.locked_length_mm = Some(len_m * 1000.0);
+            format!("L={len_m:.2}m")
+        };
+        self.buffer.clear();
+        self.last_error = None;
+        Ok(summary)
+    }
+
+    /// Applies any locked length/angle constraints onto a candidate target point relative to `anchor`.
+    pub fn apply_constraint(&self, anchor: P2, candidate: P2) -> P2 {
+        let d = candidate - anchor;
+        let cur_len = d.length();
+        let cur_ang = if cur_len > 1e-6 {
+            d.1.atan2(d.0)
+        } else {
+            0.0
+        };
+        let len = self.locked_length_mm.unwrap_or(cur_len);
+        let ang = self
+            .locked_angle_deg
+            .map(f64::to_radians)
+            .unwrap_or(cur_ang);
+        P2(anchor.0 + len * ang.cos(), anchor.1 + len * ang.sin())
+    }
+
+    /// Returns a compact HUD readout of active typed input or locked numeric constraints.
+    pub fn format_hint(&self) -> Option<String> {
+        if !self.buffer.is_empty() {
+            return Some(format!("⌨ {}↵", self.buffer));
+        }
+        let mut locks = Vec::new();
+        if let Some(l) = self.locked_length_mm {
+            locks.push(format!("L={:.2}m🔒", l * 1e-3));
+        }
+        if let Some(a) = self.locked_angle_deg {
+            locks.push(format!("θ={:.1}°🔒", a));
+        }
+        if let Some(r) = self.locked_radius_mm {
+            locks.push(format!("R={:.2}m🔒", r * 1e-3));
+        }
+        if locks.is_empty() {
+            self.last_error.clone()
+        } else {
+            Some(locks.join(" "))
+        }
+    }
+}
+
 /// Complete live authoring controller owned by the 3D spatial workspace viewport.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct FluidAuthoringState {
@@ -722,6 +861,9 @@ pub struct FluidAuthoringState {
     pub cursor_pill: Option<CursorHudPill>,
     pub last_upgrade_delta: Option<UpgradeDeltaSummary>,
     pub bulldoze_preview: Option<BulldozeDependencyReport>,
+    // Fluid BIM v1.0.3 (2/10): Mid-stroke numeric entry (`6.5`, `@45`, `R12`, `6.5@30`)
+    #[serde(default)]
+    pub numeric_input: NumericStrokeInput,
     // Fluid BIM Stage 3 (v1.0.2): Dirty-region tracking, live Info Views, Spring/Walkthrough camera
     #[serde(default)]
     pub info_view_mode: crate::core::fluid_info_views::FluidInfoViewMode,
@@ -737,6 +879,12 @@ pub struct FluidAuthoringState {
     pub spring_camera: crate::core::fluid_info_views::SpringCameraState,
     #[serde(default)]
     pub walkthrough: crate::core::fluid_info_views::WalkthroughState,
+    #[serde(default)]
+    pub auto_frame_spec: crate::core::fluid_info_views::AutoFrameSpec,
+    #[serde(default)]
+    pub last_auto_frame_preview: Option<crate::core::fluid_info_views::AutoFramePreview>,
+    #[serde(default)]
+    pub last_stair_spec: Option<crate::core::fluid_info_views::AdaptiveStairSpec>,
 }
 
 impl FluidAuthoringState {
@@ -776,19 +924,24 @@ impl FluidAuthoringState {
     ) {
         let anchor = self.pending_points.last().copied();
         let snap = evaluate_fluid_snap(raw_pt, anchor, project, &self.snap, alt_bypass);
+        let constrained_pt = if let Some(a) = anchor {
+            self.numeric_input.apply_constraint(a, snap.point)
+        } else {
+            snap.point
+        };
         let curve = match (self.draw_mode, self.pending_points.as_slice()) {
             (FluidDrawMode::Straight | FluidDrawMode::ContinuousChain, [a]) => {
-                AlignmentCurve::from_line(*a, snap.point)
+                AlignmentCurve::from_line(*a, constrained_pt)
             }
             (FluidDrawMode::SimpleCurve, [a, mid]) => AlignmentCurve::Arc3Pt {
                 start: *a,
                 mid: *mid,
-                end: snap.point,
+                end: constrained_pt,
             },
             (FluidDrawMode::ComplexBezier, [a, ctrl]) => AlignmentCurve::QuadBezier {
                 start: *a,
                 control: *ctrl,
-                end: snap.point,
+                end: constrained_pt,
             },
             _ => {
                 self.ghost_preview = None;
@@ -796,7 +949,7 @@ impl FluidAuthoringState {
                 return;
             }
         };
-        let (preview, pill) = build_ghost_preview(
+        let (preview, mut pill) = build_ghost_preview(
             curve,
             width_mm,
             depth_mm,
@@ -805,16 +958,43 @@ impl FluidAuthoringState {
             self.wall_justify,
             snap.glyph,
         );
+        if let Some(hint) = self.numeric_input.format_hint() {
+            pill.extra_note = Some(match pill.extra_note.take() {
+                Some(existing) => format!("{existing} · {hint}"),
+                None => hint,
+            });
+        }
         self.ghost_preview = Some(preview);
         self.cursor_pill = Some(pill);
     }
 
-    /// Clears transient drag/hover preview state without losing mode/config preferences.
+    /// Cycles through all 6 unified Fluid BIM authoring modes.
+    pub fn cycle_draw_mode(&mut self) -> FluidDrawMode {
+        self.draw_mode = match self.draw_mode {
+            FluidDrawMode::Straight => FluidDrawMode::SimpleCurve,
+            FluidDrawMode::SimpleCurve => FluidDrawMode::ComplexBezier,
+            FluidDrawMode::ComplexBezier => FluidDrawMode::ContinuousChain,
+            FluidDrawMode::ContinuousChain => FluidDrawMode::GridBayFill,
+            FluidDrawMode::GridBayFill => FluidDrawMode::UpgradeReplace,
+            FluidDrawMode::UpgradeReplace => FluidDrawMode::Straight,
+        };
+        self.draw_mode
+    }
+
+    /// Cycles through all 7 live reactive Info View overlays.
+    pub fn cycle_info_view_mode(&mut self) -> crate::core::fluid_info_views::FluidInfoViewMode {
+        self.info_view_mode = self.info_view_mode.cycle_next();
+        self.cached_info_view = None;
+        self.info_view_mode
+    }
+
+    /// Clears transient drag/hover preview state and numeric stroke locks without losing mode prefs.
     pub fn cancel_stroke(&mut self) {
         self.pending_points.clear();
         self.ghost_preview = None;
         self.cursor_pill = None;
         self.bulldoze_preview = None;
+        self.numeric_input.clear();
     }
 }
 

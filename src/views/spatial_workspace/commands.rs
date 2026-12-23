@@ -5464,15 +5464,209 @@ impl SpatialWorkspaceState {
                 }
                 "/profile" | "/workspace-profile" => {
                     if arg.trim().is_empty() {
-                        self.set_workspace_profile(self.workspace_profile.next());
+                        self.set_workspace_profile_persisted(self.workspace_profile.next());
                     } else if let Some(parsed) = WorkspaceProfile::from_key(arg) {
-                        self.set_workspace_profile(parsed);
+                        self.set_workspace_profile_persisted(parsed);
                     } else {
                         self.push_trace(
                             "Unknown profile. Usage: /profile [core|arch|resilience|full]",
                             false,
                         );
                     }
+                }
+                "/infoview" | "/info-view" => {
+                    use crate::core::FluidInfoViewMode;
+                    let next = match arg.trim().to_ascii_lowercase().as_str() {
+                        "" => universal_canvas.fluid_authoring.cycle_info_view_mode(),
+                        "off" | "none" | "clean" => {
+                            universal_canvas.fluid_authoring.info_view_mode = FluidInfoViewMode::Off;
+                            universal_canvas.fluid_authoring.cached_info_view = None;
+                            FluidInfoViewMode::Off
+                        }
+                        "dcr" | "heatmap" => {
+                            universal_canvas.fluid_authoring.info_view_mode = FluidInfoViewMode::DcrHeatmap;
+                            universal_canvas.fluid_authoring.cached_info_view = None;
+                            FluidInfoViewMode::DcrHeatmap
+                        }
+                        "load" | "loadpath" | "path" => {
+                            universal_canvas.fluid_authoring.info_view_mode = FluidInfoViewMode::LoadPathFlow;
+                            universal_canvas.fluid_authoring.cached_info_view = None;
+                            FluidInfoViewMode::LoadPathFlow
+                        }
+                        "eigengate" | "stability" | "he" => {
+                            universal_canvas.fluid_authoring.info_view_mode = FluidInfoViewMode::StabilityEigenGate;
+                            universal_canvas.fluid_authoring.cached_info_view = None;
+                            FluidInfoViewMode::StabilityEigenGate
+                        }
+                        "sni" | "compliance" => {
+                            universal_canvas.fluid_authoring.info_view_mode = FluidInfoViewMode::SniCompliance;
+                            universal_canvas.fluid_authoring.cached_info_view = None;
+                            FluidInfoViewMode::SniCompliance
+                        }
+                        "cost" | "carbon" | "co2" => {
+                            universal_canvas.fluid_authoring.info_view_mode = FluidInfoViewMode::CostCarbonDelta;
+                            universal_canvas.fluid_authoring.cached_info_view = None;
+                            FluidInfoViewMode::CostCarbonDelta
+                        }
+                        "clash" | "xray" => {
+                            universal_canvas.fluid_authoring.info_view_mode = FluidInfoViewMode::ClashXray;
+                            universal_canvas.fluid_authoring.cached_info_view = None;
+                            FluidInfoViewMode::ClashXray
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /infoview [off|dcr|load|eigengate|sni|cost|clash]",
+                                false,
+                            );
+                            universal_canvas.fluid_authoring.info_view_mode
+                        }
+                    };
+                    self.push_trace(format!("Live Info View -> {}", next.label()), true);
+                }
+                "/autoframe" | "/auto-frame" => {
+                    use crate::core::{AutoFrameSpec, StructuralSystemKind};
+                    let parts: Vec<&str> = arg.split_whitespace().collect();
+                    let system = match parts.first().map(|s| s.to_ascii_lowercase()).as_deref() {
+                        Some("core") | Some("shearwall") | Some("wall") => {
+                            StructuralSystemKind::RcShearWallCore
+                        }
+                        Some("steel") | Some("portal") => StructuralSystemKind::SteelPortal,
+                        Some("clt") | Some("timber") => StructuralSystemKind::MassTimberClt,
+                        _ => StructuralSystemKind::RcMomentFrame,
+                    };
+                    let stories = parts
+                        .get(1)
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or(4)
+                        .clamp(1, 30);
+                    let bay_m = parts
+                        .get(2)
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .unwrap_or(7.0)
+                        .clamp(3.0, 15.0);
+                    let spec = AutoFrameSpec {
+                        system,
+                        stories,
+                        target_bay_mm: bay_m * 1000.0,
+                        ..AutoFrameSpec::default()
+                    };
+                    let span_x = (bay_m * 3.0) * 1000.0;
+                    let span_y = (bay_m * 2.0) * 1000.0;
+                    let poly = [
+                        crate::core::geom::P2(0.0, 0.0),
+                        crate::core::geom::P2(span_x, 0.0),
+                        crate::core::geom::P2(span_x, span_y),
+                        crate::core::geom::P2(0.0, span_y),
+                    ];
+                    let prev = build_view.bim_bus.commit_auto_frame_delta(&poly, &spec);
+                    universal_canvas.fluid_authoring.auto_frame_spec = spec;
+                    universal_canvas.fluid_authoring.last_stair_spec = prev.stair;
+                    universal_canvas.fluid_authoring.last_auto_frame_preview = Some(prev.clone());
+                    universal_canvas.fluid_authoring.dirty_tracker.mark_full_rebuild();
+                    actions.sync_fem_and_earth = true;
+                    self.push_trace(
+                        format!(
+                            "Auto-Frame [Δ]: {:?} {}F ({} cols, {} beams, {} walls, {} slabs, est DCR {:.2})",
+                            system,
+                            stories,
+                            prev.estimated_columns,
+                            prev.estimated_beams,
+                            prev.estimated_core_walls,
+                            prev.estimated_slabs,
+                            prev.estimated_dcr
+                        ),
+                        true,
+                    );
+                }
+                "/walkthrough" | "/walk" => {
+                    let wt = &mut universal_canvas.fluid_authoring.walkthrough;
+                    wt.active = match arg.trim().to_ascii_lowercase().as_str() {
+                        "on" | "1" | "true" => true,
+                        "off" | "0" | "false" => false,
+                        _ => !wt.active,
+                    };
+                    self.push_trace(
+                        format!(
+                            "WASD Walkthrough -> {} (eye {:.2}m)",
+                            if wt.active { "ON" } else { "OFF" },
+                            wt.eye_height_mm * 1e-3
+                        ),
+                        true,
+                    );
+                }
+                "/fluid" => {
+                    use crate::core::FluidDrawMode;
+                    let fa = &mut universal_canvas.fluid_authoring;
+                    match arg.trim().to_ascii_lowercase().as_str() {
+                        "" => {
+                            fa.active = !fa.active;
+                            if !fa.active {
+                                fa.cancel_stroke();
+                            }
+                            self.push_trace(
+                                format!("Fluid BIM -> {} ({})", if fa.active { "ON" } else { "OFF" }, fa.draw_mode.label()),
+                                true,
+                            );
+                        }
+                        "off" | "stop" => {
+                            fa.active = false;
+                            fa.cancel_stroke();
+                            self.push_trace("Fluid BIM -> OFF", true);
+                        }
+                        "straight" | "line" => {
+                            fa.active = true;
+                            fa.draw_mode = FluidDrawMode::Straight;
+                            self.push_trace("Fluid BIM -> Straight", true);
+                        }
+                        "arc" | "curve" => {
+                            fa.active = true;
+                            fa.draw_mode = FluidDrawMode::SimpleCurve;
+                            self.push_trace("Fluid BIM -> Simple Curve (3-pt arc)", true);
+                        }
+                        "bezier" | "spline" => {
+                            fa.active = true;
+                            fa.draw_mode = FluidDrawMode::ComplexBezier;
+                            self.push_trace("Fluid BIM -> Complex Bezier", true);
+                        }
+                        "chain" => {
+                            fa.active = true;
+                            fa.draw_mode = FluidDrawMode::ContinuousChain;
+                            self.push_trace("Fluid BIM -> Continuous Chain", true);
+                        }
+                        "bay" | "grid" => {
+                            fa.active = true;
+                            fa.draw_mode = FluidDrawMode::GridBayFill;
+                            self.push_trace("Fluid BIM -> Grid Bay Fill", true);
+                        }
+                        "upgrade" | "replace" => {
+                            fa.active = true;
+                            fa.draw_mode = FluidDrawMode::UpgradeReplace;
+                            self.push_trace("Fluid BIM -> Upgrade / Replace Brush", true);
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /fluid [straight|arc|bezier|chain|bay|upgrade|off]",
+                                false,
+                            );
+                        }
+                    }
+                }
+                "/stair" => {
+                    let h_m = arg
+                        .trim()
+                        .trim_end_matches('m')
+                        .parse::<f64>()
+                        .unwrap_or(3.8)
+                        .clamp(2.2, 9.0);
+                    let st = crate::core::compute_adaptive_stair(h_m * 1000.0);
+                    universal_canvas.fluid_authoring.last_stair_spec = Some(st);
+                    self.push_trace(
+                        format!(
+                            "Blondel Stair ({:.2}m): {} risers @ {:.0}mm, tread {:.0}mm, run {:.2}m",
+                            h_m, st.risers, st.riser_height_mm, st.tread_depth_mm, st.total_run_m
+                        ),
+                        true,
+                    );
                 }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;

@@ -462,10 +462,10 @@ impl SpatialWorkspaceState {
         ui.separator();
 
         // Compact Workspace Profile switcher chip (`CORE` / `ARCH` / `RES` / `FULL`)
-        // keeping default navigation focused while `/` accesses all 31 studios universally.
+        // opening a 4-profile popover with descriptions, tab counts & `/` universal access note.
         let prof_label = self.workspace_profile.short_badge();
         let prof_tip = format!(
-            "Workspace Profile: {} ({}/11 tabs)\n{}\nClick to cycle profile · Use `/` for all 31 studios",
+            "Workspace Profile: {} ({}/11 tabs)\n{}\nClick to choose profile · Persists locally · `/` accesses all 31 studios",
             self.workspace_profile.label(),
             self.workspace_profile.visible_tabs().len(),
             self.workspace_profile.description(),
@@ -484,15 +484,120 @@ impl SpatialWorkspaceState {
                         .strong()
                         .color(prof_accent),
                 )
-                .fill(prof_accent.linear_multiply(0.14))
-                .stroke(Stroke::new(0.8, prof_accent.linear_multiply(0.42)))
+                .fill(prof_accent.linear_multiply(if self.workspace_profile_picker_open {
+                    0.26
+                } else {
+                    0.14
+                }))
+                .stroke(Stroke::new(
+                    if self.workspace_profile_picker_open { 1.2 } else { 0.8 },
+                    prof_accent.linear_multiply(0.55),
+                ))
                 .corner_radius(CornerRadius::same(6))
                 .min_size(Vec2::new(34.0, 22.0)),
             )
             .on_hover_text(prof_tip);
         if prof_btn.clicked() {
-            let next = self.workspace_profile.next();
-            self.set_workspace_profile(next);
+            self.workspace_profile_picker_open = !self.workspace_profile_picker_open;
+        }
+        if self.workspace_profile_picker_open {
+            if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.workspace_profile_picker_open = false;
+            } else {
+                let screen = ui.ctx().content_rect();
+                let pop_w = 276.0_f32.min((screen.width() - 16.0).max(180.0));
+                let pop_pos = Pos2::new(
+                    prof_btn
+                        .rect
+                        .left()
+                        .clamp(screen.left() + 8.0, (screen.right() - pop_w - 8.0).max(8.0)),
+                    (prof_btn.rect.bottom() + 6.0)
+                        .clamp(screen.top() + 8.0, (screen.bottom() - 220.0).max(8.0)),
+                );
+                egui::Area::new(egui::Id::new("workspace_profile_picker_popover"))
+                    .order(egui::Order::Foreground)
+                    .fixed_pos(pop_pos)
+                    .show(ui.ctx(), |ui| {
+                        Frame::new()
+                            .fill(theme.bg_card.gamma_multiply(0.96))
+                            .stroke(Stroke::new(1.0, theme.border_subtle))
+                            .corner_radius(CornerRadius::same(10))
+                            .inner_margin(Margin::same(10))
+                            .show(ui, |ui| {
+                                ui.set_width(pop_w - 20.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("Workspace Profile")
+                                            .size(11.5)
+                                            .strong()
+                                            .color(theme.text_primary),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if ui.small_button("✕").clicked() {
+                                            self.workspace_profile_picker_open = false;
+                                        }
+                                    });
+                                });
+                                ui.add_space(4.0);
+                                for prof in WorkspaceProfile::ALL {
+                                    let active = self.workspace_profile == prof;
+                                    let p_col = match prof {
+                                        WorkspaceProfile::CoreStructural => theme.accent_blue,
+                                        WorkspaceProfile::ArchitectAndUrban => theme.accent_green,
+                                        WorkspaceProfile::ResilienceAndResearch => {
+                                            theme.accent_orange
+                                        }
+                                        WorkspaceProfile::FullAecSuite => theme.text_secondary,
+                                    };
+                                    let card_resp = ui.add(
+                                        egui::Button::new(
+                                            egui::RichText::new(format!(
+                                                "{} [{}] {} ({}/11 tabs)\n{}",
+                                                if active { "✓" } else { "·" },
+                                                prof.short_badge(),
+                                                prof.label(),
+                                                prof.visible_tabs().len(),
+                                                prof.description(),
+                                            ))
+                                            .size(10.0)
+                                            .color(if active {
+                                                theme.text_primary
+                                            } else {
+                                                theme.text_secondary
+                                            }),
+                                        )
+                                        .fill(if active {
+                                            p_col.linear_multiply(0.18)
+                                        } else {
+                                            theme.bg_sidebar.gamma_multiply(0.6)
+                                        })
+                                        .stroke(Stroke::new(
+                                            if active { 1.1 } else { 0.6 },
+                                            if active {
+                                                p_col.linear_multiply(0.65)
+                                            } else {
+                                                theme.border_subtle
+                                            },
+                                        ))
+                                        .corner_radius(CornerRadius::same(7))
+                                        .min_size(Vec2::new(pop_w - 20.0, 38.0)),
+                                    );
+                                    if card_resp.clicked() {
+                                        self.set_workspace_profile_persisted(prof);
+                                        self.workspace_profile_picker_open = false;
+                                    }
+                                    ui.add_space(3.0);
+                                }
+                                ui.label(
+                                    egui::RichText::new(
+                                        "Tip: `/` Slash Search accesses all 31 studios in every profile.",
+                                    )
+                                    .size(9.5)
+                                    .color(theme.text_muted),
+                                );
+                            });
+                    });
+            }
         }
 
         // Visible AEC lifecycle category tabs for the active WorkspaceProfile
@@ -528,6 +633,12 @@ impl SpatialWorkspaceState {
             ),
             true,
         );
+    }
+
+    /// Switches the active [`WorkspaceProfile`] and persists the selection locally on Web & Native.
+    pub fn set_workspace_profile_persisted(&mut self, profile: WorkspaceProfile) {
+        self.set_workspace_profile(profile);
+        crate::core::web_bridge::save_workspace_profile_key(profile.as_key());
     }
 
     fn render_ribbon_row_a_utilities(
@@ -3579,6 +3690,138 @@ impl SpatialWorkspaceState {
                     }
                 });
 
+                Self::ribbon_group(ui, theme, "Fluid BIM", |ui| {
+                    let fa = &mut universal_canvas.fluid_authoring;
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Pencil,
+                        "Fluid Draw",
+                        fa.active,
+                        theme.accent_green,
+                        "Toggle Fluid BIM authoring (Ghost Preview, Cursor HUD, numeric entry 6.5 / @45 / R12, Tab justify, PageUp/Dn Z)",
+                    )
+                    .clicked()
+                    {
+                        fa.active = !fa.active;
+                        if !fa.active {
+                            fa.cancel_stroke();
+                        }
+                        self.push_trace(
+                            format!("Fluid BIM authoring: {}", if fa.active { "ON" } else { "OFF" }),
+                            true,
+                        );
+                    }
+                    let mode_lbl = fa.draw_mode.label();
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Compass,
+                        mode_lbl,
+                        fa.active,
+                        theme.accent_blue,
+                        "Cycle Fluid Draw mode: Straight / Simple Curve / Bezier / Chain / Bay Fill / Upgrade",
+                    )
+                    .clicked()
+                    {
+                        let next = fa.cycle_draw_mode();
+                        fa.active = true;
+                        self.push_trace(format!("Fluid mode -> {}", next.label()), true);
+                    }
+                    let iv_lbl = match fa.info_view_mode {
+                        crate::core::FluidInfoViewMode::Off => "Info View",
+                        m => m.label(),
+                    };
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Target,
+                        iv_lbl,
+                        fa.info_view_mode != crate::core::FluidInfoViewMode::Off,
+                        theme.accent_orange,
+                        "Cycle 6 live reactive Info Views: DCR, Load Path, Stability h_e, SNI, Cost/CO2, Clash X-Ray",
+                    )
+                    .clicked()
+                    {
+                        let next = fa.cycle_info_view_mode();
+                        self.push_trace(format!("Info View -> {}", next.label()), true);
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Building,
+                        "Auto-Frame",
+                        false,
+                        theme.accent_green,
+                        "Generate Polygon Auto-Frame (4-story RC Moment Frame + Blondel stairs) as one atomic BimDelta undo step",
+                    )
+                    .clicked()
+                    {
+                        let poly = [
+                            crate::core::geom::P2(0.0, 0.0),
+                            crate::core::geom::P2(21_000.0, 0.0),
+                            crate::core::geom::P2(21_000.0, 14_000.0),
+                            crate::core::geom::P2(0.0, 14_000.0),
+                        ];
+                        let spec = universal_canvas.fluid_authoring.auto_frame_spec.clone();
+                        let prev = build_view.bim_bus.commit_auto_frame_delta(&poly, &spec);
+                        universal_canvas.fluid_authoring.dirty_tracker.mark_full_rebuild();
+                        universal_canvas.fluid_authoring.last_stair_spec = prev.stair;
+                        universal_canvas.fluid_authoring.last_auto_frame_preview = Some(prev.clone());
+                        actions.sync_fem_and_earth = true;
+                        self.push_trace(
+                            format!(
+                                "Auto-Frame [Δ]: {} cols, {} beams, {} slabs ({}x{} bays, est DCR {:.2})",
+                                prev.estimated_columns,
+                                prev.estimated_beams,
+                                prev.estimated_slabs,
+                                prev.bay_count_x,
+                                prev.bay_count_y,
+                                prev.estimated_dcr
+                            ),
+                            true,
+                        );
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Globe,
+                        "Walk",
+                        universal_canvas.fluid_authoring.walkthrough.active,
+                        theme.accent_blue,
+                        "Toggle 1.65m eye-level WASD walkthrough navigation",
+                    )
+                    .clicked()
+                    {
+                        let wt = &mut universal_canvas.fluid_authoring.walkthrough;
+                        wt.active = !wt.active;
+                        self.push_trace(
+                            format!(
+                                "WASD Walkthrough: {} (eye {:.2}m)",
+                                if wt.active { "ON" } else { "OFF" },
+                                wt.eye_height_mm * 1e-3
+                            ),
+                            true,
+                        );
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Search,
+                        "Focus (F)",
+                        false,
+                        theme.text_secondary,
+                        "Smoothly focus camera onto BIM building extents (shortcut: F)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.fluid_authoring.spring_camera.target_pitch_deg = 32.0;
+                        universal_canvas.fluid_authoring.spring_camera.target_yaw_deg = 35.0;
+                        universal_canvas.earth_world.camera.tilt_deg = 32.0;
+                        universal_canvas.earth_world.camera.heading_deg = 35.0;
+                    }
+                });
+
                 Self::ribbon_group(ui, theme, "Analysis", |ui| {
                     for (lens, icon, lbl, tip) in [
                         (SpatialLens::Clean, AppIcon::Globe, "Clean", "Lens: Clean Architectural"),
@@ -3761,7 +4004,8 @@ impl SpatialWorkspaceState {
                     }
                 });
 
-                Self::ribbon_group(ui, theme, "Force Diagrams", |ui| {
+                if self.workspace_profile.show_force_diagrams() {
+                    Self::ribbon_group(ui, theme, "Force Diagrams", |ui| {
                     use crate::core::ForceDiagramKind;
                     for (kind, icon, lbl, tip) in [
                         (
@@ -3928,6 +4172,7 @@ impl SpatialWorkspaceState {
                         }
                     }
                 });
+                }
 
                 Self::ribbon_group(ui, theme, "Datum", |ui| {
                     if Self::ribbon_tool_tile(
@@ -4015,6 +4260,7 @@ impl SpatialWorkspaceState {
                     }
                 });
 
+                if self.workspace_profile.show_modeling_specialists() {
                 Self::ribbon_group(ui, theme, "Section", |ui| {
                     let sb = &universal_canvas.section_box;
                     if Self::ribbon_tool_tile(
@@ -4188,6 +4434,24 @@ impl SpatialWorkspaceState {
                         actions.toggle_clash_3d = true;
                     }
                 });
+                } else {
+                    let hidden = self.workspace_profile.hidden_row_b_groups(RibbonCategoryTab::Modeling);
+                    Self::ribbon_group(ui, theme, "Specialists", |ui| {
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::SlidersPanel,
+                            &format!("+{hidden} More"),
+                            self.workspace_profile_picker_open,
+                            theme.text_secondary,
+                            "Show specialist groups (Section Box, MEP Systems, Clash) via Workspace Profile selector",
+                        )
+                        .clicked()
+                        {
+                            self.workspace_profile_picker_open = true;
+                        }
+                    });
+                }
             }
 
             RibbonCategoryTab::Scheduling => {
@@ -4540,6 +4804,7 @@ impl SpatialWorkspaceState {
             }
 
             RibbonCategoryTab::Safety => {
+                if self.workspace_profile.show_life_safety() {
                 Self::ribbon_group(ui, theme, "Life Safety", |ui| {
                     if Self::ribbon_tool_tile(
                         ui,
@@ -4586,6 +4851,23 @@ impl SpatialWorkspaceState {
                         actions.refresh_district_risk_field = true;
                     }
                 });
+                } else {
+                    Self::ribbon_group(ui, theme, "Specialists", |ui| {
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::SlidersPanel,
+                            "+1 More",
+                            self.workspace_profile_picker_open,
+                            theme.text_secondary,
+                            "Show Life Safety group (Evacuation, Extreme Events, Risk Field) via Workspace Profile selector",
+                        )
+                        .clicked()
+                        {
+                            self.workspace_profile_picker_open = true;
+                        }
+                    });
+                }
                 Self::ribbon_group(ui, theme, "Resilience", |ui| {
                     if Self::ribbon_tool_tile(
                         ui,

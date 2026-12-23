@@ -7,7 +7,20 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.3 (1/10)]
+## [Unreleased — Next: v1.0.3 (3/10)]
+
+### Updates 2–3/10 & 1/10 Hardening (`v1.0.2` -> `v1.0.3`) — Full `WorkspaceProfile` Picker/Persistence/Row-B Filter, `BimDeltaHistory` Undo, Numeric Mid-Stroke Entry & Fluid BIM Stage 3 UI
+
+- **Hardened `WorkspaceProfile` (`src/core/web_bridge.rs`, `src/app.rs`, `src/views/spatial_workspace/{types.rs, mod.rs, ribbon_ui.rs, commands.rs}`)**:
+  - Added device-local persistence (`save_workspace_profile_key` / `load_workspace_profile_key` via `WebLlmConfigPrefs::workspace_profile_key`, hydrated on startup in `EigenGraphApp::new`).
+  - Upgraded the Row A `CORE`/`ARCH`/`RES`/`FULL` chip into a full 4-profile selector popover (`workspace_profile_picker_open`) showing descriptions, tab counts, active checkmarks, `Esc` dismiss, and viewport clamping for mobile (`390px`).
+  - Added real **Row B studio group filtering** (`show_force_diagrams`, `show_modeling_specialists`, `show_life_safety`, `hidden_row_b_groups`) with `+{N} More` tiles that open the profile picker cleanly.
+- **Update 2/10 — `BimDeltaHistory` Wiring & Mid-Stroke Numeric Entry (`src/core/bim.rs`, `src/core/fluid_authoring.rs`, `src/views/universal_canvas/interaction.rs`)**:
+  - Integrated [`BimDeltaHistory`](../src/core/bim_delta.rs) directly into [`BimCommandBus`](../src/core/bim.rs) with interleaved LIFO `BimUndoSource::{Snapshot, Delta}` ordering (`total_undo_len`, `total_redo_len`, `record_delta`, `begin_delta_tx`, `commit_delta_tx`, `cancel_delta_tx`, and atomic `commit_auto_frame_delta`).
+  - Added [`NumericStrokeInput`](../src/core/fluid_authoring.rs) (`6.5`, `@45`, `R12`, `6.5@30`, `Backspace`, `Enter` lock, `Esc` clear) wired into viewport keyboard events and live `CursorHudPill` readouts.
+- **Update 3/10 — Fluid BIM Stage 3 Ribbon UI & Slash Commands (`src/views/spatial_workspace/{ribbon_ui.rs, types.rs, commands.rs}`, `src/views/universal_canvas/interaction.rs`)**:
+  - Added the `"Fluid BIM"` ribbon group inside `Modeling` (`Fluid Draw`, `Mode`, `Info View`, `Auto-Frame`, `Walk`, `Focus (F)`), Quick-Focus (`F`) aiming `spring_camera` + globe camera, and walkthrough telemetry chip.
+  - Registered & implemented `/infoview`, `/autoframe`, `/walkthrough`, `/fluid`, and `/stair` (Blondel ergonomics) slash commands.
 
 ### Update 1/10 (`v1.0.2` -> `v1.0.3`) — Baseline WASM/Monolith Audit & Dynamic Island `WorkspaceProfile` Switcher
 

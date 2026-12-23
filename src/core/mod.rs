@@ -497,11 +497,12 @@ pub use bim_topology::{
     TopologyNodeId, WallJustify, DEFAULT_JUNCTION_WELD_TOL_MM, NS_EG_ALIGNMENT_CURVE,
     NS_EG_SLAB_BOUNDARY_CURVES,
 };
+pub use bim::BimUndoSource;
 pub use fluid_authoring::{
     apply_upgrade_brush_to_element, build_ghost_preview, evaluate_fluid_snap,
     generate_grid_bay_fill, CursorHudPill, ElevationStepMode, ElevationStepper,
     FluidAuthoringState, FluidDrawMode, FluidGhostPreview, FluidGhostTint, FluidSnapConfig,
-    FluidSnapGlyph, FluidSnapResult, UpgradeBrushSpec, UpgradeDeltaSummary,
+    FluidSnapGlyph, FluidSnapResult, NumericStrokeInput, UpgradeBrushSpec, UpgradeDeltaSummary,
 };
 pub use fluid_info_views::{
     commit_auto_frame_to_project, compute_adaptive_stair, evaluate_live_info_view,
