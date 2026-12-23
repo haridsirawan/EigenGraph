@@ -59,7 +59,7 @@ All planetary, urban, architectural, and analytical objects live in a single can
 | :--- | :--- | :--- |
 | **`bsi::ifc::class`** | Official buildingSMART IFC 5 semantic class | `{ "code": "IfcColumn", "uri": ".../IfcColumn" }` |
 | **`bsi::ifc::prop`** | Standard naming, marks, materials & metadata | `{ "name": "C1", "material": "Concrete fc' 35 MPa" }` |
-| **`usd::usdgeom::mesh`** | Pure-vector 3D triangulated geometry (1:1 WebGL2 VBO/IBO) | `{ "points": [[x,y,z]], "faceVertexCounts": [3], "faceVertexIndices": [0,1,2], "normals": [...], "displayColor": [r,g,b,a] }` |
+| **`usd::usdgeom::mesh`** | Pure-vector 3D triangulated geometry (1:1 Pure WebGPU `wgpu` VBO/IBO) | `{ "points": [[x,y,z]], "faceVertexCounts": [3], "faceVertexIndices": [0,1,2], "normals": [...], "displayColor": [r,g,b,a] }` |
 | **`usd::xformop::transform`** | Local 3D placement transform | `{ "translation": [x,y,z], "rotationDeg": [0,0,heading] }` |
 | **`eigengraph::geo::wgs84`** | Planetary georeferencing & UTM metadata | `{ "lat": -6.9175, "lon": 107.6191, "elevM": 768.0, "headingDeg": 0.0, "address": "Bandung" }` |
 | **`eigengraph::earth::globe`** | Planetary vector globe theme & feature classification | `{ "theme": "CoastalBlueprint", "kind": "landmass", "region": "Java" }` |
@@ -83,6 +83,9 @@ All planetary, urban, architectural, and analytical objects live in a single can
 | **Legacy STEP `export_ifc4_spatial*`** | `src/core/bim.rs` | `BimProject::export_ifcx_spatial*` delegating to `IfcxDocument::from_bim_project` |
 | **Legacy STEP Vault Header Scanner** | `src/core/vault.rs`, `index.html` | O(1) JSON `.ifcx` Vault discovery & `eigengraph::geo::wgs84` extraction |
 | **Legacy STEP OpenBIM Studio** | `src/views/industrialized/openbim_studio.rs` | Pure-Rust **OpenBIM IFCX (IFC 5) Studio** (Layer Composer, Node Inspector, Health/Clash/Diff, Undo/Redo) |
+
+### 3.3 Retired Legacy WebGL2 / GLSL Pipeline (Phase 75 — Complete)
+- Removed `egui_glow`, `glow`, and all GLSL ES shaders in favor of 100% Pure WebGPU (`wgpu` + WGSL + `@compute`) across both native desktop (`Metal` / `Vulkan` / `DX12`) and `wasm32` (`Browser WebGPU`).
 
 ---
 
@@ -114,7 +117,7 @@ Because 100% of Earth and buildings live in analytical vector `.ifcx` nodes, cri
 
 ---
 
-## 6. Phased Implementation Roadmap (`v0.6.4 – v0.7.8`)
+## 6. Phased Implementation Ledger (`v0.6.4 – v1.0.2`)
 
 Strictly aligned with EigenGraph's sequential semantic versioning rule (`AGENTS.md` — advancing one patch digit per phase):
 

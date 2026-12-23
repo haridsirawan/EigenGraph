@@ -70,6 +70,27 @@ Rather than relying on purely topological graph metrics, **ARI** combines stiffn
 
 ---
 
+## Architecture & Repository Layout
+
+EigenGraph enforces a clean separation between **Client Presentation / WebGPU**, the **Pure-Rust Computational Core**, and **Stateless Edge Hosting** (zero server-side BIM storage):
+
+```text
+EigenGraph/
+├── index.html, sw.js, manifest.webmanifest   # Browser PWA shell, boot diagnostics & JS bridges
+├── src/
+│   ├── app.rs, theme.rs, ui_kit.rs, icons.rs # Unified eframe app shell & Liquid Glass design tokens
+│   ├── views/                                # Frontend: Dynamic Island HUD, WebGPU Earth & Canvas
+│   └── core/                                 # Local Core Engine: Sparse FEM, EigenGate/Flow, IFCX, DED, V&V, AI Tools
+├── docs/                                     # Structured documentation hub (Architecture, Security, PRD, Roadmaps)
+├── verification/opensees_ref/                # Independent OpenSeesPy V&V scripts & golden JSON fixtures
+├── ml/eigenthink/                            # Qwen 3.5 4B QLoRA training, 37-tool eval & MLC WebGPU scripts
+└── wrangler.jsonc                            # Stateless Cloudflare Workers SPA static asset deployment
+```
+
+See [**`docs/ARCHITECTURE.md`**](docs/ARCHITECTURE.md) for layer boundaries and [**`docs/SECURITY.md`**](docs/SECURITY.md) for local-first data sovereignty and cryptographic provenance.
+
+---
+
 ## Local Development & Verification
 
 ```bash
@@ -90,12 +111,17 @@ trunk build --release --public-url /
 
 ## Documentation & Citation
 
-- [User Guide (End-to-End Workflows)](docs/USER_GUIDE.md)
-- [Roadmap to Production (`v0.9.8` – `v1.1.0`)](docs/ROADMAP_V1.md)
-- [Changelog (`v0.0.1` – `v1.0.2`)](docs/CHANGELOG.md)
-- [IFCX Earth Architecture Roadmap](docs/IFCX%20Earth.md)
+- [Documentation Hub](docs/README.md)
+- [System Architecture (Frontend / Core / Edge)](docs/ARCHITECTURE.md)
+- [Security, Privacy & Integrity](docs/SECURITY.md)
 - [Spatial UI Architecture Contract](docs/UI_ARCHITECTURE.md)
-- [Repository Guidelines](AGENTS.md)
+- [Product Requirements Document (PRD)](docs/PRD.md)
+- [Master Roadmap (`v0.9.8` – `v1.1.0`)](docs/ROADMAP_V1.md)
+- [Fluid BIM Roadmap (`v1.0.0` – `v1.0.2`)](docs/FLUID_BIM_ROADMAP.md)
+- [User Guide (End-to-End Workflows)](docs/USER_GUIDE.md)
+- [IFCX Earth Architecture Ledger](docs/IFCX%20Earth.md)
+- [Changelog (`v0.0.1` – `v1.0.2`)](docs/CHANGELOG.md)
+- [Repository & Release Guidelines](AGENTS.md)
 
 If you reference the **Adjusted Redundancy Index (ARI)** methodology or EigenGraph platform in academic work, please cite:
 

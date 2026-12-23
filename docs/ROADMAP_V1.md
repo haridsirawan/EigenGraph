@@ -45,16 +45,22 @@
 
 ---
 
-## 3. `v1.0.0` — 3D Fiber Nonlinear, Local-First Multiplayer & Production Freeze
-- **`1–3/10`**: 3D **Fiber-Section (`P–M–M`)** (Mander confined concrete, Menegotto–Pinto steel), Newmark-β nonlinear dynamic integrator + 11-pair suite scaling, and closed-loop auto-redesign (`DCR ≤ 1.0`, SCWB, drift, minimum cost/carbon).
-- **`4–6/10`**: Component-level **CRDT over IFCX ECS** + E2E-encrypted **WebRTC P2P** multiplayer rooms (live cursors, element reservations, inline 3D BCF threads, `0%` cloud BIM storage).
-- **`7–8/10`**: `EigenThink` **Adversarial Peer-Reviewer** mode (solver-backed hidden error audit) + public contract freeze (`IFCX` namespaces, `EIGEN-IFCX-COLLAB-1.0`, Tool Registry, sheets `S-000`–`S-205`).
-- **`9/10`**: Finalize `docs/USER_GUIDE.md`, `docs/VV_REPORT.md`, VRAM/WASM budgets & migration notes.
-- **`10/10`**: Production release **`v1.0.0`**, deploy to `eigengraph.net` & cleanup.
+## 3. `v1.0.0` – `v1.0.2` — Fluid BIM Trilogy *(Complete)*
+- **`v1.0.0` (Stage 1)**: Unified `AlignmentCurve` (`Line`, `Arc3Pt`, `QuadBezier`, `PolylineChain`), `BimTopologyGraph` L-mitre / T-split / justification, curved `BimSlab` & DED `S-200`–`S-201`, curved FEM chord discretization, and `BimDeltaHistory` O(touched) undo/redo (`docs/FLUID_BIM_ROADMAP.md`).
+- **`v1.0.1` (Stage 2)**: 6 unified Fluid BIM draw modes, magnetic multi-snap + `Alt` bypass, translucent Ghost Preview ribbon, Floating Cursor HUD Pill, `PageUp`/`PageDown` elevation stepping, `Tab` justify cycle, Upgrade Brush, and Smart Bulldoze warnings.
+- **`v1.0.2` (Stage 3)**: `DirtyRegionTracker`, 6 live O(N) reactive Info Views, Polygon → Auto-Frame parametric generator, Blondel adaptive stairs, spring-damped camera, and `WASD` eye-level walkthrough.
 
 ---
 
-## 4. `v1.1.0` — Visual Scripting, Plugin SDK, Multi-Material & Field WebXR AR
+## 4. `v1.0.3` – `v1.0.6` — Production Readiness, Nonlinear Mechanics & Multiplayer *(Next)*
+- **`v1.0.3` (UX, FTUE, Vault & GPU Resilience)**: Complete Stage 1–3 UI/GPU wiring (`BimDeltaHistory`, incremental `DirtyRegionTracker` GPU sub-mesh updates, numeric mid-stroke entry, `Auto-Frame` / `InfoView` / `Walkthrough` UI), 60-second Launchpad + 5 curated templates, Workspace Profiles (`Core Structural` default), OPFS/IndexedDB crash-safe Vault + direct disk save, WebGPU Readiness Diagnostic + `DeviceLost` auto-recovery + GPU quality tiers, Custom Engineering Title-Block Profile, and interactive A3 Sheet Previewer + clean CSV BBS/BOQ exports.
+- **`v1.0.4` (Architecture Slimming & Auditable Engineering Core)**: Retire duplicated legacy non-spatial views, enable `wasm-opt` (`<= 20 MiB` raw WASM gate), split top 5 monolith files (`app.rs`, `commands.rs`, `mesh_builders.rs`, `bim.rs`, `universal_canvas/mod.rs`), externalize `index.html` JS bridges, editable structural modeling controls (loads/diaphragms/releases/cracked modifiers), and Step-by-Step Calculation Trace Inspector.
+- **`v1.0.5` (High-Order Mechanics & 30-Case Open V&V)**: 2D Shell/Plate FEM coupled into CSR Sparse + WGSL `@compute`, 3D Fiber-Section (`P–M–M`) nonlinear + Newmark-β + 11-pair ground-motion suite + Closed-Loop Auto-Redesign, expanded 30-case Open V&V Trust Lab (`< 0.5%` analytical / `< 2.0%` OpenSeesPy CI gates) + `docs/VV_REPORT.md`.
+- **`v1.0.6` (Trustworthy AI, P2P Multiplayer & Public Contract Freeze)**: 3-tier resilient AI + Plan-Diff-Confirm guardrail + Adversarial Peer-Reviewer Mode, Component-Level CRDT over IFCX ECS + E2E-encrypted WebRTC P2P Live Rooms, Visual 3-Way IFCX Merge Inspector, and frozen public contracts (`IFCX` namespaces, `EIGEN-IFCX-COLLAB-1.0`, Tool Registry, sheets `S-000`–`S-205`).
+
+---
+
+## 5. `v1.1.0` — Visual Scripting, Plugin SDK, Multi-Material & Field WebXR AR
 - **`1–3/10`**: **`EigenGraph Flow`** deterministic DAG parametric node-graph + structural generator nodes (`diagrid`, `space truss`, `shell roof`) exposed as `EigenThink` tools.
 - **`4–5/10`**: Sandboxed **WASM Plugin SDK** enabling user-authored local code checks, formulas & custom sheets without recompiling EigenGraph.
 - **`6–7/10`**: New structural domains: **Mass Timber / CLT & Glulam**, **Confined Masonry (SNI)**, and parametric **PC-I / Box Girder Bridges** coupled to `IfcBridge`.
@@ -64,5 +70,5 @@
 ---
 
 ## Execution Strategy
-- Execute related updates in **2–3 update batches** (`1×` targeted verification per batch, separate local commits per update, push/deploy strictly at `10/10`).
+- Execute strictly **one sequential update at a time** (`1/10`, `2/10`, `3/10`, …, `10/10`), each with full targeted verification and its own local commit (push/deploy at `10/10` per `AGENTS.md`).
 - Target success criteria: **>10×–100×** stiffness memory reduction via CSR, **5×–50×** WebGPU compute speedup, **6** zero-raster DED sheets (`S-200`–`S-205`), and **100%** pass rate on the SHA-256 signed V&V Certificate (`S-099`).

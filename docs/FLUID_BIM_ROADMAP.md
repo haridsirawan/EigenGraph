@@ -22,9 +22,9 @@ EigenGraph combines the **fluid, direct-manipulation authoring feel** pioneered 
 |---|---|---|
 | `1/10` | Publish `docs/FLUID_BIM_ROADMAP.md`, align `docs/ROADMAP_V1.md`, and add `src/core/bim_topology.rs` (`AlignmentCurve`, `BimTopologyGraph`, junction welding, L/T classification, elastic drag preview/commit, Smart Bulldoze dependency lookup, IFCX curve attr round-trip). | **Done (`01fdf1c`)** |
 | `2/10` | Optional `alignment: Option<AlignmentCurve>` support on `BimWall` and `BimRun` with backward-compatible `.eigen.json` / IFCX serialization and adaptive chord tessellation for 3D meshing. | **Done (`3b57ade`)** |
-| `3/10` | Curved edge support on `BimSlab` footprints and shaft openings (`boundary_curves`) with ear-clipping safe tessellation and net area parity. | **Done (this batch)** |
-| `4/10` | Auto L-corner mitring, T-junction wall/beam auto-splitting, and wall location-line justification (`Center`, `ExteriorFace`, `InteriorFace`) inside `bim_topology.rs`. | **Done (this batch)** |
-| `5/10` | Analytical FEM chord discretization pipeline coupling curved `BimWall`/`BimRun` elements directly into `FemSolver::solve_sparse` with equilibrium verification. | **Done (this batch)** |
+| `3/10` | Curved edge support on `BimSlab` footprints and shaft openings (`boundary_curves`) with ear-clipping safe tessellation and net area parity. | **Done (`v1.0.0`)** |
+| `4/10` | Auto L-corner mitring, T-junction wall/beam auto-splitting, and wall location-line justification (`Center`, `ExteriorFace`, `InteriorFace`) inside `bim_topology.rs`. | **Done (`v1.0.0`)** |
+| `5/10` | Analytical FEM chord discretization pipeline coupling curved `BimWall`/`BimRun` elements directly into `FemSolver::solve_sparse` with equilibrium verification. | **Done (`v1.0.0`)** |
 | `6/10` | Lightweight `BimDelta` patch-based undo/redo history replacing unconditional full `BimProject::clone()` snapshots on continuous drags and brush strokes. | **Done (`10bbf39`)** |
 | `7/10` | Pure-vector DED 2D projection (`ded_engine/`) compatibility for curved walls, curved beams, and arc/Bézier dimensioning. | **Done (`v1.0.0`)** |
 | `8/10` | `EigenThink` / `agent_tools` schema hooks for authoring curved walls/beams and querying topology junctions / load-path dependencies. | **Done (`v1.0.0`)** |
@@ -50,4 +50,4 @@ EigenGraph combines the **fluid, direct-manipulation authoring feel** pioneered 
 ---
 
 ## Downstream Alignment
-Following `v1.0.2`, EigenGraph proceeds to the previously planned advanced engineering pillars (3D Fiber-Section Nonlinear Dynamics, Component-Level CRDT + WebRTC P2P Multiplayer, Adversarial Peer-Reviewer, `EigenGraph Flow` visual scripting, WASM Plugin SDK, CLT/Masonry/Bridges, and Field WebXR AR) with a locked, curve-capable **IFCX (IFC 5)** contract.
+Following `v1.0.2`, EigenGraph proceeds sequentially into **`v1.0.3`** (UX Excellence, FTUE, Crash-Safe OPFS/IDB Vault & WebGPU Resilience) and **`v1.0.4`–`v1.1.0`** (Architecture Slimming, Calculation Trace, 2D Shell & 3D Fiber-Section Nonlinear Dynamics, 30-Case Open V&V, CRDT + WebRTC P2P Multiplayer, Adversarial Peer-Reviewer, `EigenGraph Flow` visual scripting, WASM Plugin SDK, CLT/Masonry/Bridges, and Field WebXR AR) with a locked, curve-capable **IFCX (IFC 5)** contract.
