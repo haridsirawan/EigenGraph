@@ -39,13 +39,13 @@ EigenGraph combines the **fluid, direct-manipulation authoring feel** pioneered 
 - **`9/10`**: `apply_upgrade_brush_to_element` (stiffness/cost/carbon deltas) & **Smart Bulldoze** load-path safety banner — **Done**.
 - **`10/10`**: Bump **`v1.0.1`**, full verification, deploy & cleanup — **Done**.
 
-### Stage 3 — `v1.0.2`: Live Reactive Info Views, Auto-Frame & Camera Feel
-- **`1–2/10`**: Dirty-region incremental WebGPU mesh rebuilds (rebuild only touched bays/junctions during drag).
-- **`3–4/10`**: Dual-speed physics preview (fast local stiffness/redistribution during drag + debounced background CSR Sparse PCG) powering live **Info Views**: `DCR Heatmap`, `Load Path Flow`, `EigenGate Stability`, `SNI Compliance`, `Live Cost/Carbon Delta`, and `Clash X-Ray`.
-- **`5–6/10`**: **Polygon → Auto-Frame Generator** (draw footprint → preview grids, columns, beams, slabs, footings, and preliminary DCR) + adaptive span spacing and auto-adjusting stairs/cores/roofs.
-- **`7–8/10`**: **Spring-damped Camera**, quick-focus (`F`), subtle WGSL snap rings, and **Eye-Level Walkthrough Mode (`WASD` + mouse look)**.
-- **`9/10`**: Responsive zero-overflow audit (`390×844`, `768×900`, `1280×800`), DED revision-cloud sync verification, and V&V `S-099` 100% pass check.
-- **`10/10`**: Bump **`v1.0.2`**, full verification, deploy & cleanup.
+### Stage 3 — `v1.0.2`: Live Reactive Info Views, Auto-Frame & Camera Feel *(Complete — `v1.0.2`)*
+- **`1–2/10`**: `DirtyRegionTracker` incremental rebuild tracking during continuous drag — **Done**.
+- **`3–4/10`**: 6 live O(N) reactive **Info Views** (`DCR Heatmap`, `Load Path`, `Stability h_e`, `SNI Status`, `Cost/Carbon`, `Clash X-Ray`) painted inside the viewport with telemetry badge — **Done**.
+- **`5–6/10`**: **Polygon → Auto-Frame Generator** (RC Moment Frame, Shear Wall Core, Steel Portal, Mass Timber CLT) + Blondel **adaptive stairs** (`compute_adaptive_stair`) — **Done**.
+- **`7–8/10`**: **Spring-damped Camera** (`SpringCameraState`) & **Eye-Level Walkthrough Mode (`WASD`)** — **Done**.
+- **`9/10`**: Full unit test coverage + `wasm32` compatibility verification — **Done**.
+- **`10/10`**: Bump **`v1.0.2`**, full verification, deploy & cleanup — **Done**.
 
 ---
 

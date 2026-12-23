@@ -469,6 +469,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Introduces Cities: Skylines 2-grade direct-manipulation BIM authoring: 6 unified draw modes (Straight, SimpleCurve, ComplexBezier, ContinuousChain, GridBayFill, UpgradeReplace), magnetic multi-snap (SE/SM/SC/SG/Perp/AngleLock + Alt bypass), translucent Ghost Preview quad-strip overlay with live valid/warning/clash tints & cost/carbon deltas, compact 1-line Floating Cursor HUD Pill, PageUp/PageDown elevation stepping with auto-pier hints, Tab wall-justify cycling, one-click Upgrade/Replace Brush with stiffness/cost/carbon deltas, and Smart Bulldoze load-path dependency warnings.",
         math_logic: "Snap Priority: SC/SE/SM -> AngleLock/Perp -> Grid | Elevation Step: 0.25m / 0.50m / 1 Story\nUpgrade Delta: EI_ratio = (b2*h2^3)/(b1*h1^3) | Ghost Tint: Valid/Warn/Clash/BulldozeImpact",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v1.0.2 Release",
+        title: "Fluid BIM Stage 3: Live Reactive Info Views, Auto-Frame Generator, Adaptive Stairs & Walkthrough Camera",
+        modules_and_codes: "core/fluid_info_views.rs, core/fluid_authoring.rs, views/universal_canvas/interaction.rs",
+        capabilities: "Completes the Fluid BIM trilogy with dirty-region incremental rebuild tracking, 6 live reactive O(N) Info Views (DCR Heatmap, Load Path Flow, Stability h_e, SNI Compliance, Cost/Carbon Delta, Clash X-Ray) painted directly in the viewport with a compact telemetry pill, Polygon-to-Auto-Frame parametric building generator (RC Moment Frame, Shear Wall Core, Steel Portal, Mass Timber CLT), Blondel adaptive stair calculation, spring-damped orbit/pan/zoom camera physics, and WASD eye-level walkthrough navigation.",
+        math_logic: "Blondel Stair: 2R + G ≈ 630 mm | Spring Damp: alpha = 1 - exp(-k*dt)\nInfo View Bands: DCR <= 0.70 Green | 0.70..1.00 Amber | > 1.00 Red",
+    },
 ];
 
 impl SettingsView {
@@ -2964,7 +2972,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 31);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 32);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -3028,7 +3036,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.1");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.2");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

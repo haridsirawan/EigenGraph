@@ -27,6 +27,7 @@ pub mod bim;
 pub mod bim_delta;
 pub mod bim_topology;
 pub mod fluid_authoring;
+pub mod fluid_info_views;
 pub mod cso;
 pub mod concrete;
 pub mod pushover;
@@ -501,6 +502,12 @@ pub use fluid_authoring::{
     generate_grid_bay_fill, CursorHudPill, ElevationStepMode, ElevationStepper,
     FluidAuthoringState, FluidDrawMode, FluidGhostPreview, FluidGhostTint, FluidSnapConfig,
     FluidSnapGlyph, FluidSnapResult, UpgradeBrushSpec, UpgradeDeltaSummary,
+};
+pub use fluid_info_views::{
+    commit_auto_frame_to_project, compute_adaptive_stair, evaluate_live_info_view,
+    preview_auto_frame_from_polygon, AdaptiveStairSpec, AutoFramePreview, AutoFrameSpec,
+    BuildingTypology, DirtyRegionTracker, FluidInfoViewMode, InfoViewMemberScore,
+    InfoViewOverlayReport, SpringCameraState, StructuralSystemKind, WalkthroughState,
 };
 pub use ifcx::{
     evaluate_bim_variant_metrics, evaluate_bim_variant_metrics_with_lambda, parse_ifcxql_expression,

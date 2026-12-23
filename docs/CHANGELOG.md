@@ -7,6 +7,20 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [v1.0.2] - 2026-12-23
+
+### Updates 1–10/10 (`v1.0.2` Milestone Release) — Fluid BIM Stage 3: Live Reactive Info Views, Auto-Frame Generator, Adaptive Stairs & Walkthrough Camera
+
+- **Live Info Views & Parametric Generators (`src/core/fluid_info_views.rs`, `src/core/mod.rs`)**:
+  - Added [`DirtyRegionTracker`](../src/core/fluid_info_views.rs) for incremental bay/level rebuilds during drag, [`FluidInfoViewMode`](../src/core/fluid_info_views.rs) / [`evaluate_live_info_view`](../src/core/fluid_info_views.rs) (6 live O(N) overlays: `DCR Heatmap`, `Load Path`, `Stability (h_e)`, `SNI Status`, `Cost / Carbon`, `Clash X-Ray`), [`preview_auto_frame_from_polygon`](../src/core/fluid_info_views.rs) / [`commit_auto_frame_to_project`](../src/core/fluid_info_views.rs) (RC Moment Frame, Shear Wall Core, Steel Portal, CLT), [`compute_adaptive_stair`](../src/core/fluid_info_views.rs) (Blondel ergonomics), [`SpringCameraState`](../src/core/fluid_info_views.rs), and [`WalkthroughState`](../src/core/fluid_info_views.rs).
+- **Viewport Integration (`src/core/fluid_authoring.rs`, `src/views/universal_canvas/interaction.rs`)**:
+  - Attached Stage 3 state (`info_view_mode`, `dirty_tracker`, `spring_camera`, `walkthrough`) onto `FluidAuthoringState` (`#[serde(default)]`), painted live heatmap member overlays + compact bottom summary pill inside `render_fluid_authoring_overlay`, stepped spring camera damping, and wired `WASD` eye-level walkthrough controls.
+- **Release Bump & Verification (`v1.0.1` -> `v1.0.2`)**:
+  - Bumped `Cargo.toml`, `Cargo.lock`, `index.html`, `sw.js`, `README.md`, `src/views/settings.rs` (`32` catalog specs), `src/core/vector_dossier/sheets_modern_and_binder.rs`, `src/views/spatial_workspace/tests.rs` (`test_v1020`), `docs/IFCX Earth.md` (`Phase 102`), `docs/FLUID_BIM_ROADMAP.md`, and `docs/ROADMAP_V1.md`.
+  - Full native suite (`cargo test --lib`), `wasm32-unknown-unknown` debug check, and optimized `wasm32-unknown-unknown --release` build verified before pushing `origin main` and cleaning `target/` + stray `.DS_Store` files.
+
+---
+
 ## [v1.0.1] - 2026-12-23
 
 ### Updates 1–10/10 (`v1.0.1` Milestone Release) — Fluid BIM Stage 2: Direct-Manipulation Tools, Ghost Preview, Cursor HUD Pill, Upgrade Brush & Smart Bulldoze

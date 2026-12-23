@@ -242,6 +242,43 @@ impl UniversalCanvasState {
             }
         }
 
+        // Fluid BIM Stage 3 (v1.0.2): Live Info View refresh & WASD Eye-Level Walkthrough stepping
+        if self.fluid_authoring.info_view_mode != crate::core::FluidInfoViewMode::Off {
+            let needs_refresh = self.fluid_authoring.cached_info_view.is_none()
+                || self.fluid_authoring.dirty_tracker.is_dirty()
+                || self
+                    .fluid_authoring
+                    .cached_info_view
+                    .as_ref()
+                    .is_some_and(|r| r.mode != self.fluid_authoring.info_view_mode);
+            if needs_refresh {
+                let report = crate::core::evaluate_live_info_view(
+                    bim_project,
+                    self.fluid_authoring.info_view_mode,
+                    self.fluid_authoring.baseline_cost_idr,
+                    self.fluid_authoring.baseline_carbon_kgco2e,
+                );
+                self.fluid_authoring.cached_info_view = Some(report);
+                self.fluid_authoring.dirty_tracker.drain_dirty_count();
+            }
+        }
+        if self.fluid_authoring.walkthrough.active {
+            let (w_k, s_k, a_k, d_k) = ui.input(|i| {
+                (
+                    i.key_down(egui::Key::W),
+                    i.key_down(egui::Key::S),
+                    i.key_down(egui::Key::A),
+                    i.key_down(egui::Key::D),
+                )
+            });
+            let fwd = (w_k as i32 - s_k as i32) as f64;
+            let strafe = (d_k as i32 - a_k as i32) as f64;
+            if fwd != 0.0 || strafe != 0.0 {
+                self.fluid_authoring.walkthrough.step_move(fwd, strafe, dt as f64);
+            }
+        }
+        self.fluid_authoring.spring_camera.step(dt);
+
         // Right-drag, Middle-drag, Shift-drag, or Alt-drag orbits/tilts 3D Globe or pans 2D map in any tool
         if response.dragged_by(egui::PointerButton::Secondary)
             || response.dragged_by(egui::PointerButton::Middle)
@@ -1280,10 +1317,48 @@ impl UniversalCanvasState {
         theme: &MacTheme,
         world_to_screen: &impl Fn([f64; 2]) -> Pos2,
     ) {
-        if !self.fluid_authoring.active && !self.fluid_authoring.smart_bulldoze_active {
+        if !self.fluid_authoring.active
+            && !self.fluid_authoring.smart_bulldoze_active
+            && self.fluid_authoring.info_view_mode == crate::core::FluidInfoViewMode::Off
+            && !self.fluid_authoring.walkthrough.active
+        {
             return;
         }
         let clip = painter.with_clip_rect(rect);
+
+        // 0. Live Reactive Info Views (DCR / Load Path / Stability / SNI / Cost-Carbon / Clash)
+        if self.fluid_authoring.info_view_mode != crate::core::FluidInfoViewMode::Off {
+            if let Some(ref iv) = self.fluid_authoring.cached_info_view {
+                for ms in &iv.member_scores {
+                    let col = Color32::from_rgba_unmultiplied(ms.rgba[0], ms.rgba[1], ms.rgba[2], ms.rgba[3]);
+                    if ms.element.kind == crate::core::BimElementKind::Column {
+                        let pt = world_to_screen([ms.start.0, ms.start.1]);
+                        if rect.expand(12.0).contains(pt) {
+                            clip.circle_filled(pt, 5.5, col);
+                            clip.circle_stroke(pt, 7.5, Stroke::new(1.2, Color32::WHITE.gamma_multiply(0.65)));
+                        }
+                    } else {
+                        let a = world_to_screen([ms.start.0, ms.start.1]);
+                        let b = world_to_screen([ms.end.0, ms.end.1]);
+                        clip.line_segment([a, b], Stroke::new(4.0, col));
+                    }
+                }
+                if !iv.summary_badge.is_empty() {
+                    let pos = Pos2::new(rect.center().x, rect.bottom() - 28.0);
+                    let w = (iv.summary_badge.len() as f32 * 6.5 + 24.0).min(rect.width() - 24.0);
+                    let badge_rect = Rect::from_center_size(pos, Vec2::new(w, 24.0));
+                    clip.rect_filled(badge_rect, 12.0, theme.bg_card.gamma_multiply(0.92));
+                    clip.rect_stroke(badge_rect, 12.0, Stroke::new(1.2, theme.accent_orange), egui::StrokeKind::Inside);
+                    clip.text(
+                        badge_rect.center(),
+                        Align2::CENTER_CENTER,
+                        &iv.summary_badge,
+                        egui::FontId::monospace(10.5),
+                        theme.text_primary,
+                    );
+                }
+            }
+        }
 
         // 1. Translucent curved/straight Ghost Preview footprint & centerline
         if let Some(ref ghost) = self.fluid_authoring.ghost_preview {

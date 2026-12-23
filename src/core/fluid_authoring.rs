@@ -722,6 +722,21 @@ pub struct FluidAuthoringState {
     pub cursor_pill: Option<CursorHudPill>,
     pub last_upgrade_delta: Option<UpgradeDeltaSummary>,
     pub bulldoze_preview: Option<BulldozeDependencyReport>,
+    // Fluid BIM Stage 3 (v1.0.2): Dirty-region tracking, live Info Views, Spring/Walkthrough camera
+    #[serde(default)]
+    pub info_view_mode: crate::core::fluid_info_views::FluidInfoViewMode,
+    #[serde(default)]
+    pub baseline_cost_idr: f64,
+    #[serde(default)]
+    pub baseline_carbon_kgco2e: f64,
+    #[serde(default)]
+    pub cached_info_view: Option<crate::core::fluid_info_views::InfoViewOverlayReport>,
+    #[serde(default)]
+    pub dirty_tracker: crate::core::fluid_info_views::DirtyRegionTracker,
+    #[serde(default)]
+    pub spring_camera: crate::core::fluid_info_views::SpringCameraState,
+    #[serde(default)]
+    pub walkthrough: crate::core::fluid_info_views::WalkthroughState,
 }
 
 impl FluidAuthoringState {

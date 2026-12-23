@@ -14,8 +14,8 @@
 | **`v0.9.9`** | `1–10` | **Pillar 2**: Auto DED 2D (`S-200`–`S-205`) **+** **Pillar 3**: Open V&V Trust Lab & Sheet `S-099` | **Complete (`v0.9.9`)** |
 | **`v1.0.0`** | `1–10` | **Fluid BIM Stage 1**: Unified `AlignmentCurve`, Topological Node-Edge Graph, Auto-Mitre/Split & `BimDelta` Undo | **Complete (`v1.0.0`)** |
 | **`v1.0.1`** | `1–10` | **Fluid BIM Stage 2**: Direct-Manipulation Toolset, Ghost Preview, Cursor HUD Pill, Upgrade Brush & Smart Bulldoze | **Complete (`v1.0.1`)** |
-| **`v1.0.2`** | `1–10` | **Fluid BIM Stage 3**: Dirty-Region Rebuilds, Live Reactive Info Views, Auto-Frame Generator & Walkthrough Camera | **Next** |
-| **`v1.0.3+`** | `10/patch` | **Pillar 4**: Fiber-Section 3D Nonlinear + Auto-Redesign **+** **Pillar 5**: CRDT + WebRTC P2P **+** Public Contract Freeze | Planned |
+| **`v1.0.2`** | `1–10` | **Fluid BIM Stage 3**: Dirty-Region Rebuilds, Live Reactive Info Views, Auto-Frame Generator & Walkthrough Camera | **Complete (`v1.0.2`)** |
+| **`v1.0.3+`** | `10/patch` | **Pillar 4**: Fiber-Section 3D Nonlinear + Auto-Redesign **+** **Pillar 5**: CRDT + WebRTC P2P **+** Public Contract Freeze | **Next** |
 | **`v1.1.0`** | `1–10` | **Pillar 6**: `EigenGraph Flow` Visual Scripting + WASM Plugin SDK **+** **Pillar 7**: CLT/Masonry/Bridges & WebXR AR | Planned |
 
 ---
