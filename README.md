@@ -116,7 +116,6 @@ trunk build --release --public-url /
 - [Security, Privacy & Integrity](docs/SECURITY.md)
 - [Spatial UI Architecture Contract](docs/UI_ARCHITECTURE.md)
 - [Product Requirements Document (PRD)](docs/PRD.md)
-- [Master Roadmap (`v0.9.8` – `v1.1.0`)](docs/ROADMAP_V1.md)
 - [Fluid BIM Roadmap (`v1.0.0` – `v1.0.2`)](docs/FLUID_BIM_ROADMAP.md)
 - [User Guide (End-to-End Workflows)](docs/USER_GUIDE.md)
 - [IFCX Earth Architecture Ledger](docs/IFCX%20Earth.md)

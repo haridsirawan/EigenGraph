@@ -18,7 +18,6 @@ Canonical technical, architectural, security, and user documentation for **Eigen
 | Document | Scope |
 | :--- | :--- |
 | [**Product Requirements Document (`PRD.md`)**](PRD.md) | Master product specification (`v1.0.2` baseline → `v1.1.0+`), user personas, MoSCoW functional requirements, WASM/performance SLOs, and quality gates. |
-| [**Master Roadmap (`ROADMAP_V1.md`)**](ROADMAP_V1.md) | Sequenced 10-update patch roadmap from `v0.9.8` through `v1.0.3`–`v1.0.6` and `v1.1.0` (one sequential update at a time). |
 | [**Fluid BIM Roadmap (`FLUID_BIM_ROADMAP.md`)**](FLUID_BIM_ROADMAP.md) | Completed 30-update specification for Fluid BIM Stages 1–3 (`v1.0.0`–`v1.0.2`). |
 
 ### 3. Workflows, Verification & AI Training

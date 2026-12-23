@@ -80,7 +80,6 @@ Open **IFCX Governance & Collab** to:
 - [Security, Privacy & Integrity](SECURITY.md)
 - [Spatial UI Architecture Contract](UI_ARCHITECTURE.md)
 - [Product Requirements Document (PRD)](PRD.md)
-- [Master Roadmap (`v0.9.8` – `v1.1.0`)](ROADMAP_V1.md)
 - [Fluid BIM Roadmap (`v1.0.0` – `v1.0.2`)](FLUID_BIM_ROADMAP.md)
 - [IFCX Earth Architecture](IFCX%20Earth.md)
 - [Changelog](CHANGELOG.md)

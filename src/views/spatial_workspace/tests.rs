@@ -17841,7 +17841,7 @@ use crate::theme::MacTheme;
             .any(|s| s.category_badge == "v0.9.8 Release"
                 && s.title.contains("CSR Sparse FEM")));
         assert!(include_str!("../../../README.md").contains("v1.0.2"));
-        assert!(include_str!("../../../docs/ROADMAP_V1.md").contains("v1.1.0"));
+        assert!(include_str!("../../../docs/PRD.md").contains("v1.1.0"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/solver-bench"));
         let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
         assert!(ifcx_earth.contains("v1.0.2"));
