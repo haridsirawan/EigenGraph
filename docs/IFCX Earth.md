@@ -1,8 +1,8 @@
 # EigenGraph IFCX Earth — 100% Pure-Rust • 100% Vector • 100% IFCX (IFC 5) Living Earth Structural Simulator
 
-> **Status**: Complete Roadmap Implemented — **`v0.6.4` – `v1.0.2` Delivered**  
+> **Status**: Complete Roadmap Implemented — **`v0.6.4` – `v1.0.3` Delivered**  
 > **Core Architectural Mandate**: **100% Pure Rust • 100% Vector • 100% Pure WebGPU (`wgpu` + WGSL) • 100% IFCX (buildingSMART IFC 5 JSON ECS) • 0% Legacy STEP IFC (`IFC2x3`/`IFC4`/`IFC4.3`) • 0% WebGL • 0% External Raster**  
-> **Current Platform**: EigenGraph `v1.0.2` (*Cities: Skylines II × IFCX* Living Earth World-Building with **Complete Fluid BIM Trilogy (`v1.0.0`–`v1.0.2`)** [Curves + Topology + `BimDelta` + 6-Mode Ghost/Cursor Pill/Upgrade/Smart Bulldoze + Dirty-Region Rebuilds + 6 Live Reactive Info Views + Polygon→Auto-Frame + Adaptive Stairs + Spring/Walkthrough `WASD` Camera] + Auto DED 2D [`S-200`–`S-205`] + Open V&V Trust Lab [`S-099`] + High-Scale CSR Sparse FEM & WebGPU `@compute` + `EigenThink 4B` 37-Tool Orchestrator + Master Dossier `S-000` [`S-100`–`S-122`] & CI PWA/WASM Size Gates)  
+> **Current Platform**: EigenGraph `v1.0.3` (*Cities: Skylines II × IFCX* Living Earth World-Building with **UX Excellence, FTUE Launchpad, Dirty-Region GPU Cache, OPFS/IDB Crash-Safe Vault, WebGPU `DeviceLost` Recovery, Custom Firm Title Block & A3 Previewer (`v1.0.3`)** + **Complete Fluid BIM Trilogy (`v1.0.0`–`v1.0.2`)** + Auto DED 2D [`S-200`–`S-205`] + Open V&V Trust Lab [`S-099`] + High-Scale CSR Sparse FEM & WebGPU `@compute` + `EigenThink 4B` 37-Tool Orchestrator + Master Dossier `S-000` [`S-100`–`S-122`] & CI PWA/WASM Size Gates)  
 > **UI Contract Alignment**: Strictly preserves the Single Unified Dynamically Widening Liquid Glass Dynamic Island (zero detached pop-ups) and Edge-to-Edge 3D Earth Viewport defined in [`docs/UI_ARCHITECTURE.md`](UI_ARCHITECTURE.md).
 
 ---
@@ -117,7 +117,7 @@ Because 100% of Earth and buildings live in analytical vector `.ifcx` nodes, cri
 
 ---
 
-## 6. Phased Implementation Ledger (`v0.6.4 – v1.0.2`)
+## 6. Phased Implementation Ledger (`v0.6.4 – v1.0.3`)
 
 Strictly aligned with EigenGraph's sequential semantic versioning rule (`AGENTS.md` — advancing one patch digit per phase):
 
@@ -375,3 +375,7 @@ Strictly aligned with EigenGraph's sequential semantic versioning rule (`AGENTS.
 - **Stage 3 of Fluid BIM Roadmap (`v1.0.1.1`–`v1.0.2`)**:
   - Built [`src/core/fluid_info_views.rs`](../src/core/fluid_info_views.rs) adding `DirtyRegionTracker`, 6 live O(N) reactive `FluidInfoViewMode` heatmaps (`DcrHeatmap`, `LoadPathFlow`, `StabilityEigenGate`, `SniCompliance`, `CostCarbonDelta`, `ClashXray`), `preview_auto_frame_from_polygon` / `commit_auto_frame_to_project` (RC Moment Frame, Shear Wall Core, Steel Portal, Mass Timber CLT), Blondel `compute_adaptive_stair`, `SpringCameraState`, and `WalkthroughState` (`WASD` eye-level navigation).
   - Wired live Info View heatmaps, telemetry pill, spring camera step, and `WASD` walkthrough into `FluidAuthoringState` and `render_fluid_authoring_overlay` (`src/views/universal_canvas/interaction.rs`), completing the 30-update Fluid BIM roadmap (`v1.0.0`–`v1.0.2`).
+
+### Phase 103 (`v1.0.3`) — UX Excellence, FTUE Launchpad, Dirty-Region GPU Cache, OPFS Vault, GPU Resilience, Custom Title Block & A3 Previewer *(Implemented)*
+- **10 Sequential Updates (`v1.0.2` -> `v1.0.3`)**:
+  - Delivered persistent `WorkspaceProfile` selector with Row B studio filtering, `BimDeltaHistory` interleaved LIFO undo/redo & mid-stroke numeric entry (`6.5`, `@45`, `R12`), Fluid BIM Stage 3 ribbon UI & Quick-Focus (`F`), per-element `BimDirtyMeshCache` (`> 99%` hit ratio on 15-story tower drag) + `PhysicsReconcileScheduler`, 60-second FTUE Launchpad with 5 FEM-solvable starter templates, OPFS/IndexedDB crash-safe Vault (10 rolling SHA-256 checkpoints + `Ctrl/Cmd+S` direct disk sync), pre-boot WebGPU diagnostics + `DeviceLost` auto-recovery + adaptive quality tiers, sanitized pure-vector custom `TitleBlockProfile` across `S-000`–`S-205`, interactive pan/zoom A3 sheet previewer, Print-to-PDF binder toolbar, and RFC-4180 BOQ/RAB, Member Design & BCF CSV/JSON exports.

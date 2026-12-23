@@ -477,6 +477,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Completes the Fluid BIM trilogy with dirty-region incremental rebuild tracking, 6 live reactive O(N) Info Views (DCR Heatmap, Load Path Flow, Stability h_e, SNI Compliance, Cost/Carbon Delta, Clash X-Ray) painted directly in the viewport with a compact telemetry pill, Polygon-to-Auto-Frame parametric building generator (RC Moment Frame, Shear Wall Core, Steel Portal, Mass Timber CLT), Blondel adaptive stair calculation, spring-damped orbit/pan/zoom camera physics, and WASD eye-level walkthrough navigation.",
         math_logic: "Blondel Stair: 2R + G ≈ 630 mm | Spring Damp: alpha = 1 - exp(-k*dt)\nInfo View Bands: DCR <= 0.70 Green | 0.70..1.00 Amber | > 1.00 Red",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v1.0.3 Release",
+        title: "Production UX, FTUE Launchpad, Dirty-Region GPU Cache, Crash-Safe Vault, GPU Resilience, Title Block & A3 Previewer",
+        modules_and_codes: "core/{starter_templates,vault_recovery,title_block,tabular_exports}.rs, views/webgpu_earth/{dirty_cache,gpu_resilience}.rs, views/spatial_workspace/{launchpad_ui,sheet_preview_ui}.rs",
+        capabilities: "Delivers daily production excellence across 10 sequential updates: persistent WorkspaceProfile switcher with 4-profile popover & Row B filtering, full BimDeltaHistory interleaved LIFO undo/redo & mid-stroke numeric entry (6.5 / @45 / R12), Fluid BIM Stage 3 ribbon UI & Quick-Focus (F), per-element Dirty-Region WebGPU mesh cache (>99% hit ratio on 15-story drag) + 250ms dual-speed physics scheduler, 60s FTUE Launchpad with 5 FEM-valid starter templates, OPFS/IndexedDB crash-safe Vault with 10 rolling SHA-256 checkpoints & Ctrl/Cmd+S direct disk sync, WebGPU pre-boot diagnostics + DeviceLost auto-recovery + adaptive quality tiers, sanitized pure-vector custom firm TitleBlockProfile across S-000..S-205, interactive pan/zoom A3 vector sheet previewer, Print-to-PDF binder toolbar, and RFC-4180 BOQ/RAB, Member Design & BCF CSV/JSON exports.",
+        math_logic: "Cache Hit: 1 - (rebuilt/total) | SHA-256 Ring: 10 slots | EMA Frame Step-Down: >40/68 ms x 60f\nRFC-4180 CSV + Formula Guard | SVG Logo Sanitizer: 0% raster, 0% script/event handlers",
+    },
 ];
 
 impl SettingsView {
@@ -2972,7 +2980,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 32);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 33);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -3036,7 +3044,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.2");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.3");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

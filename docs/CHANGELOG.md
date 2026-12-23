@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.3 (9/10)]
+## [v1.0.3] - 2026-12-24
+
+### Update 10/10 (`v1.0.3` Milestone Release) — Version Bump, Local Parity Verification & Cloudflare Workers Production Deployment
+
+- **Release Bump (`v1.0.2` -> `v1.0.3`) (`Cargo.toml`, `Cargo.lock`, `index.html`, `sw.js`, `README.md`, `docs/{README.md, PRD.md, IFCX Earth.md, CHANGELOG.md}`, `src/views/settings.rs`, `src/core/vector_dossier/sheets_modern_and_binder.rs`, `src/views/spatial_workspace/tests.rs`)**:
+  - Bumped crate version to `1.0.3`, PWA service worker cache (`eigengraph-pwa-v1.0.3-cf1`), boot splash badge (`v1.0.3`), pure-vector SVG title-block banners (`S-000`, `S-120`), `Settings -> About EigenGraph` (`33` catalog specs), `docs/IFCX Earth.md` (`Phase 103`), and added `test_v1030_milestone_release_version_bump_and_capabilities`.
+- **Verification & Deployment**:
+  - Fast local `cargo check --lib` and targeted `v1.0.3` / version-parity unit tests verified before pushing `origin main` (full native suite, `wasm32` release build & `< 25 MiB` budget gate executed in GitHub Actions CI prior to Cloudflare Workers deploy), followed by local `target/` and `.DS_Store` cleanup.
 
 ### Update 9/10 (`v1.0.2` -> `v1.0.3`) — Interactive In-App A3 Vector Sheet Previewer, Print-to-PDF Binder & RFC-4180 CSV/JSON Exports
 
