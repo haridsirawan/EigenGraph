@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.3 (3/10)]
+## [Unreleased — Next: v1.0.3 (4/10)]
+
+### Update 4/10 (`v1.0.2` -> `v1.0.3`) — Incremental Dirty-Region WebGPU Mesh Cache & Dual-Speed Physics Reconciliation
+
+- **Per-Element Dirty-Region WebGPU Mesh Cache (`src/views/webgpu_earth/dirty_cache.rs`, `src/views/webgpu_earth/{mesh_builders.rs, mod.rs}`)**:
+  - Extracted reusable [`BimSingleElementBuilder`](../src/views/webgpu_earth/mesh_builders.rs) (`emit_footing`, `emit_column`, `emit_run`, `emit_wall`, `emit_slab`, `emit_deleted_ghosts`) shared identically by full rebuilds and incremental updates — guaranteeing bit-for-bit vertex/index parity with zero geometry duplication.
+  - Added [`BimDirtyMeshCache`](../src/views/webgpu_earth/dirty_cache.rs), [`DirtyMeshRebuildMode`](../src/views/webgpu_earth/dirty_cache.rs) (`Full`, `Incremental`, `CacheHit`), and [`DirtyMeshTelemetry`](../src/views/webgpu_earth/dirty_cache.rs) with per-element FNV-1a content hashing, explicit `DirtyRegionTracker` forwarding, deleted-element pruning, context-switch invalidation (lens/X-ray/levels/FEM results), pre-sized offset merging, and native latency timing (`#[cfg(not(target_arch = "wasm32"))]`).
+  - Wired `WebGpuEarthState::bim_dirty_cache` into the active RTC BIM render pass, replacing unconditional full mesh rebuilds on every single element edit/drag.
+- **Dual-Speed Live Physics Scheduler & `/perf-cache` Telemetry (`src/core/fluid_info_views.rs`, `src/core/fluid_authoring.rs`, `src/views/universal_canvas/interaction.rs`, `src/views/spatial_workspace/{types.rs, commands.rs}`)**:
+  - Added [`PhysicsReconcileScheduler`](../src/core/fluid_info_views.rs) (`250 ms` debounce settle window) keeping fast O(N) Info View updates responsive during drag and firing exact reconciliation once edits settle.
+  - Registered `/perf-cache` (`/mesh-cache`) slash command reporting live mode, rebuilt/cached counts, hit ratio %, triangle count, native latency, and reconciliation status.
+- **Verification**:
+  - Added unit tests for bit-for-bit incremental vs full parity, 15-story single-beam drag (`> 99%` cache hit, `rebuilt == 1`, `< 25 ms` debug), context invalidation, and debounce scheduler behavior.
 
 ### Updates 2–3/10 & 1/10 Hardening (`v1.0.2` -> `v1.0.3`) — Full `WorkspaceProfile` Picker/Persistence/Row-B Filter, `BimDeltaHistory` Undo, Numeric Mid-Stroke Entry & Fluid BIM Stage 3 UI
 

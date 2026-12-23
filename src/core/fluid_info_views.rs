@@ -54,6 +54,60 @@ impl DirtyRegionTracker {
     }
 }
 
+/// Dual-speed live physics scheduler (`v1.0.3` Update `4/10`, PRD FR-2.2).
+///
+/// Serves instant O(N) local Info View estimates during active drags while debouncing exact
+/// CSR Sparse PCG reconciliation until edits settle for `debounce_delay_s` (default `250 ms`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PhysicsReconcileScheduler {
+    pub debounce_delay_s: f32,
+    pub pending_elapsed_s: Option<f32>,
+    pub reconcile_generation: u64,
+    pub total_reconciles: u64,
+    pub last_status: String,
+}
+
+impl Default for PhysicsReconcileScheduler {
+    fn default() -> Self {
+        Self {
+            debounce_delay_s: 0.25,
+            pending_elapsed_s: None,
+            reconcile_generation: 0,
+            total_reconciles: 0,
+            last_status: "Idle".to_string(),
+        }
+    }
+}
+
+impl PhysicsReconcileScheduler {
+    /// Signals a live geometry/property edit; resets the settle debounce timer.
+    pub fn mark_edited(&mut self) {
+        self.pending_elapsed_s = Some(0.0);
+        self.last_status = "Fast Local Est.".to_string();
+    }
+
+    /// Returns `true` when an edit is still waiting for exact sparse reconciliation.
+    pub fn is_pending(&self) -> bool {
+        self.pending_elapsed_s.is_some()
+    }
+
+    /// Advances the debounce timer by `dt_s`; returns `true` once exact reconciliation should fire.
+    pub fn tick(&mut self, dt_s: f32) -> bool {
+        let Some(elapsed) = self.pending_elapsed_s.as_mut() else {
+            return false;
+        };
+        *elapsed += dt_s.max(0.0);
+        if *elapsed >= self.debounce_delay_s.max(0.05) {
+            self.pending_elapsed_s = None;
+            self.reconcile_generation = self.reconcile_generation.saturating_add(1);
+            self.total_reconciles = self.total_reconciles.saturating_add(1);
+            self.last_status = "Exact CSR PCG".to_string();
+            return true;
+        }
+        false
+    }
+}
+
 /// Cities: Skylines 2-inspired live reactive engineering overlay modes inside the 3D viewport.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum FluidInfoViewMode {
@@ -775,5 +829,26 @@ mod tests {
         let y0 = walk.eye_pos_mm[1];
         walk.step_move(1.0, 0.0, 0.2);
         assert!(walk.eye_pos_mm[1] > y0);
+    }
+
+    #[test]
+    fn physics_reconcile_scheduler_debounces_edits_until_settle() {
+        let mut sched = PhysicsReconcileScheduler::default();
+        assert!(!sched.is_pending());
+        assert!(!sched.tick(0.5));
+
+        sched.mark_edited();
+        assert!(sched.is_pending());
+        assert_eq!(sched.last_status, "Fast Local Est.");
+        assert!(!sched.tick(0.10));
+        sched.mark_edited();
+        assert!(!sched.tick(0.15));
+        assert_eq!(sched.total_reconciles, 0);
+
+        assert!(sched.tick(0.12));
+        assert!(!sched.is_pending());
+        assert_eq!(sched.total_reconciles, 1);
+        assert_eq!(sched.last_status, "Exact CSR PCG");
+        assert!(!sched.tick(1.0));
     }
 }

@@ -5668,6 +5668,21 @@ impl SpatialWorkspaceState {
                         true,
                     );
                 }
+                "/perf-cache" | "/mesh-cache" => {
+                    let badge = universal_canvas
+                        .webgpu_earth
+                        .bim_dirty_cache
+                        .telemetry
+                        .format_badge();
+                    let sched = &universal_canvas.fluid_authoring.reconcile_scheduler;
+                    self.push_trace(
+                        format!(
+                            "{badge} | Physics[{}] reconciles={}",
+                            sched.last_status, sched.total_reconciles
+                        ),
+                        true,
+                    );
+                }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;
                     let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();

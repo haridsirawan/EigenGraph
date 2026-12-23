@@ -297,7 +297,29 @@ impl UniversalCanvasState {
             ));
         }
 
-        // Fluid BIM Stage 3 (v1.0.2): Live Info View refresh & WASD Eye-Level Walkthrough stepping
+        // Fluid BIM Stage 3 (v1.0.2) + v1.0.3 (4/10): Dirty-region forwarding into WebGPU
+        // mesh cache + dual-speed live Info View refresh & debounced exact CSR reconciliation.
+        if self.fluid_authoring.dirty_tracker.is_dirty() {
+            let dirty_elems: Vec<_> = self
+                .fluid_authoring
+                .dirty_tracker
+                .dirty_elements
+                .iter()
+                .copied()
+                .collect();
+            if !dirty_elems.is_empty() {
+                self.webgpu_earth
+                    .bim_dirty_cache
+                    .queue_dirty_elements(dirty_elems);
+            }
+            if self.fluid_authoring.dirty_tracker.full_rebuild_needed {
+                self.webgpu_earth.bim_dirty_cache.invalidate_all();
+            }
+            self.fluid_authoring.reconcile_scheduler.mark_edited();
+        }
+        if self.fluid_authoring.reconcile_scheduler.tick(dt) {
+            self.fluid_authoring.cached_info_view = None;
+        }
         if self.fluid_authoring.info_view_mode != crate::core::FluidInfoViewMode::Off {
             let needs_refresh = self.fluid_authoring.cached_info_view.is_none()
                 || self.fluid_authoring.dirty_tracker.is_dirty()

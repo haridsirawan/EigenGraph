@@ -26,8 +26,10 @@ use crate::core::gis::world_index::WorldSpatialIndex;
 use crate::views::universal_canvas::EarthBimLens;
 
 mod compute_pass;
+mod dirty_cache;
 mod mesh_builders;
 pub use compute_pass::*;
+pub use dirty_cache::*;
 pub use mesh_builders::*;
 
 /// Compact GPU vertex layout (`56 bytes`, `14 x f32`) shared by Planetary and RTC Site WebGPU passes.
@@ -2731,6 +2733,7 @@ pub struct WebGpuEarthState {
     cached_planet_theme: Option<VectorEarthTheme>,
     cached_site_hash: u64,
     cached_bim_hash: u64,
+    pub(crate) bim_dirty_cache: dirty_cache::BimDirtyMeshCache,
     cached_bim_shadows_hash: u64,
     cached_force_diagrams_hash: u64,
     cached_load_arrows_hash: u64,
@@ -2852,6 +2855,7 @@ impl Default for WebGpuEarthState {
             cached_planet_theme: None,
             cached_site_hash: 0,
             cached_bim_hash: 0,
+            bim_dirty_cache: dirty_cache::BimDirtyMeshCache::default(),
             cached_bim_shadows_hash: 0,
             cached_force_diagrams_hash: 0,
             cached_load_arrows_hash: 0,
@@ -3435,17 +3439,12 @@ impl WebGpuEarthState {
                     ^ self.bim_visibility.bitmask().wrapping_mul(0x9e37_79b9_7f4a_7c15)
                     ^ u64::from(self.concrete_xray_mode).wrapping_mul(0x517c_c1b7_2722_0a95);
                 if rev != self.cached_bim_hash {
-                    let mut mesh = build_rtc_active_bim_fem_mesh_with_visibility(
+                    let mesh = self.bim_dirty_cache.rebuild(
                         bim_in,
                         &self.bim_visibility,
+                        self.concrete_xray_mode,
+                        rev,
                     );
-                    if self.concrete_xray_mode {
-                        for v in &mut mesh.vertices {
-                            if v.meta[0] < 33.5 {
-                                v.color[3] = v.color[3].min(0.24);
-                            }
-                        }
-                    }
                     self.last_bim_tris = mesh.indices.len() / 3;
                     self.cached_bim_hash = rev;
                     Some((rev, mesh))

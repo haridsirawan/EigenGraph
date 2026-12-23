@@ -4746,6 +4746,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::RulerSquare,
     },
     SlashCommandSpec {
+        cmd: "/perf-cache",
+        category: "Analysis",
+        description: "Inspect Dirty-Region WebGPU mesh cache hit ratio, latency & dual-speed physics status",
+        icon: AppIcon::Cpu,
+    },
+    SlashCommandSpec {
         cmd: "/portfolio",
         category: "AI",
         description: "Run autonomous multi-building district EigenGate retrofit Pareto optimization",

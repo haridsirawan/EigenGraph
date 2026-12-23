@@ -876,6 +876,8 @@ pub struct FluidAuthoringState {
     #[serde(default)]
     pub dirty_tracker: crate::core::fluid_info_views::DirtyRegionTracker,
     #[serde(default)]
+    pub reconcile_scheduler: crate::core::fluid_info_views::PhysicsReconcileScheduler,
+    #[serde(default)]
     pub spring_camera: crate::core::fluid_info_views::SpringCameraState,
     #[serde(default)]
     pub walkthrough: crate::core::fluid_info_views::WalkthroughState,

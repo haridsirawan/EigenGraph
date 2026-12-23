@@ -508,7 +508,8 @@ pub use fluid_info_views::{
     commit_auto_frame_to_project, compute_adaptive_stair, evaluate_live_info_view,
     preview_auto_frame_from_polygon, AdaptiveStairSpec, AutoFramePreview, AutoFrameSpec,
     BuildingTypology, DirtyRegionTracker, FluidInfoViewMode, InfoViewMemberScore,
-    InfoViewOverlayReport, SpringCameraState, StructuralSystemKind, WalkthroughState,
+    InfoViewOverlayReport, PhysicsReconcileScheduler, SpringCameraState, StructuralSystemKind,
+    WalkthroughState,
 };
 pub use ifcx::{
     evaluate_bim_variant_metrics, evaluate_bim_variant_metrics_with_lambda, parse_ifcxql_expression,

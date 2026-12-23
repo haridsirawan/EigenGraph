@@ -1943,35 +1943,80 @@ pub fn build_rtc_active_bim_fem_mesh(input: &ActiveBimGpuInput<'_>) -> GpuMeshPa
 ///   (`Clean`, `DcrHeatmap`, `AriRedundancy`, `MomentStress`, `Erection4D`)
 /// - 60 FPS animated `DeformedShape` & `ModalVibration` displacements ($\mathbf{p}(t) = \mathbf{p}_0 + s \sin(\omega t)\,\boldsymbol{\phi}_k$)
 /// - Translucent crimson `N-1` disruption ghost on the removed structural member
-pub fn build_rtc_active_bim_fem_mesh_with_visibility(
-    input: &ActiveBimGpuInput<'_>,
-    vis: &crate::views::universal_canvas::BimCategoryVisibility,
-) -> GpuMeshPayload {
-    let proj = input.project;
-    if proj.is_empty() {
-        return GpuMeshPayload::default();
-    }
-    let mut verts = Vec::with_capacity(2_048);
-    let mut idxs = Vec::with_capacity(4_096);
+/// Reusable per-element RTC BIM/FEM tessellator shared identically by full rebuilds and
+/// [`super::dirty_cache::BimDirtyMeshCache`] incremental dirty-region updates.
+pub(crate) struct BimSingleElementBuilder<'a> {
+    input: &'a ActiveBimGpuInput<'a>,
+    max_z_m: f64,
+    sr: f64,
+    cr: f64,
+    anim_amp_m: f64,
+    mode_idx: usize,
+    avg_dcr: f64,
+    avg_eigengate: f64,
+    domino_sag_m: f64,
+    is_clean_or_4d: bool,
+}
 
-    let level_elev_m = |lvl_id: usize| -> f64 {
-        proj.levels
+impl<'a> BimSingleElementBuilder<'a> {
+    pub(crate) fn new(input: &'a ActiveBimGpuInput<'a>) -> Self {
+        let proj = input.project;
+        let max_z_m = proj
+            .levels
+            .iter()
+            .map(|l| l.elevation_mm * 0.001)
+            .fold(3.6_f64, f64::max)
+            .max(3.0);
+        let rad = input.heading_deg.to_radians();
+        let (sr, cr) = (rad.sin(), rad.cos());
+        let anim_amp_m = match input.lens {
+            EarthBimLens::DeformedShape => (input.deform_scale * 0.012).clamp(0.05, 1.8),
+            EarthBimLens::ModalVibration => {
+                (input.deform_scale * 0.016).clamp(0.08, 2.2) * (input.modal_phase_sin as f64)
+            }
+            _ => 0.0,
+        };
+        let avg_dcr = if !input.members.is_empty() {
+            input
+                .members
+                .iter()
+                .map(|m| m.utilization.max(m.dcr_interaction))
+                .fold(0.0_f64, f64::max)
+        } else {
+            0.45
+        };
+        let avg_eigengate = if !input.members.is_empty() {
+            input.members.iter().map(|m| m.eigengate).fold(1.0_f64, f64::min)
+        } else {
+            0.92
+        };
+        Self {
+            input,
+            max_z_m,
+            sr,
+            cr,
+            anim_amp_m,
+            mode_idx: input.active_modal_mode % 3,
+            avg_dcr,
+            avg_eigengate,
+            domino_sag_m: (input.cascade_step_progress.clamp(0.15, 1.0) as f64) * 0.45,
+            is_clean_or_4d: matches!(input.lens, EarthBimLens::Clean | EarthBimLens::Erection4D),
+        }
+    }
+
+    #[inline]
+    fn level_elev_m(&self, lvl_id: usize) -> f64 {
+        self.input
+            .project
+            .levels
             .iter()
             .find(|l| l.id == lvl_id)
             .map(|l| l.elevation_mm * 0.001)
             .unwrap_or(0.0)
-    };
-    let max_z_m = proj
-        .levels
-        .iter()
-        .map(|l| l.elevation_mm * 0.001)
-        .fold(3.6_f64, f64::max)
-        .max(3.0);
+    }
 
-    let rad = input.heading_deg.to_radians();
-    let (sr, cr) = (rad.sin(), rad.cos());
-
-    let sample_replay_sway_xyz = |z_m: f64| -> [f64; 3] {
+    fn sample_replay_sway_xyz(&self, z_m: f64) -> [f64; 3] {
+        let input = self.input;
         if input.replay_story_elevs_m.is_empty() || input.replay_story_disp_xyz_m.is_empty() {
             return [0.0, 0.0, 0.0];
         }
@@ -2018,75 +2063,56 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             (dy * vis + shake_y).clamp(-2.8, 2.8),
             (dz * vis + shake_z).clamp(-0.85, 0.85),
         ]
-    };
+    }
 
-    // Live structural displacement field for DeformedShape / ModalVibration / TimeHistoryReplay (meters in ENU)
-    let anim_amp_m = match input.lens {
-        EarthBimLens::DeformedShape => (input.deform_scale * 0.012).clamp(0.05, 1.8),
-        EarthBimLens::ModalVibration => {
-            (input.deform_scale * 0.016).clamp(0.08, 2.2) * (input.modal_phase_sin as f64)
-        }
-        _ => 0.0,
-    };
-    let mode_idx = input.active_modal_mode % 3;
-    let deform_offset = |x_m: f64, y_m: f64, z_m: f64| -> [f64; 3] {
-        if input.lens == EarthBimLens::TimeHistoryReplay && !input.replay_story_disp_xyz_m.is_empty()
+    fn deform_offset(&self, x_m: f64, y_m: f64, z_m: f64) -> [f64; 3] {
+        if self.input.lens == EarthBimLens::TimeHistoryReplay
+            && !self.input.replay_story_disp_xyz_m.is_empty()
         {
-            return sample_replay_sway_xyz(z_m);
+            return self.sample_replay_sway_xyz(z_m);
         }
-        if anim_amp_m.abs() < 1e-6 || z_m <= 0.05 {
+        if self.anim_amp_m.abs() < 1e-6 || z_m <= 0.05 {
             return [0.0, 0.0, 0.0];
         }
-        let xi = (z_m / max_z_m).clamp(0.0, 1.2);
-        match mode_idx {
+        let xi = (z_m / self.max_z_m).clamp(0.0, 1.2);
+        match self.mode_idx {
             0 => {
-                // Fundamental translational sway along local X
                 let phi = (std::f64::consts::FRAC_PI_2 * xi).sin();
-                [anim_amp_m * phi, 0.0, 0.0]
+                [self.anim_amp_m * phi, 0.0, 0.0]
             }
             1 => {
-                // Second mode orthogonal sway along local Y
                 let phi = (std::f64::consts::FRAC_PI_2 * xi).sin();
-                [0.0, anim_amp_m * phi, 0.0]
+                [0.0, self.anim_amp_m * phi, 0.0]
             }
             _ => {
-                // Third mode torsional twist about vertical Z axis
                 let phi = xi * xi;
-                let theta = anim_amp_m * 0.05 * phi;
+                let theta = self.anim_amp_m * 0.05 * phi;
                 [-y_m * theta, x_m * theta, 0.0]
             }
         }
-    };
+    }
 
-    let rot_xy = |x_m: f64, y_m: f64, z_m: f64| -> [f64; 2] {
-        let d = deform_offset(x_m, y_m, z_m);
+    #[inline]
+    fn rot_xy(&self, x_m: f64, y_m: f64, z_m: f64) -> [f64; 2] {
+        let d = self.deform_offset(x_m, y_m, z_m);
         let lx = x_m + d[0];
         let ly = y_m + d[1];
-        [lx * cr - ly * sr, lx * sr + ly * cr]
-    };
+        [lx * self.cr - ly * self.sr, lx * self.sr + ly * self.cr]
+    }
 
-    // Average structural health metrics for lens coloring
-    let avg_dcr = if !input.members.is_empty() {
-        input
-            .members
-            .iter()
-            .map(|m| m.utilization.max(m.dcr_interaction))
-            .fold(0.0_f64, f64::max)
-    } else {
-        0.45
-    };
-    let avg_eigengate = if !input.members.is_empty() {
-        input.members.iter().map(|m| m.eigengate).fold(1.0_f64, f64::min)
-    } else {
-        0.92
-    };
-
-    let elem_color = |kind: BimElementKind, bim_id: usize, z_mid: f64, default_col: [f32; 4]| -> [f32; 4] {
+    fn elem_color(
+        &self,
+        kind: BimElementKind,
+        bim_id: usize,
+        z_mid: f64,
+        default_col: [f32; 4],
+    ) -> [f32; 4] {
+        let input = self.input;
         if input.cascade_failed_bim.contains(&(kind, bim_id)) {
-            return [0.98, 0.22, 0.18, 0.36]; // Translucent crimson-orange progressive collapse ghost
+            return [0.98, 0.22, 0.18, 0.36];
         }
         if input.n1_removed_bim == Some((kind, bim_id)) {
-            return [0.96, 0.16, 0.24, 0.42]; // Crimson translucent N-1 removed ghost
+            return [0.96, 0.16, 0.24, 0.42];
         }
         if input.diff_overlay_active {
             if input.diff_added_bim.contains(&(kind, bim_id)) {
@@ -2097,18 +2123,17 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             }
             return [0.42, 0.50, 0.58, 0.36];
         }
-        // Match corresponding StructuralMember by id/index if available
         let member_opt = input.members.get(bim_id % input.members.len().max(1));
         match input.lens {
             EarthBimLens::Clean | EarthBimLens::Erection4D => default_col,
             EarthBimLens::DcrHeatmap | EarthBimLens::DeformedShape | EarthBimLens::ModalVibration => {
                 let dcr = member_opt
                     .map(|m| m.utilization.max(m.dcr_interaction))
-                    .unwrap_or(avg_dcr);
+                    .unwrap_or(self.avg_dcr);
                 structural_dcr_color(dcr)
             }
             EarthBimLens::EigenGateRedundancy => {
-                let eigengate = member_opt.map(|m| m.eigengate).unwrap_or(avg_eigengate);
+                let eigengate = member_opt.map(|m| m.eigengate).unwrap_or(self.avg_eigengate);
                 structural_dcr_color(1.0 - eigengate)
             }
             EarthBimLens::MomentStress => {
@@ -2147,58 +2172,61 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
                         .map(|&(_, ret)| ret)
                         .unwrap_or(1.0);
                     if retention < 0.72 {
-                        [0.96, 0.22, 0.22, 1.0] // Severe stiffness loss (<72% retained)
+                        [0.96, 0.22, 0.22, 1.0]
                     } else if retention < 0.88 {
-                        [0.98, 0.68, 0.14, 1.0] // Moderate stiffness loss (72%..88% retained)
+                        [0.98, 0.68, 0.14, 1.0]
                     } else {
-                        [0.16, 0.84, 0.56, 1.0] // Nominal intact stiffness (>=88% retained)
+                        [0.16, 0.84, 0.56, 1.0]
                     }
                 }
             }
         }
-    };
+    }
 
-    // 1. Subsurface 3D Pile Caps & 4 Deep Pile Shafts (`BimFooting`)
-    if vis.show_footings {
-    for (idx, ftg) in proj.footings.iter().enumerate() {
-        if input.lens == EarthBimLens::Erection4D && idx + 1 > input.erection_day_limit {
-            continue;
+    pub(crate) fn emit_footing(
+        &self,
+        idx: usize,
+        ftg: &crate::core::bim::BimFooting,
+        verts: &mut Vec<GpuEarthVertex>,
+        idxs: &mut Vec<u32>,
+    ) {
+        if self.input.lens == EarthBimLens::Erection4D && idx + 1 > self.input.erection_day_limit {
+            return;
         }
-        let z_top = level_elev_m(ftg.level_id) as f32;
+        let z_top = self.level_elev_m(ftg.level_id) as f32;
         let z_bot = z_top - (ftg.thickness_mm * 0.001) as f32;
         let hw = ftg.width_mm * 0.0005;
         let hl = ftg.length_mm * 0.0005;
         let cx = ftg.pos.0 * 0.001;
         let cy = ftg.pos.1 * 0.001;
         let fp = [
-            rot_xy(cx - hw, cy - hl, 0.0),
-            rot_xy(cx + hw, cy - hl, 0.0),
-            rot_xy(cx + hw, cy + hl, 0.0),
-            rot_xy(cx - hw, cy + hl, 0.0),
+            self.rot_xy(cx - hw, cy - hl, 0.0),
+            self.rot_xy(cx + hw, cy - hl, 0.0),
+            self.rot_xy(cx + hw, cy + hl, 0.0),
+            self.rot_xy(cx - hw, cy + hl, 0.0),
         ];
-        let col = elem_color(
+        let col = self.elem_color(
             BimElementKind::Footing,
             ftg.id,
             0.5 * (z_bot + z_top) as f64,
             [0.48, 0.54, 0.60, 1.0],
         );
-        push_box_prism_enu(&mut verts, &mut idxs, &fp, z_bot, z_top, col, 3.0);
+        push_box_prism_enu(verts, idxs, &fp, z_bot, z_top, col, 3.0);
 
-        // 4 subsurface concrete pile shafts seated dynamically into the bearing stratum
-        let pile_depth = input.subsurface_pile_depth_m.clamp(3.0, 28.0);
+        let pile_depth = self.input.subsurface_pile_depth_m.clamp(3.0, 28.0);
         let pr = (ftg.width_mm * 0.00012).clamp(0.16, 0.35);
         for (sx, sy) in [(-0.55, -0.55), (0.55, -0.55), (0.55, 0.55), (-0.55, 0.55)] {
             let px = cx + sx * hw;
             let py = cy + sy * hl;
             let pfp = [
-                rot_xy(px - pr, py - pr, 0.0),
-                rot_xy(px + pr, py - pr, 0.0),
-                rot_xy(px + pr, py + pr, 0.0),
-                rot_xy(px - pr, py + pr, 0.0),
+                self.rot_xy(px - pr, py - pr, 0.0),
+                self.rot_xy(px + pr, py - pr, 0.0),
+                self.rot_xy(px + pr, py + pr, 0.0),
+                self.rot_xy(px - pr, py + pr, 0.0),
             ];
             push_box_prism_enu(
-                &mut verts,
-                &mut idxs,
+                verts,
+                idxs,
                 &pfp,
                 z_bot - pile_depth,
                 z_bot,
@@ -2208,14 +2236,14 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             if pile_depth > 4.5 {
                 let cpr = pr * 1.18;
                 let tip_fp = [
-                    rot_xy(px - cpr, py - cpr, 0.0),
-                    rot_xy(px + cpr, py - cpr, 0.0),
-                    rot_xy(px + cpr, py + cpr, 0.0),
-                    rot_xy(px - cpr, py + cpr, 0.0),
+                    self.rot_xy(px - cpr, py - cpr, 0.0),
+                    self.rot_xy(px + cpr, py - cpr, 0.0),
+                    self.rot_xy(px + cpr, py + cpr, 0.0),
+                    self.rot_xy(px - cpr, py + cpr, 0.0),
                 ];
                 push_box_prism_enu(
-                    &mut verts,
-                    &mut idxs,
+                    verts,
+                    idxs,
                     &tip_fp,
                     z_bot - pile_depth,
                     z_bot - pile_depth + 0.90,
@@ -2225,44 +2253,50 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             }
         }
     }
-    }
 
-    // 2. Structural Columns (`BimColumn`) with live top/bottom modal shear displacement
-    let domino_sag_m = (input.cascade_step_progress.clamp(0.15, 1.0) as f64) * 0.45;
-    if vis.show_columns {
-    for (idx, c) in proj.columns.iter().enumerate() {
-        if input.lens == EarthBimLens::Erection4D && idx + 5 > input.erection_day_limit {
-            continue;
+    pub(crate) fn emit_column(
+        &self,
+        idx: usize,
+        c: &crate::core::bim::BimColumn,
+        verts: &mut Vec<GpuEarthVertex>,
+        idxs: &mut Vec<u32>,
+    ) {
+        if self.input.lens == EarthBimLens::Erection4D && idx + 5 > self.input.erection_day_limit {
+            return;
         }
-        let z0 = level_elev_m(c.base_level_id);
-        let sag = if input.cascade_failed_bim.contains(&(BimElementKind::Column, c.id)) {
-            domino_sag_m * 0.65
+        let z0 = self.level_elev_m(c.base_level_id);
+        let sag = if self
+            .input
+            .cascade_failed_bim
+            .contains(&(BimElementKind::Column, c.id))
+        {
+            self.domino_sag_m * 0.65
         } else {
             0.0
         };
-        let z1 = (level_elev_m(c.top_level_id) - sag).max(z0 + 0.4);
+        let z1 = (self.level_elev_m(c.top_level_id) - sag).max(z0 + 0.4);
         let hw = c.width_mm * 0.0005;
         let hd = c.depth_mm * 0.0005;
         let cx = c.pos.0 * 0.001;
         let cy = c.pos.1 * 0.001;
         let z_mid = 0.5 * (z0 + z1);
-        let dz_b = deform_offset(cx, cy, z0)[2];
-        let dz_t = deform_offset(cx, cy, z1)[2];
+        let dz_b = self.deform_offset(cx, cy, z0)[2];
+        let dz_t = self.deform_offset(cx, cy, z1)[2];
         let fp = [
-            rot_xy(cx - hw, cy - hd, z_mid),
-            rot_xy(cx + hw, cy - hd, z_mid),
-            rot_xy(cx + hw, cy + hd, z_mid),
-            rot_xy(cx - hw, cy + hd, z_mid),
+            self.rot_xy(cx - hw, cy - hd, z_mid),
+            self.rot_xy(cx + hw, cy - hd, z_mid),
+            self.rot_xy(cx + hw, cy + hd, z_mid),
+            self.rot_xy(cx - hw, cy + hd, z_mid),
         ];
         let default_col = if c.profile_name.contains("Jacket") {
             [0.22, 0.82, 0.68, 1.0]
         } else {
             [0.35, 0.62, 0.74, 1.0]
         };
-        let col = elem_color(BimElementKind::Column, c.id, z_mid, default_col);
+        let col = self.elem_color(BimElementKind::Column, c.id, z_mid, default_col);
         push_box_prism_enu(
-            &mut verts,
-            &mut idxs,
+            verts,
+            idxs,
             &fp,
             (z0 + dz_b) as f32,
             (z1 + dz_t).max(z0 + dz_b + 0.35) as f32,
@@ -2270,18 +2304,25 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             3.0,
         );
     }
-    }
 
-    // 3. Structural Beams & Inclined BRB Braces (`BimRun`)
-    if vis.show_beams {
-    for (idx, r) in proj.runs.iter().enumerate() {
-        if input.lens == EarthBimLens::Erection4D && idx + 12 > input.erection_day_limit {
-            continue;
+    pub(crate) fn emit_run(
+        &self,
+        idx: usize,
+        r: &crate::core::bim::BimRun,
+        verts: &mut Vec<GpuEarthVertex>,
+        idxs: &mut Vec<u32>,
+    ) {
+        if self.input.lens == EarthBimLens::Erection4D && idx + 12 > self.input.erection_day_limit {
+            return;
         }
         let is_inclined_brace = r.category == crate::core::bim::RunCategory::StructuralBrace
             || (r.end_offset_mm - r.start_offset_mm).abs() > 10.0;
-        let sag = if input.cascade_failed_bim.contains(&(BimElementKind::Run, r.id)) {
-            domino_sag_m
+        let sag = if self
+            .input
+            .cascade_failed_bim
+            .contains(&(BimElementKind::Run, r.id))
+        {
+            self.domino_sag_m
         } else {
             0.0
         };
@@ -2292,32 +2333,33 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
         } else {
             [0.46, 0.72, 0.80, 1.0]
         };
-        let run_z_mid = level_elev_m(r.level_id) + 0.5 * (r.start_offset_mm + r.end_offset_mm) * 0.001;
-        let col = elem_color(BimElementKind::Run, r.id, run_z_mid, default_col);
+        let run_z_mid =
+            self.level_elev_m(r.level_id) + 0.5 * (r.start_offset_mm + r.end_offset_mm) * 0.001;
+        let col = self.elem_color(BimElementKind::Run, r.id, run_z_mid, default_col);
         let ax = r.start.0 * 0.001;
         let ay = r.start.1 * 0.001;
         let bx = r.end.0 * 0.001;
         let by = r.end.1 * 0.001;
         if is_inclined_brace {
-            let z0_raw = level_elev_m(r.level_id) + r.start_offset_mm * 0.001 - sag * 0.5;
-            let z1_raw = level_elev_m(r.level_id) + r.end_offset_mm * 0.001 - sag;
-            let z0 = z0_raw + deform_offset(ax, ay, z0_raw)[2];
-            let z1 = z1_raw + deform_offset(bx, by, z1_raw)[2];
-            let p0_xy = rot_xy(ax, ay, z0_raw);
-            let p1_xy = rot_xy(bx, by, z1_raw);
+            let z0_raw = self.level_elev_m(r.level_id) + r.start_offset_mm * 0.001 - sag * 0.5;
+            let z1_raw = self.level_elev_m(r.level_id) + r.end_offset_mm * 0.001 - sag;
+            let z0 = z0_raw + self.deform_offset(ax, ay, z0_raw)[2];
+            let z1 = z1_raw + self.deform_offset(bx, by, z1_raw)[2];
+            let p0_xy = self.rot_xy(ax, ay, z0_raw);
+            let p1_xy = self.rot_xy(bx, by, z1_raw);
             push_inclined_3d_strut_enu(
-                &mut verts,
-                &mut idxs,
+                verts,
+                idxs,
                 [p0_xy[0], p0_xy[1], z0],
                 [p1_xy[0], p1_xy[1], z1],
                 (r.width_mm * 0.001).max(0.18),
                 (r.depth_mm * 0.001).max(0.18),
                 col,
             );
-            continue;
+            return;
         }
-        let z_top_raw = (level_elev_m(r.level_id) + r.start_offset_mm * 0.001 - sag).max(0.15);
-        let dz_r = deform_offset(0.5 * (ax + bx), 0.5 * (ay + by), z_top_raw)[2];
+        let z_top_raw = (self.level_elev_m(r.level_id) + r.start_offset_mm * 0.001 - sag).max(0.15);
+        let dz_r = self.deform_offset(0.5 * (ax + bx), 0.5 * (ay + by), z_top_raw)[2];
         let z_top = z_top_raw + dz_r;
         let z_bot = z_top - (r.depth_mm * 0.001).max(0.2);
         let dx = bx - ax;
@@ -2327,30 +2369,37 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
         let nx = -dy / len * hw;
         let ny = dx / len * hw;
         let fp = [
-            rot_xy(ax - nx, ay - ny, z_top_raw),
-            rot_xy(bx - nx, by - ny, z_top_raw),
-            rot_xy(bx + nx, by + ny, z_top_raw),
-            rot_xy(ax + nx, ay + ny, z_top_raw),
+            self.rot_xy(ax - nx, ay - ny, z_top_raw),
+            self.rot_xy(bx - nx, by - ny, z_top_raw),
+            self.rot_xy(bx + nx, by + ny, z_top_raw),
+            self.rot_xy(ax + nx, ay + ny, z_top_raw),
         ];
-        push_box_prism_enu(&mut verts, &mut idxs, &fp, z_bot as f32, z_top as f32, col, 3.0);
-    }
+        push_box_prism_enu(verts, idxs, &fp, z_bot as f32, z_top as f32, col, 3.0);
     }
 
-    // 4. Compound & Shear Walls (`BimWall`)
-    if vis.show_walls {
-    for (idx, w) in proj.walls.iter().enumerate() {
-        if input.lens == EarthBimLens::Erection4D && idx + 20 > input.erection_day_limit {
-            continue;
+    pub(crate) fn emit_wall(
+        &self,
+        idx: usize,
+        w: &crate::core::bim::BimWall,
+        verts: &mut Vec<GpuEarthVertex>,
+        idxs: &mut Vec<u32>,
+    ) {
+        if self.input.lens == EarthBimLens::Erection4D && idx + 20 > self.input.erection_day_limit {
+            return;
         }
-        let z0 = level_elev_m(w.base_level_id);
-        let sag = if input.cascade_failed_bim.contains(&(BimElementKind::Wall, w.id)) {
-            domino_sag_m * 0.65
+        let z0 = self.level_elev_m(w.base_level_id);
+        let sag = if self
+            .input
+            .cascade_failed_bim
+            .contains(&(BimElementKind::Wall, w.id))
+        {
+            self.domino_sag_m * 0.65
         } else {
             0.0
         };
         let z1 = (w
             .top_level_id
-            .map(level_elev_m)
+            .map(|lid| self.level_elev_m(lid))
             .unwrap_or(z0 + w.unconnected_height_mm * 0.001)
             - sag)
             .max(z0 + 0.45);
@@ -2365,8 +2414,8 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
         let nx = -dy / len * ht;
         let ny = dx / len * ht;
         let z_mid = 0.5 * (z0 + z1);
-        let dz_wb = deform_offset(ax, ay, z0)[2];
-        let dz_wt = deform_offset(bx, by, z1)[2];
+        let dz_wb = self.deform_offset(ax, ay, z0)[2];
+        let dz_wt = self.deform_offset(bx, by, z1)[2];
         let default_w = if w.name.contains("Retrofit") {
             [0.22, 0.82, 0.68, 0.94]
         } else if w.is_structural {
@@ -2374,14 +2423,14 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
         } else {
             [0.80, 0.84, 0.88, 0.88]
         };
-        let col = elem_color(BimElementKind::Wall, w.id, z_mid, default_w);
+        let col = self.elem_color(BimElementKind::Wall, w.id, z_mid, default_w);
         let is_balcony_parapet = !w.is_structural
             && (w.name.to_ascii_lowercase().contains("parapet") || (z1 - z0) <= 1.25)
             && w.openings.is_empty();
         if is_balcony_parapet {
             emit_lod400_balcony_railing_enu(
-                &mut verts,
-                &mut idxs,
+                verts,
+                idxs,
                 ax,
                 ay,
                 bx,
@@ -2389,12 +2438,12 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
                 (z0 + dz_wb) as f32,
                 (z1 + dz_wt).max(z0 + dz_wb + 0.40) as f32,
                 col,
-                &|x, y, z| rot_xy(x, y, z),
+                &|x, y, z| self.rot_xy(x, y, z),
             );
         } else if !w.openings.is_empty() {
             emit_lod400_wall_with_openings_enu(
-                &mut verts,
-                &mut idxs,
+                verts,
+                idxs,
                 w,
                 ax,
                 ay,
@@ -2404,20 +2453,20 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
                 z0,
                 z1,
                 col,
-                &|x, y, z| rot_xy(x, y, z),
+                &|x, y, z| self.rot_xy(x, y, z),
                 dz_wb,
                 dz_wt,
             );
         } else {
             let fp = [
-                rot_xy(ax - nx, ay - ny, z_mid),
-                rot_xy(bx - nx, by - ny, z_mid),
-                rot_xy(bx + nx, by + ny, z_mid),
-                rot_xy(ax + nx, ay + ny, z_mid),
+                self.rot_xy(ax - nx, ay - ny, z_mid),
+                self.rot_xy(bx - nx, by - ny, z_mid),
+                self.rot_xy(bx + nx, by + ny, z_mid),
+                self.rot_xy(ax + nx, ay + ny, z_mid),
             ];
             push_box_prism_enu(
-                &mut verts,
-                &mut idxs,
+                verts,
+                idxs,
                 &fp,
                 (z0 + dz_wb) as f32,
                 (z1 + dz_wt).max(z0 + dz_wb + 0.40) as f32,
@@ -2426,27 +2475,29 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             );
         }
     }
-    }
 
-    // 5. Floor & Roof Slabs (`BimSlab`) + LOD 400 Pitched Roofs, Parapet Copings & 3D Staircases
-    let is_clean_or_4d = matches!(input.lens, EarthBimLens::Clean | EarthBimLens::Erection4D);
-    if vis.show_slabs {
-    for (idx, s) in proj.slabs.iter().enumerate() {
-        if input.lens == EarthBimLens::Erection4D && idx + 16 > input.erection_day_limit {
-            continue;
+    pub(crate) fn emit_slab(
+        &self,
+        idx: usize,
+        s: &crate::core::bim::BimSlab,
+        verts: &mut Vec<GpuEarthVertex>,
+        idxs: &mut Vec<u32>,
+    ) {
+        if self.input.lens == EarthBimLens::Erection4D && idx + 16 > self.input.erection_day_limit {
+            return;
         }
         if s.boundary.len() < 3 {
-            continue;
+            return;
         }
-        let z_lvl = level_elev_m(s.level_id);
+        let z_lvl = self.level_elev_m(s.level_id);
         let th = (s.thickness_mm * 0.001).max(0.12) as f32;
-        let dz_slab = deform_offset(0.0, 0.0, z_lvl)[2] as f32;
+        let dz_slab = self.deform_offset(0.0, 0.0, z_lvl)[2] as f32;
         let base_z = if s.is_roof {
             z_lvl as f32 + dz_slab
         } else {
             z_lvl as f32 - th + dz_slab
         };
-        let col = elem_color(
+        let col = self.elem_color(
             BimElementKind::Slab,
             s.id,
             z_lvl,
@@ -2457,20 +2508,20 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             },
         );
         emit_lod400_slab_or_roof_enu(
-            &mut verts,
-            &mut idxs,
+            verts,
+            idxs,
             s,
             z_lvl,
             base_z,
             th,
             col,
-            is_clean_or_4d,
-            &|x, y, z| rot_xy(x, y, z),
+            self.is_clean_or_4d,
+            &|x, y, z| self.rot_xy(x, y, z),
         );
-
-        // 5b. 3D Staircase flights spanning down from stairwell slab cutouts
         if !s.is_roof && !s.openings.is_empty() {
-            if let Some(lower_z_m) = proj
+            if let Some(lower_z_m) = self
+                .input
+                .project
                 .levels
                 .iter()
                 .map(|l| l.elevation_mm * 0.001)
@@ -2479,33 +2530,38 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             {
                 for hole in &s.openings {
                     emit_lod400_staircase_in_opening_enu(
-                        &mut verts,
-                        &mut idxs,
+                        verts,
+                        idxs,
                         hole,
                         lower_z_m,
                         z_lvl,
-                        &|x, y, z| rot_xy(x, y, z),
+                        &|x, y, z| self.rot_xy(x, y, z),
                     );
                 }
             }
         }
     }
-    }
 
-    // 6. Deleted IFCX Diff AABB Ghost Volumes (Translucent Crimson)
-    if input.diff_overlay_active {
-        for (bmin, bmax, _) in input.diff_deleted_ghosts {
+    pub(crate) fn emit_deleted_ghosts(
+        &self,
+        verts: &mut Vec<GpuEarthVertex>,
+        idxs: &mut Vec<u32>,
+    ) {
+        if !self.input.diff_overlay_active {
+            return;
+        }
+        for (bmin, bmax, _) in self.input.diff_deleted_ghosts {
             let fp = [
-                rot_xy(bmin[0], bmin[1], bmax[2]),
-                rot_xy(bmax[0], bmin[1], bmax[2]),
-                rot_xy(bmax[0], bmax[1], bmax[2]),
-                rot_xy(bmin[0], bmax[1], bmax[2]),
+                self.rot_xy(bmin[0], bmin[1], bmax[2]),
+                self.rot_xy(bmax[0], bmin[1], bmax[2]),
+                self.rot_xy(bmax[0], bmax[1], bmax[2]),
+                self.rot_xy(bmin[0], bmax[1], bmax[2]),
             ];
             let z0 = bmin[2] as f32;
             let z1 = bmax[2].max(bmin[2] + 0.15) as f32;
             push_box_prism_enu(
-                &mut verts,
-                &mut idxs,
+                verts,
+                idxs,
                 &fp,
                 z0,
                 z1,
@@ -2514,6 +2570,46 @@ pub fn build_rtc_active_bim_fem_mesh_with_visibility(
             );
         }
     }
+}
+
+pub fn build_rtc_active_bim_fem_mesh_with_visibility(
+    input: &ActiveBimGpuInput<'_>,
+    vis: &crate::views::universal_canvas::BimCategoryVisibility,
+) -> GpuMeshPayload {
+    let proj = input.project;
+    if proj.is_empty() {
+        return GpuMeshPayload::default();
+    }
+    let mut verts = Vec::with_capacity(2_048);
+    let mut idxs = Vec::with_capacity(4_096);
+    let builder = BimSingleElementBuilder::new(input);
+
+    if vis.show_footings {
+        for (idx, ftg) in proj.footings.iter().enumerate() {
+            builder.emit_footing(idx, ftg, &mut verts, &mut idxs);
+        }
+    }
+    if vis.show_columns {
+        for (idx, c) in proj.columns.iter().enumerate() {
+            builder.emit_column(idx, c, &mut verts, &mut idxs);
+        }
+    }
+    if vis.show_beams {
+        for (idx, r) in proj.runs.iter().enumerate() {
+            builder.emit_run(idx, r, &mut verts, &mut idxs);
+        }
+    }
+    if vis.show_walls {
+        for (idx, w) in proj.walls.iter().enumerate() {
+            builder.emit_wall(idx, w, &mut verts, &mut idxs);
+        }
+    }
+    if vis.show_slabs {
+        for (idx, s) in proj.slabs.iter().enumerate() {
+            builder.emit_slab(idx, s, &mut verts, &mut idxs);
+        }
+    }
+    builder.emit_deleted_ghosts(&mut verts, &mut idxs);
 
     GpuMeshPayload {
         vertices: verts,
