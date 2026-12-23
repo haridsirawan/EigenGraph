@@ -651,6 +651,9 @@ impl BimTopologyGraph {
                 id: col.id,
             };
             graph.bind_point(col.pos, col.base_level_id, eref, TopologyAttachmentRole::Center);
+            if col.top_level_id != col.base_level_id {
+                graph.bind_point(col.pos, col.top_level_id, eref, TopologyAttachmentRole::Center);
+            }
         }
 
         for fdn in &project.footings {

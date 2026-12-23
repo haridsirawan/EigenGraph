@@ -7,6 +7,20 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [v1.0.1] - 2026-12-23
+
+### Updates 1–10/10 (`v1.0.1` Milestone Release) — Fluid BIM Stage 2: Direct-Manipulation Tools, Ghost Preview, Cursor HUD Pill, Upgrade Brush & Smart Bulldoze
+
+- **Fluid Authoring Kernel (`src/core/fluid_authoring.rs`, `src/core/mod.rs`)**:
+  - Added [`FluidDrawMode`](../src/core/fluid_authoring.rs) (6 unified modes: `Straight`, `SimpleCurve`, `ComplexBezier`, `ContinuousChain`, `GridBayFill`, `UpgradeReplace`), [`FluidSnapConfig`](../src/core/fluid_authoring.rs) / [`evaluate_fluid_snap`](../src/core/fluid_authoring.rs) (`SC`/`SE`/`SM`/`AngleLock`/`Perp`/`SG` + `Alt` bypass), [`ElevationStepper`](../src/core/fluid_authoring.rs) (`0.25m`, `0.50m`, `1 Story` + auto-pier hint), [`build_ghost_preview`](../src/core/fluid_authoring.rs) (live valid/warning/clash tint + approximate IDR & kgCO₂e delta), [`CursorHudPill`](../src/core/fluid_authoring.rs), [`apply_upgrade_brush_to_element`](../src/core/fluid_authoring.rs), [`generate_grid_bay_fill`](../src/core/fluid_authoring.rs), and [`FluidAuthoringState`](../src/core/fluid_authoring.rs) with Smart Bulldoze load-path dependency warnings.
+- **Unified Viewport Integration (`src/views/universal_canvas/{mod.rs, interaction.rs}`)**:
+  - Wired `UniversalCanvasState::fluid_authoring`, `PageUp`/`PageDown` elevation stepping, `Tab` wall-justify cycling, `Alt` snap bypass, and `render_fluid_authoring_overlay` (convex quad-strip translucent Ghost Preview ribbon, Smart Bulldoze safety banner, and compact 1-line Floating Cursor HUD Pill clamped to viewport bounds).
+- **Release Bump & Verification (`v1.0.0` -> `v1.0.1`)**:
+  - Bumped `Cargo.toml`, `Cargo.lock`, `index.html`, `sw.js`, `README.md`, `src/views/settings.rs` (`31` catalog specs), `src/core/vector_dossier/sheets_modern_and_binder.rs`, `src/views/spatial_workspace/tests.rs` (`test_v1010`), `docs/IFCX Earth.md` (`Phase 101`), `docs/FLUID_BIM_ROADMAP.md`, and `docs/ROADMAP_V1.md`.
+  - Full native suite (`cargo test --lib`), `wasm32-unknown-unknown` debug check, and optimized `wasm32-unknown-unknown --release` build verified before pushing `origin main` and cleaning `target/` + stray `.DS_Store` files.
+
+---
+
 ## [v1.0.0] - 2026-12-22
 
 ### Update 10/10 (`v1.0.0` Milestone Release) — Fluid BIM Stage 1 Version Bump, Full Native & `wasm32` Verification & Cloudflare Workers Production Deployment

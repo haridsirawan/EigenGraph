@@ -108,6 +108,8 @@ pub struct UniversalCanvasState {
     pub gizmo_drag_delta_mm: [f64; 3],
     pub gizmo_drag_angle_deg: f64,
     pub gizmo_snap_step_mm: f64,
+    // Fluid BIM Stage 2 (v1.0.1): CS2-grade direct-manipulation state, ghost preview & cursor pill
+    pub fluid_authoring: crate::core::FluidAuthoringState,
     // Update v0.9.1.8 (8/10 -> v0.9.2): 3D SNI 2847 Rebar Cages & Concrete X-Ray Mode
     pub rebar_3d_visible: bool,
     pub concrete_xray_mode: bool,
@@ -438,6 +440,7 @@ impl Default for UniversalCanvasState {
             gizmo_drag_delta_mm: [0.0; 3],
             gizmo_drag_angle_deg: 0.0,
             gizmo_snap_step_mm: 250.0,
+            fluid_authoring: crate::core::FluidAuthoringState::default(),
             rebar_3d_visible: false,
             concrete_xray_mode: false,
             force_diagram_mode: crate::core::ForceDiagramKind::Off,
@@ -7405,6 +7408,7 @@ impl UniversalCanvasState {
             }
         };
         self.render_geodetic_measure_overlay(&painter, rect, theme, &geo_to_screen);
+        self.render_fluid_authoring_overlay(&painter, rect, theme, &world_to_screen);
 
         // Highlight clicked Earth target pin when an open Earth location is inspected
         if let Some((plat, plon)) = self.last_picked_earth_lat_lon {

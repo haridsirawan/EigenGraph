@@ -207,8 +207,40 @@ impl UniversalCanvasState {
             self.last_osnap_kind = kind;
         }
 
-        let (shift_held, alt_held, dt) =
-            ui.input(|i| (i.modifiers.shift, i.modifiers.alt, i.unstable_dt));
+        let (shift_held, alt_held, dt, page_up, page_down, tab_pressed) = ui.input(|i| {
+            (
+                i.modifiers.shift,
+                i.modifiers.alt,
+                i.unstable_dt,
+                i.key_pressed(egui::Key::PageUp),
+                i.key_pressed(egui::Key::PageDown),
+                i.key_pressed(egui::Key::Tab),
+            )
+        });
+
+        // Fluid BIM Stage 2 (v1.0.1): Elevation stepping (`PageUp`/`PageDown`), justify cycle (`Tab`),
+        // and live Ghost Preview + Cursor HUD Pill update while authoring is active.
+        if self.fluid_authoring.active {
+            if page_up {
+                self.fluid_authoring.elevation.step_up();
+            }
+            if page_down {
+                self.fluid_authoring.elevation.step_down();
+            }
+            if tab_pressed {
+                self.fluid_authoring.cycle_wall_justify();
+            }
+            if response.hovered() {
+                self.fluid_authoring.update_hover_preview(
+                    bim_project,
+                    crate::core::geom::P2(self.cursor_world_mm[0], self.cursor_world_mm[1]),
+                    alt_held,
+                    300.0,
+                    500.0,
+                    false,
+                );
+            }
+        }
 
         // Right-drag, Middle-drag, Shift-drag, or Alt-drag orbits/tilts 3D Globe or pans 2D map in any tool
         if response.dragged_by(egui::PointerButton::Secondary)
@@ -1237,6 +1269,103 @@ impl UniversalCanvasState {
         }
 
         self.handle_world_sketch_interaction(response, active_pillar, hit_radius_mm, &to_world);
+    }
+
+    /// Renders translucent Fluid BIM Stage 2 Ghost Preview, Smart Bulldoze safety badge, and
+    /// compact 1-line Floating Cursor HUD Pill directly inside the unified viewport.
+    pub fn render_fluid_authoring_overlay(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        theme: &MacTheme,
+        world_to_screen: &impl Fn([f64; 2]) -> Pos2,
+    ) {
+        if !self.fluid_authoring.active && !self.fluid_authoring.smart_bulldoze_active {
+            return;
+        }
+        let clip = painter.with_clip_rect(rect);
+
+        // 1. Translucent curved/straight Ghost Preview footprint & centerline
+        if let Some(ref ghost) = self.fluid_authoring.ghost_preview {
+            let rgba = ghost.tint.rgba();
+            let stroke_col = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]);
+            let fill_col = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], (rgba[3] / 4).max(28));
+            if ghost.centerline_chords.len() >= 2 {
+                let half_w = ghost.width_mm * 0.5;
+                for w in ghost.centerline_chords.windows(2) {
+                    let d = (w[1] - w[0]).unit();
+                    if d.length() <= 1e-6 {
+                        continue;
+                    }
+                    let n = d.perp() * half_w;
+                    let quad = vec![
+                        world_to_screen([w[0].0 - n.0, w[0].1 - n.1]),
+                        world_to_screen([w[1].0 - n.0, w[1].1 - n.1]),
+                        world_to_screen([w[1].0 + n.0, w[1].1 + n.1]),
+                        world_to_screen([w[0].0 + n.0, w[0].1 + n.1]),
+                    ];
+                    clip.add(egui::Shape::convex_polygon(quad, fill_col, Stroke::NONE));
+                }
+            }
+            if ghost.footprint_ring.len() >= 3 {
+                let poly: Vec<Pos2> = ghost
+                    .footprint_ring
+                    .iter()
+                    .map(|p| world_to_screen([p.0, p.1]))
+                    .collect();
+                clip.add(egui::Shape::closed_line(poly, Stroke::new(1.4, stroke_col)));
+            }
+            if ghost.centerline_chords.len() >= 2 {
+                let cl: Vec<Pos2> = ghost
+                    .centerline_chords
+                    .iter()
+                    .map(|p| world_to_screen([p.0, p.1]))
+                    .collect();
+                clip.add(egui::Shape::line(cl, Stroke::new(2.2, stroke_col)));
+            }
+        }
+
+        // 2. Smart Bulldoze load-path dependency warning badge near top-center when hovering
+        if let Some(ref warn) = self.fluid_authoring.bulldoze_preview {
+            if let Some(ref msg) = warn.safety_warning {
+                let pos = Pos2::new(rect.center().x, rect.top() + 56.0);
+                let pill_rect = Rect::from_center_size(pos, Vec2::new((msg.len() as f32 * 6.8 + 24.0).min(rect.width() - 24.0), 26.0));
+                clip.rect_filled(pill_rect, 13.0, Color32::from_rgba_unmultiplied(154, 52, 18, 225));
+                clip.rect_stroke(pill_rect, 13.0, Stroke::new(1.2, Color32::from_rgb(251, 146, 60)), egui::StrokeKind::Inside);
+                clip.text(
+                    pill_rect.center(),
+                    Align2::CENTER_CENTER,
+                    msg,
+                    egui::FontId::proportional(11.5),
+                    Color32::WHITE,
+                );
+            }
+        }
+
+        // 3. Compact 1-line Floating Cursor HUD Pill (`L · θ · R · Z [SNAP]`)
+        if let Some(ref pill) = self.fluid_authoring.cursor_pill {
+            let line = pill.format_line();
+            let cursor_pt = world_to_screen(self.cursor_world_mm);
+            if rect.contains(cursor_pt) {
+                let w = (line.len() as f32 * 6.6 + 20.0).min(rect.width() - 16.0);
+                let anchor = Pos2::new(
+                    (cursor_pt.x + 16.0).clamp(rect.left() + 8.0, rect.right() - w - 8.0),
+                    (cursor_pt.y - 34.0).clamp(rect.top() + 8.0, rect.bottom() - 32.0),
+                );
+                let pill_rect = Rect::from_min_size(anchor, Vec2::new(w, 24.0));
+                let rgba = pill.tint.rgba();
+                let accent = Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], 235);
+                clip.rect_filled(pill_rect, 12.0, theme.bg_card.gamma_multiply(0.92));
+                clip.rect_stroke(pill_rect, 12.0, Stroke::new(1.2, accent), egui::StrokeKind::Inside);
+                clip.text(
+                    pill_rect.center(),
+                    Align2::CENTER_CENTER,
+                    line,
+                    egui::FontId::monospace(11.0),
+                    theme.text_primary,
+                );
+            }
+        }
     }
 
     /// Renders interactive WGS84 geodesic polyline/parcel area measurement overlay across 2D & 3D World canvases.

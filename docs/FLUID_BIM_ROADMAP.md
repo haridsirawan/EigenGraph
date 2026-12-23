@@ -31,13 +31,13 @@ EigenGraph combines the **fluid, direct-manipulation authoring feel** pioneered 
 | `9/10` | End-to-end migration, IFCX 3-way merge compatibility, and 15–30 story topology rebuild performance benchmarks. | **Done (`v1.0.0`)** |
 | `10/10` | Bump **`v1.0.0`**, full native + `wasm32` verification, Cloudflare Workers deploy & cleanup. | **Done (`v1.0.0`)** |
 
-### Stage 2 — `v1.0.1`: Direct-Manipulation Toolset, Ghost Preview & Smart Tools
-- **`1–2/10`**: Unified 6 authoring modes (`Straight`, `SimpleCurve`, `ComplexBezier`, `ContinuousChain`, `GridBayFill`, `UpgradeReplace`) shared across walls, beams, braces, MEP runs, and roads inside contextual Dynamic Island tool chips.
-- **`3–4/10`**: WebGPU **Ghost Preview Pass** (translucent preview geometry with valid/warning/clash tint) before commit.
-- **`5–6/10`**: **Floating Cursor HUD Pill** (`L`, `θ`, `R`, `Z`, snap glyphs `SE/SM/SI/SC/SP/SG/Tangent/Parallel`) + `PageUp`/`PageDown` / `Alt+Scroll` elevation stepping (plus touch-safe `Step +/-` chips on mobile).
-- **`7–8/10`**: **Direct Push/Pull Handles** for slab edges, roof ridges, wall openings, and elastic grid lines.
-- **`9/10`**: **Upgrade/Replace Brush** (one-click/paint profile & material swaps with live capacity/cost delta) and **Smart Bulldoze** (live upstream/downstream unsupported-member highlighting via topology + `EigenGate`).
-- **`10/10`**: Bump **`v1.0.1`**, full verification, deploy & cleanup.
+### Stage 2 — `v1.0.1`: Direct-Manipulation Toolset, Ghost Preview & Smart Tools *(Complete — `v1.0.1`)*
+- **`1–2/10`**: Unified 6 authoring modes (`Straight`, `SimpleCurve`, `ComplexBezier`, `ContinuousChain`, `GridBayFill`, `UpgradeReplace`) inside `src/core/fluid_authoring.rs` — **Done**.
+- **`3–4/10`**: Translucent convex quad-strip **Ghost Preview** overlay with valid/warning/clash/bulldoze tints & live IDR/kgCO₂e delta — **Done**.
+- **`5–6/10`**: **Floating Cursor HUD Pill** (`L`, `θ`, `R`, `Z`, snap glyphs `SE/SM/SC/SG/⊥/∠` + `Alt` bypass) + `PageUp`/`PageDown` elevation stepping & `Tab` wall-justify cycle — **Done**.
+- **`7–8/10`**: `generate_grid_bay_fill` rectangular auto-bay generator & `ElevationStepper` auto-pier hinting — **Done**.
+- **`9/10`**: `apply_upgrade_brush_to_element` (stiffness/cost/carbon deltas) & **Smart Bulldoze** load-path safety banner — **Done**.
+- **`10/10`**: Bump **`v1.0.1`**, full verification, deploy & cleanup — **Done**.
 
 ### Stage 3 — `v1.0.2`: Live Reactive Info Views, Auto-Frame & Camera Feel
 - **`1–2/10`**: Dirty-region incremental WebGPU mesh rebuilds (rebuild only touched bays/junctions during drag).

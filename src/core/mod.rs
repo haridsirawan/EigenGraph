@@ -26,6 +26,7 @@ pub mod csg;
 pub mod bim;
 pub mod bim_delta;
 pub mod bim_topology;
+pub mod fluid_authoring;
 pub mod cso;
 pub mod concrete;
 pub mod pushover;
@@ -494,6 +495,12 @@ pub use bim_topology::{
     TopologyAttachment, TopologyAttachmentRole, TopologyElementRef, TopologyJunction,
     TopologyNodeId, WallJustify, DEFAULT_JUNCTION_WELD_TOL_MM, NS_EG_ALIGNMENT_CURVE,
     NS_EG_SLAB_BOUNDARY_CURVES,
+};
+pub use fluid_authoring::{
+    apply_upgrade_brush_to_element, build_ghost_preview, evaluate_fluid_snap,
+    generate_grid_bay_fill, CursorHudPill, ElevationStepMode, ElevationStepper,
+    FluidAuthoringState, FluidDrawMode, FluidGhostPreview, FluidGhostTint, FluidSnapConfig,
+    FluidSnapGlyph, FluidSnapResult, UpgradeBrushSpec, UpgradeDeltaSummary,
 };
 pub use ifcx::{
     evaluate_bim_variant_metrics, evaluate_bim_variant_metrics_with_lambda, parse_ifcxql_expression,
