@@ -199,6 +199,11 @@ impl EigenGraphApp {
                 app.spatial_workspace.set_workspace_profile(profile);
             }
         }
+        let launchpad_dismissed = crate::core::web_bridge::load_launchpad_dismissed();
+        app.spatial_workspace.launchpad.checklist.dismissed_permanently = launchpad_dismissed;
+        if !launchpad_dismissed && app.build_view.bim_bus.project.is_empty() {
+            app.spatial_workspace.launchpad.open = true;
+        }
         if let Some(render_state) = &cc.wgpu_render_state {
             app.universal_canvas.init_webgpu_earth(render_state);
         }
@@ -5195,6 +5200,37 @@ impl EigenGraphApp {
                 }
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
+        }
+        if let Some(tpl_id) = hud_actions.load_starter_template {
+            let spec = tpl_id.spec();
+            let proj = crate::core::build_starter_template(tpl_id);
+            let summary = format!(
+                "Loaded [{}] {} — {} levels, {} cols, {} beams, {} walls, {} slabs",
+                spec.code,
+                spec.title,
+                proj.levels.len(),
+                proj.columns.len(),
+                proj.runs.len(),
+                proj.walls.len(),
+                proj.slabs.len(),
+            );
+            self.build_view.bim_bus = crate::core::BimCommandBus::from_project(proj);
+            self.universal_canvas.webgpu_earth.bim_dirty_cache.invalidate_all();
+            self.universal_canvas.fluid_authoring.dirty_tracker.mark_full_rebuild();
+            if self.spatial_workspace.launchpad.checklist.active {
+                self.universal_canvas.fluid_authoring.info_view_mode =
+                    crate::core::FluidInfoViewMode::DcrHeatmap;
+                self.universal_canvas.fluid_authoring.cached_info_view = None;
+                self.universal_canvas.fluid_authoring.active = true;
+            }
+            if let Some(profile) = crate::views::spatial_workspace::WorkspaceProfile::from_key(
+                spec.recommended_profile_key,
+            ) {
+                self.spatial_workspace.set_workspace_profile(profile);
+            }
+            self.universal_canvas.earth_world.camera.tilt_deg = 32.0;
+            self.universal_canvas.earth_world.camera.heading_deg = 35.0;
+            self.spatial_workspace.push_trace(summary, true);
         }
         if hud_actions.export_review_pins_ifcx {
             let raw_name =

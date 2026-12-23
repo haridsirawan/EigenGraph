@@ -4752,6 +4752,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Cpu,
     },
     SlashCommandSpec {
+        cmd: "/launchpad",
+        category: "View",
+        description: "Open 60-second FTUE Launchpad & 5 curated parametric starter templates",
+        icon: AppIcon::Sparkles,
+    },
+    SlashCommandSpec {
+        cmd: "/template",
+        category: "BIM",
+        description: "Load curated starter template [res2|office6|tower15|steel|curved|list]",
+        icon: AppIcon::Building,
+    },
+    SlashCommandSpec {
         cmd: "/portfolio",
         category: "AI",
         description: "Run autonomous multi-building district EigenGate retrofit Pareto optimization",
@@ -6080,6 +6092,7 @@ pub struct SpatialHudActions {
     pub export_unified_dossier_binder: bool,
     pub export_ded_drawing_set: bool,
     pub export_vv_certificate_s099: bool,
+    pub load_starter_template: Option<crate::core::StarterTemplateId>,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -6614,5 +6627,8 @@ impl SpatialHudActions {
         self.export_unified_dossier_binder |= other.export_unified_dossier_binder;
         self.export_ded_drawing_set |= other.export_ded_drawing_set;
         self.export_vv_certificate_s099 |= other.export_vv_certificate_s099;
+        if other.load_starter_template.is_some() {
+            self.load_starter_template = other.load_starter_template;
+        }
     }
 }

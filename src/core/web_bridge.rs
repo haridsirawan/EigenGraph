@@ -1861,6 +1861,8 @@ pub struct WebLlmConfigPrefs {
     pub use_json_tool_router: bool,
     #[serde(default)]
     pub workspace_profile_key: Option<String>,
+    #[serde(default)]
+    pub launchpad_dismissed: bool,
 }
 
 fn default_webllm_model_id() -> String {
@@ -1879,6 +1881,7 @@ impl Default for WebLlmConfigPrefs {
             custom_model_lib_url: String::new(),
             use_json_tool_router: true,
             workspace_profile_key: None,
+            launchpad_dismissed: false,
         }
     }
 }
@@ -2055,6 +2058,18 @@ pub fn save_workspace_profile_key(profile_key: &str) {
 /// Loads the previously persisted Dynamic Island Workspace Profile key, if any.
 pub fn load_workspace_profile_key() -> Option<String> {
     webllm_load_prefs().workspace_profile_key
+}
+
+/// Persists whether the FTUE Launchpad should stay hidden on startup.
+pub fn save_launchpad_dismissed(dismissed: bool) {
+    let mut prefs = webllm_load_prefs();
+    prefs.launchpad_dismissed = dismissed;
+    webllm_save_prefs(&prefs);
+}
+
+/// Loads whether the user permanently dismissed the FTUE Launchpad on startup.
+pub fn load_launchpad_dismissed() -> bool {
+    webllm_load_prefs().launchpad_dismissed
 }
 
 /// Dispatches a non-blocking multi-turn chat request to the WebGPU WebLLM worker.

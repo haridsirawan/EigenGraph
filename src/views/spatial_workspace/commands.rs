@@ -5415,6 +5415,7 @@ impl SpatialWorkspaceState {
                     );
                 }
                 "/ded" | "/ded-set" | "/export-ded" => {
+                    self.launchpad.checklist.step_sheet_exported = true;
                     actions.export_ded_drawing_set = true;
                     self.push_trace(
                         "Auto DED 2D Drawing Set export queued (S-200–S-205, true-scale ISO 128 A3 HTML/SVG)",
@@ -5422,6 +5423,7 @@ impl SpatialWorkspaceState {
                     );
                 }
                 "/vv-cert" | "/vv" | "/verify-cert" => {
+                    self.launchpad.checklist.step_sheet_exported = true;
                     actions.export_vv_certificate_s099 = true;
                     self.push_trace(
                         "Open V&V Trust Lab run & Sheet S-099 certificate export queued",
@@ -5522,6 +5524,9 @@ impl SpatialWorkspaceState {
                         }
                     };
                     self.push_trace(format!("Live Info View -> {}", next.label()), true);
+                    if next != FluidInfoViewMode::Off {
+                        self.launchpad.checklist.step_audit_run = true;
+                    }
                 }
                 "/autoframe" | "/auto-frame" => {
                     use crate::core::{AutoFrameSpec, StructuralSystemKind};
@@ -5682,6 +5687,42 @@ impl SpatialWorkspaceState {
                         ),
                         true,
                     );
+                }
+                "/launchpad" | "/welcome" | "/quickstart" => {
+                    self.launchpad.open = !self.launchpad.open;
+                    self.push_trace(
+                        if self.launchpad.open {
+                            "FTUE Launchpad opened (5 curated parametric templates)"
+                        } else {
+                            "FTUE Launchpad closed"
+                        },
+                        true,
+                    );
+                }
+                "/template" | "/starter" => {
+                    use crate::core::{all_starter_templates, StarterTemplateId};
+                    let key = arg.trim().to_ascii_lowercase();
+                    if key.is_empty() || key == "list" {
+                        let list = all_starter_templates()
+                            .iter()
+                            .map(|t| format!("{} ({})", t.id.as_key(), t.title))
+                            .collect::<Vec<_>>()
+                            .join(" · ");
+                        self.push_trace(format!("Templates: {list}"), true);
+                    } else if let Some(id) = StarterTemplateId::from_key(&key) {
+                        actions.load_starter_template = Some(id);
+                        self.launchpad.selected_template = id;
+                        self.launchpad.open = false;
+                        self.push_trace(
+                            format!("Loading starter template: {} ({})", id.spec().title, id.spec().code),
+                            true,
+                        );
+                    } else {
+                        self.push_trace(
+                            "Unknown template. Usage: /template [res2|office6|tower15|steel|curved|list]",
+                            false,
+                        );
+                    }
                 }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;

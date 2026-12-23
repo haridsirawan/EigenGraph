@@ -2706,6 +2706,9 @@ impl SpatialWorkspaceState {
         self.dynamic_island_rect = dock_resp.response.rect;
         self.hud_rects.push(dock_resp.response.rect);
 
+        let launchpad_theme = host.split_island_refs().0.clone();
+        self.render_launchpad_overlay(ctx, &launchpad_theme, &mut actions);
+
         actions
     }
 

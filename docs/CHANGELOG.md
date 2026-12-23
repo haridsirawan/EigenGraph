@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.3 (4/10)]
+## [Unreleased — Next: v1.0.3 (5/10)]
+
+### Update 5/10 (`v1.0.2` -> `v1.0.3`) — 60-Second FTUE Launchpad, 3-Step Micro-Checklist & 5 Curated Parametric Starter Templates
+
+- **5 Parametric Starter Templates (`src/core/starter_templates.rs`, `src/core/mod.rs`)**:
+  - Added [`StarterTemplateId`](../src/core/starter_templates.rs), [`STARTER_TEMPLATES`](../src/core/starter_templates.rs), and [`build_starter_template`](../src/core/starter_templates.rs) generating 5 deterministic, FEM-solvable `BimProject` archetypes (`Residential2StoryRc`, `MidRiseOffice6Story`, `ShearWallTower15Story` with central shear-wall core, `SteelPortalWarehouse` with WF rafters & bracing, and `CurvedPodiumMixedUse` showcasing true `Arc3Pt` curved beams/walls/slab edge).
+  - Added [`FtueChecklistState`](../src/core/starter_templates.rs) and [`LaunchpadState`](../src/core/starter_templates.rs).
+- **Non-Blocking Launchpad Card & Persistence (`src/views/spatial_workspace/launchpad_ui.rs`, `src/core/web_bridge.rs`, `src/views/spatial_workspace/{mod.rs, island_ui.rs, types.rs, commands.rs}`, `src/app.rs`)**:
+  - Added responsive Liquid-Glass Launchpad card (`render_launchpad_overlay`) clamped safely across Desktop (`1280px`), Tablet (`768px`), and Mobile (`390px`), featuring the 60s Quickstart hero button, 5 template cards, AI Design Brief / File Picker / Blank Site shortcuts, persistent `"Don't show automatically on startup"` checkbox (`save_launchpad_dismissed` / `load_launchpad_dismissed`), and unobtrusive 3-step Quickstart micro-checklist pill.
+  - Registered `/launchpad` and `/template [res2|office6|tower15|steel|curved|list]` slash commands and wired `SpatialHudActions::load_starter_template` in `app.rs` (clearing `bim_dirty_cache`, setting recommended `WorkspaceProfile`, enabling live `DcrHeatmap` during Quickstart, and framing camera).
+- **Verification**:
+  - Added unit tests verifying all 5 starter templates pass `FemSolver::solve_sparse_default`, curved podium geometry parity, 15-story shear-wall core sizing, checklist progression, and responsive zero-overflow rendering across `1280×800`, `768×900`, and `390×844`.
 
 ### Update 4/10 (`v1.0.2` -> `v1.0.3`) — Incremental Dirty-Region WebGPU Mesh Cache & Dual-Speed Physics Reconciliation
 

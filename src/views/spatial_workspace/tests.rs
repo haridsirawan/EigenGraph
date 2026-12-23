@@ -9553,6 +9553,7 @@ use crate::theme::MacTheme;
             custom_model_lib_url: "https://huggingface.co/test/qwen35.wasm".to_string(),
             use_json_tool_router: true,
             workspace_profile_key: Some("core".to_string()),
+            launchpad_dismissed: false,
         };
         webllm_save_prefs_at(&prefs_path, &saved_prefs);
         let loaded_prefs = webllm_load_prefs_at(&prefs_path);
@@ -13367,6 +13368,7 @@ use crate::theme::MacTheme;
             custom_model_lib_url: EIGENTHINK_FINETUNED_DEFAULT_WASM_URL.to_string(),
             use_json_tool_router: true,
             workspace_profile_key: None,
+            launchpad_dismissed: false,
         });
         assert!(custom_target.is_finetuned_custom);
         assert_eq!(custom_target.model_id, EIGENTHINK_FINETUNED_MODEL_ID);
@@ -18028,6 +18030,77 @@ use crate::theme::MacTheme;
         assert_eq!(WorkspaceProfile::CoreStructural.hidden_row_b_groups(RibbonCategoryTab::Safety), 1);
         assert_eq!(WorkspaceProfile::FullAecSuite.hidden_row_b_groups(RibbonCategoryTab::Modeling), 0);
         assert_eq!(WorkspaceProfile::FullAecSuite.hidden_row_b_groups(RibbonCategoryTab::Safety), 0);
+    }
+
+    #[test]
+    fn test_v103_update05_ftue_launchpad_responsive_zero_overflow() {
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/launchpad"));
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/template"));
+
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::EngineeringLight);
+        let mut build = crate::views::build::BuildView::default();
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let mut sp = SpatialWorkspaceState::default();
+            let mut canvas = UniversalCanvasState::default();
+            sp.launchpad.open = true;
+            sp.mobile_deck_pinned = true;
+            for _ in 0..3 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, win_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = sp.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+                // Existing docked Dynamic Island HUD rect invariant remains strictly preserved
+                assert_eq!(sp.hud_rects.len(), 1);
+                let r = sp.hud_rects[0];
+                assert!(r.left() >= -1.0 && r.right() <= win_w + 1.0);
+            }
+            // Also verify checklist pill renders cleanly across all 3 viewports
+            sp.launchpad.open = false;
+            sp.launchpad.checklist.start_quickstart();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(win_w, win_h),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = sp.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+            });
+            out.textures_delta.clear();
+            assert_eq!(sp.hud_rects.len(), 1);
+        }
     }
 
     #[test]

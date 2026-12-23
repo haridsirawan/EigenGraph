@@ -21,6 +21,7 @@ mod drawers;
 mod island_ui;
 mod hazards_ribbon_decks;
 mod infra_ops_ribbon_decks;
+mod launchpad_ui;
 mod ribbon_decks;
 mod ribbon_ui;
 mod smart_popup;
@@ -201,6 +202,8 @@ pub struct SpatialWorkspaceState {
     // Update v1.0.3 (1/10): Focused Workspace Profile switcher reducing default Row A & Row B clutter
     pub workspace_profile: WorkspaceProfile,
     pub workspace_profile_picker_open: bool,
+    // Update v1.0.3 (5/10): Non-blocking 60-second FTUE Launchpad & 3-step micro-checklist
+    pub launchpad: crate::core::LaunchpadState,
     // Update v0.8.7.4 (4/10 -> v0.8.8): Native Gemini Function Calling Loop & Custom Model ID
     pub custom_gemini_model_id: String,
     pub gemini_native_tools_enabled: bool,
@@ -455,6 +458,7 @@ impl Default for SpatialWorkspaceState {
             active_ribbon_tab: RibbonCategoryTab::Modeling,
             workspace_profile: WorkspaceProfile::CoreStructural,
             workspace_profile_picker_open: false,
+            launchpad: crate::core::LaunchpadState::default(),
             custom_gemini_model_id: String::new(),
             gemini_native_tools_enabled: true,
             gemini_tool_loop_contents: Vec::new(),

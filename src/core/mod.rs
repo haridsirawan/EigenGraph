@@ -83,6 +83,7 @@ pub mod eigen_fusion;
 pub mod eigen_pipeline;
 pub mod story_drift;
 pub mod slab_audit;
+pub mod starter_templates;
 #[cfg(test)]
 mod verification_benchmarks;
 
@@ -498,6 +499,10 @@ pub use bim_topology::{
     NS_EG_SLAB_BOUNDARY_CURVES,
 };
 pub use bim::BimUndoSource;
+pub use starter_templates::{
+    all_starter_templates, build_starter_template, FtueChecklistState, LaunchpadState,
+    StarterTemplateId, StarterTemplateSpec, STARTER_TEMPLATES,
+};
 pub use fluid_authoring::{
     apply_upgrade_brush_to_element, build_ghost_preview, evaluate_fluid_snap,
     generate_grid_bay_fill, CursorHudPill, ElevationStepMode, ElevationStepper,
