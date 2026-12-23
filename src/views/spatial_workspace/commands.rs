@@ -5462,6 +5462,18 @@ impl SpatialWorkspaceState {
                         }
                     }
                 }
+                "/profile" | "/workspace-profile" => {
+                    if arg.trim().is_empty() {
+                        self.set_workspace_profile(self.workspace_profile.next());
+                    } else if let Some(parsed) = WorkspaceProfile::from_key(arg) {
+                        self.set_workspace_profile(parsed);
+                    } else {
+                        self.push_trace(
+                            "Unknown profile. Usage: /profile [core|arch|resilience|full]",
+                            false,
+                        );
+                    }
+                }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;
                     let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();

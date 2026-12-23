@@ -198,6 +198,8 @@ pub struct SpatialWorkspaceState {
     pub daylight_drawer_tab: usize,
     // Update v0.8.6.2 (2/10 -> v0.8.7): Smart Layered 10-Category AEC Ribbon Dynamic Island
     pub active_ribbon_tab: RibbonCategoryTab,
+    // Update v1.0.3 (1/10): Focused Workspace Profile switcher reducing default Row A clutter
+    pub workspace_profile: WorkspaceProfile,
     // Update v0.8.7.4 (4/10 -> v0.8.8): Native Gemini Function Calling Loop & Custom Model ID
     pub custom_gemini_model_id: String,
     pub gemini_native_tools_enabled: bool,
@@ -450,6 +452,7 @@ impl Default for SpatialWorkspaceState {
             daylight_drawer_open: false,
             daylight_drawer_tab: 0,
             active_ribbon_tab: RibbonCategoryTab::Modeling,
+            workspace_profile: WorkspaceProfile::CoreStructural,
             custom_gemini_model_id: String::new(),
             gemini_native_tools_enabled: true,
             gemini_tool_loop_contents: Vec::new(),

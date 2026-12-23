@@ -1730,6 +1730,133 @@ impl RibbonCategoryTab {
     }
 }
 
+/// Workspace experience profile controlling which lifecycle ribbon category tabs appear by default
+/// inside the Dynamic Island Row A (`docs/PRD.md` Section 5.1 & FR-1.2).
+///
+/// Slash commands (`/`) and direct `active_ribbon_tab` routing remain universally accessible across
+/// all profiles so no engineering capability is ever locked out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+pub enum WorkspaceProfile {
+    /// Focused daily structural engineering workflow (`Drafting`, `Modeling`, `Safety`, `Export`).
+    #[default]
+    CoreStructural,
+    /// Concept design, urban zoning, daylighting, and BIM authoring workflow.
+    ArchitectAndUrban,
+    /// EigenGate/EigenFlow resilience, sustainability, facility twin, and verification workflow.
+    ResilienceAndResearch,
+    /// Full 11-category / 31-studio AEC engineering lifecycle ribbon.
+    FullAecSuite,
+}
+
+impl WorkspaceProfile {
+    pub const ALL: [Self; 4] = [
+        Self::CoreStructural,
+        Self::ArchitectAndUrban,
+        Self::ResilienceAndResearch,
+        Self::FullAecSuite,
+    ];
+
+    pub const CORE_TABS: [RibbonCategoryTab; 4] = [
+        RibbonCategoryTab::Drafting,
+        RibbonCategoryTab::Modeling,
+        RibbonCategoryTab::Safety,
+        RibbonCategoryTab::Export,
+    ];
+
+    pub const ARCH_TABS: [RibbonCategoryTab; 5] = [
+        RibbonCategoryTab::Planning,
+        RibbonCategoryTab::Drafting,
+        RibbonCategoryTab::Modeling,
+        RibbonCategoryTab::Sustainability,
+        RibbonCategoryTab::Export,
+    ];
+
+    pub const RESILIENCE_TABS: [RibbonCategoryTab; 5] = [
+        RibbonCategoryTab::Modeling,
+        RibbonCategoryTab::Safety,
+        RibbonCategoryTab::Sustainability,
+        RibbonCategoryTab::Facility,
+        RibbonCategoryTab::Export,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CoreStructural => "Core Structural",
+            Self::ArchitectAndUrban => "Architect & Urban",
+            Self::ResilienceAndResearch => "Resilience & Research",
+            Self::FullAecSuite => "Full AEC Suite",
+        }
+    }
+
+    pub fn short_badge(self) -> &'static str {
+        match self {
+            Self::CoreStructural => "CORE",
+            Self::ArchitectAndUrban => "ARCH",
+            Self::ResilienceAndResearch => "RES",
+            Self::FullAecSuite => "FULL",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::CoreStructural => "Daily structural workflow: Drafting, Modeling, Safety & Export (4/11 tabs)",
+            Self::ArchitectAndUrban => "Concept & spatial design: Planning, Drafting, Modeling, Sustainability & Export (5/11 tabs)",
+            Self::ResilienceAndResearch => "Seismic & digital twin: Modeling, Safety, Sustainability, Facility & Export (5/11 tabs)",
+            Self::FullAecSuite => "All 11 AEC lifecycle tabs & 31 engineering studios",
+        }
+    }
+
+    pub fn as_key(self) -> &'static str {
+        match self {
+            Self::CoreStructural => "core",
+            Self::ArchitectAndUrban => "arch",
+            Self::ResilienceAndResearch => "resilience",
+            Self::FullAecSuite => "full",
+        }
+    }
+
+    pub fn from_key(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "core" | "structural" | "struct" | "default" => Some(Self::CoreStructural),
+            "arch" | "architect" | "urban" | "design" => Some(Self::ArchitectAndUrban),
+            "res" | "resilience" | "research" | "seismic" => Some(Self::ResilienceAndResearch),
+            "full" | "all" | "aec" | "suite" => Some(Self::FullAecSuite),
+            _ => None,
+        }
+    }
+
+    pub fn visible_tabs(self) -> &'static [RibbonCategoryTab] {
+        match self {
+            Self::CoreStructural => &Self::CORE_TABS,
+            Self::ArchitectAndUrban => &Self::ARCH_TABS,
+            Self::ResilienceAndResearch => &Self::RESILIENCE_TABS,
+            Self::FullAecSuite => &RibbonCategoryTab::ALL,
+        }
+    }
+
+    pub fn includes_tab(self, tab: RibbonCategoryTab) -> bool {
+        self.visible_tabs().contains(&tab)
+    }
+
+    pub fn default_tab(self) -> RibbonCategoryTab {
+        match self {
+            Self::CoreStructural => RibbonCategoryTab::Modeling,
+            Self::ArchitectAndUrban => RibbonCategoryTab::Planning,
+            Self::ResilienceAndResearch => RibbonCategoryTab::Safety,
+            Self::FullAecSuite => RibbonCategoryTab::Modeling,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::CoreStructural => Self::ArchitectAndUrban,
+            Self::ArchitectAndUrban => Self::ResilienceAndResearch,
+            Self::ResilienceAndResearch => Self::FullAecSuite,
+            Self::FullAecSuite => Self::CoreStructural,
+        }
+    }
+}
+
 /// Domain provenance used to maintain chronological LIFO Undo/Redo across 3D BIM & 2D Canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpatialUndoDomain {
@@ -4554,6 +4681,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         category: "Analysis",
         description: "Benchmark CSR Sparse FEM backend [auto|cpu|gpu] with DOFs, compression & residual telemetry",
         icon: AppIcon::ChartBar,
+    },
+    SlashCommandSpec {
+        cmd: "/profile",
+        category: "View",
+        description: "Switch Dynamic Island Workspace Profile [core|arch|resilience|full]",
+        icon: AppIcon::SlidersPanel,
     },
     SlashCommandSpec {
         cmd: "/portfolio",

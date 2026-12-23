@@ -17910,3 +17910,88 @@ use crate::theme::MacTheme;
         assert!(ifcx_earth.contains("v1.0.2"));
         assert!(ifcx_earth.contains("Phase 102"));
     }
+
+    #[test]
+    fn test_v103_update01_workspace_profiles_and_responsive_ribbon() {
+        let mut spatial = SpatialWorkspaceState::default();
+        assert_eq!(spatial.workspace_profile, WorkspaceProfile::CoreStructural);
+        assert_eq!(spatial.workspace_profile.visible_tabs().len(), 4);
+        assert_eq!(WorkspaceProfile::ArchitectAndUrban.visible_tabs().len(), 5);
+        assert_eq!(WorkspaceProfile::ResilienceAndResearch.visible_tabs().len(), 5);
+        assert_eq!(WorkspaceProfile::FullAecSuite.visible_tabs().len(), 11);
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/profile"));
+
+        // Cycling visits all 4 profiles and returns to CoreStructural
+        let mut visited = Vec::new();
+        let mut p = WorkspaceProfile::CoreStructural;
+        for _ in 0..4 {
+            visited.push(p);
+            p = p.next();
+        }
+        assert_eq!(visited, WorkspaceProfile::ALL.to_vec());
+        assert_eq!(p, WorkspaceProfile::CoreStructural);
+
+        // Switching profile moves hidden active_ribbon_tab to profile default
+        spatial.active_ribbon_tab = RibbonCategoryTab::Industrialization;
+        spatial.set_workspace_profile(WorkspaceProfile::ArchitectAndUrban);
+        assert_eq!(spatial.active_ribbon_tab, RibbonCategoryTab::Planning);
+        spatial.set_workspace_profile(WorkspaceProfile::ResilienceAndResearch);
+        assert_eq!(spatial.active_ribbon_tab, RibbonCategoryTab::Safety);
+        assert_eq!(WorkspaceProfile::from_key("res"), Some(WorkspaceProfile::ResilienceAndResearch));
+        assert_eq!(WorkspaceProfile::from_key("full"), Some(WorkspaceProfile::FullAecSuite));
+        assert_eq!(WorkspaceProfile::from_key("unknown"), None);
+
+        // Serde round-trip check
+        let json = serde_json::to_string(&WorkspaceProfile::ResilienceAndResearch).unwrap();
+        let back: WorkspaceProfile = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, WorkspaceProfile::ResilienceAndResearch);
+
+        // Responsive zero-overflow render check across Desktop, Tablet, and Mobile widths
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::EngineeringLight);
+        let mut build = crate::views::build::BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for profile in WorkspaceProfile::ALL {
+            for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let ctx = egui::Context::default();
+                let mut sp = SpatialWorkspaceState::default();
+                let mut canvas = UniversalCanvasState::default();
+                sp.set_workspace_profile(profile);
+                sp.mobile_deck_pinned = true;
+                for _ in 0..3 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(win_w, win_h),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let _ = sp.render_hud_overlays(
+                            ui.ctx(),
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                    out.textures_delta.clear();
+                    assert_eq!(sp.hud_rects.len(), 1);
+                    let r = sp.hud_rects[0];
+                    assert!(
+                        r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                        "WorkspaceProfile {} overflowed {win_w}: {r:?}",
+                        profile.label()
+                    );
+                }
+            }
+        }
+    }

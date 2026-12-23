@@ -7,6 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v1.0.3 (1/10)]
+
+### Update 1/10 (`v1.0.2` -> `v1.0.3`) — Baseline WASM/Monolith Audit & Dynamic Island `WorkspaceProfile` Switcher
+
+- **Baseline Codebase & WASM Audit**:
+  - Recorded `v1.0.2` baseline metrics to guide `v1.0.3` UX hardening and `v1.0.4` slimming (`<= 20 MiB` raw WASM target): `287,012` Rust LOC under `src/`, top 5 production monoliths (`commands.rs` `9,429`, `mesh_builders.rs` `9,061`, `app.rs` `8,497`, `bim.rs` `8,459`, `universal_canvas/mod.rs` `7,666`), `index.html` `3,636` lines (with `data-wasm-opt="0"` at line 41), and `src/features.rs` `1,178` lines.
+  - Verified local toolchain has `wasm32-unknown-unknown` installed (`trunk` / `twiggy` / `wasm-opt` deferred to GitHub Actions CI for full release binary size gating).
+- **Dynamic Island `WorkspaceProfile` (`src/views/spatial_workspace/{types.rs, mod.rs, ribbon_ui.rs, commands.rs}`)**:
+  - Added [`WorkspaceProfile`](../src/views/spatial_workspace/types.rs) (`CoreStructural` default with `4/11` tabs, `ArchitectAndUrban` `5/11`, `ResilienceAndResearch` `5/11`, `FullAecSuite` `11/11`) reducing initial Row A lifecycle tab clutter by ~64% without removing any capability (`/` Slash Search accesses all 31 studios universally).
+  - Added compact `CORE` / `ARCH` / `RES` / `FULL` cycle pill switcher in Row A (`render_ribbon_row_a_left_and_tabs`), `SpatialWorkspaceState::set_workspace_profile`, and `/profile [core|arch|resilience|full]` slash command.
+
+---
+
 ## [v1.0.2] - 2026-12-23
 
 ### Updates 1–10/10 (`v1.0.2` Milestone Release) — Fluid BIM Stage 3: Live Reactive Info Views, Auto-Frame Generator, Adaptive Stairs & Walkthrough Camera

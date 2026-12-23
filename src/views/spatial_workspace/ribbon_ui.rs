@@ -461,8 +461,43 @@ impl SpatialWorkspaceState {
 
         ui.separator();
 
-        // 10 AEC Engineering Lifecycle category tabs as compact icon-only triggers beside Properties
-        for tab in RibbonCategoryTab::ALL {
+        // Compact Workspace Profile switcher chip (`CORE` / `ARCH` / `RES` / `FULL`)
+        // keeping default navigation focused while `/` accesses all 31 studios universally.
+        let prof_label = self.workspace_profile.short_badge();
+        let prof_tip = format!(
+            "Workspace Profile: {} ({}/11 tabs)\n{}\nClick to cycle profile · Use `/` for all 31 studios",
+            self.workspace_profile.label(),
+            self.workspace_profile.visible_tabs().len(),
+            self.workspace_profile.description(),
+        );
+        let prof_accent = match self.workspace_profile {
+            WorkspaceProfile::CoreStructural => theme.accent_blue,
+            WorkspaceProfile::ArchitectAndUrban => theme.accent_green,
+            WorkspaceProfile::ResilienceAndResearch => theme.accent_orange,
+            WorkspaceProfile::FullAecSuite => theme.text_secondary,
+        };
+        let prof_btn = ui
+            .add(
+                egui::Button::new(
+                    egui::RichText::new(prof_label)
+                        .size(9.5)
+                        .strong()
+                        .color(prof_accent),
+                )
+                .fill(prof_accent.linear_multiply(0.14))
+                .stroke(Stroke::new(0.8, prof_accent.linear_multiply(0.42)))
+                .corner_radius(CornerRadius::same(6))
+                .min_size(Vec2::new(34.0, 22.0)),
+            )
+            .on_hover_text(prof_tip);
+        if prof_btn.clicked() {
+            let next = self.workspace_profile.next();
+            self.set_workspace_profile(next);
+        }
+
+        // Visible AEC lifecycle category tabs for the active WorkspaceProfile
+        // (default Core Structural shows 4/11 tabs to cut visual clutter by ~64%).
+        for &tab in self.workspace_profile.visible_tabs() {
             if Self::glass_icon_button(
                 ui,
                 theme,
@@ -476,6 +511,23 @@ impl SpatialWorkspaceState {
                 self.active_ribbon_tab = tab;
             }
         }
+    }
+
+    /// Switches the active [`WorkspaceProfile`] and moves `active_ribbon_tab` to the profile's
+    /// default tab if the current tab is hidden by the new profile.
+    pub fn set_workspace_profile(&mut self, profile: WorkspaceProfile) {
+        self.workspace_profile = profile;
+        if !profile.includes_tab(self.active_ribbon_tab) {
+            self.active_ribbon_tab = profile.default_tab();
+        }
+        self.push_trace(
+            format!(
+                "Workspace Profile -> {} ({}/11 ribbon tabs; `/` accesses all studios)",
+                profile.label(),
+                profile.visible_tabs().len()
+            ),
+            true,
+        );
     }
 
     fn render_ribbon_row_a_utilities(
