@@ -4824,6 +4824,30 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Clock,
     },
     SlashCommandSpec {
+        cmd: "/preview-sheet",
+        category: "Export",
+        description: "Open interactive pan/zoom A3 pure-vector sheet previewer [s200..s205]",
+        icon: AppIcon::RulerSquare,
+    },
+    SlashCommandSpec {
+        cmd: "/export-boq",
+        category: "Export",
+        description: "Export 5D BOQ/RAB quantity take-off [csv|json]",
+        icon: AppIcon::Coins,
+    },
+    SlashCommandSpec {
+        cmd: "/export-members",
+        category: "Export",
+        description: "Export live Member Design Summary table [csv|json]",
+        icon: AppIcon::ChartBar,
+    },
+    SlashCommandSpec {
+        cmd: "/export-bcf",
+        category: "Export",
+        description: "Export 3D BCF / Clash Issue Register [csv|json]",
+        icon: AppIcon::AlertTriangle,
+    },
+    SlashCommandSpec {
         cmd: "/portfolio",
         category: "AI",
         description: "Run autonomous multi-building district EigenGate retrofit Pareto optimization",
@@ -6155,6 +6179,12 @@ pub struct SpatialHudActions {
     pub load_starter_template: Option<crate::core::StarterTemplateId>,
     pub restore_recovery_slot: Option<u64>,
     pub save_direct_disk: bool,
+    pub export_boq_rab_csv: bool,
+    pub export_boq_rab_json: bool,
+    pub export_member_summary_csv: bool,
+    pub export_member_summary_json: bool,
+    pub export_bcf_register_csv: bool,
+    pub export_bcf_register_json: bool,
 }
 
 /// Manual CAD/BIM/Earth drawing & measurement commands surfaced directly inside the Dynamic Island.
@@ -6696,5 +6726,11 @@ impl SpatialHudActions {
             self.restore_recovery_slot = other.restore_recovery_slot;
         }
         self.save_direct_disk |= other.save_direct_disk;
+        self.export_boq_rab_csv |= other.export_boq_rab_csv;
+        self.export_boq_rab_json |= other.export_boq_rab_json;
+        self.export_member_summary_csv |= other.export_member_summary_csv;
+        self.export_member_summary_json |= other.export_member_summary_json;
+        self.export_bcf_register_csv |= other.export_bcf_register_csv;
+        self.export_bcf_register_json |= other.export_bcf_register_json;
     }
 }

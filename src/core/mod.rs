@@ -84,6 +84,7 @@ pub mod eigen_pipeline;
 pub mod story_drift;
 pub mod slab_audit;
 pub mod starter_templates;
+pub mod tabular_exports;
 pub mod title_block;
 pub mod vault_recovery;
 #[cfg(test)]
@@ -504,6 +505,12 @@ pub use bim::BimUndoSource;
 pub use starter_templates::{
     all_starter_templates, build_starter_template, FtueChecklistState, LaunchpadState,
     StarterTemplateId, StarterTemplateSpec, STARTER_TEMPLATES,
+};
+pub use tabular_exports::{
+    compute_boq_rab_report, csv_escape_field, export_bcf_issue_register_csv,
+    export_bcf_issue_register_json, export_boq_rab_csv, export_boq_rab_json,
+    export_member_design_csv, export_member_design_json, inject_print_toolbar_into_binder_html,
+    BoqLineItem as RabBoqLineItem, BoqRabReport,
 };
 pub use title_block::{
     sanitize_vector_logo_svg, RevisionLogEntry, TitleBlockProfile, MAX_TITLE_BLOCK_REVISIONS,

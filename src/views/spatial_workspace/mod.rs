@@ -24,11 +24,13 @@ mod infra_ops_ribbon_decks;
 mod launchpad_ui;
 mod ribbon_decks;
 mod ribbon_ui;
+mod sheet_preview_ui;
 mod smart_popup;
 mod structural_ribbon_decks;
 mod studio_ribbon_decks;
 mod types;
 pub use island_ui::SpatialIslandHost;
+pub use sheet_preview_ui::SheetPreviewState;
 pub use types::*;
 
 /// Complete state for the Phase 48 Full-Canvas + Hover Dynamic Island UI.
@@ -208,6 +210,8 @@ pub struct SpatialWorkspaceState {
     pub vault_recovery: crate::core::VaultRecoveryStore,
     // Update v1.0.3 (8/10): Custom Engineering Firm Title-Block Profile (S-000..S-205)
     pub title_block_profile: crate::core::TitleBlockProfile,
+    // Update v1.0.3 (9/10): Interactive In-App A3 Vector Sheet Previewer (Pan/Zoom)
+    pub sheet_preview: SheetPreviewState,
     // Update v0.8.7.4 (4/10 -> v0.8.8): Native Gemini Function Calling Loop & Custom Model ID
     pub custom_gemini_model_id: String,
     pub gemini_native_tools_enabled: bool,
@@ -465,6 +469,7 @@ impl Default for SpatialWorkspaceState {
             launchpad: crate::core::LaunchpadState::default(),
             vault_recovery: crate::core::VaultRecoveryStore::new(),
             title_block_profile: crate::core::TitleBlockProfile::default(),
+            sheet_preview: SheetPreviewState::default(),
             custom_gemini_model_id: String::new(),
             gemini_native_tools_enabled: true,
             gemini_tool_loop_contents: Vec::new(),

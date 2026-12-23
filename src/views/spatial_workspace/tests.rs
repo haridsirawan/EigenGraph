@@ -18207,6 +18207,57 @@ use crate::theme::MacTheme;
     }
 
     #[test]
+    fn test_v103_update09_sheet_previewer_and_tabular_commands() {
+        for cmd in ["/preview-sheet", "/export-boq", "/export-members", "/export-bcf"] {
+            assert!(
+                SLASH_COMMANDS.iter().any(|s| s.cmd == cmd),
+                "Missing slash command {cmd}"
+            );
+        }
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::EngineeringLight);
+        let mut build = crate::views::build::BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            crate::core::build_starter_template(
+                crate::core::StarterTemplateId::MidRiseOffice6Story,
+            ),
+        );
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let mut sp = SpatialWorkspaceState::default();
+            let mut canvas = UniversalCanvasState::default();
+            sp.sheet_preview.open = true;
+            sp.sheet_preview.active_sheet_idx = 1;
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(win_w, win_h),
+                )),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let _ = sp.render_hud_overlays(
+                    ui.ctx(),
+                    &theme,
+                    &mut canvas,
+                    &mut build,
+                    &mut ai,
+                    &members,
+                    &projects,
+                    &mut db_components,
+                );
+            });
+            out.textures_delta.clear();
+            assert_eq!(sp.sheet_preview.cached_sheets.len(), 6);
+            assert_eq!(sp.hud_rects.len(), 1);
+        }
+    }
+
+    #[test]
     fn test_v103_update01_workspace_profiles_and_responsive_ribbon() {
         let mut spatial = SpatialWorkspaceState::default();
         assert_eq!(spatial.workspace_profile, WorkspaceProfile::CoreStructural);

@@ -2706,8 +2706,12 @@ impl SpatialWorkspaceState {
         self.dynamic_island_rect = dock_resp.response.rect;
         self.hud_rects.push(dock_resp.response.rect);
 
-        let launchpad_theme = host.split_island_refs().0.clone();
+        let (launchpad_theme, preview_project) = {
+            let (t, _, bv, _, _, _, _, _) = host.split_island_refs();
+            (t.clone(), bv.bim_bus.project.clone())
+        };
         self.render_launchpad_overlay(ctx, &launchpad_theme, &mut actions);
+        self.render_sheet_preview_overlay(ctx, &launchpad_theme, &preview_project, &mut actions);
 
         actions
     }

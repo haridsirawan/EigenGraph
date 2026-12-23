@@ -5894,6 +5894,53 @@ impl SpatialWorkspaceState {
                         );
                     }
                 }
+                "/preview-sheet" | "/sheet-preview" | "/preview" => {
+                    let key = arg.trim().to_ascii_lowercase().replace('-', "");
+                    let idx = match key.as_str() {
+                        "s200" | "0" | "floor" => 0,
+                        "s201" | "1" | "framing" => 1,
+                        "s202" | "2" | "column" | "columns" => 2,
+                        "s203" | "3" | "foundation" | "footing" => 3,
+                        "s204" | "4" | "section" | "sections" => 4,
+                        "s205" | "5" | "bbs" | "schedule" => 5,
+                        _ => self.sheet_preview.active_sheet_idx.min(5),
+                    };
+                    self.sheet_preview.active_sheet_idx = idx;
+                    self.sheet_preview.open = true;
+                    self.sheet_preview.reset_view();
+                    self.launchpad.checklist.step_sheet_exported = true;
+                    self.push_trace(
+                        format!("Opened A3 pure-vector previewer on Sheet S-{}", 200 + idx),
+                        true,
+                    );
+                }
+                "/export-boq" | "/boq-csv" | "/rab-csv" => {
+                    if arg.trim().eq_ignore_ascii_case("json") {
+                        actions.export_boq_rab_json = true;
+                        self.push_trace("5D BOQ / RAB JSON export queued", true);
+                    } else {
+                        actions.export_boq_rab_csv = true;
+                        self.push_trace("5D BOQ / RAB RFC-4180 CSV export queued", true);
+                    }
+                }
+                "/export-members" => {
+                    if arg.trim().eq_ignore_ascii_case("json") {
+                        actions.export_member_summary_json = true;
+                        self.push_trace("Member Design Summary JSON export queued", true);
+                    } else {
+                        actions.export_member_summary_csv = true;
+                        self.push_trace("Member Design Summary RFC-4180 CSV export queued", true);
+                    }
+                }
+                "/export-bcf" => {
+                    if arg.trim().eq_ignore_ascii_case("json") {
+                        actions.export_bcf_register_json = true;
+                        self.push_trace("3D BCF Issue Register JSON export queued", true);
+                    } else {
+                        actions.export_bcf_register_csv = true;
+                        self.push_trace("3D BCF Issue Register RFC-4180 CSV export queued", true);
+                    }
+                }
                 "/pin" => {
                     use crate::core::IfcxReviewPinSeverity;
                     let parts: Vec<&str> = arg.trim().splitn(2, char::is_whitespace).collect();

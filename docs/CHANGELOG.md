@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.3 (8/10)]
+## [Unreleased — Next: v1.0.3 (9/10)]
+
+### Update 9/10 (`v1.0.2` -> `v1.0.3`) — Interactive In-App A3 Vector Sheet Previewer, Print-to-PDF Binder & RFC-4180 CSV/JSON Exports
+
+- **RFC-4180 Structured Exports & Print-to-PDF Binder (`src/core/tabular_exports.rs`, `src/core/mod.rs`)**:
+  - Added [`compute_boq_rab_report`](../src/core/tabular_exports.rs) (`export_boq_rab_csv`, `export_boq_rab_json`), [`export_member_design_csv`](../src/core/tabular_exports.rs) / `json`, and [`export_bcf_issue_register_csv`](../src/core/tabular_exports.rs) / `json` with RFC-4180 quoting and spreadsheet formula-injection protection.
+  - Added [`inject_print_toolbar_into_binder_html`](../src/core/tabular_exports.rs) injecting a sticky Print-to-PDF A3 landscape toolbar (auto-hidden via `@media print`) into `/ded` HTML5/SVG construction drawing sets.
+- **Interactive Pure-Vector A3 Sheet Previewer (`src/views/spatial_workspace/sheet_preview_ui.rs`, `src/views/spatial_workspace/{mod.rs, island_ui.rs, types.rs, commands.rs}`, `src/app.rs`)**:
+  - Added [`SheetPreviewState`](../src/views/spatial_workspace/sheet_preview_ui.rs) and `render_sheet_preview_overlay` parsing actual SVG primitives (`<line>`, `<rect>`, `<circle>`, `<polyline>`, `<polygon>`, `<text>`) onto a pan/zoom A3 landscape canvas (`0%` raster, `S-200`–`S-205` tabs, zoom `40%–350%`, SHA-256 badge, quick Print A3 PDF & BOQ CSV buttons, clamped across `1280px` / `768px` / `390px`).
+  - Registered & implemented `/preview-sheet [s200..s205]`, `/export-boq [csv|json]`, `/export-members [csv|json]`, and `/export-bcf [csv|json]`, wiring all 6 actions + printable binder HTML into `app.rs`.
+- **Verification**:
+  - Added unit tests covering RFC-4180 escaping & formula guard, BOQ/RAB + Member + BCF CSV/JSON validity, Print-to-PDF toolbar injection, and responsive zero-overflow previewer rendering across Desktop, Tablet, and Mobile.
 
 ### Update 8/10 (`v1.0.2` -> `v1.0.3`) — Custom Engineering Title-Block Profile (`S-000`–`S-205`)
 

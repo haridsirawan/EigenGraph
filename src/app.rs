@@ -5233,12 +5233,16 @@ impl EigenGraphApp {
                 &ded_cfg,
                 self.universal_canvas.last_ifcx_visual_diff.as_ref(),
             );
+            let printable_html = crate::core::inject_print_toolbar_into_binder_html(
+                &ded.html_content,
+                &self.build_view.bim_bus.project.project_name,
+            );
             let raw_name =
                 Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
             let fname = format!("{raw_name}_ded_drawing_set.html");
             match crate::core::web_bridge::save_text_file(
                 &fname,
-                &ded.html_content,
+                &printable_html,
                 "text/html;charset=utf-8",
             ) {
                 Ok(_) => {
@@ -5247,6 +5251,98 @@ impl EigenGraphApp {
                     self.spatial_workspace.push_trace(ded.summary, true);
                 }
                 Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_boq_rab_csv || hud_actions.export_boq_rab_json {
+            let boq = crate::core::compute_boq_rab_report(&self.build_view.bim_bus.project);
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            if hud_actions.export_boq_rab_csv {
+                let csv = crate::core::export_boq_rab_csv(&boq);
+                let fname = format!("{raw_name}_boq_rab.csv");
+                match crate::core::web_bridge::save_text_file(&fname, &csv, "text/csv;charset=utf-8") {
+                    Ok(_) => self.spatial_workspace.push_trace(
+                        format!("Exported 5D BOQ/RAB CSV ({} rows) -> {fname}", boq.items.len()),
+                        true,
+                    ),
+                    Err(err) => self.spatial_workspace.push_trace(err, false),
+                }
+            }
+            if hud_actions.export_boq_rab_json {
+                match crate::core::export_boq_rab_json(&boq) {
+                    Ok(json) => {
+                        let fname = format!("{raw_name}_boq_rab.json");
+                        match crate::core::web_bridge::save_text_file(&fname, &json, "application/json;charset=utf-8") {
+                            Ok(_) => self.spatial_workspace.push_trace(
+                                format!("Exported 5D BOQ/RAB JSON ({} rows) -> {fname}", boq.items.len()),
+                                true,
+                            ),
+                            Err(err) => self.spatial_workspace.push_trace(err, false),
+                        }
+                    }
+                    Err(err) => self.spatial_workspace.push_trace(err, false),
+                }
+            }
+        }
+        if hud_actions.export_member_summary_csv || hud_actions.export_member_summary_json {
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            if hud_actions.export_member_summary_csv {
+                let csv = crate::core::export_member_design_csv(&self.members);
+                let fname = format!("{raw_name}_member_design_summary.csv");
+                match crate::core::web_bridge::save_text_file(&fname, &csv, "text/csv;charset=utf-8") {
+                    Ok(_) => self.spatial_workspace.push_trace(
+                        format!("Exported Member Design Summary CSV ({} members) -> {fname}", self.members.len()),
+                        true,
+                    ),
+                    Err(err) => self.spatial_workspace.push_trace(err, false),
+                }
+            }
+            if hud_actions.export_member_summary_json {
+                match crate::core::export_member_design_json(&self.members) {
+                    Ok(json) => {
+                        let fname = format!("{raw_name}_member_design_summary.json");
+                        match crate::core::web_bridge::save_text_file(&fname, &json, "application/json;charset=utf-8") {
+                            Ok(_) => self.spatial_workspace.push_trace(
+                                format!("Exported Member Design Summary JSON -> {fname}"),
+                                true,
+                            ),
+                            Err(err) => self.spatial_workspace.push_trace(err, false),
+                        }
+                    }
+                    Err(err) => self.spatial_workspace.push_trace(err, false),
+                }
+            }
+        }
+        if hud_actions.export_bcf_register_csv || hud_actions.export_bcf_register_json {
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let pins = &self.universal_canvas.review_pins_bcf;
+            if hud_actions.export_bcf_register_csv {
+                let csv = crate::core::export_bcf_issue_register_csv(pins);
+                let fname = format!("{raw_name}_bcf_issue_register.csv");
+                match crate::core::web_bridge::save_text_file(&fname, &csv, "text/csv;charset=utf-8") {
+                    Ok(_) => self.spatial_workspace.push_trace(
+                        format!("Exported BCF Issue Register CSV ({} pins) -> {fname}", pins.len()),
+                        true,
+                    ),
+                    Err(err) => self.spatial_workspace.push_trace(err, false),
+                }
+            }
+            if hud_actions.export_bcf_register_json {
+                match crate::core::export_bcf_issue_register_json(pins) {
+                    Ok(json) => {
+                        let fname = format!("{raw_name}_bcf_issue_register.json");
+                        match crate::core::web_bridge::save_text_file(&fname, &json, "application/json;charset=utf-8") {
+                            Ok(_) => self.spatial_workspace.push_trace(
+                                format!("Exported BCF Issue Register JSON ({} pins) -> {fname}", pins.len()),
+                                true,
+                            ),
+                            Err(err) => self.spatial_workspace.push_trace(err, false),
+                        }
+                    }
+                    Err(err) => self.spatial_workspace.push_trace(err, false),
+                }
             }
         }
         if hud_actions.export_vv_certificate_s099 {
