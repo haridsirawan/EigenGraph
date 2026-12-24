@@ -2988,7 +2988,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 33);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 34);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
