@@ -172,6 +172,8 @@ impl UniversalCanvasState {
             | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
             | CanvasShapeKind::StairRun { start_mm, end_mm }
             | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+            | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+            | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
             | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
             | CanvasShapeKind::Dimension { start_mm, end_mm }
             | CanvasShapeKind::RadialDim {
@@ -201,6 +203,7 @@ impl UniversalCanvasState {
             CanvasShapeKind::Rectangle { min_mm, max_mm }
             | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
             | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+            | CanvasShapeKind::Wipeout { min_mm, max_mm }
             | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                 min_mm[0] += dx_mm;
                 min_mm[1] += dy_mm;
@@ -209,7 +212,8 @@ impl UniversalCanvasState {
             }
             CanvasShapeKind::Circle { center_mm, .. }
             | CanvasShapeKind::Polygon { center_mm, .. }
-            | CanvasShapeKind::Ellipse { center_mm, .. } => {
+            | CanvasShapeKind::Ellipse { center_mm, .. }
+            | CanvasShapeKind::Donut { center_mm, .. } => {
                 center_mm[0] += dx_mm;
                 center_mm[1] += dy_mm;
             }
@@ -240,7 +244,9 @@ impl UniversalCanvasState {
             | CanvasShapeKind::SpotElevation { pos_mm, .. }
             | CanvasShapeKind::ElevationMark { pos_mm, .. }
             | CanvasShapeKind::NorthArrow { pos_mm, .. }
-            | CanvasShapeKind::RoomTag { pos_mm, .. } => {
+            | CanvasShapeKind::RoomTag { pos_mm, .. }
+            | CanvasShapeKind::NodePoint { pos_mm }
+            | CanvasShapeKind::MText { pos_mm, .. } => {
                 pos_mm[0] += dx_mm;
                 pos_mm[1] += dy_mm;
             }
@@ -257,6 +263,8 @@ impl UniversalCanvasState {
             | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
             | CanvasShapeKind::StairRun { start_mm, end_mm }
             | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+            | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+            | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
             | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
             | CanvasShapeKind::Dimension { start_mm, end_mm }
             | CanvasShapeKind::RadialDim {
@@ -288,9 +296,11 @@ impl UniversalCanvasState {
             CanvasShapeKind::Rectangle { min_mm, max_mm }
             | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
             | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+            | CanvasShapeKind::Wipeout { min_mm, max_mm }
             | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => (*min_mm, *max_mm),
             CanvasShapeKind::Circle { center_mm, radius_mm }
-            | CanvasShapeKind::Polygon { center_mm, radius_mm, .. } => (
+            | CanvasShapeKind::Polygon { center_mm, radius_mm, .. }
+            | CanvasShapeKind::Donut { center_mm, outer_r_mm: radius_mm, .. } => (
                 [center_mm[0] - radius_mm, center_mm[1] - radius_mm],
                 [center_mm[0] + radius_mm, center_mm[1] + radius_mm],
             ),
@@ -345,7 +355,9 @@ impl UniversalCanvasState {
             | CanvasShapeKind::SpotElevation { pos_mm, .. }
             | CanvasShapeKind::ElevationMark { pos_mm, .. }
             | CanvasShapeKind::NorthArrow { pos_mm, .. }
-            | CanvasShapeKind::RoomTag { pos_mm, .. } => (*pos_mm, *pos_mm),
+            | CanvasShapeKind::RoomTag { pos_mm, .. }
+            | CanvasShapeKind::NodePoint { pos_mm }
+            | CanvasShapeKind::MText { pos_mm, .. } => (*pos_mm, *pos_mm),
         }
     }
 
@@ -437,6 +449,8 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
                 | CanvasShapeKind::StairRun { start_mm, end_mm }
                 | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+                | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim {
@@ -471,6 +485,7 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
                 | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+                | CanvasShapeKind::Wipeout { min_mm, max_mm }
                 | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     min_mm[0] -= offset_mm;
                     min_mm[1] -= offset_mm;
@@ -480,6 +495,10 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Circle { radius_mm, .. }
                 | CanvasShapeKind::Polygon { radius_mm, .. } => {
                     *radius_mm = (*radius_mm + offset_mm).max(100.0);
+                }
+                CanvasShapeKind::Donut { inner_r_mm, outer_r_mm, .. } => {
+                    *inner_r_mm = (*inner_r_mm + offset_mm).max(50.0);
+                    *outer_r_mm = (*outer_r_mm + offset_mm).max(*inner_r_mm + 50.0);
                 }
                 CanvasShapeKind::Ellipse { rx_mm, ry_mm, .. } => {
                     *rx_mm = (*rx_mm + offset_mm).max(100.0);
@@ -508,7 +527,9 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::SpotElevation { pos_mm, .. }
                 | CanvasShapeKind::ElevationMark { pos_mm, .. }
                 | CanvasShapeKind::NorthArrow { pos_mm, .. }
-                | CanvasShapeKind::RoomTag { pos_mm, .. } => {
+                | CanvasShapeKind::RoomTag { pos_mm, .. }
+                | CanvasShapeKind::NodePoint { pos_mm }
+                | CanvasShapeKind::MText { pos_mm, .. } => {
                     pos_mm[0] += offset_mm;
                     pos_mm[1] += offset_mm;
                 }
@@ -544,6 +565,8 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
                 | CanvasShapeKind::StairRun { start_mm, end_mm }
                 | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+                | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim {
@@ -570,6 +593,7 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
                 | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+                | CanvasShapeKind::Wipeout { min_mm, max_mm }
                 | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     let nx0 = mx(max_mm[0]);
                     let nx1 = mx(min_mm[0]);
@@ -578,7 +602,8 @@ impl UniversalCanvasState {
                 }
                 CanvasShapeKind::Circle { center_mm, .. }
                 | CanvasShapeKind::Polygon { center_mm, .. }
-                | CanvasShapeKind::Ellipse { center_mm, .. } => {
+                | CanvasShapeKind::Ellipse { center_mm, .. }
+                | CanvasShapeKind::Donut { center_mm, .. } => {
                     center_mm[0] = mx(center_mm[0]);
                 }
                 CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
@@ -601,7 +626,9 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::SpotElevation { pos_mm, .. }
                 | CanvasShapeKind::ElevationMark { pos_mm, .. }
                 | CanvasShapeKind::NorthArrow { pos_mm, .. }
-                | CanvasShapeKind::RoomTag { pos_mm, .. } => {
+                | CanvasShapeKind::RoomTag { pos_mm, .. }
+                | CanvasShapeKind::NodePoint { pos_mm }
+                | CanvasShapeKind::MText { pos_mm, .. } => {
                     pos_mm[0] = mx(pos_mm[0]);
                 }
             }
@@ -851,6 +878,39 @@ impl UniversalCanvasState {
                 let len = ((end_mm[0] - start_mm[0]) * 0.001).hypot((end_mm[1] - start_mm[1]) * 0.001);
                 ("Batt Insulation", len, 0.0, 0.0, format!("INS {len:.2} m"))
             }
+            CanvasShapeKind::XLine { base_mm, dir_mm } => {
+                let ang = (dir_mm[1] - base_mm[1]).atan2(dir_mm[0] - base_mm[0]).to_degrees();
+                ("Construction Line (XL)", 0.0, 0.0, 0.0, format!("∞ @ {ang:.1}°"))
+            }
+            CanvasShapeKind::Ray { start_mm, through_mm } => {
+                let ang = (through_mm[1] - start_mm[1]).atan2(through_mm[0] - start_mm[0]).to_degrees();
+                ("Construction Ray", 0.0, 0.0, 0.0, format!("→ @ {ang:.1}°"))
+            }
+            CanvasShapeKind::NodePoint { pos_mm } => (
+                "Node Point (PO)",
+                0.0,
+                0.0,
+                0.0,
+                format!("({:.2}, {:.2}) m", pos_mm[0] * 0.001, pos_mm[1] * 0.001),
+            ),
+            CanvasShapeKind::Donut { inner_r_mm, outer_r_mm, .. } => {
+                let ri = inner_r_mm * 0.001;
+                let ro = outer_r_mm * 0.001;
+                let area = std::f64::consts::PI * (ro * ro - ri * ri).max(0.0);
+                ("Donut (DO)", 2.0 * std::f64::consts::PI * ro, area, ro, format!("ID={:.2}m OD={:.2}m", 2.0 * ri, 2.0 * ro))
+            }
+            CanvasShapeKind::Wipeout { min_mm, max_mm } => {
+                let w = (max_mm[0] - min_mm[0]).abs() * 0.001;
+                let h = (max_mm[1] - min_mm[1]).abs() * 0.001;
+                ("Wipeout Mask", 2.0 * (w + h), w * h, 0.0, format!("{w:.2}m x {h:.2}m"))
+            }
+            CanvasShapeKind::MText { pos_mm, text } => (
+                "MText Block",
+                0.0,
+                0.0,
+                0.0,
+                format!("{text} @ ({:.2}, {:.2}) m", pos_mm[0] * 0.001, pos_mm[1] * 0.001),
+            ),
             CanvasShapeKind::LeaderNote { tip_mm, tail_mm, text } => {
                 let len = ((tail_mm[0] - tip_mm[0]) * 0.001).hypot((tail_mm[1] - tip_mm[1]) * 0.001);
                 ("Leader Note", len, 0.0, 0.0, format!("{text} ({len:.2} m)"))
@@ -1127,6 +1187,8 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
                     | CanvasShapeKind::StairRun { start_mm, end_mm }
                     | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                    | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+                    | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
                     | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                     | CanvasShapeKind::Dimension { start_mm, end_mm }
                     | CanvasShapeKind::RadialDim {
@@ -1157,6 +1219,7 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Rectangle { min_mm, max_mm }
                     | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
                     | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+                    | CanvasShapeKind::Wipeout { min_mm, max_mm }
                     | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                         let pivot = [0.5 * (min_mm[0] + max_mm[0]), 0.5 * (min_mm[1] + max_mm[1])];
                         let corners = [
@@ -1217,9 +1280,12 @@ impl UniversalCanvasState {
                     }
                     CanvasShapeKind::Circle { .. }
                     | CanvasShapeKind::Polygon { .. }
+                    | CanvasShapeKind::Donut { .. }
                     | CanvasShapeKind::Callout { .. }
                     | CanvasShapeKind::SpotElevation { .. }
                     | CanvasShapeKind::RoomTag { .. }
+                    | CanvasShapeKind::NodePoint { .. }
+                    | CanvasShapeKind::MText { .. }
                     | CanvasShapeKind::Freehand { .. }
                     | CanvasShapeKind::Polyline { .. }
                     | CanvasShapeKind::Spline { .. } => {}
@@ -2043,6 +2109,8 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
                     | CanvasShapeKind::StairRun { start_mm, end_mm }
                     | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                    | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+                    | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
                     | CanvasShapeKind::Dimension { start_mm, end_mm } => {
                         endpoints.push(*start_mm);
                         endpoints.push(*end_mm);
@@ -2051,6 +2119,7 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Rectangle { min_mm, max_mm }
                     | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
                     | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+                    | CanvasShapeKind::Wipeout { min_mm, max_mm }
                     | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                         let c0 = *min_mm;
                         let c1 = [max_mm[0], min_mm[1]];
@@ -2062,6 +2131,11 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Circle {
                         center_mm,
                         radius_mm,
+                    }
+                    | CanvasShapeKind::Donut {
+                        center_mm,
+                        outer_r_mm: radius_mm,
+                        ..
                     } => {
                         endpoints.push(*center_mm);
                         endpoints.push([center_mm[0] + radius_mm, center_mm[1]]);
@@ -2118,7 +2192,9 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::SpotElevation { pos_mm, .. }
                     | CanvasShapeKind::ElevationMark { pos_mm, .. }
                     | CanvasShapeKind::NorthArrow { pos_mm, .. }
-                    | CanvasShapeKind::RoomTag { pos_mm, .. } => {
+                    | CanvasShapeKind::RoomTag { pos_mm, .. }
+                    | CanvasShapeKind::NodePoint { pos_mm }
+                    | CanvasShapeKind::MText { pos_mm, .. } => {
                         endpoints.push(*pos_mm);
                     }
                     CanvasShapeKind::CenterLine { start_mm, end_mm }
@@ -2462,6 +2538,8 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
                 | CanvasShapeKind::StairRun { start_mm, end_mm }
                 | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+                | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim { center_mm: start_mm, edge_mm: end_mm }
@@ -2477,6 +2555,7 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
                 | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+                | CanvasShapeKind::Wipeout { min_mm, max_mm }
                 | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     let ny0 = my(max_mm[1]);
                     let ny1 = my(min_mm[1]);
@@ -2485,7 +2564,8 @@ impl UniversalCanvasState {
                 }
                 CanvasShapeKind::Circle { center_mm, .. }
                 | CanvasShapeKind::Polygon { center_mm, .. }
-                | CanvasShapeKind::Ellipse { center_mm, .. } => {
+                | CanvasShapeKind::Ellipse { center_mm, .. }
+                | CanvasShapeKind::Donut { center_mm, .. } => {
                     center_mm[1] = my(center_mm[1]);
                 }
                 CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
@@ -2504,7 +2584,9 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::SpotElevation { pos_mm, .. }
                 | CanvasShapeKind::ElevationMark { pos_mm, .. }
                 | CanvasShapeKind::NorthArrow { pos_mm, .. }
-                | CanvasShapeKind::RoomTag { pos_mm, .. } => {
+                | CanvasShapeKind::RoomTag { pos_mm, .. }
+                | CanvasShapeKind::NodePoint { pos_mm }
+                | CanvasShapeKind::MText { pos_mm, .. } => {
                     pos_mm[1] = my(pos_mm[1]);
                 }
             }
@@ -2544,6 +2626,8 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
                     | CanvasShapeKind::StairRun { start_mm, end_mm }
                     | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                    | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+                    | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
                     | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                     | CanvasShapeKind::Dimension { start_mm, end_mm }
                     | CanvasShapeKind::RadialDim { center_mm: start_mm, edge_mm: end_mm }
@@ -2554,6 +2638,7 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Rectangle { min_mm, max_mm }
                     | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
                     | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+                    | CanvasShapeKind::Wipeout { min_mm, max_mm }
                     | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                         scale_pt(min_mm, c);
                         scale_pt(max_mm, c);
@@ -2561,6 +2646,10 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Circle { radius_mm, .. }
                     | CanvasShapeKind::Polygon { radius_mm, .. } => {
                         *radius_mm = (*radius_mm * k).max(50.0);
+                    }
+                    CanvasShapeKind::Donut { inner_r_mm, outer_r_mm, .. } => {
+                        *inner_r_mm = (*inner_r_mm * k).max(25.0);
+                        *outer_r_mm = (*outer_r_mm * k).max(*inner_r_mm + 25.0);
                     }
                     CanvasShapeKind::Ellipse { rx_mm, ry_mm, .. } => {
                         *rx_mm = (*rx_mm * k).max(50.0);
@@ -2591,7 +2680,9 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::SpotElevation { .. }
                     | CanvasShapeKind::ElevationMark { .. }
                     | CanvasShapeKind::NorthArrow { .. }
-                    | CanvasShapeKind::RoomTag { .. } => {}
+                    | CanvasShapeKind::RoomTag { .. }
+                    | CanvasShapeKind::NodePoint { .. }
+                    | CanvasShapeKind::MText { .. } => {}
                 }
             }
         }
@@ -3073,6 +3164,8 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
                     | CanvasShapeKind::StairRun { start_mm, end_mm }
                     | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                    | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+                    | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
                     | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                     | CanvasShapeKind::Dimension { start_mm, end_mm } => {
                         std::mem::swap(start_mm, end_mm);
@@ -3116,6 +3209,159 @@ impl UniversalCanvasState {
             .collect();
         self.selected_entity_id = self.selected_entity_ids.first().copied();
         self.selected_entity_ids.len()
+    }
+
+    /// AutoCAD Extend (`EX`): extends the selected/latest Line forward along its ray until
+    /// it meets the closest intersecting boundary segment in the drawing.
+    pub fn extend_line_to_boundary(&mut self) -> bool {
+        let indices = self.unlocked_target_entity_indices();
+        let Some(&idx) = indices.last() else {
+            return false;
+        };
+        let CanvasShapeKind::Line { start_mm: a0, end_mm: a1 } = self.entities[idx].kind else {
+            return false;
+        };
+        let dx = a1[0] - a0[0];
+        let dy = a1[1] - a0[1];
+        let len = dx.hypot(dy);
+        if len < 1e-3 {
+            return false;
+        }
+        let ux = dx / len;
+        let uy = dy / len;
+        let far = [a1[0] + ux * 100_000.0, a1[1] + uy * 100_000.0];
+        let mut best: Option<([f64; 2], f64)> = None;
+        for (bi, ent) in self.entities.iter().enumerate() {
+            if bi == idx {
+                continue;
+            }
+            let b_segs: Vec<([f64; 2], [f64; 2])> = match &ent.kind {
+                CanvasShapeKind::Line { start_mm, end_mm }
+                | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm } => vec![(*start_mm, *end_mm)],
+                CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+                    let c0 = *min_mm;
+                    let c1 = [max_mm[0], min_mm[1]];
+                    let c2 = *max_mm;
+                    let c3 = [min_mm[0], max_mm[1]];
+                    vec![(c0, c1), (c1, c2), (c2, c3), (c3, c0)]
+                }
+                _ => Vec::new(),
+            };
+            for (b0, b1) in b_segs {
+                if let Some(ix) = line_intersection_infinite_2d(a0, far, b0, b1) {
+                    let t_fwd = (ix[0] - a1[0]) * ux + (ix[1] - a1[1]) * uy;
+                    if t_fwd > 5.0 && best.is_none_or(|(_, bd)| t_fwd < bd) {
+                        best = Some((ix, t_fwd));
+                    }
+                }
+            }
+        }
+        let Some((target, _)) = best else {
+            return false;
+        };
+        self.push_undo();
+        if let CanvasShapeKind::Line { end_mm, .. } = &mut self.entities[idx].kind {
+            *end_mm = target;
+        }
+        true
+    }
+
+    /// AutoCAD Lengthen (`LEN`): adjusts the length of selected/last Line by `delta_mm` along its axis.
+    pub fn lengthen_selected_line(&mut self, delta_mm: f64) -> bool {
+        let indices = self.unlocked_target_entity_indices();
+        let Some(&idx) = indices.last() else {
+            return false;
+        };
+        let CanvasShapeKind::Line { start_mm, end_mm } = self.entities[idx].kind else {
+            return false;
+        };
+        let dx = end_mm[0] - start_mm[0];
+        let dy = end_mm[1] - start_mm[1];
+        let len = dx.hypot(dy);
+        if len < 1.0 || (len + delta_mm) < 50.0 {
+            return false;
+        }
+        let scale = (len + delta_mm) / len;
+        self.push_undo();
+        if let CanvasShapeKind::Line { start_mm, end_mm } = &mut self.entities[idx].kind {
+            *end_mm = [start_mm[0] + dx * scale, start_mm[1] + dy * scale];
+        }
+        true
+    }
+
+    /// AutoCAD Break with Gap (`BR`): splits a Line leaving a centered gap of `gap_mm`.
+    pub fn break_line_gap(&mut self, gap_mm: f64) -> bool {
+        let indices = self.unlocked_target_entity_indices();
+        let Some(&idx) = indices.last() else {
+            return false;
+        };
+        let ent = self.entities[idx].clone();
+        let CanvasShapeKind::Line { start_mm, end_mm } = ent.kind else {
+            return false;
+        };
+        let dx = end_mm[0] - start_mm[0];
+        let dy = end_mm[1] - start_mm[1];
+        let len = dx.hypot(dy);
+        let half = gap_mm.abs().max(50.0) * 0.5;
+        if len <= half * 2.4 {
+            return false;
+        }
+        let ux = dx / len;
+        let uy = dy / len;
+        let mid = [0.5 * (start_mm[0] + end_mm[0]), 0.5 * (start_mm[1] + end_mm[1])];
+        let p_left = [mid[0] - ux * half, mid[1] - uy * half];
+        let p_right = [mid[0] + ux * half, mid[1] + uy * half];
+        self.push_undo();
+        self.entities[idx].kind = CanvasShapeKind::Line { start_mm, end_mm: p_left };
+        let id2 = self.next_entity_id;
+        self.next_entity_id += 1;
+        let mut ent2 = ent;
+        ent2.id = id2;
+        ent2.kind = CanvasShapeKind::Line { start_mm: p_right, end_mm };
+        self.entities.push(ent2);
+        self.selected_entity_ids = vec![self.entities[idx].id, id2];
+        self.selected_entity_id = Some(id2);
+        true
+    }
+
+    /// AutoCAD Purge (`PU`): removes degenerate zero-length Lines and empty Polylines/Splines.
+    pub fn purge_degenerate_entities(&mut self) -> usize {
+        let before = self.entities.len();
+        self.push_undo();
+        self.entities.retain(|e| match &e.kind {
+            CanvasShapeKind::Line { start_mm, end_mm } => {
+                (end_mm[0] - start_mm[0]).hypot(end_mm[1] - start_mm[1]) >= 1.0
+            }
+            CanvasShapeKind::Polyline { points_mm, .. } => points_mm.len() >= 2,
+            CanvasShapeKind::Spline { control_pts_mm } => control_pts_mm.len() >= 2,
+            CanvasShapeKind::Freehand { points_mm } => points_mm.len() >= 2,
+            _ => true,
+        });
+        let removed = before.saturating_sub(self.entities.len());
+        if removed == 0 {
+            self.undo_stack.pop();
+        }
+        removed
+    }
+
+    /// AutoCAD Area / List Inquiry (`AA` / `LIST`): returns `(total_area_m2, total_len_m, count)` for selection.
+    pub fn area_perimeter_inquiry(&self) -> (f64, f64, usize) {
+        let ids: Vec<usize> = if self.selected_entity_ids.is_empty() {
+            self.entities.iter().map(|e| e.id).collect()
+        } else {
+            self.selected_entity_ids.clone()
+        };
+        let mut area = 0.0;
+        let mut len = 0.0;
+        let mut cnt = 0usize;
+        for id in ids {
+            if let Some((_, l, a, _, _, _, _)) = self.entity_summary(id) {
+                len += l;
+                area += a;
+                cnt += 1;
+            }
+        }
+        (area, len, cnt)
     }
 }
 

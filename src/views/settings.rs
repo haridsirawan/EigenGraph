@@ -485,6 +485,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Delivers daily production excellence across 10 sequential updates: persistent WorkspaceProfile switcher with 4-profile popover & Row B filtering, full BimDeltaHistory interleaved LIFO undo/redo & mid-stroke numeric entry (6.5 / @45 / R12), Fluid BIM Stage 3 ribbon UI & Quick-Focus (F), per-element Dirty-Region WebGPU mesh cache (>99% hit ratio on 15-story drag) + 250ms dual-speed physics scheduler, 60s FTUE Launchpad with 5 FEM-valid starter templates, OPFS/IndexedDB crash-safe Vault with 10 rolling SHA-256 checkpoints & Ctrl/Cmd+S direct disk sync, WebGPU pre-boot diagnostics + DeviceLost auto-recovery + adaptive quality tiers, sanitized pure-vector custom firm TitleBlockProfile across S-000..S-205, interactive pan/zoom A3 vector sheet previewer, Print-to-PDF binder toolbar, and RFC-4180 BOQ/RAB, Member Design & BCF CSV/JSON exports.",
         math_logic: "Cache Hit: 1 - (rebuilt/total) | SHA-256 Ring: 10 slots | EMA Frame Step-Down: >40/68 ms x 60f\nRFC-4180 CSV + Formula Guard | SVG Logo Sanitizer: 0% raster, 0% script/event handlers",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v1.0.4 Release",
+        title: "Unified Dynamic Island, AI Discovery SEO, Complete Full-Planet Earth & 38-Tool Revit + AutoCAD Drafting Suite",
+        modules_and_codes: "core/gis/{world_vectors,map_widget,earth_globe}.rs, core/ifcx.rs, views/webgpu_earth/mod.rs, views/universal_canvas/{types,cad_ops,interaction,render_layers}.rs, views/spatial_workspace/{launchpad_ui,sheet_preview_ui,ribbon_ui,commands}.rs",
+        capabilities: "Zero detached overlays (Launchpad, WorkspaceProfile picker, A3 Sheet Previewer, and Crash Recovery all embedded natively in the unified Dynamic Island), OpenAEC-ready AI discovery (llms.txt, api/capabilities.json, sitemap.xml, robots.txt, SoftwareApplication JSON-LD), complete full-planet 3D Vector Earth framing (zoom 1.55, /earth full, expanded continents/islands/inland waters, 96x48 ocean dome, zero chord clipping, drifting spherical clouds, biome shading, twilight terminator, night city lights, cosmos starfield, 25 decluttered global cities), and a 38-tool Revit + AutoCAD pure-vector drafting suite (Draw, Detail, Annotate, Modify, Arrange, AutoCAD, inline Options bar, DoorSwing -> BimOpening, Pick BIM, 6-mode Align, Extend/Lengthen/Break/Purge/Area, and /draft-* + AutoCAD slash commands).",
+        math_logic: "Planet Dome: 96x48, LAND_R=1.0030, max_e2<=0.012 | Drafting: 38 pure-vector primitives | Circumcircle Arc + Catmull-Rom Spline | SHA-256 / RFC-4180 / IFCX",
+    },
 ];
 
 impl SettingsView {
@@ -3044,7 +3052,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.3");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

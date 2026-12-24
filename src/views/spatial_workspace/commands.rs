@@ -3539,6 +3539,52 @@ impl SpatialWorkspaceState {
                     let n = universal_canvas.select_similar();
                     self.push_trace(format!("Selected {n} similar entities"), n > 0);
                 }
+                "/xl" | "/xline" => {
+                    universal_canvas.active_tool = crate::views::universal_canvas::UniversalCanvasTool::XLine;
+                    self.push_trace("AutoCAD Construction Line (XL) active", true);
+                }
+                "/ray" => {
+                    universal_canvas.active_tool = crate::views::universal_canvas::UniversalCanvasTool::Ray;
+                    self.push_trace("AutoCAD Ray active", true);
+                }
+                "/po" | "/point" => {
+                    universal_canvas.active_tool = crate::views::universal_canvas::UniversalCanvasTool::NodePoint;
+                    self.push_trace("AutoCAD Node Point (PO) active", true);
+                }
+                "/do" | "/donut" => {
+                    universal_canvas.active_tool = crate::views::universal_canvas::UniversalCanvasTool::Donut;
+                    self.push_trace("AutoCAD Donut (DO) active", true);
+                }
+                "/wi" | "/wipeout" => {
+                    universal_canvas.active_tool = crate::views::universal_canvas::UniversalCanvasTool::Wipeout;
+                    self.push_trace("AutoCAD Wipeout (WI) active", true);
+                }
+                "/mt" | "/mtext" => {
+                    universal_canvas.active_tool = crate::views::universal_canvas::UniversalCanvasTool::MText;
+                    self.push_trace("AutoCAD MText (MT) active", true);
+                }
+                "/ex" | "/extend" => {
+                    let ok = universal_canvas.extend_line_to_boundary();
+                    self.push_trace(if ok { "Extended Line to boundary" } else { "No crossing boundary ahead." }, ok);
+                }
+                "/len" | "/lengthen" => {
+                    let d = arg.parse::<f64>().unwrap_or(500.0);
+                    let ok = universal_canvas.lengthen_selected_line(d);
+                    self.push_trace(format!("Lengthened Line {d:+.0} mm"), ok);
+                }
+                "/br" | "/break" => {
+                    let g = arg.parse::<f64>().unwrap_or(400.0);
+                    let ok = universal_canvas.break_line_gap(g);
+                    self.push_trace(format!("Broke Line ({g:.0} mm gap)"), ok);
+                }
+                "/pu" | "/purge" => {
+                    let n = universal_canvas.purge_degenerate_entities();
+                    self.push_trace(format!("Purged {n} degenerate entities"), true);
+                }
+                "/aa" | "/area" | "/list" => {
+                    let (a, l, c) = universal_canvas.area_perimeter_inquiry();
+                    self.push_trace(format!("Inquiry ({c}): Area {a:.2} m² · Len {l:.2} m"), true);
+                }
                 "/landscape" | "/bay" => {
                     self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
                     universal_canvas.globe_mode = true;

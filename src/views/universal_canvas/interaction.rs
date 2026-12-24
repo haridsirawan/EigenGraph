@@ -1778,6 +1778,10 @@ impl UniversalCanvasState {
             | UniversalCanvasTool::DoorSwing
             | UniversalCanvasTool::StairRun
             | UniversalCanvasTool::InsulationBatt
+            | UniversalCanvasTool::XLine
+            | UniversalCanvasTool::Ray
+            | UniversalCanvasTool::Donut
+            | UniversalCanvasTool::Wipeout
             | UniversalCanvasTool::SectionMark
             | UniversalCanvasTool::RadialDim
             | UniversalCanvasTool::LeaderNote
@@ -1862,6 +1866,23 @@ impl UniversalCanvasState {
                                             end_mm: end,
                                         }
                                     }
+                                    UniversalCanvasTool::XLine => CanvasShapeKind::XLine {
+                                        base_mm: start,
+                                        dir_mm: end,
+                                    },
+                                    UniversalCanvasTool::Ray => CanvasShapeKind::Ray {
+                                        start_mm: start,
+                                        through_mm: end,
+                                    },
+                                    UniversalCanvasTool::Donut => CanvasShapeKind::Donut {
+                                        center_mm: start,
+                                        inner_r_mm: (dist * 0.55).max(50.0),
+                                        outer_r_mm: dist.max(120.0),
+                                    },
+                                    UniversalCanvasTool::Wipeout => CanvasShapeKind::Wipeout {
+                                        min_mm,
+                                        max_mm,
+                                    },
                                     UniversalCanvasTool::DetailCallout => {
                                         let idx = self.active_detail_counter;
                                         self.active_detail_counter += 1;
@@ -2122,7 +2143,9 @@ impl UniversalCanvasState {
             }
             UniversalCanvasTool::ElevationMark
             | UniversalCanvasTool::NorthArrow
-            | UniversalCanvasTool::RoomTag => {
+            | UniversalCanvasTool::RoomTag
+            | UniversalCanvasTool::NodePoint
+            | UniversalCanvasTool::MText => {
                 if response.clicked_by(egui::PointerButton::Primary) {
                     if !self.visibility_graphics.is_active_cad_layer_locked() {
                         if let Some(pos) = response.interact_pointer_pos() {
@@ -2131,6 +2154,17 @@ impl UniversalCanvasState {
                                 UniversalCanvasTool::NorthArrow => CanvasShapeKind::NorthArrow {
                                     pos_mm: w,
                                     rotation_deg: 0.0,
+                                },
+                                UniversalCanvasTool::NodePoint => {
+                                    CanvasShapeKind::NodePoint { pos_mm: w }
+                                }
+                                UniversalCanvasTool::MText => CanvasShapeKind::MText {
+                                    pos_mm: w,
+                                    text: if self.callout_draft.trim().is_empty() {
+                                        "TYP. NOTE".to_string()
+                                    } else {
+                                        self.callout_draft.trim().to_string()
+                                    },
                                 },
                                 UniversalCanvasTool::RoomTag => {
                                     let num = format!("R{:02}", self.active_room_counter);
@@ -2289,6 +2323,8 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
                 | CanvasShapeKind::StairRun { start_mm, end_mm }
                 | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+                | CanvasShapeKind::Ray { start_mm, through_mm: end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim {
@@ -2309,6 +2345,7 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
                 | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+                | CanvasShapeKind::Wipeout { min_mm, max_mm }
                 | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     let c0 = *min_mm;
                     let c1 = [max_mm[0], min_mm[1]];
@@ -2322,6 +2359,11 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Circle {
                     center_mm,
                     radius_mm,
+                }
+                | CanvasShapeKind::Donut {
+                    center_mm,
+                    outer_r_mm: radius_mm,
+                    ..
                 } => ((pt_mm[0] - center_mm[0]).hypot(pt_mm[1] - center_mm[1]) - radius_mm).abs(),
                 CanvasShapeKind::Polygon { center_mm, radius_mm, sides } => {
                     let pts = super::cad_ops::regular_polygon_points(*center_mm, *radius_mm, *sides);
@@ -2370,7 +2412,9 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::SpotElevation { pos_mm, .. }
                 | CanvasShapeKind::ElevationMark { pos_mm, .. }
                 | CanvasShapeKind::NorthArrow { pos_mm, .. }
-                | CanvasShapeKind::RoomTag { pos_mm, .. } => {
+                | CanvasShapeKind::RoomTag { pos_mm, .. }
+                | CanvasShapeKind::NodePoint { pos_mm }
+                | CanvasShapeKind::MText { pos_mm, .. } => {
                     (pt_mm[0] - pos_mm[0]).hypot(pt_mm[1] - pos_mm[1])
                 }
             };

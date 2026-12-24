@@ -1,6 +1,6 @@
 # EigenGraph Documentation Hub
 
-Canonical technical, architectural, security, and user documentation for **EigenGraph (`v1.0.3`)** — the 100% Pure-Rust, 100% Pure WebGPU (`wgpu` + WGSL), 100% Native IFCX (IFC 5 JSON ECS), and 100% Local-First structural and civil BIM platform.
+Canonical technical, architectural, security, and user documentation for **EigenGraph (`v1.0.4`)** — the 100% Pure-Rust, 100% Pure WebGPU (`wgpu` + WGSL), 100% Native IFCX (IFC 5 JSON ECS), and 100% Local-First structural and civil BIM platform.
 
 ---
 
@@ -24,4 +24,4 @@ Canonical technical, architectural, security, and user documentation for **Eigen
 | [**User Guide (`USER_GUIDE.md`)**](USER_GUIDE.md) | End-to-end engineering workflows: Living Earth, Fluid BIM authoring, Sparse FEM & EigenGate/EigenFlow audits, DED `S-200`–`S-205`, Open V&V `S-099`, `EigenThink 4B`, and IFCX collaboration. |
 | [**OpenSeesPy Verification Fixtures (`../verification/opensees_ref/README.md`)**](../verification/opensees_ref/README.md) | Independent OpenSeesPy reference scripts and `EIGEN-VV-GOLDEN-1.0` fixtures cross-checked by `src/core/vv_suite/`. |
 | [**EigenThink 4B ML Pipeline (`../ml/eigenthink/README.md`)**](../ml/eigenthink/README.md) | Dataset generation, 4-bit QLoRA fine-tuning, tool-call evaluation (`37` tools), MLC WebGPU compilation, and optional Cloudflare R2 static shard upload. |
-| [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) | Complete versioned engineering history (`v0.0.1` → `v1.0.3`). |
+| [**Changelog (`CHANGELOG.md`)**](CHANGELOG.md) | Complete versioned engineering history (`v0.0.1` → `v1.0.4`). |

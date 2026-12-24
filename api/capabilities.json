@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "name": "EigenGraph",
   "tagline": "Pure-Rust, Pure WebGPU, Native IFCX Civil & Structural Engineering Workstation",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "url": "https://eigengraph.net/",
   "mirror_url": "https://www.eigengraph.net/",
   "repository": "https://github.com/haridsirawan/EigenGraph",

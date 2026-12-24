@@ -480,8 +480,8 @@ use crate::theme::ThemeMode;
 
     #[test]
     fn test_v104_update06_revit_drafting_tools_and_modify_ops() {
-        // 1. Complete Revit-style tool gallery count & metadata
-        assert_eq!(UniversalCanvasTool::ALL.len(), 32);
+        // 1. Complete Revit + AutoCAD tool gallery count & metadata
+        assert_eq!(UniversalCanvasTool::ALL.len(), 38);
         for tool in UniversalCanvasTool::ALL {
             assert!(!tool.short_label().is_empty());
             assert!(!tool.tooltip().is_empty());
@@ -931,6 +931,84 @@ use crate::theme::ThemeMode;
 
         let svg = canvas.export_svg(&bim, NavigationPillar::ParametricDED);
         assert!(svg.contains("Office") && svg.contains("R01") && svg.contains("UP"));
+        let overlay = canvas.build_ifcx_drafting_overlay(true);
+        assert_eq!(overlay.entities.len(), canvas.entities.len());
+    }
+
+    #[test]
+    fn test_v1040_milestone_release_version_bump_and_autocad_tools() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
+        assert_eq!(UniversalCanvasTool::ALL.len(), 38);
+
+        let mut canvas = UniversalCanvasState::default();
+        // AutoCAD Line + vertical boundary for Extend (EX), Lengthen (LEN), Break (BR)
+        canvas.entities.push(CanvasEntity {
+            id: 1,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Line { start_mm: [0.0, 0.0], end_mm: [3000.0, 0.0] },
+            color_rgb: [40, 160, 255],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 2,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Line { start_mm: [5000.0, -2000.0], end_mm: [5000.0, 2000.0] },
+            color_rgb: [255, 160, 0],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.next_entity_id = 3;
+        canvas.selected_entity_ids = vec![1];
+        assert!(canvas.extend_line_to_boundary());
+        if let CanvasShapeKind::Line { end_mm, .. } = canvas.entities[0].kind {
+            assert!((end_mm[0] - 5000.0).abs() < 1e-2);
+        } else {
+            panic!("Expected Line");
+        }
+        assert!(canvas.lengthen_selected_line(1000.0));
+        assert!(canvas.break_line_gap(400.0));
+
+        // Purge removes zero-length degenerate lines
+        canvas.entities.push(CanvasEntity {
+            id: 9,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Line { start_mm: [0.0, 0.0], end_mm: [0.0, 0.0] },
+            color_rgb: [255, 0, 0],
+            stroke_width: 1.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        assert_eq!(canvas.purge_degenerate_entities(), 1);
+
+        // All 6 AutoCAD primitives + Area Inquiry + SVG/IFCX export
+        let acad = [
+            CanvasShapeKind::XLine { base_mm: [0.0, 0.0], dir_mm: [1000.0, 0.0] },
+            CanvasShapeKind::Ray { start_mm: [0.0, 0.0], through_mm: [0.0, 1000.0] },
+            CanvasShapeKind::NodePoint { pos_mm: [1000.0, 1000.0] },
+            CanvasShapeKind::Donut { center_mm: [2000.0, 2000.0], inner_r_mm: 300.0, outer_r_mm: 600.0 },
+            CanvasShapeKind::Wipeout { min_mm: [0.0, 0.0], max_mm: [1000.0, 500.0] },
+            CanvasShapeKind::MText { pos_mm: [500.0, 500.0], text: "AUTOCAD NOTE".to_string() },
+        ];
+        for (k, kind) in acad.into_iter().enumerate() {
+            canvas.entities.push(CanvasEntity {
+                id: 50 + k,
+                pillar_badge: "DRF".to_string(),
+                pillar_name: "Drafting".to_string(),
+                kind,
+                color_rgb: [80, 200, 255],
+                stroke_width: 1.5,
+                layer_id: "0-Sketch".to_string(),
+            });
+        }
+        canvas.selected_entity_ids.clear();
+        let (area, len, cnt) = canvas.area_perimeter_inquiry();
+        assert!(area > 0.5 && len > 5.0 && cnt == canvas.entities.len());
+        let bim = BimProject::empty();
+        let svg = canvas.export_svg(&bim, NavigationPillar::ParametricDED);
+        assert!(svg.contains("AUTOCAD NOTE"));
         let overlay = canvas.build_ifcx_drafting_overlay(true);
         assert_eq!(overlay.entities.len(), canvas.entities.len());
     }

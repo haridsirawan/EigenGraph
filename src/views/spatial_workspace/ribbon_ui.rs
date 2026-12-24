@@ -3924,6 +3924,107 @@ impl SpatialWorkspaceState {
                     }
                 });
 
+                Self::ribbon_group(ui, theme, "AutoCAD", |ui| {
+                    for ext in [
+                        UniversalCanvasTool::XLine,
+                        UniversalCanvasTool::Ray,
+                        UniversalCanvasTool::NodePoint,
+                        UniversalCanvasTool::Donut,
+                        UniversalCanvasTool::Wipeout,
+                        UniversalCanvasTool::MText,
+                    ] {
+                        let ext_act = universal_canvas.active_tool == ext;
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            ext.app_icon(),
+                            ext.short_label(),
+                            ext_act,
+                            theme.accent_blue,
+                            ext.tooltip(),
+                        )
+                        .clicked()
+                        {
+                            activate_draw_tool(self, universal_canvas, build_view, ext);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ArrowRight,
+                        "Extend",
+                        false,
+                        theme.accent_green,
+                        "AutoCAD Extend (EX): extend selected/last Line to nearest boundary",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.extend_line_to_boundary() {
+                            self.push_trace("Extended Line to boundary", true);
+                        } else {
+                            self.push_trace("Select a Line facing a crossing boundary.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::DimensionRuler,
+                        "Length+",
+                        false,
+                        theme.accent_green,
+                        "AutoCAD Lengthen (LEN): extend selected Line by +500 mm along its axis",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.lengthen_selected_line(500.0) {
+                            self.push_trace("Lengthened Line +500 mm", true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Scissors,
+                        "Break",
+                        false,
+                        theme.accent_orange,
+                        "AutoCAD Break (BR): create a 400 mm centered gap inside selected Line",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.break_line_gap(400.0) {
+                            self.push_trace("Broke Line (400 mm gap)", true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Trash,
+                        "Purge",
+                        false,
+                        theme.accent_red,
+                        "AutoCAD Purge (PU): remove degenerate zero-length lines & empty chains",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.purge_degenerate_entities();
+                        self.push_trace(format!("Purged {n} degenerate entities"), true);
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ChartBar,
+                        "Area",
+                        false,
+                        theme.accent_blue,
+                        "AutoCAD Area / List Inquiry (AA): measure total area (m²) & length (m)",
+                    )
+                    .clicked()
+                    {
+                        let (a, l, c) = universal_canvas.area_perimeter_inquiry();
+                        self.push_trace(format!("Inquiry ({c}): Area {a:.2} m² · Len {l:.2} m"), true);
+                    }
+                });
+
                 Self::ribbon_group(ui, theme, "Options", |ui| {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;

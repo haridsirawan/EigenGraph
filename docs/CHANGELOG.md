@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.4 (9/10)]
+## [v1.0.4] - 2026-12-24
+
+### Update 10/10 (`v1.0.4` Milestone Release) — AutoCAD Precision Drafting Suite, Version Bump & Cloudflare Workers Deployment
+
+- **6 Classic AutoCAD Primitives & 5 Precision Commands (`UniversalCanvasTool::ALL`: `32 -> 38`) (`src/views/universal_canvas/{types.rs, mod.rs, cad_ops.rs, interaction.rs, render_layers.rs}`, `src/views/spatial_workspace/{ribbon_ui.rs, commands.rs}`)**:
+  - Added **`XLine` (`XL`)**, **`Ray` (`RAY`)**, **`NodePoint` (`PO`)**, **`Donut` (`DO`)**, **`Wipeout` (`WI`)**, and **`MText` (`MT`)** with full pure-vector rendering, hit-testing, rubberbands, OSNAP, transforms, SVG export, and IFCX overlay export.
+  - Added **`extend_line_to_boundary` (`EX`)**, **`lengthen_selected_line` (`LEN`)**, **`break_line_gap` (`BR`)**, **`purge_degenerate_entities` (`PU`)**, and **`area_perimeter_inquiry` (`AA` / `LIST`)**.
+  - Added **`AutoCAD`** group directly inside `RibbonCategoryTab::Drafting` and AutoCAD slash commands (`/xl`, `/ray`, `/po`, `/do`, `/wi`, `/mt`, `/ex`, `/len`, `/br`, `/pu`, `/aa`, `/list`).
+- **Release Bump (`v1.0.3` -> `v1.0.4`) (`Cargo.toml`, `Cargo.lock`, `index.html`, `sw.js`, `llms.txt`, `api/capabilities.json`, `README.md`, `docs/{README.md, PRD.md, CHANGELOG.md}`, `src/views/settings.rs`, `src/core/vector_dossier/sheets_modern_and_binder.rs`, `src/views/spatial_workspace/tests.rs`)**:
+  - Bumped crate version to `1.0.4`, PWA cache (`eigengraph-pwa-v1.0.4-cf1`), boot splash badge (`v1.0.4`), AI discovery manifests (`llms.txt`, `api/capabilities.json`), pure-vector SVG title-block banners (`S-000`, `S-120`), and `Settings -> About EigenGraph` (`34` catalog specs).
+  - Added `test_v1040_milestone_release_version_bump_and_autocad_tools` and updated version parity assertions across `settings.rs` and `spatial_workspace/tests.rs`.
 
 ### Update 9/10 (`v1.0.3` -> `v1.0.4`) — Revit Options Bar, 4 AEC Symbols, 6-Mode Align, Door→BIM & `/draft-*` Precision Commands
 

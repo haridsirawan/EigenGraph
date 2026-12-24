@@ -4,7 +4,7 @@
 | :--- | :--- |
 | **Product Name** | **EigenGraph** (Powered by **EigenGate** & **EigenFlow**) |
 | **Document Status** | Canonical Product Master Specification (`v1.0` — Active) |
-| **Baseline Platform** | `v1.0.3` — Pure Rust · `33` Engineering Milestones · `31` Engineering Studios · `29` Pure-Vector Sheets (`S-000`, `S-099`, `S-100`–`S-122`, `S-200`–`S-205`) · `37` AI Tools |
+| **Baseline Platform** | `v1.0.4` — Pure Rust · `34` Engineering Milestones · `31` Engineering Studios · `31` Pure-Vector Sheets (`S-000`, `S-099`, `S-100`–`S-122`, `S-200`–`S-205`) · `37` AI Tools |
 | **Target Evolution** | `v1.0.4` → `v1.1.0+` (From Powerhouse Engineering Workstation to World-Class Daily Production Application) |
 | **Owner / Author** | Harids Irawan (`haridsirawan/EigenGraph`) |
 | **Deployment Target** | [eigengraph.net](https://eigengraph.net/) (Cloudflare Workers PWA · WebAssembly + WebGPU) & Native Desktop (`wgpu`) |

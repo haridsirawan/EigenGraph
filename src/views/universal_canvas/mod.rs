@@ -5672,6 +5672,59 @@ impl UniversalCanvasState {
                         start_mm[0], -start_mm[1], end_mm[0], -end_mm[1], sw * 1.4
                     ));
                 }
+                CanvasShapeKind::XLine { base_mm, dir_mm } => {
+                    let dx = dir_mm[0] - base_mm[0];
+                    let dy = dir_mm[1] - base_mm[1];
+                    let l = dx.hypot(dy).max(1.0);
+                    let ux = dx / l * 25_000.0;
+                    let uy = dy / l * 25_000.0;
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{:.1}\" stroke-dasharray=\"260,120\"/>\n",
+                        base_mm[0] - ux, -(base_mm[1] - uy), base_mm[0] + ux, -(base_mm[1] + uy), sw * 0.7
+                    ));
+                }
+                CanvasShapeKind::Ray { start_mm, through_mm } => {
+                    let dx = through_mm[0] - start_mm[0];
+                    let dy = through_mm[1] - start_mm[1];
+                    let l = dx.hypot(dy).max(1.0);
+                    let ux = dx / l * 25_000.0;
+                    let uy = dy / l * 25_000.0;
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{:.1}\" stroke-dasharray=\"260,120\"/>\n",
+                        start_mm[0], -start_mm[1], start_mm[0] + ux, -(start_mm[1] + uy), sw * 0.7
+                    ));
+                }
+                CanvasShapeKind::NodePoint { pos_mm } => {
+                    svg.push_str(&format!(
+                        "  <circle data-layer=\"{layer_attr}\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"120\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n",
+                        pos_mm[0], -pos_mm[1]
+                    ));
+                }
+                CanvasShapeKind::Donut { center_mm, inner_r_mm, outer_r_mm } => {
+                    let mid_r = 0.5 * (inner_r_mm + outer_r_mm);
+                    let thick = (outer_r_mm - inner_r_mm).abs().max(20.0);
+                    svg.push_str(&format!(
+                        "  <circle data-layer=\"{layer_attr}\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"{mid_r:.1}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{thick:.1}\" stroke-opacity=\"0.75\"/>\n",
+                        center_mm[0], -center_mm[1]
+                    ));
+                }
+                CanvasShapeKind::Wipeout { min_mm, max_mm } => {
+                    let x = min_mm[0].min(max_mm[0]);
+                    let y = (-max_mm[1]).min(-min_mm[1]);
+                    let w = (max_mm[0] - min_mm[0]).abs();
+                    let h = (max_mm[1] - min_mm[1]).abs();
+                    svg.push_str(&format!(
+                        "  <rect data-layer=\"{layer_attr}\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" fill=\"#0b1220\" fill-opacity=\"0.92\" stroke=\"{col}\" stroke-width=\"{:.1}\" stroke-dasharray=\"120,80\"/>\n",
+                        sw * 0.6
+                    ));
+                }
+                CanvasShapeKind::MText { pos_mm, text } => {
+                    let safe = text.replace('&', "&amp;").replace('<', "&lt;");
+                    svg.push_str(&format!(
+                        "  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"230\" font-family=\"monospace\">{safe}</text>\n",
+                        pos_mm[0], -pos_mm[1]
+                    ));
+                }
                 CanvasShapeKind::LeaderNote { tip_mm, tail_mm, text } => {
                     let safe = text.replace('&', "&amp;").replace('<', "&lt;");
                     svg.push_str(&format!(
@@ -5922,10 +5975,36 @@ impl UniversalCanvasState {
                         }
                     }
                     CanvasShapeKind::StairRun { start_mm, end_mm }
-                    | CanvasShapeKind::InsulationBatt { start_mm, end_mm } => {
+                    | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                    | CanvasShapeKind::XLine { base_mm: start_mm, dir_mm: end_mm }
+                    | CanvasShapeKind::Ray { start_mm, through_mm: end_mm } => {
                         crate::core::ifcx::IfcxDraftingShape2D::Line {
                             start_mm: *start_mm,
                             end_mm: *end_mm,
+                        }
+                    }
+                    CanvasShapeKind::NodePoint { pos_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Callout {
+                            pos_mm: *pos_mm,
+                            text: "PT".to_string(),
+                        }
+                    }
+                    CanvasShapeKind::Donut { center_mm, outer_r_mm, .. } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Circle {
+                            center_mm: *center_mm,
+                            radius_mm: *outer_r_mm,
+                        }
+                    }
+                    CanvasShapeKind::Wipeout { min_mm, max_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Rectangle {
+                            min_mm: *min_mm,
+                            max_mm: *max_mm,
+                        }
+                    }
+                    CanvasShapeKind::MText { pos_mm, text } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Callout {
+                            pos_mm: *pos_mm,
+                            text: text.clone(),
                         }
                     }
                     CanvasShapeKind::LeaderNote { tail_mm, text, .. } => {

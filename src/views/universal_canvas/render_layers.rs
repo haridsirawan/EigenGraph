@@ -4135,6 +4135,83 @@ impl UniversalCanvasState {
                         }
                     }
                 }
+                CanvasShapeKind::XLine { base_mm, dir_mm } => {
+                    let s0 = to_screen(*base_mm);
+                    let s1 = to_screen(*dir_mm);
+                    if is_screen_valid(s0) && is_screen_valid(s1) {
+                        let d = (s1 - s0).normalized();
+                        let span = rect.width().hypot(rect.height()).max(400.0);
+                        let p_a = s0 - d * span;
+                        let p_b = s0 + d * span;
+                        let xs = Stroke::new((stroke.width * 0.7).max(0.9), col.gamma_multiply(0.65));
+                        let mut cur = 0.0_f32;
+                        let total = (p_b - p_a).length();
+                        while cur < total {
+                            clip_painter.line_segment([p_a + d * cur, p_a + d * (cur + 10.0).min(total)], xs);
+                            cur += 16.0;
+                        }
+                    }
+                }
+                CanvasShapeKind::Ray { start_mm, through_mm } => {
+                    let s0 = to_screen(*start_mm);
+                    let s1 = to_screen(*through_mm);
+                    if is_screen_valid(s0) && is_screen_valid(s1) {
+                        let d = (s1 - s0).normalized();
+                        let span = rect.width().hypot(rect.height()).max(400.0);
+                        let xs = Stroke::new((stroke.width * 0.75).max(1.0), col.gamma_multiply(0.75));
+                        let mut cur = 0.0_f32;
+                        while cur < span {
+                            clip_painter.line_segment([s0 + d * cur, s0 + d * (cur + 10.0).min(span)], xs);
+                            cur += 16.0;
+                        }
+                        clip_painter.circle_filled(s0, 2.5, col);
+                    }
+                }
+                CanvasShapeKind::NodePoint { pos_mm } => {
+                    let p = to_screen(*pos_mm);
+                    if is_screen_valid(p) {
+                        clip_painter.circle_stroke(p, 4.5, Stroke::new(1.2, col));
+                        clip_painter.line_segment([p - Vec2::new(7.0, 0.0), p + Vec2::new(7.0, 0.0)], Stroke::new(1.1, col));
+                        clip_painter.line_segment([p - Vec2::new(0.0, 7.0), p + Vec2::new(0.0, 7.0)], Stroke::new(1.1, col));
+                        clip_painter.text(
+                            p + Vec2::new(7.0, -5.0),
+                            Align2::LEFT_BOTTOM,
+                            format!("{:.2},{:.2}", pos_mm[0] * 0.001, pos_mm[1] * 0.001),
+                            egui::FontId::monospace(8.5),
+                            col,
+                        );
+                    }
+                }
+                CanvasShapeKind::Donut { center_mm, inner_r_mm, outer_r_mm } => {
+                    let c = to_screen(*center_mm);
+                    if is_screen_valid(c) {
+                        let px_per_mm = self.world_map.pixels_per_mm_at_origin(self.ground_origin_lat_lon);
+                        let ri = (*inner_r_mm as f32 * px_per_mm).max(2.0);
+                        let ro = (*outer_r_mm as f32 * px_per_mm).max(ri + 2.0);
+                        clip_painter.circle_stroke(c, 0.5 * (ri + ro), Stroke::new((ro - ri).max(2.0), col.gamma_multiply(0.58)));
+                        clip_painter.circle_stroke(c, ro, stroke);
+                        clip_painter.circle_stroke(c, ri, stroke);
+                    }
+                }
+                CanvasShapeKind::Wipeout { min_mm, max_mm } => {
+                    let p0 = to_screen(*min_mm);
+                    let p1 = to_screen(*max_mm);
+                    if is_screen_valid(p0) && is_screen_valid(p1) {
+                        let r = Rect::from_two_pos(p0, p1);
+                        clip_painter.rect_filled(r, CornerRadius::ZERO, theme.bg_card.gamma_multiply(0.96));
+                        clip_painter.rect_stroke(r, CornerRadius::ZERO, Stroke::new(0.9, col.gamma_multiply(0.55)), StrokeKind::Inside);
+                    }
+                }
+                CanvasShapeKind::MText { pos_mm, text } => {
+                    let p = to_screen(*pos_mm);
+                    if is_screen_valid(p) {
+                        let w = (text.len() as f32 * 6.4 + 16.0).clamp(64.0, 260.0);
+                        let br = Rect::from_min_size(p, Vec2::new(w, 22.0));
+                        clip_painter.rect_filled(br, CornerRadius::same(3), theme.bg_card.gamma_multiply(0.9));
+                        clip_painter.rect_stroke(br, CornerRadius::same(3), Stroke::new(1.0, col), StrokeKind::Inside);
+                        clip_painter.text(br.center(), Align2::CENTER_CENTER, text, egui::FontId::monospace(9.5), col);
+                    }
+                }
                 CanvasShapeKind::RoomTag { pos_mm, name, number, area_m2 } => {
                     let p = to_screen(*pos_mm);
                     if is_screen_valid(p) {
@@ -4684,6 +4761,8 @@ impl UniversalCanvasState {
                 | UniversalCanvasTool::DoorSwing
                 | UniversalCanvasTool::StairRun
                 | UniversalCanvasTool::InsulationBatt
+                | UniversalCanvasTool::XLine
+                | UniversalCanvasTool::Ray
                 | UniversalCanvasTool::SectionMark
                 | UniversalCanvasTool::RadialDim
                 | UniversalCanvasTool::LeaderNote
@@ -4713,6 +4792,7 @@ impl UniversalCanvasState {
                 }
                 UniversalCanvasTool::Rectangle
                 | UniversalCanvasTool::DetailCallout
+                | UniversalCanvasTool::Wipeout
                 | UniversalCanvasTool::HatchRegion
                 | UniversalCanvasTool::RevisionCloud => {
                     clip_painter.rect_stroke(
@@ -4760,7 +4840,7 @@ impl UniversalCanvasState {
                         clip_painter.line_segment([s0, s1], stroke);
                     }
                 }
-                UniversalCanvasTool::Circle => {
+                UniversalCanvasTool::Circle | UniversalCanvasTool::Donut => {
                     let r_px = (s1 - s0).length().max(2.0);
                     clip_painter.circle_stroke(s0, r_px, stroke);
                 }
