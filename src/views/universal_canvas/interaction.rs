@@ -1775,6 +1775,9 @@ impl UniversalCanvasState {
             | UniversalCanvasTool::BreakLine
             | UniversalCanvasTool::SlopeArrow
             | UniversalCanvasTool::MatchLine
+            | UniversalCanvasTool::DoorSwing
+            | UniversalCanvasTool::StairRun
+            | UniversalCanvasTool::InsulationBatt
             | UniversalCanvasTool::SectionMark
             | UniversalCanvasTool::RadialDim
             | UniversalCanvasTool::LeaderNote
@@ -1845,6 +1848,20 @@ impl UniversalCanvasState {
                                         start_mm: start,
                                         end_mm: end,
                                     },
+                                    UniversalCanvasTool::DoorSwing => CanvasShapeKind::DoorSwing {
+                                        hinge_mm: start,
+                                        latch_mm: end,
+                                    },
+                                    UniversalCanvasTool::StairRun => CanvasShapeKind::StairRun {
+                                        start_mm: start,
+                                        end_mm: end,
+                                    },
+                                    UniversalCanvasTool::InsulationBatt => {
+                                        CanvasShapeKind::InsulationBatt {
+                                            start_mm: start,
+                                            end_mm: end,
+                                        }
+                                    }
                                     UniversalCanvasTool::DetailCallout => {
                                         let idx = self.active_detail_counter;
                                         self.active_detail_counter += 1;
@@ -2103,26 +2120,44 @@ impl UniversalCanvasState {
                     }
                 }
             }
-            UniversalCanvasTool::ElevationMark | UniversalCanvasTool::NorthArrow => {
+            UniversalCanvasTool::ElevationMark
+            | UniversalCanvasTool::NorthArrow
+            | UniversalCanvasTool::RoomTag => {
                 if response.clicked_by(egui::PointerButton::Primary) {
                     if !self.visibility_graphics.is_active_cad_layer_locked() {
                         if let Some(pos) = response.interact_pointer_pos() {
                             let w = self.snap_point(screen_to_world(pos));
-                            let kind = if self.active_tool == UniversalCanvasTool::NorthArrow {
-                                CanvasShapeKind::NorthArrow {
+                            let kind = match self.active_tool {
+                                UniversalCanvasTool::NorthArrow => CanvasShapeKind::NorthArrow {
                                     pos_mm: w,
                                     rotation_deg: 0.0,
+                                },
+                                UniversalCanvasTool::RoomTag => {
+                                    let num = format!("R{:02}", self.active_room_counter);
+                                    self.active_room_counter += 1;
+                                    let name = if self.callout_draft.trim().is_empty() {
+                                        "Room".to_string()
+                                    } else {
+                                        self.callout_draft.trim().to_string()
+                                    };
+                                    CanvasShapeKind::RoomTag {
+                                        pos_mm: w,
+                                        name,
+                                        number: num,
+                                        area_m2: self.active_room_area_m2,
+                                    }
                                 }
-                            } else {
-                                let label = if self.callout_draft.trim().is_empty() {
-                                    "EL-1".to_string()
-                                } else {
-                                    self.callout_draft.trim().to_string()
-                                };
-                                CanvasShapeKind::ElevationMark {
-                                    pos_mm: w,
-                                    label,
-                                    dir_deg: 0.0,
+                                _ => {
+                                    let label = if self.callout_draft.trim().is_empty() {
+                                        "EL-1".to_string()
+                                    } else {
+                                        self.callout_draft.trim().to_string()
+                                    };
+                                    CanvasShapeKind::ElevationMark {
+                                        pos_mm: w,
+                                        label,
+                                        dir_deg: 0.0,
+                                    }
                                 }
                             };
                             self.push_undo();
@@ -2251,6 +2286,9 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::BreakLine { start_mm, end_mm }
                 | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
                 | CanvasShapeKind::MatchLine { start_mm, end_mm }
+                | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+                | CanvasShapeKind::StairRun { start_mm, end_mm }
+                | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim {
@@ -2331,7 +2369,8 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Callout { pos_mm, .. }
                 | CanvasShapeKind::SpotElevation { pos_mm, .. }
                 | CanvasShapeKind::ElevationMark { pos_mm, .. }
-                | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
+                | CanvasShapeKind::NorthArrow { pos_mm, .. }
+                | CanvasShapeKind::RoomTag { pos_mm, .. } => {
                     (pt_mm[0] - pos_mm[0]).hypot(pt_mm[1] - pos_mm[1])
                 }
             };

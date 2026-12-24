@@ -7,7 +7,22 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.4 (8/10)]
+## [Unreleased — Next: v1.0.4 (9/10)]
+
+### Update 9/10 (`v1.0.3` -> `v1.0.4`) — Revit Options Bar, 4 AEC Symbols, 6-Mode Align, Door→BIM & `/draft-*` Precision Commands
+
+- **4 New Architectural & Structural Drafting Symbols (`UniversalCanvasTool::ALL`: `28 -> 32`) (`src/views/universal_canvas/{types.rs, mod.rs, cad_ops.rs, interaction.rs, render_layers.rs}`)**:
+  - **`RoomTag` (`Room`)**: room name, auto-numbered badge (`R01`, `R02`, …), and area readout box (`m²`).
+  - **`DoorSwing` (`Door2D`)**: architectural 2D door leaf + 90° swing arc; promotes directly into a real **`BimOpening` (`OpeningKind::Door`)** on the nearest `BimWall`!
+  - **`StairRun` (`Stair2D`)**: stair run with parallel stringers, evenly spaced treads, and `UP` directional arrow.
+  - **`InsulationBatt` (`Insul`)**: continuous zig-zag batt insulation strip for wall/roof sections.
+- **Revit Options Bar, 6-Mode Align, Mirror Y & DistY (`src/views/universal_canvas/cad_ops.rs`, `src/views/spatial_workspace/ribbon_ui.rs`)**:
+  - Added inline **`Options`** bar inside `RibbonCategoryTab::Drafting` with live `DragValue` controls for **Fillet/Chamfer radius (`R/Ch`)**, **Spot Elevation (`EL`)**, **Slope (`i%`)**, and **Note/Room label text** (zero detached pop-ups).
+  - Upgraded alignment into full 6-mode **`AlignMode`** (`Left`, `Right`, `CenterX`, `Top`, `Bottom`, `CenterY`), added **`distribute_selected_vertically` (`DistY`)**, and **`mirror_selected_across_y` (`MirrorY`)**.
+- **Parameterized Revit-Style Slash Commands (`src/views/spatial_workspace/commands.rs`)**:
+  - Added `/draft-fillet` (`/fa`), `/draft-chamfer` (`/ch`), `/draft-align` (`/al`), `/draft-scale` (`/re`), `/draft-pick-bim` (`/pl`), `/draft-polar`, `/draft-pin` (`/pn`), `/draft-flip`, and `/draft-similar` (`/sa`).
+- **Verification**:
+  - Added `test_v104_update09_revit_options_aec_symbols_and_align_modes`.
 
 ### Update 8/10 (`v1.0.3` -> `v1.0.4`) — Revit `Slope`, `Elevation`, `Callout`, `Matchline`, `North Arrow` & `Pick BIM` Suite
 

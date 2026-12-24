@@ -169,6 +169,9 @@ impl UniversalCanvasState {
             | CanvasShapeKind::BreakLine { start_mm, end_mm }
             | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
             | CanvasShapeKind::MatchLine { start_mm, end_mm }
+            | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+            | CanvasShapeKind::StairRun { start_mm, end_mm }
+            | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
             | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
             | CanvasShapeKind::Dimension { start_mm, end_mm }
             | CanvasShapeKind::RadialDim {
@@ -236,7 +239,8 @@ impl UniversalCanvasState {
             CanvasShapeKind::Callout { pos_mm, .. }
             | CanvasShapeKind::SpotElevation { pos_mm, .. }
             | CanvasShapeKind::ElevationMark { pos_mm, .. }
-            | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
+            | CanvasShapeKind::NorthArrow { pos_mm, .. }
+            | CanvasShapeKind::RoomTag { pos_mm, .. } => {
                 pos_mm[0] += dx_mm;
                 pos_mm[1] += dy_mm;
             }
@@ -250,6 +254,9 @@ impl UniversalCanvasState {
             | CanvasShapeKind::BreakLine { start_mm, end_mm }
             | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
             | CanvasShapeKind::MatchLine { start_mm, end_mm }
+            | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+            | CanvasShapeKind::StairRun { start_mm, end_mm }
+            | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
             | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
             | CanvasShapeKind::Dimension { start_mm, end_mm }
             | CanvasShapeKind::RadialDim {
@@ -337,7 +344,8 @@ impl UniversalCanvasState {
             CanvasShapeKind::Callout { pos_mm, .. }
             | CanvasShapeKind::SpotElevation { pos_mm, .. }
             | CanvasShapeKind::ElevationMark { pos_mm, .. }
-            | CanvasShapeKind::NorthArrow { pos_mm, .. } => (*pos_mm, *pos_mm),
+            | CanvasShapeKind::NorthArrow { pos_mm, .. }
+            | CanvasShapeKind::RoomTag { pos_mm, .. } => (*pos_mm, *pos_mm),
         }
     }
 
@@ -426,6 +434,9 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::BreakLine { start_mm, end_mm }
                 | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
                 | CanvasShapeKind::MatchLine { start_mm, end_mm }
+                | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+                | CanvasShapeKind::StairRun { start_mm, end_mm }
+                | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim {
@@ -496,7 +507,8 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Callout { pos_mm, .. }
                 | CanvasShapeKind::SpotElevation { pos_mm, .. }
                 | CanvasShapeKind::ElevationMark { pos_mm, .. }
-                | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
+                | CanvasShapeKind::NorthArrow { pos_mm, .. }
+                | CanvasShapeKind::RoomTag { pos_mm, .. } => {
                     pos_mm[0] += offset_mm;
                     pos_mm[1] += offset_mm;
                 }
@@ -529,6 +541,9 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::BreakLine { start_mm, end_mm }
                 | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
                 | CanvasShapeKind::MatchLine { start_mm, end_mm }
+                | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+                | CanvasShapeKind::StairRun { start_mm, end_mm }
+                | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim {
@@ -585,7 +600,8 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Callout { pos_mm, .. }
                 | CanvasShapeKind::SpotElevation { pos_mm, .. }
                 | CanvasShapeKind::ElevationMark { pos_mm, .. }
-                | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
+                | CanvasShapeKind::NorthArrow { pos_mm, .. }
+                | CanvasShapeKind::RoomTag { pos_mm, .. } => {
                     pos_mm[0] = mx(pos_mm[0]);
                 }
             }
@@ -815,6 +831,26 @@ impl UniversalCanvasState {
                 0.0,
                 format!("N @ {rotation_deg:.0}° ({:.2}, {:.2})", pos_mm[0] * 0.001, pos_mm[1] * 0.001),
             ),
+            CanvasShapeKind::RoomTag { name, number, area_m2, .. } => (
+                "Room Tag",
+                0.0,
+                *area_m2,
+                0.0,
+                format!("{name} #{number} · {area_m2:.1} m²"),
+            ),
+            CanvasShapeKind::DoorSwing { hinge_mm, latch_mm } => {
+                let w = ((latch_mm[0] - hinge_mm[0]) * 0.001).hypot((latch_mm[1] - hinge_mm[1]) * 0.001);
+                ("2D Door Swing", w, 0.0, w, format!("Leaf {w:.2} m (90°)"))
+            }
+            CanvasShapeKind::StairRun { start_mm, end_mm } => {
+                let len = ((end_mm[0] - start_mm[0]) * 0.001).hypot((end_mm[1] - start_mm[1]) * 0.001);
+                let treads = ((len * 1000.0) / 280.0).round().max(2.0) as usize;
+                ("Stair Run", len, 0.0, 0.0, format!("{treads} treads · {len:.2} m"))
+            }
+            CanvasShapeKind::InsulationBatt { start_mm, end_mm } => {
+                let len = ((end_mm[0] - start_mm[0]) * 0.001).hypot((end_mm[1] - start_mm[1]) * 0.001);
+                ("Batt Insulation", len, 0.0, 0.0, format!("INS {len:.2} m"))
+            }
             CanvasShapeKind::LeaderNote { tip_mm, tail_mm, text } => {
                 let len = ((tail_mm[0] - tip_mm[0]) * 0.001).hypot((tail_mm[1] - tip_mm[1]) * 0.001);
                 ("Leader Note", len, 0.0, 0.0, format!("{text} ({len:.2} m)"))
@@ -1088,6 +1124,9 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::BreakLine { start_mm, end_mm }
                     | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
                     | CanvasShapeKind::MatchLine { start_mm, end_mm }
+                    | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+                    | CanvasShapeKind::StairRun { start_mm, end_mm }
+                    | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
                     | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                     | CanvasShapeKind::Dimension { start_mm, end_mm }
                     | CanvasShapeKind::RadialDim {
@@ -1180,6 +1219,7 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::Polygon { .. }
                     | CanvasShapeKind::Callout { .. }
                     | CanvasShapeKind::SpotElevation { .. }
+                    | CanvasShapeKind::RoomTag { .. }
                     | CanvasShapeKind::Freehand { .. }
                     | CanvasShapeKind::Polyline { .. }
                     | CanvasShapeKind::Spline { .. } => {}
@@ -1549,6 +1589,42 @@ impl UniversalCanvasState {
                                 boundary_curves: Vec::new(),
                             });
                             slabs_added += 1;
+                        }
+                    }
+                    CanvasShapeKind::DoorSwing { hinge_mm, latch_mm } => {
+                        let mid = crate::core::P2(
+                            0.5 * (hinge_mm[0] + latch_mm[0]),
+                            0.5 * (hinge_mm[1] + latch_mm[1]),
+                        );
+                        let width_mm = (latch_mm[0] - hinge_mm[0])
+                            .hypot(latch_mm[1] - hinge_mm[1])
+                            .clamp(600.0, 2400.0);
+                        if let Some((w_idx, dist)) = bim_project
+                            .walls
+                            .iter()
+                            .enumerate()
+                            .map(|(i, w)| (i, point_to_segment_dist([mid.0, mid.1], [w.start.0, w.start.1], [w.end.0, w.end.1])))
+                            .min_by(|a, b| a.1.total_cmp(&b.1))
+                        {
+                            if dist <= 1500.0 {
+                                let w = &mut bim_project.walls[w_idx];
+                                let len = w.start.dist(w.end).max(1.0);
+                                let offset = ((mid.0 - w.start.0) * (w.end.0 - w.start.0)
+                                    + (mid.1 - w.start.1) * (w.end.1 - w.start.1))
+                                    / len;
+                                let oid = w.openings.len() + 1;
+                                w.openings.push(crate::core::BimOpening {
+                                    id: oid,
+                                    mark: format!("D-{oid}"),
+                                    kind: crate::core::OpeningKind::SingleDoor,
+                                    offset_along_mm: offset.clamp(width_mm * 0.5, (len - width_mm * 0.5).max(width_mm * 0.5)),
+                                    width_mm,
+                                    height_mm: 2100.0,
+                                    sill_height_mm: 0.0,
+                                    flip_facing: false,
+                                    flip_hand: false,
+                                });
+                            }
                         }
                     }
                     _ => {}
@@ -1964,6 +2040,9 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Line { start_mm, end_mm }
                     | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
                     | CanvasShapeKind::MatchLine { start_mm, end_mm }
+                    | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+                    | CanvasShapeKind::StairRun { start_mm, end_mm }
+                    | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
                     | CanvasShapeKind::Dimension { start_mm, end_mm } => {
                         endpoints.push(*start_mm);
                         endpoints.push(*end_mm);
@@ -2038,7 +2117,8 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Callout { pos_mm, .. }
                     | CanvasShapeKind::SpotElevation { pos_mm, .. }
                     | CanvasShapeKind::ElevationMark { pos_mm, .. }
-                    | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
+                    | CanvasShapeKind::NorthArrow { pos_mm, .. }
+                    | CanvasShapeKind::RoomTag { pos_mm, .. } => {
                         endpoints.push(*pos_mm);
                     }
                     CanvasShapeKind::CenterLine { start_mm, end_mm }
@@ -2287,6 +2367,11 @@ impl UniversalCanvasState {
 
     /// Revit Align (`AL`): aligns all selected unlocked entities' left X edge to the 1st selected entity.
     pub fn align_selected_entities(&mut self) -> usize {
+        self.align_selected_mode(AlignMode::Left)
+    }
+
+    /// 6-mode Revit alignment (`Left`, `Right`, `CenterX`, `Top`, `Bottom`, `CenterY`).
+    pub fn align_selected_mode(&mut self, mode: AlignMode) -> usize {
         if self.selected_entity_ids.len() < 2 {
             return 0;
         }
@@ -2294,7 +2379,7 @@ impl UniversalCanvasState {
         let Some(ref_ent) = self.entities.iter().find(|e| e.id == ref_id) else {
             return 0;
         };
-        let target_x = Self::entity_aabb(&ref_ent.kind).0[0];
+        let (rmin, rmax) = Self::entity_aabb(&ref_ent.kind);
         let move_ids: Vec<usize> = self.selected_entity_ids[1..].to_vec();
         self.push_undo();
         let mut moved = 0usize;
@@ -2303,15 +2388,135 @@ impl UniversalCanvasState {
                 && !self.visibility_graphics.is_cad_layer_locked(&ent.layer_id)
                 && !self.pinned_entity_ids.contains(&ent.id)
             {
-                let cur_x = Self::entity_aabb(&ent.kind).0[0];
-                let dx = target_x - cur_x;
-                if dx.abs() > 1e-4 {
-                    Self::translate_kind(&mut ent.kind, dx, 0.0);
+                let (cmin, cmax) = Self::entity_aabb(&ent.kind);
+                let (dx, dy) = match mode {
+                    AlignMode::Left => (rmin[0] - cmin[0], 0.0),
+                    AlignMode::Right => (rmax[0] - cmax[0], 0.0),
+                    AlignMode::CenterX => (0.5 * (rmin[0] + rmax[0]) - 0.5 * (cmin[0] + cmax[0]), 0.0),
+                    AlignMode::Bottom => (0.0, rmin[1] - cmin[1]),
+                    AlignMode::Top => (0.0, rmax[1] - cmax[1]),
+                    AlignMode::CenterY => (0.0, 0.5 * (rmin[1] + rmax[1]) - 0.5 * (cmin[1] + cmax[1])),
+                };
+                if dx.hypot(dy) > 1e-4 {
+                    Self::translate_kind(&mut ent.kind, dx, dy);
                     moved += 1;
                 }
             }
         }
         moved
+    }
+
+    /// Revit Distribute Evenly (Vertical Y): spaces 3+ selected unlocked entities uniformly along Y.
+    pub fn distribute_selected_vertically(&mut self) -> usize {
+        let mut items: Vec<(usize, f64)> = self
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                self.selected_entity_ids.contains(&e.id)
+                    && !self.visibility_graphics.is_cad_layer_locked(&e.layer_id)
+                    && !self.pinned_entity_ids.contains(&e.id)
+            })
+            .map(|(i, e)| {
+                let (mn, mx) = Self::entity_aabb(&e.kind);
+                (i, 0.5 * (mn[1] + mx[1]))
+            })
+            .collect();
+        if items.len() < 3 {
+            return 0;
+        }
+        items.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let min_y = items.first().unwrap().1;
+        let max_y = items.last().unwrap().1;
+        let step = (max_y - min_y) / (items.len() - 1) as f64;
+        self.push_undo();
+        let mut moved = 0usize;
+        for (pos, &(idx, cur_y)) in items.iter().enumerate() {
+            let target_y = min_y + step * pos as f64;
+            let dy = target_y - cur_y;
+            if dy.abs() > 1e-4 {
+                Self::translate_kind(&mut self.entities[idx].kind, 0.0, dy);
+                moved += 1;
+            }
+        }
+        moved
+    }
+
+    /// Creates a mirrored duplicate of selected/latest entities across horizontal axis `y = mirror_y_mm`.
+    pub fn mirror_selected_across_y(&mut self, mirror_y_mm: f64) -> bool {
+        let indices = self.target_entity_indices();
+        if indices.is_empty() {
+            return false;
+        }
+        self.push_undo();
+        let my = |y: f64| 2.0 * mirror_y_mm - y;
+        let mut new_ids = Vec::with_capacity(indices.len());
+        for idx in indices {
+            let mut cloned = self.entities[idx].clone();
+            match &mut cloned.kind {
+                CanvasShapeKind::Line { start_mm, end_mm }
+                | CanvasShapeKind::CenterLine { start_mm, end_mm }
+                | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+                | CanvasShapeKind::MatchLine { start_mm, end_mm }
+                | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+                | CanvasShapeKind::StairRun { start_mm, end_mm }
+                | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
+                | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+                | CanvasShapeKind::Dimension { start_mm, end_mm }
+                | CanvasShapeKind::RadialDim { center_mm: start_mm, edge_mm: end_mm }
+                | CanvasShapeKind::LeaderNote { tip_mm: start_mm, tail_mm: end_mm, .. } => {
+                    start_mm[1] = my(start_mm[1]);
+                    end_mm[1] = my(end_mm[1]);
+                }
+                CanvasShapeKind::AngularDim { vertex_mm, arm1_mm, arm2_mm } => {
+                    vertex_mm[1] = my(vertex_mm[1]);
+                    arm1_mm[1] = my(arm1_mm[1]);
+                    arm2_mm[1] = my(arm2_mm[1]);
+                }
+                CanvasShapeKind::Rectangle { min_mm, max_mm }
+                | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
+                | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
+                    let ny0 = my(max_mm[1]);
+                    let ny1 = my(min_mm[1]);
+                    min_mm[1] = ny0.min(ny1);
+                    max_mm[1] = ny0.max(ny1);
+                }
+                CanvasShapeKind::Circle { center_mm, .. }
+                | CanvasShapeKind::Polygon { center_mm, .. }
+                | CanvasShapeKind::Ellipse { center_mm, .. } => {
+                    center_mm[1] = my(center_mm[1]);
+                }
+                CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                    start_mm[1] = my(start_mm[1]);
+                    mid_mm[1] = my(mid_mm[1]);
+                    end_mm[1] = my(end_mm[1]);
+                }
+                CanvasShapeKind::Freehand { points_mm }
+                | CanvasShapeKind::Polyline { points_mm, .. } => {
+                    for p in points_mm { p[1] = my(p[1]); }
+                }
+                CanvasShapeKind::Spline { control_pts_mm } => {
+                    for p in control_pts_mm { p[1] = my(p[1]); }
+                }
+                CanvasShapeKind::Callout { pos_mm, .. }
+                | CanvasShapeKind::SpotElevation { pos_mm, .. }
+                | CanvasShapeKind::ElevationMark { pos_mm, .. }
+                | CanvasShapeKind::NorthArrow { pos_mm, .. }
+                | CanvasShapeKind::RoomTag { pos_mm, .. } => {
+                    pos_mm[1] = my(pos_mm[1]);
+                }
+            }
+            let new_id = self.next_entity_id;
+            self.next_entity_id += 1;
+            cloned.id = new_id;
+            self.entities.push(cloned);
+            new_ids.push(new_id);
+        }
+        self.selected_entity_ids = new_ids;
+        self.selected_entity_id = self.selected_entity_ids.first().copied();
+        true
     }
 
     /// Revit Scale (`RE`): uniformly scales selected/last unlocked entities around their AABB center.
@@ -2336,6 +2541,9 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::BreakLine { start_mm, end_mm }
                     | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
                     | CanvasShapeKind::MatchLine { start_mm, end_mm }
+                    | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+                    | CanvasShapeKind::StairRun { start_mm, end_mm }
+                    | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
                     | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                     | CanvasShapeKind::Dimension { start_mm, end_mm }
                     | CanvasShapeKind::RadialDim { center_mm: start_mm, edge_mm: end_mm }
@@ -2382,7 +2590,8 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Callout { .. }
                     | CanvasShapeKind::SpotElevation { .. }
                     | CanvasShapeKind::ElevationMark { .. }
-                    | CanvasShapeKind::NorthArrow { .. } => {}
+                    | CanvasShapeKind::NorthArrow { .. }
+                    | CanvasShapeKind::RoomTag { .. } => {}
                 }
             }
         }
@@ -2861,6 +3070,9 @@ impl UniversalCanvasState {
                     | CanvasShapeKind::BreakLine { start_mm, end_mm }
                     | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
                     | CanvasShapeKind::MatchLine { start_mm, end_mm }
+                    | CanvasShapeKind::DoorSwing { hinge_mm: start_mm, latch_mm: end_mm }
+                    | CanvasShapeKind::StairRun { start_mm, end_mm }
+                    | CanvasShapeKind::InsulationBatt { start_mm, end_mm }
                     | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                     | CanvasShapeKind::Dimension { start_mm, end_mm } => {
                         std::mem::swap(start_mm, end_mm);

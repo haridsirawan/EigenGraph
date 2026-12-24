@@ -3480,6 +3480,65 @@ impl SpatialWorkspaceState {
                         self.push_trace("Focused 3D Earth Globe", true);
                     }
                 }
+                "/draft-fillet" | "/fa" => {
+                    let r = arg.parse::<f64>().unwrap_or(universal_canvas.active_fillet_radius_mm);
+                    universal_canvas.active_fillet_radius_mm = r.clamp(50.0, 5000.0);
+                    let ok = universal_canvas.fillet_selected_lines(universal_canvas.active_fillet_radius_mm);
+                    self.push_trace(
+                        if ok { format!("Filleted corner (R={r:.0} mm)") } else { "Select 2 non-parallel lines.".to_string() },
+                        ok,
+                    );
+                }
+                "/draft-chamfer" | "/ch" => {
+                    let d = arg.parse::<f64>().unwrap_or(universal_canvas.active_fillet_radius_mm);
+                    let ok = universal_canvas.chamfer_selected_lines(d.clamp(50.0, 5000.0));
+                    self.push_trace(
+                        if ok { format!("Chamfered corner ({d:.0} mm)") } else { "Select 2 non-parallel lines.".to_string() },
+                        ok,
+                    );
+                }
+                "/draft-align" | "/al" => {
+                    use crate::views::universal_canvas::AlignMode;
+                    let n = match arg.to_lowercase().as_str() {
+                        "right" | "r" => universal_canvas.align_selected_mode(AlignMode::Right),
+                        "center" | "cx" => universal_canvas.align_selected_mode(AlignMode::CenterX),
+                        "top" | "t" => universal_canvas.align_selected_mode(AlignMode::Top),
+                        "bottom" | "b" => universal_canvas.align_selected_mode(AlignMode::Bottom),
+                        "cy" => universal_canvas.align_selected_mode(AlignMode::CenterY),
+                        "distx" => universal_canvas.distribute_selected_horizontally(),
+                        "disty" => universal_canvas.distribute_selected_vertically(),
+                        _ => universal_canvas.align_selected_mode(AlignMode::Left),
+                    };
+                    self.push_trace(format!("Aligned/Distributed {n} entities"), n > 0);
+                }
+                "/draft-scale" | "/re" => {
+                    let k = arg.parse::<f64>().unwrap_or(1.25);
+                    let ok = universal_canvas.scale_selected_or_last(k);
+                    self.push_trace(format!("Scaled 2D selection {k:.2}×"), ok);
+                }
+                "/draft-pick-bim" | "/pl" => {
+                    let n = universal_canvas.pick_bim_edges_to_sketch(&build_view.bim_bus.project);
+                    self.push_trace(format!("Picked +{n} BIM edges to 2D sketch"), n > 0);
+                }
+                "/draft-polar" => {
+                    let mut sp = arg.split_whitespace();
+                    let count = sp.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(6);
+                    let rad = sp.next().and_then(|s| s.parse::<f64>().ok()).unwrap_or(3000.0);
+                    let n = universal_canvas.radial_array_selected_or_last(count, rad);
+                    self.push_trace(format!("Polar arrayed +{n} copies ({count}×R={rad:.0} mm)"), n > 0);
+                }
+                "/draft-pin" | "/pn" => {
+                    let (p, u) = universal_canvas.toggle_pin_selected();
+                    self.push_trace(format!("Pinned +{p} / Unpinned +{u}"), p + u > 0);
+                }
+                "/draft-flip" => {
+                    let ok = universal_canvas.flip_selected_entities();
+                    self.push_trace("Flipped 2D selection orientation", ok);
+                }
+                "/draft-similar" | "/sa" => {
+                    let n = universal_canvas.select_similar();
+                    self.push_trace(format!("Selected {n} similar entities"), n > 0);
+                }
                 "/landscape" | "/bay" => {
                     self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
                     universal_canvas.globe_mode = true;

@@ -3334,6 +3334,9 @@ impl SpatialWorkspaceState {
                     for ext in [
                         UniversalCanvasTool::CenterLine,
                         UniversalCanvasTool::BreakLine,
+                        UniversalCanvasTool::InsulationBatt,
+                        UniversalCanvasTool::DoorSwing,
+                        UniversalCanvasTool::StairRun,
                         UniversalCanvasTool::SectionMark,
                         UniversalCanvasTool::DetailCallout,
                         UniversalCanvasTool::MatchLine,
@@ -3405,6 +3408,7 @@ impl SpatialWorkspaceState {
                     }
                     for ext in [
                         UniversalCanvasTool::LeaderNote,
+                        UniversalCanvasTool::RoomTag,
                         UniversalCanvasTool::Callout,
                         UniversalCanvasTool::RevisionCloud,
                     ] {
@@ -3481,7 +3485,7 @@ impl SpatialWorkspaceState {
                         ui,
                         theme,
                         AppIcon::ChevronLeft,
-                        "Mirror",
+                        "MirrorX",
                         false,
                         theme.accent_blue,
                         "Mirror selected/last 2D entity across vertical axis X = 0",
@@ -3490,6 +3494,23 @@ impl SpatialWorkspaceState {
                     {
                         if universal_canvas.mirror_selected_or_last(0.0) {
                             self.push_trace("Mirrored 2D selection across X=0", true);
+                        } else {
+                            self.push_trace("Select or draw a 2D entity first.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ChevronDown,
+                        "MirrorY",
+                        false,
+                        theme.accent_blue,
+                        "Mirror selected/last 2D entity across horizontal axis Y = 0",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.mirror_selected_across_y(0.0) {
+                            self.push_trace("Mirrored 2D selection across Y=0", true);
                         } else {
                             self.push_trace("Select or draw a 2D entity first.", false);
                         }
@@ -3585,18 +3606,71 @@ impl SpatialWorkspaceState {
                         ui,
                         theme,
                         AppIcon::RulerSquare,
-                        "Align",
+                        "AlignL",
                         false,
                         theme.accent_blue,
-                        "Revit Align (AL): align selected entities' left X edge to 1st selected",
+                        "Revit Align Left (AL): align selected entities' left X edge to 1st selected",
                     )
                     .clicked()
                     {
-                        let n = universal_canvas.align_selected_entities();
+                        let n = universal_canvas
+                            .align_selected_mode(crate::views::universal_canvas::AlignMode::Left);
                         if n > 0 {
-                            self.push_trace(format!("Aligned {n} entities"), true);
+                            self.push_trace(format!("Aligned {n} entities (Left)"), true);
                         } else {
                             self.push_trace("Select 2+ entities to align.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Target,
+                        "AlignC",
+                        false,
+                        theme.accent_blue,
+                        "Revit Align Center-X: center selected entities on 1st selected X axis",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas
+                            .align_selected_mode(crate::views::universal_canvas::AlignMode::CenterX);
+                        if n > 0 {
+                            self.push_trace(format!("Aligned {n} entities (CenterX)"), true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ArrowDown,
+                        "AlignT",
+                        false,
+                        theme.accent_blue,
+                        "Revit Align Top: align top Y edge of selected entities to 1st selected",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas
+                            .align_selected_mode(crate::views::universal_canvas::AlignMode::Top);
+                        if n > 0 {
+                            self.push_trace(format!("Aligned {n} entities (Top)"), true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ArrowDown,
+                        "DistY",
+                        false,
+                        theme.accent_blue,
+                        "Revit Distribute Evenly (Vertical Y): space 3+ selected entities uniformly along Y",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.distribute_selected_vertically();
+                        if n > 0 {
+                            self.push_trace(format!("Distributed {n} entities vertically"), true);
+                        } else {
+                            self.push_trace("Select 3+ entities to distribute.", false);
                         }
                     }
                     if Self::ribbon_tool_tile(
@@ -3678,6 +3752,7 @@ impl SpatialWorkspaceState {
                             self.push_trace("Flipped 2D selection orientation", true);
                         }
                     }
+                    let fillet_r = universal_canvas.active_fillet_radius_mm;
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
@@ -3685,12 +3760,12 @@ impl SpatialWorkspaceState {
                         "Fillet",
                         false,
                         theme.accent_green,
-                        "Revit Fillet Arc (FA): round intersection of 2 lines with R=500 mm arc",
+                        &format!("Revit Fillet Arc (FA): round intersection of 2 lines with R={fillet_r:.0} mm"),
                     )
                     .clicked()
                     {
-                        if universal_canvas.fillet_selected_lines(500.0) {
-                            self.push_trace("Filleted corner (R=500 mm)", true);
+                        if universal_canvas.fillet_selected_lines(fillet_r) {
+                            self.push_trace(format!("Filleted corner (R={fillet_r:.0} mm)"), true);
                         } else {
                             self.push_trace("Select 2 non-parallel lines to fillet.", false);
                         }
@@ -3702,12 +3777,12 @@ impl SpatialWorkspaceState {
                         "Chamfer",
                         false,
                         theme.accent_green,
-                        "Revit Chamfer: bevel intersection of 2 lines (500 mm setback)",
+                        &format!("Revit Chamfer: bevel intersection of 2 lines ({fillet_r:.0} mm setback)"),
                     )
                     .clicked()
                     {
-                        if universal_canvas.chamfer_selected_lines(500.0) {
-                            self.push_trace("Chamfered corner (500 mm)", true);
+                        if universal_canvas.chamfer_selected_lines(fillet_r) {
+                            self.push_trace(format!("Chamfered corner ({fillet_r:.0} mm)"), true);
                         } else {
                             self.push_trace("Select 2 non-parallel lines to chamfer.", false);
                         }
@@ -3847,6 +3922,43 @@ impl SpatialWorkspaceState {
                             self.push_trace("No BIM elements found or active CAD layer locked.", false);
                         }
                     }
+                });
+
+                Self::ribbon_group(ui, theme, "Options", |ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("R/Ch:").size(9.5).color(theme.text_secondary));
+                            ui.add(
+                                egui::DragValue::new(&mut universal_canvas.active_fillet_radius_mm)
+                                    .range(50.0..=5000.0)
+                                    .speed(25.0)
+                                    .suffix("mm"),
+                            );
+                            ui.label(egui::RichText::new("EL:").size(9.5).color(theme.text_secondary));
+                            ui.add(
+                                egui::DragValue::new(&mut universal_canvas.active_spot_elev_m)
+                                    .range(-50.0..=500.0)
+                                    .speed(0.1)
+                                    .suffix("m"),
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("i%:").size(9.5).color(theme.text_secondary));
+                            ui.add(
+                                egui::DragValue::new(&mut universal_canvas.active_slope_pct)
+                                    .range(0.0..=100.0)
+                                    .speed(0.2)
+                                    .suffix("%"),
+                            );
+                            ui.label(egui::RichText::new("Text:").size(9.5).color(theme.text_secondary));
+                            ui.add(
+                                egui::TextEdit::singleline(&mut universal_canvas.callout_draft)
+                                    .desired_width(68.0)
+                                    .hint_text("Note/Room"),
+                            );
+                        });
+                    });
                 });
 
                 Self::ribbon_group(ui, theme, "Datum & BIM", |ui| {

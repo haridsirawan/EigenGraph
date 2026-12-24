@@ -58,6 +58,9 @@ pub struct UniversalCanvasState {
     pub active_hatch_pattern: HatchPattern,
     pub active_spot_elev_m: f64,
     pub active_slope_pct: f64,
+    pub active_fillet_radius_mm: f64,
+    pub active_room_area_m2: f64,
+    pub active_room_counter: usize,
     pub active_section_counter: usize,
     pub active_detail_counter: usize,
     pub pinned_entity_ids: Vec<usize>,
@@ -407,6 +410,9 @@ impl Default for UniversalCanvasState {
             active_hatch_pattern: HatchPattern::Diagonal45,
             active_spot_elev_m: 0.0,
             active_slope_pct: 2.0,
+            active_fillet_radius_mm: 500.0,
+            active_room_area_m2: 16.0,
+            active_room_counter: 1,
             active_section_counter: 0,
             active_detail_counter: 1,
             pinned_entity_ids: Vec::new(),
@@ -5640,6 +5646,32 @@ impl UniversalCanvasState {
                         pos_mm[0], -pos_mm[1], pos_mm[0], -pos_mm[1] - 340.0
                     ));
                 }
+                CanvasShapeKind::RoomTag { pos_mm, name, number, area_m2 } => {
+                    let safe_n = name.replace('&', "&amp;").replace('<', "&lt;");
+                    let safe_num = number.replace('&', "&amp;").replace('<', "&lt;");
+                    svg.push_str(&format!(
+                        "  <rect data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" width=\"1600\" height=\"760\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"210\" font-family=\"monospace\" text-anchor=\"middle\">{safe_n} {safe_num} ({area_m2:.1}m2)</text>\n",
+                        pos_mm[0] - 800.0, -pos_mm[1] - 380.0, pos_mm[0], -pos_mm[1] + 60.0
+                    ));
+                }
+                CanvasShapeKind::DoorSwing { hinge_mm, latch_mm } => {
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n",
+                        hinge_mm[0], -hinge_mm[1], latch_mm[0], -latch_mm[1]
+                    ));
+                }
+                CanvasShapeKind::StairRun { start_mm, end_mm } => {
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"200\" font-family=\"monospace\">UP</text>\n",
+                        start_mm[0], -start_mm[1], end_mm[0], -end_mm[1], start_mm[0], -start_mm[1]
+                    ));
+                }
+                CanvasShapeKind::InsulationBatt { start_mm, end_mm } => {
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{:.1}\" stroke-dasharray=\"120,80\"/>\n",
+                        start_mm[0], -start_mm[1], end_mm[0], -end_mm[1], sw * 1.4
+                    ));
+                }
                 CanvasShapeKind::LeaderNote { tip_mm, tail_mm, text } => {
                     let safe = text.replace('&', "&amp;").replace('<', "&lt;");
                     svg.push_str(&format!(
@@ -5875,6 +5907,25 @@ impl UniversalCanvasState {
                         crate::core::ifcx::IfcxDraftingShape2D::Callout {
                             pos_mm: *pos_mm,
                             text: "N".to_string(),
+                        }
+                    }
+                    CanvasShapeKind::RoomTag { pos_mm, name, number, area_m2 } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Callout {
+                            pos_mm: *pos_mm,
+                            text: format!("{name} #{number} ({area_m2:.1} m²)"),
+                        }
+                    }
+                    CanvasShapeKind::DoorSwing { hinge_mm, latch_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Line {
+                            start_mm: *hinge_mm,
+                            end_mm: *latch_mm,
+                        }
+                    }
+                    CanvasShapeKind::StairRun { start_mm, end_mm }
+                    | CanvasShapeKind::InsulationBatt { start_mm, end_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Line {
+                            start_mm: *start_mm,
+                            end_mm: *end_mm,
                         }
                     }
                     CanvasShapeKind::LeaderNote { tail_mm, text, .. } => {

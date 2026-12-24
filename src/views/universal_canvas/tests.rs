@@ -481,7 +481,7 @@ use crate::theme::ThemeMode;
     #[test]
     fn test_v104_update06_revit_drafting_tools_and_modify_ops() {
         // 1. Complete Revit-style tool gallery count & metadata
-        assert_eq!(UniversalCanvasTool::ALL.len(), 28);
+        assert_eq!(UniversalCanvasTool::ALL.len(), 32);
         for tool in UniversalCanvasTool::ALL {
             assert!(!tool.short_label().is_empty());
             assert!(!tool.tooltip().is_empty());
@@ -844,6 +844,93 @@ use crate::theme::ThemeMode;
         }
         let svg = canvas.export_svg(&bim, NavigationPillar::ParametricDED);
         assert!(svg.contains("EL-1") && svg.contains("D1/S-204") && svg.contains("MATCHLINE") && svg.contains("i=5.0%"));
+        let overlay = canvas.build_ifcx_drafting_overlay(true);
+        assert_eq!(overlay.entities.len(), canvas.entities.len());
+    }
+
+    #[test]
+    fn test_v104_update09_revit_options_aec_symbols_and_align_modes() {
+        let mut canvas = UniversalCanvasState::default();
+        // 1. 6-mode Align + DistY + MirrorY
+        for (i, y) in [0.0, 1000.0, 5000.0].into_iter().enumerate() {
+            canvas.entities.push(CanvasEntity {
+                id: i + 1,
+                pillar_badge: "DRF".to_string(),
+                pillar_name: "Drafting".to_string(),
+                kind: CanvasShapeKind::Rectangle {
+                    min_mm: [i as f64 * 1000.0, y],
+                    max_mm: [i as f64 * 1000.0 + 600.0, y + 600.0],
+                },
+                color_rgb: [40, 160, 255],
+                stroke_width: 2.0,
+                layer_id: "0-Sketch".to_string(),
+            });
+        }
+        canvas.next_entity_id = 10;
+        canvas.selected_entity_ids = vec![1, 2, 3];
+        assert!(canvas.distribute_selected_vertically() >= 1);
+        assert!(canvas.align_selected_mode(AlignMode::Right) >= 1);
+        let r0 = UniversalCanvasState::entity_aabb(&canvas.entities[0].kind).1[0];
+        let r1 = UniversalCanvasState::entity_aabb(&canvas.entities[1].kind).1[0];
+        assert!((r0 - r1).abs() < 1e-3);
+        assert!(canvas.mirror_selected_across_y(0.0));
+
+        // 2. 4 new architectural symbols + DoorSwing -> BimOpening promotion
+        let mut bim = BimProject::sample_bimcraft_building();
+        let pre_openings: usize = bim.walls.iter().map(|w| w.openings.len()).sum();
+        let wall0 = bim.walls[0].clone();
+        let door_id = 100;
+        canvas.entities.push(CanvasEntity {
+            id: door_id,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::DoorSwing {
+                hinge_mm: [wall0.start.0 + 400.0, wall0.start.1],
+                latch_mm: [wall0.start.0 + 1300.0, wall0.start.1],
+            },
+            color_rgb: [255, 160, 0],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 101,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::RoomTag {
+                pos_mm: [2000.0, 2000.0],
+                name: "Office".to_string(),
+                number: "R01".to_string(),
+                area_m2: 24.5,
+            },
+            color_rgb: [0, 180, 120],
+            stroke_width: 1.5,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 102,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::StairRun { start_mm: [0.0, 0.0], end_mm: [0.0, 3200.0] },
+            color_rgb: [80, 160, 255],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 103,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::InsulationBatt { start_mm: [0.0, 500.0], end_mm: [3000.0, 500.0] },
+            color_rgb: [200, 160, 80],
+            stroke_width: 1.5,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.selected_entity_ids = vec![door_id];
+        let _ = canvas.promote_selection_to_bim(&mut bim);
+        let post_openings: usize = bim.walls.iter().map(|w| w.openings.len()).sum();
+        assert_eq!(post_openings, pre_openings + 1, "DoorSwing should promote to a real BimOpening");
+
+        let svg = canvas.export_svg(&bim, NavigationPillar::ParametricDED);
+        assert!(svg.contains("Office") && svg.contains("R01") && svg.contains("UP"));
         let overlay = canvas.build_ifcx_drafting_overlay(true);
         assert_eq!(overlay.entities.len(), canvas.entities.len());
     }

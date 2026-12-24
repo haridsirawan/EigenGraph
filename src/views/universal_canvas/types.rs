@@ -33,6 +33,18 @@ impl OsnapKind {
     }
 }
 
+/// Revit-style alignment modes for multi-entity drafting layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum AlignMode {
+    #[default]
+    Left,
+    Right,
+    CenterX,
+    Top,
+    Bottom,
+    CenterY,
+}
+
 /// Fill pattern for Revit-style 2D Filled Region / Drafting Hatch entities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum HatchPattern {
@@ -90,6 +102,10 @@ pub enum UniversalCanvasTool {
     DetailCallout,
     MatchLine,
     NorthArrow,
+    RoomTag,
+    DoorSwing,
+    StairRun,
+    InsulationBatt,
     LeaderNote,
     Callout,
     RevisionCloud,
@@ -108,7 +124,7 @@ pub enum UniversalCanvasTool {
 }
 
 impl UniversalCanvasTool {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 32] = [
         Self::SelectPan,
         Self::BoxSelect,
         Self::Freehand,
@@ -122,7 +138,10 @@ impl UniversalCanvasTool {
         Self::Spline,
         Self::CenterLine,
         Self::BreakLine,
+        Self::InsulationBatt,
         Self::HatchRegion,
+        Self::DoorSwing,
+        Self::StairRun,
         Self::Dimension,
         Self::AngularDim,
         Self::RadialDim,
@@ -133,6 +152,7 @@ impl UniversalCanvasTool {
         Self::DetailCallout,
         Self::MatchLine,
         Self::NorthArrow,
+        Self::RoomTag,
         Self::LeaderNote,
         Self::Callout,
         Self::RevisionCloud,
@@ -204,6 +224,10 @@ impl UniversalCanvasTool {
             Self::DetailCallout => AppIcon::Search,
             Self::MatchLine => AppIcon::Minus,
             Self::NorthArrow => AppIcon::Compass,
+            Self::RoomTag => AppIcon::Building,
+            Self::DoorSwing => AppIcon::Door,
+            Self::StairRun => AppIcon::Stairs,
+            Self::InsulationBatt => AppIcon::Waves,
             Self::LeaderNote => AppIcon::ArrowRight,
             Self::Callout => AppIcon::CommentNote,
             Self::RevisionCloud => AppIcon::Sparkles,
@@ -247,6 +271,10 @@ impl UniversalCanvasTool {
             Self::DetailCallout => "Callout",
             Self::MatchLine => "MatchLn",
             Self::NorthArrow => "North",
+            Self::RoomTag => "Room",
+            Self::DoorSwing => "Door2D",
+            Self::StairRun => "Stair2D",
+            Self::InsulationBatt => "Insul",
             Self::LeaderNote => "Leader",
             Self::Callout => "Note",
             Self::RevisionCloud => "Cloud",
@@ -290,6 +318,10 @@ impl UniversalCanvasTool {
             Self::DetailCallout => "Revit Detail View Callout: drag region to frame detail with reference bubble (D1/S-204)",
             Self::MatchLine => "Revit Matchline (ML): drag dashed sheet-split matchline across large floor plans",
             Self::NorthArrow => "Architectural North Arrow: click to place true-North compass rose symbol",
+            Self::RoomTag => "Revit Room Tag (RM): click to place room name, number & area readout box",
+            Self::DoorSwing => "Architectural 2D Door Swing: drag Hinge -> Latch to draw leaf + 90° swing arc (promotes to BimOpening)",
+            Self::StairRun => "Architectural 2D Stair Run: drag Bottom -> Top to draw treads & UP direction arrow",
+            Self::InsulationBatt => "Revit Batt Insulation (INS): drag strip to draw continuous sine-loop thermal insulation",
             Self::LeaderNote => "Revit Leader Text Note (TX): drag Arrow Tip -> Note Tail to place arrow callout",
             Self::Callout => "Click canvas to place text annotation callout",
             Self::RevisionCloud => "Revit Revision Cloud: drag perimeter to mark revised drafting region",
@@ -333,6 +365,10 @@ pub enum CanvasShapeKind {
     DetailCallout { min_mm: [f64; 2], max_mm: [f64; 2], ref_label: String },
     MatchLine { start_mm: [f64; 2], end_mm: [f64; 2] },
     NorthArrow { pos_mm: [f64; 2], rotation_deg: f64 },
+    RoomTag { pos_mm: [f64; 2], name: String, number: String, area_m2: f64 },
+    DoorSwing { hinge_mm: [f64; 2], latch_mm: [f64; 2] },
+    StairRun { start_mm: [f64; 2], end_mm: [f64; 2] },
+    InsulationBatt { start_mm: [f64; 2], end_mm: [f64; 2] },
     LeaderNote { tip_mm: [f64; 2], tail_mm: [f64; 2], text: String },
     Callout { pos_mm: [f64; 2], text: String },
     RevisionCloud { min_mm: [f64; 2], max_mm: [f64; 2], note: String },

@@ -4135,6 +4135,81 @@ impl UniversalCanvasState {
                         }
                     }
                 }
+                CanvasShapeKind::RoomTag { pos_mm, name, number, area_m2 } => {
+                    let p = to_screen(*pos_mm);
+                    if is_screen_valid(p) {
+                        let box_r = Rect::from_center_size(p, Vec2::new(76.0, 38.0));
+                        clip_painter.rect_filled(box_r, CornerRadius::same(4), theme.bg_card.gamma_multiply(0.92));
+                        clip_painter.rect_stroke(box_r, CornerRadius::same(4), Stroke::new(1.2, col), StrokeKind::Inside);
+                        clip_painter.text(p - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, name, egui::FontId::proportional(9.5), col);
+                        clip_painter.text(p + Vec2::new(0.0, 1.0), Align2::CENTER_CENTER, number, egui::FontId::monospace(8.5), col);
+                        clip_painter.text(p + Vec2::new(0.0, 12.0), Align2::CENTER_CENTER, format!("{area_m2:.1} m²"), egui::FontId::monospace(8.5), theme.text_secondary);
+                    }
+                }
+                CanvasShapeKind::DoorSwing { hinge_mm, latch_mm } => {
+                    let sh = to_screen(*hinge_mm);
+                    let sl = to_screen(*latch_mm);
+                    if is_screen_valid(sh) && is_screen_valid(sl) {
+                        let v = sl - sh;
+                        let r = v.length().max(4.0);
+                        let base_ang = v.y.atan2(v.x);
+                        let leaf_ang = base_ang - std::f32::consts::FRAC_PI_2;
+                        let leaf_tip = Pos2::new(sh.x + r * leaf_ang.cos(), sh.y + r * leaf_ang.sin());
+                        clip_painter.line_segment([sh, leaf_tip], Stroke::new(stroke.width.max(1.8), col));
+                        let arc_pts: Vec<Pos2> = (0..=14)
+                            .map(|i| {
+                                let a = base_ang - (i as f32 / 14.0) * std::f32::consts::FRAC_PI_2;
+                                Pos2::new(sh.x + r * a.cos(), sh.y + r * a.sin())
+                            })
+                            .collect();
+                        clip_painter.add(egui::Shape::line(arc_pts, Stroke::new(1.0, col.gamma_multiply(0.75))));
+                        clip_painter.circle_filled(sh, 2.2, col);
+                    }
+                }
+                CanvasShapeKind::StairRun { start_mm, end_mm } => {
+                    let s0 = to_screen(*start_mm);
+                    let s1 = to_screen(*end_mm);
+                    if is_screen_valid(s0) && is_screen_valid(s1) {
+                        let d = s1 - s0;
+                        let len = d.length().max(4.0);
+                        let dir = d / len;
+                        let n = Vec2::new(-dir.y, dir.x);
+                        let half_w = (len * 0.22).clamp(8.0, 22.0);
+                        let rail = Stroke::new(stroke.width.max(1.4), col);
+                        clip_painter.line_segment([s0 + n * half_w, s1 + n * half_w], rail);
+                        clip_painter.line_segment([s0 - n * half_w, s1 - n * half_w], rail);
+                        let treads = ((len / 11.0).round() as usize).clamp(3, 24);
+                        for i in 0..=treads {
+                            let p = s0 + dir * (len * i as f32 / treads as f32);
+                            clip_painter.line_segment([p + n * half_w, p - n * half_w], Stroke::new(1.0, col));
+                        }
+                        clip_painter.line_segment([s0, s1], Stroke::new(1.2, theme.accent_blue));
+                        clip_painter.add(egui::Shape::convex_polygon(
+                            vec![s1, s1 - dir * 8.0 + n * 4.0, s1 - dir * 8.0 - n * 4.0],
+                            theme.accent_blue,
+                            Stroke::NONE,
+                        ));
+                    }
+                }
+                CanvasShapeKind::InsulationBatt { start_mm, end_mm } => {
+                    let s0 = to_screen(*start_mm);
+                    let s1 = to_screen(*end_mm);
+                    if is_screen_valid(s0) && is_screen_valid(s1) {
+                        let d = s1 - s0;
+                        let len = d.length().max(4.0);
+                        let dir = d / len;
+                        let n = Vec2::new(-dir.y, dir.x);
+                        let amp = (len * 0.08).clamp(5.0, 11.0);
+                        let loops = ((len / 10.0).round() as usize).clamp(3, 60);
+                        let mut pts = Vec::with_capacity(loops * 2 + 1);
+                        for i in 0..=(loops * 2) {
+                            let t = i as f32 / (loops * 2) as f32;
+                            let sgn = if i % 2 == 0 { 1.0 } else { -1.0 };
+                            pts.push(s0 + dir * (len * t) + n * (amp * sgn));
+                        }
+                        clip_painter.add(egui::Shape::line(pts, Stroke::new(1.1, col.gamma_multiply(0.85))));
+                    }
+                }
                 CanvasShapeKind::SlopeArrow { start_mm, end_mm, slope_pct } => {
                     let s0 = to_screen(*start_mm);
                     let s1 = to_screen(*end_mm);
@@ -4606,6 +4681,9 @@ impl UniversalCanvasState {
                 | UniversalCanvasTool::BreakLine
                 | UniversalCanvasTool::SlopeArrow
                 | UniversalCanvasTool::MatchLine
+                | UniversalCanvasTool::DoorSwing
+                | UniversalCanvasTool::StairRun
+                | UniversalCanvasTool::InsulationBatt
                 | UniversalCanvasTool::SectionMark
                 | UniversalCanvasTool::RadialDim
                 | UniversalCanvasTool::LeaderNote
