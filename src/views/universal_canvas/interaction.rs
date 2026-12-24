@@ -1771,6 +1771,11 @@ impl UniversalCanvasState {
                 }
             }
             UniversalCanvasTool::Line
+            | UniversalCanvasTool::CenterLine
+            | UniversalCanvasTool::BreakLine
+            | UniversalCanvasTool::SectionMark
+            | UniversalCanvasTool::RadialDim
+            | UniversalCanvasTool::LeaderNote
             | UniversalCanvasTool::Rectangle
             | UniversalCanvasTool::Polygon
             | UniversalCanvasTool::Circle
@@ -1790,7 +1795,11 @@ impl UniversalCanvasState {
                         let raw_end = self.snap_point(screen_to_world(pos));
                         let end = if matches!(
                             self.active_tool,
-                            UniversalCanvasTool::Line | UniversalCanvasTool::Dimension
+                            UniversalCanvasTool::Line
+                                | UniversalCanvasTool::CenterLine
+                                | UniversalCanvasTool::BreakLine
+                                | UniversalCanvasTool::SectionMark
+                                | UniversalCanvasTool::Dimension
                         ) {
                             self.apply_ortho(start, raw_end)
                         } else {
@@ -1811,6 +1820,41 @@ impl UniversalCanvasState {
                                         start_mm: start,
                                         end_mm: end,
                                     },
+                                    UniversalCanvasTool::CenterLine => {
+                                        CanvasShapeKind::CenterLine {
+                                            start_mm: start,
+                                            end_mm: end,
+                                        }
+                                    }
+                                    UniversalCanvasTool::BreakLine => CanvasShapeKind::BreakLine {
+                                        start_mm: start,
+                                        end_mm: end,
+                                    },
+                                    UniversalCanvasTool::SectionMark => {
+                                        let ch = (b'A' + (self.active_section_counter % 26) as u8)
+                                            as char;
+                                        self.active_section_counter += 1;
+                                        CanvasShapeKind::SectionMark {
+                                            start_mm: start,
+                                            end_mm: end,
+                                            label: format!("{ch}-{ch}"),
+                                        }
+                                    }
+                                    UniversalCanvasTool::RadialDim => CanvasShapeKind::RadialDim {
+                                        center_mm: start,
+                                        edge_mm: end,
+                                    },
+                                    UniversalCanvasTool::LeaderNote => {
+                                        CanvasShapeKind::LeaderNote {
+                                            tip_mm: start,
+                                            tail_mm: end,
+                                            text: if self.callout_draft.trim().is_empty() {
+                                                format!("{} Detail", active_pillar.badge())
+                                            } else {
+                                                self.callout_draft.trim().to_string()
+                                            },
+                                        }
+                                    }
                                     UniversalCanvasTool::Dimension => CanvasShapeKind::Dimension {
                                         start_mm: start,
                                         end_mm: end,
@@ -1985,6 +2029,84 @@ impl UniversalCanvasState {
                     }
                 }
             }
+            UniversalCanvasTool::AngularDim => {
+                // 3-click Revit Angular Dimension: Vertex -> Arm 1 -> Arm 2
+                if response.clicked_by(egui::PointerButton::Secondary)
+                    || response.ctx.input(|i| i.key_pressed(egui::Key::Escape))
+                {
+                    self.pending_start_mm = None;
+                    self.active_angle_arm1_mm = None;
+                } else if response.clicked_by(egui::PointerButton::Primary) {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        let w = self.snap_point(screen_to_world(pos));
+                        match (self.pending_start_mm, self.active_angle_arm1_mm) {
+                            (None, _) => {
+                                self.pending_start_mm = Some(w);
+                                self.active_angle_arm1_mm = None;
+                            }
+                            (Some(_), None) => {
+                                self.active_angle_arm1_mm = Some(w);
+                            }
+                            (Some(vertex_mm), Some(arm1_mm)) => {
+                                self.pending_start_mm = None;
+                                self.active_angle_arm1_mm = None;
+                                if !self.visibility_graphics.is_active_cad_layer_locked() {
+                                    self.push_undo();
+                                    let id = self.next_entity_id;
+                                    self.next_entity_id += 1;
+                                    self.set_single_selection(Some(id));
+                                    self.entities.push(CanvasEntity {
+                                        id,
+                                        pillar_badge: badge,
+                                        pillar_name: pname,
+                                        kind: CanvasShapeKind::AngularDim {
+                                            vertex_mm,
+                                            arm1_mm,
+                                            arm2_mm: w,
+                                        },
+                                        color_rgb: self
+                                            .visibility_graphics
+                                            .active_cad_layer_color_rgb(),
+                                        stroke_width,
+                                        layer_id: self
+                                            .visibility_graphics
+                                            .active_cad_layer_id
+                                            .clone(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            UniversalCanvasTool::SpotElevation => {
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    if self.visibility_graphics.is_active_cad_layer_locked() {
+                        self.status_message = Some(
+                            "Active 2D CAD layer is locked — unlock or switch layer in Layers / VG."
+                                .to_string(),
+                        );
+                    } else if let Some(pos) = response.interact_pointer_pos() {
+                        let w = self.snap_point(screen_to_world(pos));
+                        self.push_undo();
+                        let id = self.next_entity_id;
+                        self.next_entity_id += 1;
+                        self.set_single_selection(Some(id));
+                        self.entities.push(CanvasEntity {
+                            id,
+                            pillar_badge: badge,
+                            pillar_name: pname,
+                            kind: CanvasShapeKind::SpotElevation {
+                                pos_mm: w,
+                                elev_m: self.active_spot_elev_m,
+                            },
+                            color_rgb: self.visibility_graphics.active_cad_layer_color_rgb(),
+                            stroke_width,
+                            layer_id: self.visibility_graphics.active_cad_layer_id.clone(),
+                        });
+                    }
+                }
+            }
             UniversalCanvasTool::Callout => {
                 if response.clicked_by(egui::PointerButton::Primary) {
                     if self.visibility_graphics.is_active_cad_layer_locked() {
@@ -2024,12 +2146,14 @@ impl UniversalCanvasState {
                     if let Some(pos) = response.interact_pointer_pos() {
                         let w = screen_to_world(pos);
                         if let Some(idx) = self.find_nearest_entity_idx(w, hit_radius_mm) {
+                            let eid = self.entities[idx].id;
                             if self
                                 .visibility_graphics
                                 .is_cad_layer_locked(&self.entities[idx].layer_id)
+                                || self.pinned_entity_ids.contains(&eid)
                             {
                                 self.status_message = Some(
-                                    "Cannot erase entity on locked CAD layer.".to_string(),
+                                    "Cannot erase pinned entity or locked CAD layer.".to_string(),
                                 );
                             } else {
                                 self.push_undo();
@@ -2060,9 +2184,25 @@ impl UniversalCanvasState {
             }
             let d = match &ent.kind {
                 CanvasShapeKind::Line { start_mm, end_mm }
-                | CanvasShapeKind::Dimension { start_mm, end_mm } => {
-                    point_to_segment_dist(pt_mm, *start_mm, *end_mm)
+                | CanvasShapeKind::CenterLine { start_mm, end_mm }
+                | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+                | CanvasShapeKind::Dimension { start_mm, end_mm }
+                | CanvasShapeKind::RadialDim {
+                    center_mm: start_mm,
+                    edge_mm: end_mm,
                 }
+                | CanvasShapeKind::LeaderNote {
+                    tip_mm: start_mm,
+                    tail_mm: end_mm,
+                    ..
+                } => point_to_segment_dist(pt_mm, *start_mm, *end_mm),
+                CanvasShapeKind::AngularDim {
+                    vertex_mm,
+                    arm1_mm,
+                    arm2_mm,
+                } => point_to_segment_dist(pt_mm, *vertex_mm, *arm1_mm)
+                    .min(point_to_segment_dist(pt_mm, *vertex_mm, *arm2_mm)),
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
                 | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
@@ -2122,7 +2262,8 @@ impl UniversalCanvasState {
                         .map(|w| point_to_segment_dist(pt_mm, w[0], w[1]))
                         .fold(f64::MAX, f64::min)
                 }
-                CanvasShapeKind::Callout { pos_mm, .. } => {
+                CanvasShapeKind::Callout { pos_mm, .. }
+                | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
                     (pt_mm[0] - pos_mm[0]).hypot(pt_mm[1] - pos_mm[1])
                 }
             };

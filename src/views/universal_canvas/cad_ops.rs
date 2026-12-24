@@ -165,11 +165,33 @@ impl UniversalCanvasState {
     pub(super) fn translate_kind(kind: &mut CanvasShapeKind, dx_mm: f64, dy_mm: f64) {
         match kind {
             CanvasShapeKind::Line { start_mm, end_mm }
-            | CanvasShapeKind::Dimension { start_mm, end_mm } => {
+            | CanvasShapeKind::CenterLine { start_mm, end_mm }
+            | CanvasShapeKind::BreakLine { start_mm, end_mm }
+            | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+            | CanvasShapeKind::Dimension { start_mm, end_mm }
+            | CanvasShapeKind::RadialDim {
+                center_mm: start_mm,
+                edge_mm: end_mm,
+            }
+            | CanvasShapeKind::LeaderNote {
+                tip_mm: start_mm,
+                tail_mm: end_mm,
+                ..
+            } => {
                 start_mm[0] += dx_mm;
                 start_mm[1] += dy_mm;
                 end_mm[0] += dx_mm;
                 end_mm[1] += dy_mm;
+            }
+            CanvasShapeKind::AngularDim {
+                vertex_mm,
+                arm1_mm,
+                arm2_mm,
+            } => {
+                for p in [vertex_mm, arm1_mm, arm2_mm] {
+                    p[0] += dx_mm;
+                    p[1] += dy_mm;
+                }
             }
             CanvasShapeKind::Rectangle { min_mm, max_mm }
             | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
@@ -208,7 +230,8 @@ impl UniversalCanvasState {
                     p[1] += dy_mm;
                 }
             }
-            CanvasShapeKind::Callout { pos_mm, .. } => {
+            CanvasShapeKind::Callout { pos_mm, .. }
+            | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
                 pos_mm[0] += dx_mm;
                 pos_mm[1] += dy_mm;
             }
@@ -218,9 +241,35 @@ impl UniversalCanvasState {
     pub(super) fn entity_aabb(kind: &CanvasShapeKind) -> ([f64; 2], [f64; 2]) {
         match kind {
             CanvasShapeKind::Line { start_mm, end_mm }
-            | CanvasShapeKind::Dimension { start_mm, end_mm } => (
+            | CanvasShapeKind::CenterLine { start_mm, end_mm }
+            | CanvasShapeKind::BreakLine { start_mm, end_mm }
+            | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+            | CanvasShapeKind::Dimension { start_mm, end_mm }
+            | CanvasShapeKind::RadialDim {
+                center_mm: start_mm,
+                edge_mm: end_mm,
+            }
+            | CanvasShapeKind::LeaderNote {
+                tip_mm: start_mm,
+                tail_mm: end_mm,
+                ..
+            } => (
                 [start_mm[0].min(end_mm[0]), start_mm[1].min(end_mm[1])],
                 [start_mm[0].max(end_mm[0]), start_mm[1].max(end_mm[1])],
+            ),
+            CanvasShapeKind::AngularDim {
+                vertex_mm,
+                arm1_mm,
+                arm2_mm,
+            } => (
+                [
+                    vertex_mm[0].min(arm1_mm[0]).min(arm2_mm[0]),
+                    vertex_mm[1].min(arm1_mm[1]).min(arm2_mm[1]),
+                ],
+                [
+                    vertex_mm[0].max(arm1_mm[0]).max(arm2_mm[0]),
+                    vertex_mm[1].max(arm1_mm[1]).max(arm2_mm[1]),
+                ],
             ),
             CanvasShapeKind::Rectangle { min_mm, max_mm }
             | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
@@ -277,7 +326,8 @@ impl UniversalCanvasState {
                     (mn, mx)
                 }
             }
-            CanvasShapeKind::Callout { pos_mm, .. } => (*pos_mm, *pos_mm),
+            CanvasShapeKind::Callout { pos_mm, .. }
+            | CanvasShapeKind::SpotElevation { pos_mm, .. } => (*pos_mm, *pos_mm),
         }
     }
 
@@ -316,14 +366,15 @@ impl UniversalCanvasState {
         let unlocked: Vec<usize> = raw
             .into_iter()
             .filter(|&idx| {
-                self.entities
-                    .get(idx)
-                    .is_some_and(|e| !self.visibility_graphics.is_cad_layer_locked(&e.layer_id))
+                self.entities.get(idx).is_some_and(|e| {
+                    !self.visibility_graphics.is_cad_layer_locked(&e.layer_id)
+                        && !self.pinned_entity_ids.contains(&e.id)
+                })
             })
             .collect();
         if unlocked.is_empty() {
             self.status_message = Some(
-                "Action blocked: selected 2D CAD layer is locked (unlock in Layers / VG)."
+                "Action blocked: selected entity is pinned or on a locked CAD layer."
                     .to_string(),
             );
         }
@@ -361,7 +412,19 @@ impl UniversalCanvasState {
             let mut cloned = self.entities[idx].clone();
             match &mut cloned.kind {
                 CanvasShapeKind::Line { start_mm, end_mm }
-                | CanvasShapeKind::Dimension { start_mm, end_mm } => {
+                | CanvasShapeKind::CenterLine { start_mm, end_mm }
+                | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+                | CanvasShapeKind::Dimension { start_mm, end_mm }
+                | CanvasShapeKind::RadialDim {
+                    center_mm: start_mm,
+                    edge_mm: end_mm,
+                }
+                | CanvasShapeKind::LeaderNote {
+                    tip_mm: start_mm,
+                    tail_mm: end_mm,
+                    ..
+                } => {
                     let vx = end_mm[0] - start_mm[0];
                     let vy = end_mm[1] - start_mm[1];
                     let len = vx.hypot(vy).max(1.0);
@@ -371,6 +434,16 @@ impl UniversalCanvasState {
                     start_mm[1] += ny;
                     end_mm[0] += nx;
                     end_mm[1] += ny;
+                }
+                CanvasShapeKind::AngularDim {
+                    vertex_mm,
+                    arm1_mm,
+                    arm2_mm,
+                } => {
+                    for p in [vertex_mm, arm1_mm, arm2_mm] {
+                        p[0] += offset_mm;
+                        p[1] += offset_mm;
+                    }
                 }
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
@@ -407,7 +480,8 @@ impl UniversalCanvasState {
                         p[1] += offset_mm;
                     }
                 }
-                CanvasShapeKind::Callout { pos_mm, .. } => {
+                CanvasShapeKind::Callout { pos_mm, .. }
+                | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
                     pos_mm[0] += offset_mm;
                     pos_mm[1] += offset_mm;
                 }
@@ -436,9 +510,30 @@ impl UniversalCanvasState {
             let mut cloned = self.entities[idx].clone();
             match &mut cloned.kind {
                 CanvasShapeKind::Line { start_mm, end_mm }
-                | CanvasShapeKind::Dimension { start_mm, end_mm } => {
+                | CanvasShapeKind::CenterLine { start_mm, end_mm }
+                | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+                | CanvasShapeKind::Dimension { start_mm, end_mm }
+                | CanvasShapeKind::RadialDim {
+                    center_mm: start_mm,
+                    edge_mm: end_mm,
+                }
+                | CanvasShapeKind::LeaderNote {
+                    tip_mm: start_mm,
+                    tail_mm: end_mm,
+                    ..
+                } => {
                     start_mm[0] = mx(start_mm[0]);
                     end_mm[0] = mx(end_mm[0]);
+                }
+                CanvasShapeKind::AngularDim {
+                    vertex_mm,
+                    arm1_mm,
+                    arm2_mm,
+                } => {
+                    vertex_mm[0] = mx(vertex_mm[0]);
+                    arm1_mm[0] = mx(arm1_mm[0]);
+                    arm2_mm[0] = mx(arm2_mm[0]);
                 }
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
@@ -469,7 +564,8 @@ impl UniversalCanvasState {
                         p[0] = mx(p[0]);
                     }
                 }
-                CanvasShapeKind::Callout { pos_mm, .. } => {
+                CanvasShapeKind::Callout { pos_mm, .. }
+                | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
                     pos_mm[0] = mx(pos_mm[0]);
                 }
             }
@@ -643,6 +739,37 @@ impl UniversalCanvasState {
                 let w = (max_mm[0] - min_mm[0]).abs() * 0.001;
                 let h = (max_mm[1] - min_mm[1]).abs() * 0.001;
                 ("Revision Cloud", 2.0 * (w + h), w * h, 0.0, format!("{} ({w:.2}x{h:.2}m)", note))
+            }
+            CanvasShapeKind::CenterLine { start_mm, end_mm } => {
+                let len = ((end_mm[0] - start_mm[0]) * 0.001).hypot((end_mm[1] - start_mm[1]) * 0.001);
+                ("Centerline Axis", len, 0.0, 0.0, format!("C/L {len:.3} m"))
+            }
+            CanvasShapeKind::BreakLine { start_mm, end_mm } => {
+                let len = ((end_mm[0] - start_mm[0]) * 0.001).hypot((end_mm[1] - start_mm[1]) * 0.001);
+                ("Break Line", len, 0.0, 0.0, format!("Cut span {len:.3} m"))
+            }
+            CanvasShapeKind::SectionMark { start_mm, end_mm, label } => {
+                let len = ((end_mm[0] - start_mm[0]) * 0.001).hypot((end_mm[1] - start_mm[1]) * 0.001);
+                ("Section Mark", len, 0.0, 0.0, format!("Section {label} ({len:.2} m)"))
+            }
+            CanvasShapeKind::AngularDim { vertex_mm, arm1_mm, arm2_mm } => {
+                let deg = angle_between_arms_deg(*vertex_mm, *arm1_mm, *arm2_mm);
+                ("Angular Dimension", 0.0, 0.0, 0.0, format!("{deg:.1}°"))
+            }
+            CanvasShapeKind::RadialDim { center_mm, edge_mm } => {
+                let r = ((edge_mm[0] - center_mm[0]) * 0.001).hypot((edge_mm[1] - center_mm[1]) * 0.001);
+                ("Radial Dimension", 0.0, 0.0, r, format!("R={r:.3} m (Ø{:.3} m)", 2.0 * r))
+            }
+            CanvasShapeKind::SpotElevation { pos_mm, elev_m } => (
+                "Spot Elevation",
+                0.0,
+                0.0,
+                0.0,
+                format!("EL {elev_m:+.2} m @ ({:.2}, {:.2})", pos_mm[0] * 0.001, pos_mm[1] * 0.001),
+            ),
+            CanvasShapeKind::LeaderNote { tip_mm, tail_mm, text } => {
+                let len = ((tail_mm[0] - tip_mm[0]) * 0.001).hypot((tail_mm[1] - tip_mm[1]) * 0.001);
+                ("Leader Note", len, 0.0, 0.0, format!("{text} ({len:.2} m)"))
             }
             CanvasShapeKind::Callout { pos_mm, text } => (
                 "Annotation Callout",
@@ -909,13 +1036,34 @@ impl UniversalCanvasState {
             if let Some(ent) = self.entities.get_mut(idx) {
                 match &mut ent.kind {
                     CanvasShapeKind::Line { start_mm, end_mm }
-                    | CanvasShapeKind::Dimension { start_mm, end_mm } => {
+                    | CanvasShapeKind::CenterLine { start_mm, end_mm }
+                    | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                    | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+                    | CanvasShapeKind::Dimension { start_mm, end_mm }
+                    | CanvasShapeKind::RadialDim {
+                        center_mm: start_mm,
+                        edge_mm: end_mm,
+                    }
+                    | CanvasShapeKind::LeaderNote {
+                        tip_mm: start_mm,
+                        tail_mm: end_mm,
+                        ..
+                    } => {
                         let pivot = [
                             0.5 * (start_mm[0] + end_mm[0]),
                             0.5 * (start_mm[1] + end_mm[1]),
                         ];
                         *start_mm = rot_pt(*start_mm, pivot);
                         *end_mm = rot_pt(*end_mm, pivot);
+                    }
+                    CanvasShapeKind::AngularDim {
+                        vertex_mm,
+                        arm1_mm,
+                        arm2_mm,
+                    } => {
+                        let pivot = *vertex_mm;
+                        *arm1_mm = rot_pt(*arm1_mm, pivot);
+                        *arm2_mm = rot_pt(*arm2_mm, pivot);
                     }
                     CanvasShapeKind::Rectangle { min_mm, max_mm }
                     | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
@@ -974,6 +1122,7 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Circle { .. }
                     | CanvasShapeKind::Polygon { .. }
                     | CanvasShapeKind::Callout { .. }
+                    | CanvasShapeKind::SpotElevation { .. }
                     | CanvasShapeKind::Freehand { .. }
                     | CanvasShapeKind::Polyline { .. }
                     | CanvasShapeKind::Spline { .. } => {}
@@ -1826,8 +1975,22 @@ impl UniversalCanvasState {
                             segments.push((w[0], w[1]));
                         }
                     }
-                    CanvasShapeKind::Callout { pos_mm, .. } => {
+                    CanvasShapeKind::Callout { pos_mm, .. }
+                    | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
                         endpoints.push(*pos_mm);
+                    }
+                    CanvasShapeKind::CenterLine { start_mm, end_mm }
+                    | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                    | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+                    | CanvasShapeKind::RadialDim { center_mm: start_mm, edge_mm: end_mm }
+                    | CanvasShapeKind::LeaderNote { tip_mm: start_mm, tail_mm: end_mm, .. } => {
+                        endpoints.push(*start_mm);
+                        endpoints.push(*end_mm);
+                        segments.push((*start_mm, *end_mm));
+                    }
+                    CanvasShapeKind::AngularDim { vertex_mm, arm1_mm, arm2_mm } => {
+                        endpoints.extend([*vertex_mm, *arm1_mm, *arm2_mm]);
+                        segments.extend([(*vertex_mm, *arm1_mm), (*vertex_mm, *arm2_mm)]);
                     }
                 }
             }
@@ -2059,6 +2222,424 @@ impl UniversalCanvasState {
         }
         updated
     }
+
+    /// Revit Align (`AL`): aligns all selected unlocked entities' left X edge to the 1st selected entity.
+    pub fn align_selected_entities(&mut self) -> usize {
+        if self.selected_entity_ids.len() < 2 {
+            return 0;
+        }
+        let ref_id = self.selected_entity_ids[0];
+        let Some(ref_ent) = self.entities.iter().find(|e| e.id == ref_id) else {
+            return 0;
+        };
+        let target_x = Self::entity_aabb(&ref_ent.kind).0[0];
+        let move_ids: Vec<usize> = self.selected_entity_ids[1..].to_vec();
+        self.push_undo();
+        let mut moved = 0usize;
+        for ent in &mut self.entities {
+            if move_ids.contains(&ent.id)
+                && !self.visibility_graphics.is_cad_layer_locked(&ent.layer_id)
+                && !self.pinned_entity_ids.contains(&ent.id)
+            {
+                let cur_x = Self::entity_aabb(&ent.kind).0[0];
+                let dx = target_x - cur_x;
+                if dx.abs() > 1e-4 {
+                    Self::translate_kind(&mut ent.kind, dx, 0.0);
+                    moved += 1;
+                }
+            }
+        }
+        moved
+    }
+
+    /// Revit Scale (`RE`): uniformly scales selected/last unlocked entities around their AABB center.
+    pub fn scale_selected_or_last(&mut self, factor: f64) -> bool {
+        let k = factor.clamp(0.1, 10.0);
+        let indices = self.unlocked_target_entity_indices();
+        if indices.is_empty() {
+            return false;
+        }
+        self.push_undo();
+        let scale_pt = |p: &mut [f64; 2], c: [f64; 2]| {
+            p[0] = c[0] + (p[0] - c[0]) * k;
+            p[1] = c[1] + (p[1] - c[1]) * k;
+        };
+        for idx in indices {
+            if let Some(ent) = self.entities.get_mut(idx) {
+                let (mn, mx) = Self::entity_aabb(&ent.kind);
+                let c = [0.5 * (mn[0] + mx[0]), 0.5 * (mn[1] + mx[1])];
+                match &mut ent.kind {
+                    CanvasShapeKind::Line { start_mm, end_mm }
+                    | CanvasShapeKind::CenterLine { start_mm, end_mm }
+                    | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                    | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+                    | CanvasShapeKind::Dimension { start_mm, end_mm }
+                    | CanvasShapeKind::RadialDim { center_mm: start_mm, edge_mm: end_mm }
+                    | CanvasShapeKind::LeaderNote { tip_mm: start_mm, tail_mm: end_mm, .. } => {
+                        scale_pt(start_mm, c);
+                        scale_pt(end_mm, c);
+                    }
+                    CanvasShapeKind::Rectangle { min_mm, max_mm }
+                    | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                    | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
+                        scale_pt(min_mm, c);
+                        scale_pt(max_mm, c);
+                    }
+                    CanvasShapeKind::Circle { radius_mm, .. }
+                    | CanvasShapeKind::Polygon { radius_mm, .. } => {
+                        *radius_mm = (*radius_mm * k).max(50.0);
+                    }
+                    CanvasShapeKind::Ellipse { rx_mm, ry_mm, .. } => {
+                        *rx_mm = (*rx_mm * k).max(50.0);
+                        *ry_mm = (*ry_mm * k).max(50.0);
+                    }
+                    CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                        scale_pt(start_mm, c);
+                        scale_pt(mid_mm, c);
+                        scale_pt(end_mm, c);
+                    }
+                    CanvasShapeKind::AngularDim { vertex_mm, arm1_mm, arm2_mm } => {
+                        scale_pt(vertex_mm, c);
+                        scale_pt(arm1_mm, c);
+                        scale_pt(arm2_mm, c);
+                    }
+                    CanvasShapeKind::Freehand { points_mm }
+                    | CanvasShapeKind::Polyline { points_mm, .. } => {
+                        for p in points_mm {
+                            scale_pt(p, c);
+                        }
+                    }
+                    CanvasShapeKind::Spline { control_pts_mm } => {
+                        for p in control_pts_mm {
+                            scale_pt(p, c);
+                        }
+                    }
+                    CanvasShapeKind::Callout { .. } | CanvasShapeKind::SpotElevation { .. } => {}
+                }
+            }
+        }
+        true
+    }
+
+    /// Revit Chamfer Corner: trims 2 non-parallel Lines back by `dist_mm` from their intersection
+    /// and inserts a connecting chamfer bevel Line segment.
+    pub fn chamfer_selected_lines(&mut self, dist_mm: f64) -> bool {
+        let mut line_idxs: Vec<usize> = self
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                self.selected_entity_ids.contains(&e.id)
+                    && matches!(e.kind, CanvasShapeKind::Line { .. })
+                    && !self.visibility_graphics.is_cad_layer_locked(&e.layer_id)
+                    && !self.pinned_entity_ids.contains(&e.id)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if line_idxs.len() < 2 {
+            line_idxs = self
+                .entities
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| {
+                    matches!(e.kind, CanvasShapeKind::Line { .. })
+                        && !self.visibility_graphics.is_cad_layer_locked(&e.layer_id)
+                        && !self.pinned_entity_ids.contains(&e.id)
+                })
+                .map(|(i, _)| i)
+                .collect();
+        }
+        if line_idxs.len() < 2 {
+            return false;
+        }
+        let i0 = line_idxs[line_idxs.len() - 2];
+        let i1 = line_idxs[line_idxs.len() - 1];
+        let (CanvasShapeKind::Line { start_mm: a0, end_mm: a1 }, CanvasShapeKind::Line { start_mm: b0, end_mm: b1 }) =
+            (&self.entities[i0].kind, &self.entities[i1].kind)
+        else {
+            return false;
+        };
+        let Some(ix) = line_intersection_infinite_2d(*a0, *a1, *b0, *b1) else {
+            return false;
+        };
+        let dist2 = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+        let (a_far, a_near_start) = if dist2(*a0, ix) > dist2(*a1, ix) { (*a0, false) } else { (*a1, true) };
+        let (b_far, b_near_start) = if dist2(*b0, ix) > dist2(*b1, ix) { (*b0, false) } else { (*b1, true) };
+        let la = (a_far[0] - ix[0]).hypot(a_far[1] - ix[1]).max(1.0);
+        let lb = (b_far[0] - ix[0]).hypot(b_far[1] - ix[1]).max(1.0);
+        let d = dist_mm.max(50.0).min(0.45 * la.min(lb));
+        let p_a = [ix[0] + (a_far[0] - ix[0]) / la * d, ix[1] + (a_far[1] - ix[1]) / la * d];
+        let p_b = [ix[0] + (b_far[0] - ix[0]) / lb * d, ix[1] + (b_far[1] - ix[1]) / lb * d];
+        self.push_undo();
+        if let CanvasShapeKind::Line { start_mm, end_mm } = &mut self.entities[i0].kind {
+            if a_near_start { *start_mm = p_a; } else { *end_mm = p_a; }
+        }
+        if let CanvasShapeKind::Line { start_mm, end_mm } = &mut self.entities[i1].kind {
+            if b_near_start { *start_mm = p_b; } else { *end_mm = p_b; }
+        }
+        let template = self.entities[i0].clone();
+        let cid = self.next_entity_id;
+        self.next_entity_id += 1;
+        self.entities.push(CanvasEntity {
+            id: cid,
+            pillar_badge: template.pillar_badge,
+            pillar_name: template.pillar_name,
+            kind: CanvasShapeKind::Line { start_mm: p_a, end_mm: p_b },
+            color_rgb: template.color_rgb,
+            stroke_width: template.stroke_width,
+            layer_id: template.layer_id,
+        });
+        self.selected_entity_ids = vec![self.entities[i0].id, cid, self.entities[i1].id];
+        self.selected_entity_id = Some(cid);
+        true
+    }
+
+    /// Revit Fillet Arc Corner: rounds the intersection corner of 2 non-parallel Lines with a 3-point Arc.
+    pub fn fillet_selected_lines(&mut self, radius_mm: f64) -> bool {
+        let mut line_idxs: Vec<usize> = self
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                self.selected_entity_ids.contains(&e.id)
+                    && matches!(e.kind, CanvasShapeKind::Line { .. })
+                    && !self.visibility_graphics.is_cad_layer_locked(&e.layer_id)
+                    && !self.pinned_entity_ids.contains(&e.id)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if line_idxs.len() < 2 {
+            line_idxs = self
+                .entities
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| {
+                    matches!(e.kind, CanvasShapeKind::Line { .. })
+                        && !self.visibility_graphics.is_cad_layer_locked(&e.layer_id)
+                        && !self.pinned_entity_ids.contains(&e.id)
+                })
+                .map(|(i, _)| i)
+                .collect();
+        }
+        if line_idxs.len() < 2 {
+            return false;
+        }
+        let i0 = line_idxs[line_idxs.len() - 2];
+        let i1 = line_idxs[line_idxs.len() - 1];
+        let (CanvasShapeKind::Line { start_mm: a0, end_mm: a1 }, CanvasShapeKind::Line { start_mm: b0, end_mm: b1 }) =
+            (&self.entities[i0].kind, &self.entities[i1].kind)
+        else {
+            return false;
+        };
+        let Some(ix) = line_intersection_infinite_2d(*a0, *a1, *b0, *b1) else {
+            return false;
+        };
+        let dist2 = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+        let (a_far, a_near_start) = if dist2(*a0, ix) > dist2(*a1, ix) { (*a0, false) } else { (*a1, true) };
+        let (b_far, b_near_start) = if dist2(*b0, ix) > dist2(*b1, ix) { (*b0, false) } else { (*b1, true) };
+        let la = (a_far[0] - ix[0]).hypot(a_far[1] - ix[1]).max(1.0);
+        let lb = (b_far[0] - ix[0]).hypot(b_far[1] - ix[1]).max(1.0);
+        let ua = [(a_far[0] - ix[0]) / la, (a_far[1] - ix[1]) / la];
+        let ub = [(b_far[0] - ix[0]) / lb, (b_far[1] - ix[1]) / lb];
+        let dot = (ua[0] * ub[0] + ua[1] * ub[1]).clamp(-0.98, 0.98);
+        let half_ang = (dot.acos() * 0.5).clamp(0.08, 1.48);
+        let max_t = 0.45 * la.min(lb);
+        let r_eff = radius_mm.max(50.0).min(max_t * half_ang.tan());
+        let t_dist = (r_eff / half_ang.tan()).min(max_t);
+        let p_a = [ix[0] + ua[0] * t_dist, ix[1] + ua[1] * t_dist];
+        let p_b = [ix[0] + ub[0] * t_dist, ix[1] + ub[1] * t_dist];
+        let bis = [ua[0] + ub[0], ua[1] + ub[1]];
+        let bis_l = bis[0].hypot(bis[1]).max(1e-6);
+        let oc = r_eff / half_ang.sin();
+        let center = [ix[0] + (bis[0] / bis_l) * oc, ix[1] + (bis[1] / bis_l) * oc];
+        let mid_arc = [
+            center[0] - (bis[0] / bis_l) * r_eff,
+            center[1] - (bis[1] / bis_l) * r_eff,
+        ];
+        self.push_undo();
+        if let CanvasShapeKind::Line { start_mm, end_mm } = &mut self.entities[i0].kind {
+            if a_near_start { *start_mm = p_a; } else { *end_mm = p_a; }
+        }
+        if let CanvasShapeKind::Line { start_mm, end_mm } = &mut self.entities[i1].kind {
+            if b_near_start { *start_mm = p_b; } else { *end_mm = p_b; }
+        }
+        let template = self.entities[i0].clone();
+        let aid = self.next_entity_id;
+        self.next_entity_id += 1;
+        self.entities.push(CanvasEntity {
+            id: aid,
+            pillar_badge: template.pillar_badge,
+            pillar_name: template.pillar_name,
+            kind: CanvasShapeKind::Arc { start_mm: p_a, mid_mm: mid_arc, end_mm: p_b },
+            color_rgb: template.color_rgb,
+            stroke_width: template.stroke_width,
+            layer_id: template.layer_id,
+        });
+        self.selected_entity_ids = vec![self.entities[i0].id, aid, self.entities[i1].id];
+        self.selected_entity_id = Some(aid);
+        true
+    }
+
+    /// Revit Join / Close Chain: merges 2 selected Lines into a Polyline, or toggles `closed` on a Polyline.
+    pub fn join_selected_lines_to_polyline(&mut self) -> bool {
+        let indices = self.unlocked_target_entity_indices();
+        if indices.len() == 1 {
+            let idx = indices[0];
+            if let CanvasShapeKind::Polyline { closed, points_mm } = &mut self.entities[idx].kind {
+                if points_mm.len() >= 3 {
+                    self.push_undo();
+                    if let CanvasShapeKind::Polyline { closed, .. } = &mut self.entities[idx].kind {
+                        *closed = !*closed;
+                    }
+                    return true;
+                }
+                let _ = closed;
+            }
+            return false;
+        }
+        if indices.len() < 2 {
+            return false;
+        }
+        let i0 = indices[0];
+        let i1 = indices[1];
+        let (CanvasShapeKind::Line { start_mm: a0, end_mm: a1 }, CanvasShapeKind::Line { start_mm: b0, end_mm: b1 }) =
+            (&self.entities[i0].kind, &self.entities[i1].kind)
+        else {
+            return false;
+        };
+        let pts = vec![*a0, *a1, *b0, *b1];
+        self.push_undo();
+        let kept_id = self.entities[i0].id;
+        self.entities[i0].kind = CanvasShapeKind::Polyline { points_mm: pts, closed: false };
+        let rm_id = self.entities[i1].id;
+        self.entities.retain(|e| e.id != rm_id);
+        self.selected_entity_ids = vec![kept_id];
+        self.selected_entity_id = Some(kept_id);
+        true
+    }
+
+    /// Revit Explode (`X`): breaks selected/last Rectangle, Polygon, or Polyline into individual Line segments.
+    pub fn explode_selected_or_last(&mut self) -> usize {
+        let indices = self.unlocked_target_entity_indices();
+        let Some(&idx) = indices.last() else {
+            return 0;
+        };
+        let ent = self.entities[idx].clone();
+        let segs: Vec<([f64; 2], [f64; 2])> = match &ent.kind {
+            CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+                let c0 = *min_mm;
+                let c1 = [max_mm[0], min_mm[1]];
+                let c2 = *max_mm;
+                let c3 = [min_mm[0], max_mm[1]];
+                vec![(c0, c1), (c1, c2), (c2, c3), (c3, c0)]
+            }
+            CanvasShapeKind::Polygon { center_mm, radius_mm, sides } => {
+                let pts = regular_polygon_points(*center_mm, *radius_mm, *sides);
+                (0..pts.len()).map(|i| (pts[i], pts[(i + 1) % pts.len()])).collect()
+            }
+            CanvasShapeKind::Polyline { points_mm, closed } if points_mm.len() >= 2 => {
+                let mut v: Vec<([f64; 2], [f64; 2])> = points_mm.windows(2).map(|w| (w[0], w[1])).collect();
+                if *closed && points_mm.len() >= 3 {
+                    v.push((points_mm[points_mm.len() - 1], points_mm[0]));
+                }
+                v
+            }
+            _ => Vec::new(),
+        };
+        if segs.is_empty() {
+            return 0;
+        }
+        self.push_undo();
+        self.entities.remove(idx);
+        let mut new_ids = Vec::with_capacity(segs.len());
+        for (s, e) in segs {
+            let id = self.next_entity_id;
+            self.next_entity_id += 1;
+            new_ids.push(id);
+            self.entities.push(CanvasEntity {
+                id,
+                pillar_badge: ent.pillar_badge.clone(),
+                pillar_name: ent.pillar_name.clone(),
+                kind: CanvasShapeKind::Line { start_mm: s, end_mm: e },
+                color_rgb: ent.color_rgb,
+                stroke_width: ent.stroke_width,
+                layer_id: ent.layer_id.clone(),
+            });
+        }
+        self.selected_entity_ids = new_ids.clone();
+        self.selected_entity_id = new_ids.first().copied();
+        new_ids.len()
+    }
+
+    /// Revit Pin / Unpin (`PN` / `UP`): toggles pin lock on selected/last entities. Returns `(pinned, unpinned)`.
+    pub fn toggle_pin_selected(&mut self) -> (usize, usize) {
+        let targets = self.target_entity_indices();
+        if targets.is_empty() {
+            return (0, 0);
+        }
+        let mut pinned = 0usize;
+        let mut unpinned = 0usize;
+        for idx in targets {
+            if let Some(ent) = self.entities.get(idx) {
+                if let Some(pos) = self.pinned_entity_ids.iter().position(|&id| id == ent.id) {
+                    self.pinned_entity_ids.remove(pos);
+                    unpinned += 1;
+                } else {
+                    self.pinned_entity_ids.push(ent.id);
+                    pinned += 1;
+                }
+            }
+        }
+        (pinned, unpinned)
+    }
+
+    /// Revit Draw Order: moves selected entities to the front (drawn last / on top).
+    pub fn bring_selected_to_front(&mut self) -> bool {
+        if self.selected_entity_ids.is_empty() {
+            return false;
+        }
+        let ids = self.selected_entity_ids.clone();
+        let mut rest = Vec::with_capacity(self.entities.len());
+        let mut front = Vec::new();
+        for e in self.entities.drain(..) {
+            if ids.contains(&e.id) {
+                front.push(e);
+            } else {
+                rest.push(e);
+            }
+        }
+        if front.is_empty() {
+            self.entities = rest;
+            return false;
+        }
+        rest.extend(front);
+        self.entities = rest;
+        true
+    }
+
+    /// Revit Draw Order: moves selected entities to the back (drawn first / underneath).
+    pub fn send_selected_to_back(&mut self) -> bool {
+        if self.selected_entity_ids.is_empty() {
+            return false;
+        }
+        let ids = self.selected_entity_ids.clone();
+        let mut back = Vec::new();
+        let mut rest = Vec::with_capacity(self.entities.len());
+        for e in self.entities.drain(..) {
+            if ids.contains(&e.id) {
+                back.push(e);
+            } else {
+                rest.push(e);
+            }
+        }
+        if back.is_empty() {
+            self.entities = rest;
+            return false;
+        }
+        back.extend(rest);
+        self.entities = back;
+        true
+    }
 }
 
 /// Computes the vertices of a regular inscribed polygon (`sides >= 3`) in world millimetres.
@@ -2177,4 +2758,17 @@ fn line_intersection_infinite_2d(
     } else {
         None
     }
+}
+
+/// Computes the acute/obtuse included angle (`0.0..=180.0` degrees) between two arms from `vertex`.
+pub(crate) fn angle_between_arms_deg(vertex: [f64; 2], arm1: [f64; 2], arm2: [f64; 2]) -> f64 {
+    let u = [arm1[0] - vertex[0], arm1[1] - vertex[1]];
+    let v = [arm2[0] - vertex[0], arm2[1] - vertex[1]];
+    let lu = u[0].hypot(u[1]);
+    let lv = v[0].hypot(v[1]);
+    if lu < 1e-6 || lv < 1e-6 {
+        return 0.0;
+    }
+    let cos_a = ((u[0] * v[0] + u[1] * v[1]) / (lu * lv)).clamp(-1.0, 1.0);
+    cos_a.acos().to_degrees()
 }

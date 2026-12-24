@@ -52,9 +52,13 @@ pub struct UniversalCanvasState {
     pub selected_entity_ids: Vec<usize>,
     pending_start_mm: Option<[f64; 2]>,
     pub active_arc_end_mm: Option<[f64; 2]>,
+    pub active_angle_arm1_mm: Option<[f64; 2]>,
     pub active_chain_pts_mm: Vec<[f64; 2]>,
     pub active_polygon_sides: u8,
     pub active_hatch_pattern: HatchPattern,
+    pub active_spot_elev_m: f64,
+    pub active_section_counter: usize,
+    pub pinned_entity_ids: Vec<usize>,
     marquee_anchor_mm: Option<[f64; 2]>,
     marquee_current_mm: Option<[f64; 2]>,
     active_freehand_mm: Vec<[f64; 2]>,
@@ -395,9 +399,13 @@ impl Default for UniversalCanvasState {
             selected_entity_ids: Vec::new(),
             pending_start_mm: None,
             active_arc_end_mm: None,
+            active_angle_arm1_mm: None,
             active_chain_pts_mm: Vec::new(),
             active_polygon_sides: 6,
             active_hatch_pattern: HatchPattern::Diagonal45,
+            active_spot_elev_m: 0.0,
+            active_section_counter: 0,
+            pinned_entity_ids: Vec::new(),
             marquee_anchor_mm: None,
             marquee_current_mm: None,
             active_freehand_mm: Vec::new(),
@@ -5559,10 +5567,44 @@ impl UniversalCanvasState {
             let sw = ent.stroke_width * 24.0;
             match &ent.kind {
                 CanvasShapeKind::Line { start_mm, end_mm }
-                | CanvasShapeKind::Dimension { start_mm, end_mm } => {
+                | CanvasShapeKind::Dimension { start_mm, end_mm }
+                | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                | CanvasShapeKind::RadialDim { center_mm: start_mm, edge_mm: end_mm } => {
                     svg.push_str(&format!(
                         "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n",
                         start_mm[0], -start_mm[1], end_mm[0], -end_mm[1]
+                    ));
+                }
+                CanvasShapeKind::CenterLine { start_mm, end_mm } => {
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{sw:.1}\" stroke-dasharray=\"360,90,80,90\"/>\n",
+                        start_mm[0], -start_mm[1], end_mm[0], -end_mm[1]
+                    ));
+                }
+                CanvasShapeKind::SectionMark { start_mm, end_mm, label } => {
+                    let safe = label.replace('&', "&amp;").replace('<', "&lt;");
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{:.1}\" stroke-dasharray=\"400,120,80,120\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"240\" font-family=\"monospace\">{safe}</text>\n",
+                        start_mm[0], -start_mm[1], end_mm[0], -end_mm[1], sw * 1.6, start_mm[0], -start_mm[1]
+                    ));
+                }
+                CanvasShapeKind::AngularDim { vertex_mm, arm1_mm, arm2_mm } => {
+                    svg.push_str(&format!(
+                        "  <polyline data-layer=\"{layer_attr}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\" points=\"{:.1},{:.1} {:.1},{:.1} {:.1},{:.1}\"/>\n",
+                        arm1_mm[0], -arm1_mm[1], vertex_mm[0], -vertex_mm[1], arm2_mm[0], -arm2_mm[1]
+                    ));
+                }
+                CanvasShapeKind::SpotElevation { pos_mm, elev_m } => {
+                    svg.push_str(&format!(
+                        "  <circle data-layer=\"{layer_attr}\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"180\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"220\" font-family=\"monospace\">EL {elev_m:+.2}m</text>\n",
+                        pos_mm[0], -pos_mm[1], pos_mm[0] + 220.0, -pos_mm[1]
+                    ));
+                }
+                CanvasShapeKind::LeaderNote { tip_mm, tail_mm, text } => {
+                    let safe = text.replace('&', "&amp;").replace('<', "&lt;");
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"240\" font-family=\"monospace\">{safe}</text>\n",
+                        tip_mm[0], -tip_mm[1], tail_mm[0], -tail_mm[1], tail_mm[0], -tail_mm[1]
                     ));
                 }
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
@@ -5744,10 +5786,36 @@ impl UniversalCanvasState {
                             max_mm: *max_mm,
                         }
                     }
-                    CanvasShapeKind::Line { start_mm, end_mm } => {
+                    CanvasShapeKind::Line { start_mm, end_mm }
+                    | CanvasShapeKind::CenterLine { start_mm, end_mm }
+                    | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                    | CanvasShapeKind::SectionMark { start_mm, end_mm, .. } => {
                         crate::core::ifcx::IfcxDraftingShape2D::Line {
                             start_mm: *start_mm,
                             end_mm: *end_mm,
+                        }
+                    }
+                    CanvasShapeKind::AngularDim { vertex_mm, arm1_mm, arm2_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Freehand {
+                            points_mm: vec![*arm1_mm, *vertex_mm, *arm2_mm],
+                        }
+                    }
+                    CanvasShapeKind::RadialDim { center_mm, edge_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Dimension {
+                            start_mm: *center_mm,
+                            end_mm: *edge_mm,
+                        }
+                    }
+                    CanvasShapeKind::SpotElevation { pos_mm, elev_m } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Callout {
+                            pos_mm: *pos_mm,
+                            text: format!("EL {elev_m:+.2} m"),
+                        }
+                    }
+                    CanvasShapeKind::LeaderNote { tail_mm, text, .. } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Callout {
+                            pos_mm: *tail_mm,
+                            text: text.clone(),
                         }
                     }
                     CanvasShapeKind::Rectangle { min_mm, max_mm } => {

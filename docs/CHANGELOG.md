@@ -7,7 +7,24 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.4 (6/10)]
+## [Unreleased — Next: v1.0.4 (7/10)]
+
+### Update 7/10 (`v1.0.3` -> `v1.0.4`) — Complete Revit `Detail`, `Annotate`, `Modify` & `Arrange` Suite
+
+- **7 New Revit Detail & Annotation Tools (`UniversalCanvasTool::ALL`: `16 -> 23`) (`src/views/universal_canvas/{types.rs, mod.rs, cad_ops.rs, interaction.rs, render_layers.rs}`)**:
+  - **`CenterLine` (`CL`)**: long-dash-short-dash centerline axis with centered `CL` datum marker.
+  - **`BreakLine` (`BL`)**: crisp architectural/structural zig-zag section break symbol.
+  - **`SectionMark` (`SEC`)**: heavy dash-dot section cut line with directional arrow head and auto-incremented bubble (`A-A`, `B-B`, …).
+  - **`SpotElevation` (`EL`)**: crosshair elevation datum target with quadrant fill and `EL ±X.XX m` readout.
+  - **`AngularDim` (`Angle`)**: 3-click (`Vertex -> Arm 1 -> Arm 2`) included-angle arc dimension with live degree readout.
+  - **`RadialDim` (`Rad Ø`)**: radial/diameter leader dimension (`R / Ø` metres).
+  - **`LeaderNote` (`Leader`)**: arrowed leader callout with horizontal shelf and annotation text.
+  - Full hit-testing, rubberband previews, OSNAP, transforms, SVG export, and IFCX overlay export for every new primitive.
+- **8 New Revit `Modify` & `Arrange` Operations (`src/views/universal_canvas/cad_ops.rs`, `src/views/spatial_workspace/ribbon_ui.rs`)**:
+  - Added **`align_selected_entities`** (`AL`), **`scale_selected_or_last`** (`RE`), **`fillet_selected_lines`** (`FA`, R=500 mm tangent arc), **`chamfer_selected_lines`** (500 mm bevel), **`join_selected_lines_to_polyline`** (merge/close chain), **`explode_selected_or_last`** (`X` — breaks Rect/Polygon/Polyline into Lines), **`toggle_pin_selected`** (`PN`/`UP` — blocks accidental edits & erase via `pinned_entity_ids`), and **`bring_selected_to_front` / `send_selected_to_back`** Z-order controls.
+  - Added **`Detail`** and **`Arrange`** groups directly inside `RibbonCategoryTab::Drafting` within the unified Dynamic Island (zero detached pop-ups).
+- **Verification**:
+  - Added `test_v104_update07_revit_detail_annotate_and_modify_complete`.
 
 ### Update 6/10 (`v1.0.3` -> `v1.0.4`) — Revit-Grade 2D Drafting, Annotate, Modify & Datum Toolset
 

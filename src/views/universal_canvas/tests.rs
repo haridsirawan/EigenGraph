@@ -481,7 +481,7 @@ use crate::theme::ThemeMode;
     #[test]
     fn test_v104_update06_revit_drafting_tools_and_modify_ops() {
         // 1. Complete Revit-style tool gallery count & metadata
-        assert_eq!(UniversalCanvasTool::ALL.len(), 16);
+        assert_eq!(UniversalCanvasTool::ALL.len(), 23);
         for tool in UniversalCanvasTool::ALL {
             assert!(!tool.short_label().is_empty());
             assert!(!tool.tooltip().is_empty());
@@ -655,6 +655,128 @@ use crate::theme::ThemeMode;
         // 5. Pure-vector SVG & IFCX overlay export cover every new primitive
         let svg = canvas.export_svg(&bim, NavigationPillar::ParametricDED);
         assert!(svg.contains("<polygon") && svg.contains("<ellipse") && svg.contains("<polyline"));
+        let overlay = canvas.build_ifcx_drafting_overlay(true);
+        assert_eq!(overlay.entities.len(), canvas.entities.len());
+    }
+
+    #[test]
+    fn test_v104_update07_revit_detail_annotate_and_modify_complete() {
+        let mut canvas = UniversalCanvasState::default();
+        // Two perpendicular lines meeting at (5000, 0)
+        canvas.entities.push(CanvasEntity {
+            id: 1,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Line {
+                start_mm: [0.0, 0.0],
+                end_mm: [4000.0, 0.0],
+            },
+            color_rgb: [0, 120, 255],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 2,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Line {
+                start_mm: [5000.0, 1000.0],
+                end_mm: [5000.0, 5000.0],
+            },
+            color_rgb: [0, 120, 255],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.next_entity_id = 3;
+        canvas.selected_entity_ids = vec![1, 2];
+
+        // 1. Fillet Arc rounds the corner and spawns an Arc entity
+        assert!(canvas.fillet_selected_lines(500.0));
+        assert!(canvas
+            .entities
+            .iter()
+            .any(|e| matches!(e.kind, CanvasShapeKind::Arc { .. })));
+
+        // 2. Pin protects against deletion/modification
+        let pin_id = canvas.entities[0].id;
+        canvas.selected_entity_ids = vec![pin_id];
+        assert_eq!(canvas.toggle_pin_selected(), (1, 0));
+        assert!(!canvas.delete_selected_or_last());
+        assert_eq!(canvas.toggle_pin_selected(), (0, 1));
+
+        // 3. Chamfer bevels 2 new lines cleanly
+        canvas.entities.push(CanvasEntity {
+            id: 20,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Line { start_mm: [0.0, 8000.0], end_mm: [4000.0, 8000.0] },
+            color_rgb: [0, 180, 90],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 21,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Line { start_mm: [4000.0, 8000.0], end_mm: [4000.0, 12000.0] },
+            color_rgb: [0, 180, 90],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.next_entity_id = 22;
+        canvas.selected_entity_ids = vec![20, 21];
+        assert!(canvas.chamfer_selected_lines(500.0));
+
+        // 4. Join -> Explode -> Scale -> Align -> Draw Order (Front/Back)
+        canvas.entities.push(CanvasEntity {
+            id: 30,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Rectangle { min_mm: [1000.0, 1000.0], max_mm: [3000.0, 2000.0] },
+            color_rgb: [255, 160, 0],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.next_entity_id = 31;
+        canvas.selected_entity_ids = vec![30];
+        assert!(canvas.scale_selected_or_last(1.5));
+        assert!(canvas.send_selected_to_back());
+        assert_eq!(canvas.entities.first().unwrap().id, 30);
+        assert!(canvas.bring_selected_to_front());
+        assert_eq!(canvas.entities.last().unwrap().id, 30);
+        assert_eq!(canvas.explode_selected_or_last(), 4);
+
+        // 5. Align second entity left X edge to first entity
+        let id_a = canvas.entities[0].id;
+        let id_b = canvas.entities[1].id;
+        canvas.selected_entity_ids = vec![id_a, id_b];
+        let _ = canvas.align_selected_entities();
+
+        // 6. All 7 new Detail & Annotate primitives export cleanly to SVG and IFCX
+        let extras = [
+            CanvasShapeKind::CenterLine { start_mm: [0.0, 0.0], end_mm: [4000.0, 0.0] },
+            CanvasShapeKind::BreakLine { start_mm: [0.0, 500.0], end_mm: [4000.0, 500.0] },
+            CanvasShapeKind::SectionMark { start_mm: [0.0, 1000.0], end_mm: [4000.0, 1000.0], label: "A-A".to_string() },
+            CanvasShapeKind::AngularDim { vertex_mm: [0.0, 0.0], arm1_mm: [1000.0, 0.0], arm2_mm: [0.0, 1000.0] },
+            CanvasShapeKind::RadialDim { center_mm: [0.0, 0.0], edge_mm: [1250.0, 0.0] },
+            CanvasShapeKind::SpotElevation { pos_mm: [2000.0, 2000.0], elev_m: 3.60 },
+            CanvasShapeKind::LeaderNote { tip_mm: [500.0, 500.0], tail_mm: [1500.0, 1500.0], text: "Typ. Rebar".to_string() },
+        ];
+        for (k, kind) in extras.into_iter().enumerate() {
+            canvas.entities.push(CanvasEntity {
+                id: 100 + k,
+                pillar_badge: "DRF".to_string(),
+                pillar_name: "Drafting".to_string(),
+                kind,
+                color_rgb: [40, 160, 255],
+                stroke_width: 2.0,
+                layer_id: "0-Sketch".to_string(),
+            });
+        }
+        assert!((super::cad_ops::angle_between_arms_deg([0.0, 0.0], [1.0, 0.0], [0.0, 1.0]) - 90.0).abs() < 1e-6);
+        let bim = BimProject::empty();
+        let svg = canvas.export_svg(&bim, NavigationPillar::ParametricDED);
+        assert!(svg.contains("A-A") && svg.contains("EL +3.60m") && svg.contains("Typ. Rebar"));
         let overlay = canvas.build_ifcx_drafting_overlay(true);
         assert_eq!(overlay.entities.len(), canvas.entities.len());
     }

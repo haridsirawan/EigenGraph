@@ -3243,6 +3243,7 @@ impl SpatialWorkspaceState {
                     } else {
                         uc.active_tool = tool;
                         uc.active_arc_end_mm = None;
+                        uc.active_angle_arm1_mm = None;
                         uc.active_chain_pts_mm.clear();
                     }
                 };
@@ -3329,24 +3330,56 @@ impl SpatialWorkspaceState {
                     }
                 });
 
+                Self::ribbon_group(ui, theme, "Detail", |ui| {
+                    for ext in [
+                        UniversalCanvasTool::CenterLine,
+                        UniversalCanvasTool::BreakLine,
+                        UniversalCanvasTool::SectionMark,
+                        UniversalCanvasTool::HatchRegion,
+                    ] {
+                        let ext_act = universal_canvas.active_tool == ext;
+                        let lbl = if ext == UniversalCanvasTool::HatchRegion {
+                            universal_canvas.active_hatch_pattern.label()
+                        } else {
+                            ext.short_label()
+                        };
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            ext.app_icon(),
+                            lbl,
+                            ext_act,
+                            theme.accent_blue,
+                            ext.tooltip(),
+                        )
+                        .clicked()
+                        {
+                            activate_draw_tool(self, universal_canvas, build_view, ext);
+                        }
+                    }
+                });
+
                 Self::ribbon_group(ui, theme, "Annotate", |ui| {
-                    if Self::ribbon_tool_tile(
-                        ui,
-                        theme,
-                        UniversalCanvasTool::Dimension.app_icon(),
-                        "Dim",
-                        universal_canvas.active_tool == UniversalCanvasTool::Dimension,
-                        theme.accent_orange,
-                        UniversalCanvasTool::Dimension.tooltip(),
-                    )
-                    .clicked()
-                    {
-                        activate_draw_tool(
-                            self,
-                            universal_canvas,
-                            build_view,
-                            UniversalCanvasTool::Dimension,
-                        );
+                    for ext in [
+                        UniversalCanvasTool::Dimension,
+                        UniversalCanvasTool::AngularDim,
+                        UniversalCanvasTool::RadialDim,
+                        UniversalCanvasTool::SpotElevation,
+                    ] {
+                        let ext_act = universal_canvas.active_tool == ext;
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            ext.app_icon(),
+                            ext.short_label(),
+                            ext_act,
+                            theme.accent_orange,
+                            ext.tooltip(),
+                        )
+                        .clicked()
+                        {
+                            activate_draw_tool(self, universal_canvas, build_view, ext);
+                        }
                     }
                     let meas_act = SpatialManualTool::Measure
                         .is_active(self.active_canvas_mode, universal_canvas, build_view);
@@ -3366,6 +3399,7 @@ impl SpatialWorkspaceState {
                         actions.merge(sub);
                     }
                     for ext in [
+                        UniversalCanvasTool::LeaderNote,
                         UniversalCanvasTool::Callout,
                         UniversalCanvasTool::RevisionCloud,
                     ] {
@@ -3545,6 +3579,108 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::RulerSquare,
+                        "Align",
+                        false,
+                        theme.accent_blue,
+                        "Revit Align (AL): align selected entities' left X edge to 1st selected",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.align_selected_entities();
+                        if n > 0 {
+                            self.push_trace(format!("Aligned {n} entities"), true);
+                        } else {
+                            self.push_trace("Select 2+ entities to align.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Plus,
+                        "Scale",
+                        false,
+                        theme.accent_blue,
+                        "Revit Scale (RE): scale selected/last entity by 1.25× around centroid",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.scale_selected_or_last(1.25) {
+                            self.push_trace("Scaled 2D selection 1.25×", true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ArcCurve,
+                        "Fillet",
+                        false,
+                        theme.accent_green,
+                        "Revit Fillet Arc (FA): round intersection of 2 lines with R=500 mm arc",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.fillet_selected_lines(500.0) {
+                            self.push_trace("Filleted corner (R=500 mm)", true);
+                        } else {
+                            self.push_trace("Select 2 non-parallel lines to fillet.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::LineSeg,
+                        "Chamfer",
+                        false,
+                        theme.accent_green,
+                        "Revit Chamfer: bevel intersection of 2 lines (500 mm setback)",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.chamfer_selected_lines(500.0) {
+                            self.push_trace("Chamfered corner (500 mm)", true);
+                        } else {
+                            self.push_trace("Select 2 non-parallel lines to chamfer.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::LinkChain,
+                        "Join",
+                        false,
+                        theme.accent_green,
+                        "Revit Join / Close: merge 2 lines into Polyline or close selected Polyline",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.join_selected_lines_to_polyline() {
+                            self.push_trace("Joined/closed Polyline", true);
+                        } else {
+                            self.push_trace("Select 2 lines or 1 Polyline (3+ pts).", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Sparkles,
+                        "Explode",
+                        false,
+                        theme.accent_orange,
+                        "Revit Explode (X): break Rect/Polygon/Polyline into individual Lines",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.explode_selected_or_last();
+                        if n > 0 {
+                            self.push_trace(format!("Exploded into {n} line segments"), true);
+                        } else {
+                            self.push_trace("Select a Rect, Polygon, or Polyline.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::Trash,
                         "Delete",
                         false,
@@ -3555,6 +3691,57 @@ impl SpatialWorkspaceState {
                     {
                         if universal_canvas.delete_selected_or_last() {
                             self.push_trace("Deleted 2D selection", true);
+                        }
+                    }
+                });
+
+                Self::ribbon_group(ui, theme, "Arrange", |ui| {
+                    let any_pinned = universal_canvas
+                        .selected_entity_ids
+                        .iter()
+                        .any(|id| universal_canvas.pinned_entity_ids.contains(id));
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        if any_pinned { AppIcon::Lock } else { AppIcon::Unlock },
+                        if any_pinned { "Unpin" } else { "Pin" },
+                        any_pinned,
+                        theme.accent_orange,
+                        "Revit Pin / Unpin (PN / UP): protect selected 2D entities from edits/delete",
+                    )
+                    .clicked()
+                    {
+                        let (p, u) = universal_canvas.toggle_pin_selected();
+                        self.push_trace(format!("Pinned +{p} / Unpinned +{u}"), true);
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ChevronUp,
+                        "Front",
+                        false,
+                        theme.accent_blue,
+                        "Draw Order: bring selected 2D entities to front (render on top)",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.bring_selected_to_front() {
+                            self.push_trace("Brought selection to front", true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ChevronDown,
+                        "Back",
+                        false,
+                        theme.accent_blue,
+                        "Draw Order: send selected 2D entities to back (underneath)",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.send_selected_to_back() {
+                            self.push_trace("Sent selection to back", true);
                         }
                     }
                 });
