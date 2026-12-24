@@ -33,6 +33,36 @@ impl OsnapKind {
     }
 }
 
+/// Fill pattern for Revit-style 2D Filled Region / Drafting Hatch entities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum HatchPattern {
+    #[default]
+    Diagonal45,
+    CrossHatch,
+    Horizontal,
+    Solid,
+}
+
+impl HatchPattern {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Diagonal45 => "Diag 45°",
+            Self::CrossHatch => "Cross",
+            Self::Horizontal => "Horiz",
+            Self::Solid => "Solid",
+        }
+    }
+
+    pub fn cycle_next(self) -> Self {
+        match self {
+            Self::Diagonal45 => Self::CrossHatch,
+            Self::CrossHatch => Self::Horizontal,
+            Self::Horizontal => Self::Solid,
+            Self::Solid => Self::Diagonal45,
+        }
+    }
+}
+
 /// Interactive drafting and markup tools available across every sidebar module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UniversalCanvasTool {
@@ -40,10 +70,17 @@ pub enum UniversalCanvasTool {
     BoxSelect,
     Freehand,
     Line,
+    Polyline,
     Rectangle,
+    Polygon,
     Circle,
+    Ellipse,
+    Arc,
+    Spline,
+    HatchRegion,
     Dimension,
     Callout,
+    RevisionCloud,
     Eraser,
     // Phase 43: EigenEarth 3D Globe Terraforming & Megaproject Tools
     EarthUplift,
@@ -59,15 +96,22 @@ pub enum UniversalCanvasTool {
 }
 
 impl UniversalCanvasTool {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 16] = [
         Self::SelectPan,
         Self::BoxSelect,
         Self::Freehand,
         Self::Line,
+        Self::Polyline,
         Self::Rectangle,
+        Self::Polygon,
         Self::Circle,
+        Self::Ellipse,
+        Self::Arc,
+        Self::Spline,
+        Self::HatchRegion,
         Self::Dimension,
         Self::Callout,
+        Self::RevisionCloud,
         Self::Eraser,
     ];
 
@@ -116,10 +160,17 @@ impl UniversalCanvasTool {
             Self::BoxSelect => AppIcon::SelectArrow,
             Self::Freehand => AppIcon::Pencil,
             Self::Line => AppIcon::LineSeg,
+            Self::Polyline => AppIcon::LinkChain,
             Self::Rectangle => AppIcon::RectShape,
+            Self::Polygon => AppIcon::Cube3D,
             Self::Circle => AppIcon::CircleShape,
+            Self::Ellipse => AppIcon::Globe,
+            Self::Arc => AppIcon::ArcCurve,
+            Self::Spline => AppIcon::Waves,
+            Self::HatchRegion => AppIcon::Grid,
             Self::Dimension => AppIcon::DimensionRuler,
             Self::Callout => AppIcon::CommentNote,
+            Self::RevisionCloud => AppIcon::Sparkles,
             Self::Eraser => AppIcon::Eraser,
             Self::EarthUplift => AppIcon::Mountain,
             Self::EarthCarve => AppIcon::Waves,
@@ -140,10 +191,17 @@ impl UniversalCanvasTool {
             Self::BoxSelect => "BoxSel",
             Self::Freehand => "Draw",
             Self::Line => "Line",
+            Self::Polyline => "PLine",
             Self::Rectangle => "Rect",
+            Self::Polygon => "Poly",
             Self::Circle => "Circle",
+            Self::Ellipse => "Ellipse",
+            Self::Arc => "Arc",
+            Self::Spline => "Spline",
+            Self::HatchRegion => "Hatch",
             Self::Dimension => "Dim",
             Self::Callout => "Note",
+            Self::RevisionCloud => "Cloud",
             Self::Eraser => "Erase",
             Self::EarthUplift => "Uplift",
             Self::EarthCarve => "Carve",
@@ -164,10 +222,17 @@ impl UniversalCanvasTool {
             Self::BoxSelect => "Marquee select: drag Left->Right (Blue Window enclosed) or Right->Left (Green Crossing) [V]",
             Self::Freehand => "Freehand engineering sketch synced across all 15 modules",
             Self::Line => "Draw straight/geodesic line segment (click-drag)",
+            Self::Polyline => "Revit Chain Polyline: click vertices (Enter/Right-click to finish, C to close, Esc to cancel)",
             Self::Rectangle => "Draw rectangular zone / bay boundary (click-drag)",
+            Self::Polygon => "Draw regular inscribed N-gon polygon (drag center to corner)",
             Self::Circle => "Draw radial envelope / circle (drag center to radius)",
+            Self::Ellipse => "Draw axis-aligned ellipse (drag bounding corner)",
+            Self::Arc => "Revit 3-Point Arc: click Start -> End -> Bulge Midpoint",
+            Self::Spline => "Revit Smooth Spline: click control points (Enter/Right-click to finish, Esc to cancel)",
+            Self::HatchRegion => "Revit Filled Region / 2D Hatch: drag area (re-click Hatch to cycle Diag 45° / Cross / Horiz / Solid)",
             Self::Dimension => "Measure and pin world distance in millimetres",
             Self::Callout => "Click canvas to place text annotation callout",
+            Self::RevisionCloud => "Revit Revision Cloud: drag perimeter to mark revised drafting region",
             Self::Eraser => "Click any user-drawn object to remove it",
             Self::EarthUplift => "Terraform Brush: Uplift mountains, plateaus & coastal dikes on 3D Earth",
             Self::EarthCarve => "Terraform Brush: Carve valleys, sea canals & trenches into Earth terrain",
@@ -188,10 +253,17 @@ impl UniversalCanvasTool {
 pub enum CanvasShapeKind {
     Freehand { points_mm: Vec<[f64; 2]> },
     Line { start_mm: [f64; 2], end_mm: [f64; 2] },
+    Polyline { points_mm: Vec<[f64; 2]>, closed: bool },
     Rectangle { min_mm: [f64; 2], max_mm: [f64; 2] },
+    Polygon { center_mm: [f64; 2], radius_mm: f64, sides: u8 },
     Circle { center_mm: [f64; 2], radius_mm: f64 },
+    Ellipse { center_mm: [f64; 2], rx_mm: f64, ry_mm: f64 },
+    Arc { start_mm: [f64; 2], mid_mm: [f64; 2], end_mm: [f64; 2] },
+    Spline { control_pts_mm: Vec<[f64; 2]> },
+    HatchRegion { min_mm: [f64; 2], max_mm: [f64; 2], pattern: HatchPattern },
     Dimension { start_mm: [f64; 2], end_mm: [f64; 2] },
     Callout { pos_mm: [f64; 2], text: String },
+    RevisionCloud { min_mm: [f64; 2], max_mm: [f64; 2], note: String },
 }
 
 /// Synchronized drawing entity tagged with its originating module layer.

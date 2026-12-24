@@ -3943,6 +3943,198 @@ impl UniversalCanvasState {
                         }
                     }
                 }
+                CanvasShapeKind::Polyline { points_mm, closed } => {
+                    let spts: Vec<Pos2> = points_mm
+                        .iter()
+                        .map(|p| to_screen(*p))
+                        .filter(|p| is_screen_valid(*p))
+                        .collect();
+                    if spts.len() >= 2 {
+                        for w in spts.windows(2) {
+                            clip_painter.line_segment([w[0], w[1]], stroke);
+                        }
+                        if *closed && spts.len() >= 3 {
+                            clip_painter.line_segment([spts[spts.len() - 1], spts[0]], stroke);
+                        }
+                    }
+                }
+                CanvasShapeKind::Polygon {
+                    center_mm,
+                    radius_mm,
+                    sides,
+                } => {
+                    let pts = super::cad_ops::regular_polygon_points(*center_mm, *radius_mm, *sides);
+                    let spts: Vec<Pos2> = pts
+                        .iter()
+                        .map(|p| to_screen(*p))
+                        .filter(|p| is_screen_valid(*p))
+                        .collect();
+                    if spts.len() >= 3 {
+                        clip_painter.add(egui::Shape::convex_polygon(
+                            spts.clone(),
+                            col.gamma_multiply(0.08),
+                            Stroke::NONE,
+                        ));
+                        clip_painter.add(egui::epaint::PathShape::closed_line(spts, stroke));
+                    }
+                }
+                CanvasShapeKind::Ellipse {
+                    center_mm,
+                    rx_mm,
+                    ry_mm,
+                } => {
+                    let segs = 40usize;
+                    let mut spts = Vec::with_capacity(segs);
+                    for i in 0..segs {
+                        let a = (i as f64 / segs as f64) * std::f64::consts::TAU;
+                        let p = to_screen([
+                            center_mm[0] + rx_mm * a.cos(),
+                            center_mm[1] + ry_mm * a.sin(),
+                        ]);
+                        if is_screen_valid(p) {
+                            spts.push(p);
+                        }
+                    }
+                    if spts.len() >= 6 {
+                        clip_painter.add(egui::epaint::PathShape::closed_line(spts, stroke));
+                    }
+                }
+                CanvasShapeKind::Arc {
+                    start_mm,
+                    mid_mm,
+                    end_mm,
+                } => {
+                    let pts = super::cad_ops::circumcircle_arc_points(*start_mm, *mid_mm, *end_mm, 24);
+                    let spts: Vec<Pos2> = pts.iter().map(|p| to_screen(*p)).collect();
+                    for w in spts.windows(2) {
+                        if is_screen_valid(w[0]) && is_screen_valid(w[1]) {
+                            clip_painter.line_segment([w[0], w[1]], stroke);
+                        }
+                    }
+                }
+                CanvasShapeKind::Spline { control_pts_mm } => {
+                    let pts = super::cad_ops::catmull_rom_spline_points(control_pts_mm, 10);
+                    let spts: Vec<Pos2> = pts.iter().map(|p| to_screen(*p)).collect();
+                    for w in spts.windows(2) {
+                        if is_screen_valid(w[0]) && is_screen_valid(w[1]) {
+                            clip_painter.line_segment([w[0], w[1]], stroke);
+                        }
+                    }
+                }
+                CanvasShapeKind::HatchRegion {
+                    min_mm,
+                    max_mm,
+                    pattern,
+                } => {
+                    let p0 = to_screen(*min_mm);
+                    let p1 = to_screen(*max_mm);
+                    if is_screen_valid(p0) && is_screen_valid(p1) {
+                        let r = Rect::from_two_pos(p0, p1);
+                        let fill_alpha = if *pattern == HatchPattern::Solid {
+                            0.28
+                        } else {
+                            0.09
+                        };
+                        clip_painter.rect_filled(r, CornerRadius::ZERO, col.gamma_multiply(fill_alpha));
+                        let hp = clip_painter.with_clip_rect(r);
+                        let hstroke = Stroke::new(1.0, col.gamma_multiply(0.72));
+                        let step = 10.0_f32;
+                        let span = r.width() + r.height();
+                        match pattern {
+                            HatchPattern::Diagonal45 => {
+                                let mut d = -r.height();
+                                while d < span {
+                                    hp.line_segment(
+                                        [Pos2::new(r.left() + d, r.bottom()), Pos2::new(r.left() + d + r.height(), r.top())],
+                                        hstroke,
+                                    );
+                                    d += step;
+                                }
+                            }
+                            HatchPattern::CrossHatch => {
+                                let mut d = -r.height();
+                                while d < span {
+                                    hp.line_segment(
+                                        [Pos2::new(r.left() + d, r.bottom()), Pos2::new(r.left() + d + r.height(), r.top())],
+                                        hstroke,
+                                    );
+                                    hp.line_segment(
+                                        [Pos2::new(r.left() + d, r.top()), Pos2::new(r.left() + d + r.height(), r.bottom())],
+                                        hstroke,
+                                    );
+                                    d += step;
+                                }
+                            }
+                            HatchPattern::Horizontal => {
+                                let mut y = r.top() + step * 0.5;
+                                while y < r.bottom() {
+                                    hp.line_segment([Pos2::new(r.left(), y), Pos2::new(r.right(), y)], hstroke);
+                                    y += step * 0.8;
+                                }
+                            }
+                            HatchPattern::Solid => {}
+                        }
+                        clip_painter.rect_stroke(r, CornerRadius::ZERO, stroke, StrokeKind::Inside);
+                    }
+                }
+                CanvasShapeKind::RevisionCloud {
+                    min_mm,
+                    max_mm,
+                    note,
+                } => {
+                    let p0 = to_screen(*min_mm);
+                    let p1 = to_screen(*max_mm);
+                    if is_screen_valid(p0) && is_screen_valid(p1) {
+                        let r = Rect::from_two_pos(p0, p1);
+                        let cloud_col = if is_selected { col } else { theme.accent_orange };
+                        let cstroke = Stroke::new(stroke.width.max(1.6), cloud_col);
+                        let paint_scallops = |a: Pos2, b: Pos2| {
+                            let d = b - a;
+                            let len = d.length();
+                            if len < 4.0 {
+                                return;
+                            }
+                            let n = ((len / 18.0).round() as usize).clamp(2, 32);
+                            let nx = -d.y / len;
+                            let ny = d.x / len;
+                            for i in 0..n {
+                                let t0 = i as f32 / n as f32;
+                                let t1 = (i + 1) as f32 / n as f32;
+                                let s = a + d * t0;
+                                let e = a + d * t1;
+                                let bulge = (len / n as f32) * 0.42;
+                                let mid = Pos2::new(
+                                    (s.x + e.x) * 0.5 + nx * bulge,
+                                    (s.y + e.y) * 0.5 + ny * bulge,
+                                );
+                                let qpts: Vec<Pos2> = (0..=6)
+                                    .map(|k| {
+                                        let u = k as f32 / 6.0;
+                                        let inv = 1.0 - u;
+                                        Pos2::new(
+                                            inv * inv * s.x + 2.0 * inv * u * mid.x + u * u * e.x,
+                                            inv * inv * s.y + 2.0 * inv * u * mid.y + u * u * e.y,
+                                        )
+                                    })
+                                    .collect();
+                                clip_painter.add(egui::Shape::line(qpts, cstroke));
+                            }
+                        };
+                        paint_scallops(r.left_top(), r.right_top());
+                        paint_scallops(r.right_top(), r.right_bottom());
+                        paint_scallops(r.right_bottom(), r.left_bottom());
+                        paint_scallops(r.left_bottom(), r.left_top());
+                        if !note.trim().is_empty() {
+                            clip_painter.text(
+                                r.left_top() + Vec2::new(6.0, -4.0),
+                                Align2::LEFT_BOTTOM,
+                                note,
+                                egui::FontId::monospace(9.5),
+                                cloud_col,
+                            );
+                        }
+                    }
+                }
                 CanvasShapeKind::Line { start_mm, end_mm } => {
                     let len_mm = (end_mm[0] - start_mm[0]).hypot(end_mm[1] - start_mm[1]);
                     if let Some(xf) = globe_xform.as_ref().filter(|_| len_mm > 5_000_000.0) {
@@ -4143,13 +4335,53 @@ impl UniversalCanvasState {
                 UniversalCanvasTool::Line | UniversalCanvasTool::Dimension => {
                     clip_painter.line_segment([s0, s1], stroke);
                 }
-                UniversalCanvasTool::Rectangle => {
+                UniversalCanvasTool::Rectangle
+                | UniversalCanvasTool::HatchRegion
+                | UniversalCanvasTool::RevisionCloud => {
                     clip_painter.rect_stroke(
                         Rect::from_two_pos(s0, s1),
                         CornerRadius::ZERO,
                         stroke,
                         StrokeKind::Inside,
                     );
+                }
+                UniversalCanvasTool::Polygon => {
+                    let r_mm = (end[0] - start[0]).hypot(end[1] - start[1]);
+                    let pts = super::cad_ops::regular_polygon_points(
+                        start,
+                        r_mm,
+                        self.active_polygon_sides.clamp(3, 12),
+                    );
+                    let spts: Vec<Pos2> = pts.iter().map(|p| to_screen(*p)).collect();
+                    if spts.len() >= 3 {
+                        clip_painter.add(egui::epaint::PathShape::closed_line(spts, stroke));
+                    }
+                }
+                UniversalCanvasTool::Ellipse => {
+                    let c = [0.5 * (start[0] + end[0]), 0.5 * (start[1] + end[1])];
+                    let rx = (0.5 * (end[0] - start[0])).abs().max(25.0);
+                    let ry = (0.5 * (end[1] - start[1])).abs().max(25.0);
+                    let spts: Vec<Pos2> = (0..32)
+                        .map(|i| {
+                            let a = (i as f64 / 32.0) * std::f64::consts::TAU;
+                            to_screen([c[0] + rx * a.cos(), c[1] + ry * a.sin()])
+                        })
+                        .collect();
+                    clip_painter.add(egui::epaint::PathShape::closed_line(spts, stroke));
+                }
+                UniversalCanvasTool::Arc => {
+                    if let Some(arc_end) = self.active_arc_end_mm {
+                        let pts = super::cad_ops::circumcircle_arc_points(
+                            start,
+                            self.cursor_world_mm,
+                            arc_end,
+                            20,
+                        );
+                        let spts: Vec<Pos2> = pts.iter().map(|p| to_screen(*p)).collect();
+                        clip_painter.add(egui::Shape::line(spts, stroke));
+                    } else {
+                        clip_painter.line_segment([s0, s1], stroke);
+                    }
                 }
                 UniversalCanvasTool::Circle => {
                     let r_px = (s1 - s0).length().max(2.0);
@@ -4165,6 +4397,28 @@ impl UniversalCanvasState {
                 egui::FontId::monospace(10.0),
                 theme.accent_orange,
             );
+        }
+
+        // Live Polyline / Spline multi-vertex chain rubberband preview
+        if matches!(
+            self.active_tool,
+            UniversalCanvasTool::Polyline | UniversalCanvasTool::Spline
+        ) && !self.active_chain_pts_mm.is_empty()
+        {
+            let mut preview_pts = self.active_chain_pts_mm.clone();
+            preview_pts.push(self.cursor_world_mm);
+            let drawn = if self.active_tool == UniversalCanvasTool::Spline && preview_pts.len() >= 3 {
+                super::cad_ops::catmull_rom_spline_points(&preview_pts, 8)
+            } else {
+                preview_pts
+            };
+            let spts: Vec<Pos2> = drawn.iter().map(|p| to_screen(*p)).collect();
+            for w in spts.windows(2) {
+                clip_painter.line_segment([w[0], w[1]], stroke);
+            }
+            for &pt in &self.active_chain_pts_mm {
+                clip_painter.circle_filled(to_screen(pt), 3.0, theme.accent_orange);
+            }
         }
 
         // Window (blue L->R) vs Crossing (green R->L) Marquee Box Preview

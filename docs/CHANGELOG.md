@@ -7,7 +7,20 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.4 (5/10)]
+## [Unreleased — Next: v1.0.4 (6/10)]
+
+### Update 6/10 (`v1.0.3` -> `v1.0.4`) — Revit-Grade 2D Drafting, Annotate, Modify & Datum Toolset
+
+- **Complete Revit `Draw` & `Annotate` Primitives (`src/views/universal_canvas/{types.rs, mod.rs, cad_ops.rs, interaction.rs, render_layers.rs}`)**:
+  - Expanded `UniversalCanvasTool::ALL` from `9` to `16` native pure-vector drafting tools: added **`Polyline`** (multi-segment chain, `Enter`/right-click finish, `C` close), **`Polygon`** (regular inscribed N-gon, click again to cycle `3/4/5/6/8/12` sides), **`Ellipse`** (bounding-box ellipse), **`Arc`** (3-point Start → End → Bulge circular arc), **`Spline`** (smooth Catmull-Rom cubic spline), **`HatchRegion`** (Revit Filled Region with `Diagonal45`, `CrossHatch`, `Horizontal`, `Solid`), and **`RevisionCloud`** (scalloped perimeter cloud with note tag).
+  - Added exact geometric helpers (`regular_polygon_points`, `circumcircle_arc_points`, `catmull_rom_spline_points`, `line_intersection_infinite_2d`), live rubberband previews, OSNAP endpoints/segments, hit-testing, AABB marquee selection, undo/redo, summary telemetry, pure-vector SVG export, and IFCX overlay export for every new primitive.
+- **Revit `Modify` Operations & Enhanced `To BIM` Promotion (`src/views/universal_canvas/cad_ops.rs`)**:
+  - Added **`split_selected_or_last`** (Revit `SL` — splits Line, open Polyline, or Arc at midpoint), **`trim_extend_selected_lines`** (Revit `TR` — intersects 2 non-parallel lines cleanly at a corner), and **`match_type_properties`** (Revit `MA` — copies color, stroke width, and CAD layer from first selected entity to others).
+  - Extended `promote_selection_to_bim` so **`Polyline`**, **`Polygon`**, **`Arc`** (native curved `BimWall` with `AlignmentCurve::Arc3Pt`), and **`HatchRegion`** promote directly into BIM Walls and Slabs.
+- **Upgraded `Drafting` Ribbon Deck (`src/views/spatial_workspace/ribbon_ui.rs`)**:
+  - Reorganized `RibbonCategoryTab::Drafting` into 7 Revit-aligned horizontal groups inside the unified Dynamic Island (zero detached pop-ups): **`Select`**, **`Draw`** (`Line`, `PLine`, `Rect`, `Poly`, `Circle`, `Ellipse`, `Arc`, `Spline`, `Draw`, `Hatch`), **`Annotate`** (`Dim`, `Meas`, `Note`, `Cloud`), **`Modify`** (`Move`, `Copy`, `Rotate`, `Mirror`, `Offset`, `Array`, `Trim/Ext`, `Split`, `Match`, `Delete`), **`Datum & BIM`** (`Grid`, `Ortho`, `OSNAP`, `To BIM`), **`Layers`**, and **`Sheets & Diff`**.
+- **Verification**:
+  - Added `test_v104_update06_revit_drafting_tools_and_modify_ops`.
 
 ### Update 5/10 (`v1.0.3` -> `v1.0.4`) — Complete Full-Planet 3D Vector Earth View
 

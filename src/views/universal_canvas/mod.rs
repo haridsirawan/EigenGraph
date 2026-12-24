@@ -51,6 +51,10 @@ pub struct UniversalCanvasState {
     pub selected_entity_id: Option<usize>,
     pub selected_entity_ids: Vec<usize>,
     pending_start_mm: Option<[f64; 2]>,
+    pub active_arc_end_mm: Option<[f64; 2]>,
+    pub active_chain_pts_mm: Vec<[f64; 2]>,
+    pub active_polygon_sides: u8,
+    pub active_hatch_pattern: HatchPattern,
     marquee_anchor_mm: Option<[f64; 2]>,
     marquee_current_mm: Option<[f64; 2]>,
     active_freehand_mm: Vec<[f64; 2]>,
@@ -390,6 +394,10 @@ impl Default for UniversalCanvasState {
             selected_entity_id: None,
             selected_entity_ids: Vec::new(),
             pending_start_mm: None,
+            active_arc_end_mm: None,
+            active_chain_pts_mm: Vec::new(),
+            active_polygon_sides: 6,
+            active_hatch_pattern: HatchPattern::Diagonal45,
             marquee_anchor_mm: None,
             marquee_current_mm: None,
             active_freehand_mm: Vec::new(),
@@ -5557,14 +5565,75 @@ impl UniversalCanvasState {
                         start_mm[0], -start_mm[1], end_mm[0], -end_mm[1]
                     ));
                 }
-                CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+                CanvasShapeKind::Rectangle { min_mm, max_mm }
+                | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     let x = min_mm[0].min(max_mm[0]);
                     let y = (-max_mm[1]).min(-min_mm[1]);
                     let w = (max_mm[0] - min_mm[0]).abs();
                     let h = (max_mm[1] - min_mm[1]).abs();
+                    let dash = if matches!(ent.kind, CanvasShapeKind::RevisionCloud { .. }) {
+                        " stroke-dasharray=\"180,100\""
+                    } else {
+                        ""
+                    };
+                    let fill = if matches!(ent.kind, CanvasShapeKind::HatchRegion { .. }) {
+                        format!("{col}\" fill-opacity=\"0.14")
+                    } else {
+                        "none".to_string()
+                    };
                     svg.push_str(&format!(
-                        "  <rect data-layer=\"{layer_attr}\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n"
+                        "  <rect data-layer=\"{layer_attr}\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" fill=\"{fill}\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"{dash}/>\n"
                     ));
+                }
+                CanvasShapeKind::Polygon { center_mm, radius_mm, sides } => {
+                    let pts: Vec<String> = cad_ops::regular_polygon_points(*center_mm, *radius_mm, *sides)
+                        .iter()
+                        .map(|p| format!("{:.1},{:.1}", p[0], -p[1]))
+                        .collect();
+                    svg.push_str(&format!(
+                        "  <polygon data-layer=\"{layer_attr}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\" points=\"{}\"/>\n",
+                        pts.join(" ")
+                    ));
+                }
+                CanvasShapeKind::Ellipse { center_mm, rx_mm, ry_mm } => {
+                    svg.push_str(&format!(
+                        "  <ellipse data-layer=\"{layer_attr}\" cx=\"{:.1}\" cy=\"{:.1}\" rx=\"{:.1}\" ry=\"{:.1}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n",
+                        center_mm[0], -center_mm[1], rx_mm, ry_mm
+                    ));
+                }
+                CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                    let pts: Vec<String> = cad_ops::circumcircle_arc_points(*start_mm, *mid_mm, *end_mm, 24)
+                        .iter()
+                        .map(|p| format!("{:.1},{:.1}", p[0], -p[1]))
+                        .collect();
+                    svg.push_str(&format!(
+                        "  <polyline data-layer=\"{layer_attr}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\" points=\"{}\"/>\n",
+                        pts.join(" ")
+                    ));
+                }
+                CanvasShapeKind::Spline { control_pts_mm } => {
+                    let pts: Vec<String> = cad_ops::catmull_rom_spline_points(control_pts_mm, 10)
+                        .iter()
+                        .map(|p| format!("{:.1},{:.1}", p[0], -p[1]))
+                        .collect();
+                    svg.push_str(&format!(
+                        "  <polyline data-layer=\"{layer_attr}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\" points=\"{}\"/>\n",
+                        pts.join(" ")
+                    ));
+                }
+                CanvasShapeKind::Polyline { points_mm, closed } => {
+                    if points_mm.len() >= 2 {
+                        let pts: Vec<String> = points_mm
+                            .iter()
+                            .map(|p| format!("{:.1},{:.1}", p[0], -p[1]))
+                            .collect();
+                        let tag = if *closed { "polygon" } else { "polyline" };
+                        svg.push_str(&format!(
+                            "  <{tag} data-layer=\"{layer_attr}\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\" points=\"{}\"/>\n",
+                            pts.join(" ")
+                        ));
+                    }
                 }
                 CanvasShapeKind::Circle {
                     center_mm,
@@ -5633,6 +5702,46 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Freehand { points_mm } => {
                         crate::core::ifcx::IfcxDraftingShape2D::Freehand {
                             points_mm: points_mm.clone(),
+                        }
+                    }
+                    CanvasShapeKind::Polyline { points_mm, closed } => {
+                        let mut pts = points_mm.clone();
+                        if *closed && pts.len() >= 3 {
+                            pts.push(pts[0]);
+                        }
+                        crate::core::ifcx::IfcxDraftingShape2D::Freehand { points_mm: pts }
+                    }
+                    CanvasShapeKind::Polygon { center_mm, radius_mm, sides } => {
+                        let mut pts = cad_ops::regular_polygon_points(*center_mm, *radius_mm, *sides);
+                        if let Some(&first) = pts.first() {
+                            pts.push(first);
+                        }
+                        crate::core::ifcx::IfcxDraftingShape2D::Freehand { points_mm: pts }
+                    }
+                    CanvasShapeKind::Ellipse { center_mm, rx_mm, ry_mm } => {
+                        let pts = (0..=32)
+                            .map(|i| {
+                                let a = (i as f64 / 32.0) * std::f64::consts::TAU;
+                                [center_mm[0] + rx_mm * a.cos(), center_mm[1] + ry_mm * a.sin()]
+                            })
+                            .collect();
+                        crate::core::ifcx::IfcxDraftingShape2D::Freehand { points_mm: pts }
+                    }
+                    CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Freehand {
+                            points_mm: cad_ops::circumcircle_arc_points(*start_mm, *mid_mm, *end_mm, 24),
+                        }
+                    }
+                    CanvasShapeKind::Spline { control_pts_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Freehand {
+                            points_mm: cad_ops::catmull_rom_spline_points(control_pts_mm, 10),
+                        }
+                    }
+                    CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                    | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Rectangle {
+                            min_mm: *min_mm,
+                            max_mm: *max_mm,
                         }
                     }
                     CanvasShapeKind::Line { start_mm, end_mm } => {
@@ -7471,6 +7580,8 @@ impl UniversalCanvasState {
         if fb.toggle_freeze {
             self.is_frozen = !self.is_frozen;
             self.pending_start_mm = None;
+            self.active_arc_end_mm = None;
+            self.active_chain_pts_mm.clear();
             self.active_freehand_mm.clear();
             self.status_message = Some(if self.is_frozen {
                 "Canvas Frozen (Space) • Scroll safely".to_string()

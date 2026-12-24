@@ -1772,7 +1772,11 @@ impl UniversalCanvasState {
             }
             UniversalCanvasTool::Line
             | UniversalCanvasTool::Rectangle
+            | UniversalCanvasTool::Polygon
             | UniversalCanvasTool::Circle
+            | UniversalCanvasTool::Ellipse
+            | UniversalCanvasTool::HatchRegion
+            | UniversalCanvasTool::RevisionCloud
             | UniversalCanvasTool::Dimension => {
                 if response.drag_started_by(egui::PointerButton::Primary) {
                     if let Some(pos) = response.interact_pointer_pos() {
@@ -1800,6 +1804,8 @@ impl UniversalCanvasState {
                                         .to_string(),
                                 );
                             } else {
+                                let min_mm = [start[0].min(end[0]), start[1].min(end[1])];
+                                let max_mm = [start[0].max(end[0]), start[1].max(end[1])];
                                 let kind = match self.active_tool {
                                     UniversalCanvasTool::Line => CanvasShapeKind::Line {
                                         start_mm: start,
@@ -1809,14 +1815,44 @@ impl UniversalCanvasState {
                                         start_mm: start,
                                         end_mm: end,
                                     },
-                                    UniversalCanvasTool::Rectangle => CanvasShapeKind::Rectangle {
-                                        min_mm: [start[0].min(end[0]), start[1].min(end[1])],
-                                        max_mm: [start[0].max(end[0]), start[1].max(end[1])],
+                                    UniversalCanvasTool::Rectangle => {
+                                        CanvasShapeKind::Rectangle { min_mm, max_mm }
+                                    }
+                                    UniversalCanvasTool::Polygon => CanvasShapeKind::Polygon {
+                                        center_mm: start,
+                                        radius_mm: dist,
+                                        sides: self.active_polygon_sides.clamp(3, 12),
                                     },
                                     UniversalCanvasTool::Circle => CanvasShapeKind::Circle {
                                         center_mm: start,
                                         radius_mm: dist,
                                     },
+                                    UniversalCanvasTool::Ellipse => CanvasShapeKind::Ellipse {
+                                        center_mm: [
+                                            0.5 * (start[0] + end[0]),
+                                            0.5 * (start[1] + end[1]),
+                                        ],
+                                        rx_mm: (0.5 * (end[0] - start[0])).abs().max(50.0),
+                                        ry_mm: (0.5 * (end[1] - start[1])).abs().max(50.0),
+                                    },
+                                    UniversalCanvasTool::HatchRegion => {
+                                        CanvasShapeKind::HatchRegion {
+                                            min_mm,
+                                            max_mm,
+                                            pattern: self.active_hatch_pattern,
+                                        }
+                                    }
+                                    UniversalCanvasTool::RevisionCloud => {
+                                        CanvasShapeKind::RevisionCloud {
+                                            min_mm,
+                                            max_mm,
+                                            note: if self.callout_draft.trim().is_empty() {
+                                                "Rev 1".to_string()
+                                            } else {
+                                                self.callout_draft.trim().to_string()
+                                            },
+                                        }
+                                    }
                                     _ => unreachable!(),
                                 };
                                 self.push_undo();
@@ -1836,6 +1872,116 @@ impl UniversalCanvasState {
                         }
                     } else {
                         self.pending_start_mm = None;
+                    }
+                }
+            }
+            UniversalCanvasTool::Arc => {
+                // 3-click Revit Arc: Start -> End -> Bulge Midpoint
+                if response.clicked_by(egui::PointerButton::Secondary)
+                    || response.ctx.input(|i| i.key_pressed(egui::Key::Escape))
+                {
+                    self.pending_start_mm = None;
+                    self.active_arc_end_mm = None;
+                } else if response.clicked_by(egui::PointerButton::Primary) {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        let w = self.snap_point(screen_to_world(pos));
+                        match (self.pending_start_mm, self.active_arc_end_mm) {
+                            (None, _) => {
+                                self.pending_start_mm = Some(w);
+                                self.active_arc_end_mm = None;
+                            }
+                            (Some(_), None) => {
+                                self.active_arc_end_mm = Some(w);
+                            }
+                            (Some(start_mm), Some(end_mm)) => {
+                                self.pending_start_mm = None;
+                                self.active_arc_end_mm = None;
+                                if self.visibility_graphics.is_active_cad_layer_locked() {
+                                    self.status_message = Some(
+                                        "Active 2D CAD layer is locked — unlock or switch layer in Layers / VG."
+                                            .to_string(),
+                                    );
+                                } else {
+                                    self.push_undo();
+                                    let id = self.next_entity_id;
+                                    self.next_entity_id += 1;
+                                    self.set_single_selection(Some(id));
+                                    self.entities.push(CanvasEntity {
+                                        id,
+                                        pillar_badge: badge,
+                                        pillar_name: pname,
+                                        kind: CanvasShapeKind::Arc {
+                                            start_mm,
+                                            mid_mm: w,
+                                            end_mm,
+                                        },
+                                        color_rgb: self
+                                            .visibility_graphics
+                                            .active_cad_layer_color_rgb(),
+                                        stroke_width,
+                                        layer_id: self
+                                            .visibility_graphics
+                                            .active_cad_layer_id
+                                            .clone(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            UniversalCanvasTool::Polyline | UniversalCanvasTool::Spline => {
+                // Multi-click chain: Enter/Right-click finishes open, C closes Polyline, Esc cancels
+                let esc = response.ctx.input(|i| i.key_pressed(egui::Key::Escape));
+                let enter = response.ctx.input(|i| i.key_pressed(egui::Key::Enter))
+                    || response.clicked_by(egui::PointerButton::Secondary);
+                let close_key = self.active_tool == UniversalCanvasTool::Polyline
+                    && response.ctx.input(|i| i.key_pressed(egui::Key::C));
+                if esc {
+                    self.active_chain_pts_mm.clear();
+                } else if (enter || close_key) && self.active_chain_pts_mm.len() >= 2 {
+                    let pts = std::mem::take(&mut self.active_chain_pts_mm);
+                    if self.visibility_graphics.is_active_cad_layer_locked() {
+                        self.status_message = Some(
+                            "Active 2D CAD layer is locked — unlock or switch layer in Layers / VG."
+                                .to_string(),
+                        );
+                    } else {
+                        let kind = if self.active_tool == UniversalCanvasTool::Polyline {
+                            CanvasShapeKind::Polyline {
+                                points_mm: pts,
+                                closed: close_key,
+                            }
+                        } else {
+                            CanvasShapeKind::Spline { control_pts_mm: pts }
+                        };
+                        self.push_undo();
+                        let id = self.next_entity_id;
+                        self.next_entity_id += 1;
+                        self.set_single_selection(Some(id));
+                        self.entities.push(CanvasEntity {
+                            id,
+                            pillar_badge: badge,
+                            pillar_name: pname,
+                            kind,
+                            color_rgb: self.visibility_graphics.active_cad_layer_color_rgb(),
+                            stroke_width,
+                            layer_id: self.visibility_graphics.active_cad_layer_id.clone(),
+                        });
+                    }
+                } else if response.clicked_by(egui::PointerButton::Primary) {
+                    if let Some(pos) = response.interact_pointer_pos() {
+                        let raw = self.snap_point(screen_to_world(pos));
+                        let pt = if self.active_tool == UniversalCanvasTool::Polyline {
+                            if let Some(&prev) = self.active_chain_pts_mm.last() {
+                                self.apply_ortho(prev, raw)
+                            } else {
+                                raw
+                            }
+                        } else {
+                            raw
+                        };
+                        self.active_chain_pts_mm.push(pt);
                     }
                 }
             }
@@ -1917,7 +2063,9 @@ impl UniversalCanvasState {
                 | CanvasShapeKind::Dimension { start_mm, end_mm } => {
                     point_to_segment_dist(pt_mm, *start_mm, *end_mm)
                 }
-                CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+                CanvasShapeKind::Rectangle { min_mm, max_mm }
+                | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     let c0 = *min_mm;
                     let c1 = [max_mm[0], min_mm[1]];
                     let c2 = *max_mm;
@@ -1931,10 +2079,49 @@ impl UniversalCanvasState {
                     center_mm,
                     radius_mm,
                 } => ((pt_mm[0] - center_mm[0]).hypot(pt_mm[1] - center_mm[1]) - radius_mm).abs(),
+                CanvasShapeKind::Polygon { center_mm, radius_mm, sides } => {
+                    let pts = super::cad_ops::regular_polygon_points(*center_mm, *radius_mm, *sides);
+                    let mut md = f64::MAX;
+                    for i in 0..pts.len() {
+                        md = md.min(point_to_segment_dist(pt_mm, pts[i], pts[(i + 1) % pts.len()]));
+                    }
+                    md
+                }
+                CanvasShapeKind::Ellipse { center_mm, rx_mm, ry_mm } => {
+                    let nx = (pt_mm[0] - center_mm[0]) / rx_mm.max(1.0);
+                    let ny = (pt_mm[1] - center_mm[1]) / ry_mm.max(1.0);
+                    ((nx.hypot(ny) - 1.0).abs()) * rx_mm.min(*ry_mm)
+                }
+                CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                    let pts = super::cad_ops::circumcircle_arc_points(*start_mm, *mid_mm, *end_mm, 18);
+                    pts.windows(2)
+                        .map(|w| point_to_segment_dist(pt_mm, w[0], w[1]))
+                        .fold(f64::MAX, f64::min)
+                }
                 CanvasShapeKind::Freehand { points_mm } => points_mm
                     .windows(2)
                     .map(|w| point_to_segment_dist(pt_mm, w[0], w[1]))
                     .fold(f64::MAX, f64::min),
+                CanvasShapeKind::Polyline { points_mm, closed } => {
+                    let mut md = points_mm
+                        .windows(2)
+                        .map(|w| point_to_segment_dist(pt_mm, w[0], w[1]))
+                        .fold(f64::MAX, f64::min);
+                    if *closed && points_mm.len() >= 3 {
+                        md = md.min(point_to_segment_dist(
+                            pt_mm,
+                            points_mm[points_mm.len() - 1],
+                            points_mm[0],
+                        ));
+                    }
+                    md
+                }
+                CanvasShapeKind::Spline { control_pts_mm } => {
+                    let pts = super::cad_ops::catmull_rom_spline_points(control_pts_mm, 8);
+                    pts.windows(2)
+                        .map(|w| point_to_segment_dist(pt_mm, w[0], w[1]))
+                        .fold(f64::MAX, f64::min)
+                }
                 CanvasShapeKind::Callout { pos_mm, .. } => {
                     (pt_mm[0] - pos_mm[0]).hypot(pt_mm[1] - pos_mm[1])
                 }

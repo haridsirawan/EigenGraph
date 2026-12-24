@@ -3214,6 +3214,39 @@ impl SpatialWorkspaceState {
             }
 
             RibbonCategoryTab::Drafting => {
+                let activate_draw_tool = |ws: &mut Self,
+                                              uc: &mut UniversalCanvasState,
+                                              bv: &mut BuildView,
+                                              tool: UniversalCanvasTool| {
+                    ws.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                    uc.globe_mode = true;
+                    bv.ground_author_tool = Ground3DAuthorTool::Orbit;
+                    uc.earth_bim_author.active_tool =
+                        crate::views::universal_canvas::EarthBimTool::None;
+                    if uc.active_tool == tool {
+                        if tool == UniversalCanvasTool::HatchRegion {
+                            let next = uc.active_hatch_pattern.cycle_next();
+                            uc.active_hatch_pattern = next;
+                            ws.push_trace(format!("Hatch pattern -> {}", next.label()), true);
+                        } else if tool == UniversalCanvasTool::Polygon {
+                            let next = match uc.active_polygon_sides {
+                                3 => 4,
+                                4 => 5,
+                                5 => 6,
+                                6 => 8,
+                                8 => 12,
+                                _ => 3,
+                            };
+                            uc.active_polygon_sides = next;
+                            ws.push_trace(format!("Polygon sides -> {next}-gon"), true);
+                        }
+                    } else {
+                        uc.active_tool = tool;
+                        uc.active_arc_end_mm = None;
+                        uc.active_chain_pts_mm.clear();
+                    }
+                };
+
                 Self::ribbon_group(ui, theme, "Select", |ui| {
                     let act = SpatialManualTool::OrbitPan
                         .is_active(self.active_canvas_mode, universal_canvas, build_view);
@@ -3245,42 +3278,96 @@ impl SpatialWorkspaceState {
                         )
                         .clicked()
                         {
-                            self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
-                            universal_canvas.globe_mode = true;
-                            build_view.ground_author_tool = Ground3DAuthorTool::Orbit;
-                            universal_canvas.earth_bim_author.active_tool =
-                                crate::views::universal_canvas::EarthBimTool::None;
-                            universal_canvas.active_tool = ext;
+                            activate_draw_tool(self, universal_canvas, build_view, ext);
                         }
                     }
                 });
-                Self::ribbon_group(ui, theme, "2D Sketch", |ui| {
-                    for tool in [
-                        SpatialManualTool::Line2D,
-                        SpatialManualTool::Rect2D,
-                        SpatialManualTool::Measure,
+
+                Self::ribbon_group(ui, theme, "Draw", |ui| {
+                    for ext in [
+                        UniversalCanvasTool::Line,
+                        UniversalCanvasTool::Polyline,
+                        UniversalCanvasTool::Rectangle,
+                        UniversalCanvasTool::Polygon,
+                        UniversalCanvasTool::Circle,
+                        UniversalCanvasTool::Ellipse,
+                        UniversalCanvasTool::Arc,
+                        UniversalCanvasTool::Spline,
+                        UniversalCanvasTool::Freehand,
+                        UniversalCanvasTool::HatchRegion,
                     ] {
-                        let act = tool.is_active(self.active_canvas_mode, universal_canvas, build_view);
+                        let ext_act = universal_canvas.active_tool == ext;
+                        let lbl = match ext {
+                            UniversalCanvasTool::Polygon => {
+                                match universal_canvas.active_polygon_sides {
+                                    3 => "Poly 3",
+                                    4 => "Poly 4",
+                                    5 => "Poly 5",
+                                    6 => "Poly 6",
+                                    8 => "Poly 8",
+                                    _ => "Poly 12",
+                                }
+                            }
+                            UniversalCanvasTool::HatchRegion => {
+                                universal_canvas.active_hatch_pattern.label()
+                            }
+                            _ => ext.short_label(),
+                        };
                         if Self::ribbon_tool_tile(
                             ui,
                             theme,
-                            tool.icon(),
-                            tool.short_label(),
-                            act,
+                            ext.app_icon(),
+                            lbl,
+                            ext_act,
                             theme.accent_orange,
-                            tool.tooltip(),
+                            ext.tooltip(),
                         )
                         .clicked()
                         {
-                            let sub = tool.apply(self, universal_canvas, build_view);
-                            actions.merge(sub);
+                            activate_draw_tool(self, universal_canvas, build_view, ext);
                         }
                     }
+                });
+
+                Self::ribbon_group(ui, theme, "Annotate", |ui| {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        UniversalCanvasTool::Dimension.app_icon(),
+                        "Dim",
+                        universal_canvas.active_tool == UniversalCanvasTool::Dimension,
+                        theme.accent_orange,
+                        UniversalCanvasTool::Dimension.tooltip(),
+                    )
+                    .clicked()
+                    {
+                        activate_draw_tool(
+                            self,
+                            universal_canvas,
+                            build_view,
+                            UniversalCanvasTool::Dimension,
+                        );
+                    }
+                    let meas_act = SpatialManualTool::Measure
+                        .is_active(self.active_canvas_mode, universal_canvas, build_view);
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        SpatialManualTool::Measure.icon(),
+                        "Meas",
+                        meas_act,
+                        theme.accent_orange,
+                        SpatialManualTool::Measure.tooltip(),
+                    )
+                    .clicked()
+                    {
+                        let sub =
+                            SpatialManualTool::Measure.apply(self, universal_canvas, build_view);
+                        actions.merge(sub);
+                    }
                     for ext in [
-                        UniversalCanvasTool::Freehand,
-                        UniversalCanvasTool::Circle,
-                        UniversalCanvasTool::Dimension,
                         UniversalCanvasTool::Callout,
+                        UniversalCanvasTool::RevisionCloud,
                     ] {
                         let ext_act = universal_canvas.active_tool == ext;
                         if Self::ribbon_tool_tile(
@@ -3294,13 +3381,231 @@ impl SpatialWorkspaceState {
                         )
                         .clicked()
                         {
-                            self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
-                            universal_canvas.globe_mode = true;
-                            build_view.ground_author_tool = Ground3DAuthorTool::Orbit;
-                            universal_canvas.earth_bim_author.active_tool =
-                                crate::views::universal_canvas::EarthBimTool::None;
-                            universal_canvas.active_tool = ext;
+                            activate_draw_tool(self, universal_canvas, build_view, ext);
                         }
+                    }
+                });
+
+                Self::ribbon_group(ui, theme, "Modify", |ui| {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ArrowRight,
+                        "Move",
+                        false,
+                        theme.accent_blue,
+                        "Move selected/last 2D entity (+1000 mm East)",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.translate_selected_or_last(1000.0, 0.0) {
+                            self.push_trace("Moved 2D selection (+1.0 m)", true);
+                        } else {
+                            self.push_trace("Select or draw a 2D entity first.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Clipboard,
+                        "Copy",
+                        false,
+                        theme.accent_blue,
+                        "Copy/duplicate selected or last 2D entity (+1500, +1500 mm)",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.duplicate_selected_or_last(1500.0, 1500.0) {
+                            self.push_trace("Copied 2D selection (+1.5, +1.5 m)", true);
+                        } else {
+                            self.push_trace("Select or draw a 2D entity first.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Undo,
+                        "Rotate",
+                        false,
+                        theme.accent_blue,
+                        "Rotate selected/last 2D entity +45° around centroid",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.rotate_selected_or_last(45.0) {
+                            self.push_trace("Rotated 2D selection +45°", true);
+                        } else {
+                            self.push_trace("Select or draw a 2D entity first.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ChevronLeft,
+                        "Mirror",
+                        false,
+                        theme.accent_blue,
+                        "Mirror selected/last 2D entity across vertical axis X = 0",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.mirror_selected_or_last(0.0) {
+                            self.push_trace("Mirrored 2D selection across X=0", true);
+                        } else {
+                            self.push_trace("Select or draw a 2D entity first.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Layers,
+                        "Offset",
+                        false,
+                        theme.accent_blue,
+                        "Revit Offset (OF): parallel offset duplicate (+500 mm)",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.offset_selected_or_last(500.0) {
+                            self.push_trace("Offset 2D selection +500 mm", true);
+                        } else {
+                            self.push_trace("Select or draw a 2D entity first.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Grid,
+                        "Array",
+                        false,
+                        theme.accent_blue,
+                        "Revit Linear Array (AR): duplicate 3×1 @ 3000 mm spacing",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.array_selected_or_last(3, 1, 3000.0, 0.0);
+                        if n > 0 {
+                            self.push_trace(format!("Arrayed +{n} copies (3×1 @ 3.0 m)"), true);
+                        } else {
+                            self.push_trace("Select or draw a 2D entity first.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::RulerSquare,
+                        "Trim/Ext",
+                        false,
+                        theme.accent_green,
+                        "Revit Trim/Extend to Corner (TR): intersect 2 selected or last lines",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.trim_extend_selected_lines() {
+                            self.push_trace("Trimmed/Extended 2 lines to corner", true);
+                        } else {
+                            self.push_trace("Select 2 non-parallel lines first.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Scissors,
+                        "Split",
+                        false,
+                        theme.accent_green,
+                        "Revit Split Element (SL): split Line, Polyline, or Arc at midpoint",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.split_selected_or_last() {
+                            self.push_trace("Split 2D element at midpoint", true);
+                        } else {
+                            self.push_trace("Select a Line, open Polyline, or Arc to split.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Palette,
+                        "Match",
+                        false,
+                        theme.accent_green,
+                        "Revit Match Type (MA): copy color, stroke & layer from 1st selected to others",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.match_type_properties();
+                        if n > 0 {
+                            self.push_trace(format!("Matched properties onto {n} entities"), true);
+                        } else {
+                            self.push_trace("Select 2+ entities (first is source style).", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Trash,
+                        "Delete",
+                        false,
+                        theme.accent_red,
+                        "Delete selected or last 2D drafting entity (Undoable)",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.delete_selected_or_last() {
+                            self.push_trace("Deleted 2D selection", true);
+                        }
+                    }
+                });
+
+                Self::ribbon_group(ui, theme, "Datum & BIM", |ui| {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Grid,
+                        "Grid",
+                        false,
+                        theme.accent_blue,
+                        "Revit Structural Grid (GR): generate 4×3 grid @ 6.0 m spacing",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.generate_structural_grid(
+                            4,
+                            3,
+                            6000.0,
+                            6000.0,
+                            NavigationPillar::ParametricDED,
+                            [0.0, 0.0],
+                        );
+                        self.push_trace(format!("Generated {n} structural grid lines (4×3 @ 6 m)"), true);
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::RulerSquare,
+                        "Ortho",
+                        universal_canvas.ortho_mode,
+                        theme.accent_blue,
+                        "Toggle Ortho 90° lock [F8]",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.ortho_mode = !universal_canvas.ortho_mode;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::MagnetSnap,
+                        "OSNAP",
+                        universal_canvas.osnap_enabled,
+                        theme.accent_green,
+                        "Toggle Object Snap (END/MID/INT/PERP/GRID) [F3]",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.osnap_enabled = !universal_canvas.osnap_enabled;
                     }
                     if Self::ribbon_tool_tile(
                         ui,
@@ -3309,7 +3614,7 @@ impl SpatialWorkspaceState {
                         "To BIM",
                         false,
                         theme.accent_green,
-                        "Promote selected 2D vector lines/rects on Earth 3D into BIM Walls/Beams/Slabs",
+                        "Promote selected 2D Lines, Polylines, Arcs, Polygons, Rects & Hatches into BIM Walls/Beams/Slabs",
                     )
                     .clicked()
                     {

@@ -171,18 +171,39 @@ impl UniversalCanvasState {
                 end_mm[0] += dx_mm;
                 end_mm[1] += dy_mm;
             }
-            CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+            CanvasShapeKind::Rectangle { min_mm, max_mm }
+            | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+            | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                 min_mm[0] += dx_mm;
                 min_mm[1] += dy_mm;
                 max_mm[0] += dx_mm;
                 max_mm[1] += dy_mm;
             }
-            CanvasShapeKind::Circle { center_mm, .. } => {
+            CanvasShapeKind::Circle { center_mm, .. }
+            | CanvasShapeKind::Polygon { center_mm, .. }
+            | CanvasShapeKind::Ellipse { center_mm, .. } => {
                 center_mm[0] += dx_mm;
                 center_mm[1] += dy_mm;
             }
-            CanvasShapeKind::Freehand { points_mm } => {
+            CanvasShapeKind::Arc {
+                start_mm,
+                mid_mm,
+                end_mm,
+            } => {
+                for p in [start_mm, mid_mm, end_mm] {
+                    p[0] += dx_mm;
+                    p[1] += dy_mm;
+                }
+            }
+            CanvasShapeKind::Freehand { points_mm }
+            | CanvasShapeKind::Polyline { points_mm, .. } => {
                 for p in points_mm {
+                    p[0] += dx_mm;
+                    p[1] += dy_mm;
+                }
+            }
+            CanvasShapeKind::Spline { control_pts_mm } => {
+                for p in control_pts_mm {
                     p[0] += dx_mm;
                     p[1] += dy_mm;
                 }
@@ -201,18 +222,53 @@ impl UniversalCanvasState {
                 [start_mm[0].min(end_mm[0]), start_mm[1].min(end_mm[1])],
                 [start_mm[0].max(end_mm[0]), start_mm[1].max(end_mm[1])],
             ),
-            CanvasShapeKind::Rectangle { min_mm, max_mm } => (*min_mm, *max_mm),
-            CanvasShapeKind::Circle { center_mm, radius_mm } => (
+            CanvasShapeKind::Rectangle { min_mm, max_mm }
+            | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+            | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => (*min_mm, *max_mm),
+            CanvasShapeKind::Circle { center_mm, radius_mm }
+            | CanvasShapeKind::Polygon { center_mm, radius_mm, .. } => (
                 [center_mm[0] - radius_mm, center_mm[1] - radius_mm],
                 [center_mm[0] + radius_mm, center_mm[1] + radius_mm],
             ),
-            CanvasShapeKind::Freehand { points_mm } => {
+            CanvasShapeKind::Ellipse { center_mm, rx_mm, ry_mm } => (
+                [center_mm[0] - rx_mm, center_mm[1] - ry_mm],
+                [center_mm[0] + rx_mm, center_mm[1] + ry_mm],
+            ),
+            CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                let pts = circumcircle_arc_points(*start_mm, *mid_mm, *end_mm, 16);
+                let mut mn = pts[0];
+                let mut mx = pts[0];
+                for p in pts {
+                    mn[0] = mn[0].min(p[0]);
+                    mn[1] = mn[1].min(p[1]);
+                    mx[0] = mx[0].max(p[0]);
+                    mx[1] = mx[1].max(p[1]);
+                }
+                (mn, mx)
+            }
+            CanvasShapeKind::Freehand { points_mm }
+            | CanvasShapeKind::Polyline { points_mm, .. } => {
                 if points_mm.is_empty() {
                     ([0.0, 0.0], [0.0, 0.0])
                 } else {
                     let mut mn = points_mm[0];
                     let mut mx = points_mm[0];
                     for p in points_mm {
+                        mn[0] = mn[0].min(p[0]);
+                        mn[1] = mn[1].min(p[1]);
+                        mx[0] = mx[0].max(p[0]);
+                        mx[1] = mx[1].max(p[1]);
+                    }
+                    (mn, mx)
+                }
+            }
+            CanvasShapeKind::Spline { control_pts_mm } => {
+                if control_pts_mm.is_empty() {
+                    ([0.0, 0.0], [0.0, 0.0])
+                } else {
+                    let mut mn = control_pts_mm[0];
+                    let mut mx = control_pts_mm[0];
+                    for p in control_pts_mm {
                         mn[0] = mn[0].min(p[0]);
                         mn[1] = mn[1].min(p[1]);
                         mx[0] = mx[0].max(p[0]);
@@ -316,17 +372,37 @@ impl UniversalCanvasState {
                     end_mm[0] += nx;
                     end_mm[1] += ny;
                 }
-                CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+                CanvasShapeKind::Rectangle { min_mm, max_mm }
+                | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     min_mm[0] -= offset_mm;
                     min_mm[1] -= offset_mm;
                     max_mm[0] += offset_mm;
                     max_mm[1] += offset_mm;
                 }
-                CanvasShapeKind::Circle { radius_mm, .. } => {
+                CanvasShapeKind::Circle { radius_mm, .. }
+                | CanvasShapeKind::Polygon { radius_mm, .. } => {
                     *radius_mm = (*radius_mm + offset_mm).max(100.0);
                 }
-                CanvasShapeKind::Freehand { points_mm } => {
+                CanvasShapeKind::Ellipse { rx_mm, ry_mm, .. } => {
+                    *rx_mm = (*rx_mm + offset_mm).max(100.0);
+                    *ry_mm = (*ry_mm + offset_mm).max(100.0);
+                }
+                CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                    for p in [start_mm, mid_mm, end_mm] {
+                        p[0] += offset_mm;
+                        p[1] += offset_mm;
+                    }
+                }
+                CanvasShapeKind::Freehand { points_mm }
+                | CanvasShapeKind::Polyline { points_mm, .. } => {
                     for p in points_mm {
+                        p[0] += offset_mm;
+                        p[1] += offset_mm;
+                    }
+                }
+                CanvasShapeKind::Spline { control_pts_mm } => {
+                    for p in control_pts_mm {
                         p[0] += offset_mm;
                         p[1] += offset_mm;
                     }
@@ -364,17 +440,32 @@ impl UniversalCanvasState {
                     start_mm[0] = mx(start_mm[0]);
                     end_mm[0] = mx(end_mm[0]);
                 }
-                CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+                CanvasShapeKind::Rectangle { min_mm, max_mm }
+                | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     let nx0 = mx(max_mm[0]);
                     let nx1 = mx(min_mm[0]);
                     min_mm[0] = nx0.min(nx1);
                     max_mm[0] = nx0.max(nx1);
                 }
-                CanvasShapeKind::Circle { center_mm, .. } => {
+                CanvasShapeKind::Circle { center_mm, .. }
+                | CanvasShapeKind::Polygon { center_mm, .. }
+                | CanvasShapeKind::Ellipse { center_mm, .. } => {
                     center_mm[0] = mx(center_mm[0]);
                 }
-                CanvasShapeKind::Freehand { points_mm } => {
+                CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                    start_mm[0] = mx(start_mm[0]);
+                    mid_mm[0] = mx(mid_mm[0]);
+                    end_mm[0] = mx(end_mm[0]);
+                }
+                CanvasShapeKind::Freehand { points_mm }
+                | CanvasShapeKind::Polyline { points_mm, .. } => {
                     for p in points_mm {
+                        p[0] = mx(p[0]);
+                    }
+                }
+                CanvasShapeKind::Spline { control_pts_mm } => {
+                    for p in control_pts_mm {
                         p[0] = mx(p[0]);
                     }
                 }
@@ -482,7 +573,76 @@ impl UniversalCanvasState {
                 for w in points_mm.windows(2) {
                     len += ((w[1][0] - w[0][0]) * 0.001).hypot((w[1][1] - w[0][1]) * 0.001);
                 }
-                ("Polyline", len, 0.0, 0.0, format!("{} vertices", points_mm.len()))
+                ("Freehand", len, 0.0, 0.0, format!("{} vertices", points_mm.len()))
+            }
+            CanvasShapeKind::Polyline { points_mm, closed } => {
+                let mut len = 0.0;
+                for w in points_mm.windows(2) {
+                    len += ((w[1][0] - w[0][0]) * 0.001).hypot((w[1][1] - w[0][1]) * 0.001);
+                }
+                if *closed && points_mm.len() >= 3 {
+                    let a = points_mm[points_mm.len() - 1];
+                    let b = points_mm[0];
+                    len += ((b[0] - a[0]) * 0.001).hypot((b[1] - a[1]) * 0.001);
+                }
+                (
+                    if *closed { "Closed Polyline" } else { "Polyline Chain" },
+                    len,
+                    0.0,
+                    0.0,
+                    format!("{} vertices", points_mm.len()),
+                )
+            }
+            CanvasShapeKind::Polygon { center_mm, radius_mm, sides } => {
+                let r = (*radius_mm).abs() * 0.001;
+                let n = (*sides).max(3) as f64;
+                let side_len = 2.0 * r * (std::f64::consts::PI / n).sin();
+                let area = 0.5 * n * r * r * (2.0 * std::f64::consts::PI / n).sin();
+                (
+                    "Regular Polygon",
+                    side_len * n,
+                    area,
+                    r,
+                    format!("{}-gon @ ({:.2}, {:.2}) m", sides, center_mm[0] * 0.001, center_mm[1] * 0.001),
+                )
+            }
+            CanvasShapeKind::Ellipse { center_mm, rx_mm, ry_mm } => {
+                let a = (*rx_mm).abs() * 0.001;
+                let b = (*ry_mm).abs() * 0.001;
+                let perim = std::f64::consts::PI * (3.0 * (a + b) - ((3.0 * a + b) * (a + 3.0 * b)).sqrt());
+                (
+                    "Ellipse",
+                    perim,
+                    std::f64::consts::PI * a * b,
+                    a.max(b),
+                    format!("rx={a:.2}m ry={b:.2}m @ ({:.2}, {:.2})", center_mm[0] * 0.001, center_mm[1] * 0.001),
+                )
+            }
+            CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                let pts = circumcircle_arc_points(*start_mm, *mid_mm, *end_mm, 24);
+                let mut len = 0.0;
+                for w in pts.windows(2) {
+                    len += ((w[1][0] - w[0][0]) * 0.001).hypot((w[1][1] - w[0][1]) * 0.001);
+                }
+                ("3-Point Arc", len, 0.0, 0.0, format!("Arc length {len:.3} m"))
+            }
+            CanvasShapeKind::Spline { control_pts_mm } => {
+                let pts = catmull_rom_spline_points(control_pts_mm, 10);
+                let mut len = 0.0;
+                for w in pts.windows(2) {
+                    len += ((w[1][0] - w[0][0]) * 0.001).hypot((w[1][1] - w[0][1]) * 0.001);
+                }
+                ("Smooth Spline", len, 0.0, 0.0, format!("{} control pts", control_pts_mm.len()))
+            }
+            CanvasShapeKind::HatchRegion { min_mm, max_mm, pattern } => {
+                let w = (max_mm[0] - min_mm[0]).abs() * 0.001;
+                let h = (max_mm[1] - min_mm[1]).abs() * 0.001;
+                ("Filled Region", 2.0 * (w + h), w * h, 0.0, format!("{} · {w:.2}m x {h:.2}m", pattern.label()))
+            }
+            CanvasShapeKind::RevisionCloud { min_mm, max_mm, note } => {
+                let w = (max_mm[0] - min_mm[0]).abs() * 0.001;
+                let h = (max_mm[1] - min_mm[1]).abs() * 0.001;
+                ("Revision Cloud", 2.0 * (w + h), w * h, 0.0, format!("{} ({w:.2}x{h:.2}m)", note))
             }
             CanvasShapeKind::Callout { pos_mm, text } => (
                 "Annotation Callout",
@@ -757,7 +917,9 @@ impl UniversalCanvasState {
                         *start_mm = rot_pt(*start_mm, pivot);
                         *end_mm = rot_pt(*end_mm, pivot);
                     }
-                    CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+                    CanvasShapeKind::Rectangle { min_mm, max_mm }
+                    | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                    | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                         let pivot = [0.5 * (min_mm[0] + max_mm[0]), 0.5 * (min_mm[1] + max_mm[1])];
                         let corners = [
                             rot_pt([min_mm[0], min_mm[1]], pivot),
@@ -772,7 +934,24 @@ impl UniversalCanvasState {
                         *min_mm = [x0, y0];
                         *max_mm = [x1, y1];
                     }
-                    CanvasShapeKind::Freehand { points_mm } if !points_mm.is_empty() => {
+                    CanvasShapeKind::Ellipse { rx_mm, ry_mm, .. } => {
+                        if (angle_deg.abs() - 90.0).abs() < 15.0 {
+                            std::mem::swap(rx_mm, ry_mm);
+                        }
+                    }
+                    CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                        let pivot = [
+                            (start_mm[0] + mid_mm[0] + end_mm[0]) / 3.0,
+                            (start_mm[1] + mid_mm[1] + end_mm[1]) / 3.0,
+                        ];
+                        *start_mm = rot_pt(*start_mm, pivot);
+                        *mid_mm = rot_pt(*mid_mm, pivot);
+                        *end_mm = rot_pt(*end_mm, pivot);
+                    }
+                    CanvasShapeKind::Freehand { points_mm }
+                    | CanvasShapeKind::Polyline { points_mm, .. }
+                        if !points_mm.is_empty() =>
+                    {
                         let n = points_mm.len() as f64;
                         let pivot = [
                             points_mm.iter().map(|p| p[0]).sum::<f64>() / n,
@@ -782,9 +961,22 @@ impl UniversalCanvasState {
                             *p = rot_pt(*p, pivot);
                         }
                     }
+                    CanvasShapeKind::Spline { control_pts_mm } if !control_pts_mm.is_empty() => {
+                        let n = control_pts_mm.len() as f64;
+                        let pivot = [
+                            control_pts_mm.iter().map(|p| p[0]).sum::<f64>() / n,
+                            control_pts_mm.iter().map(|p| p[1]).sum::<f64>() / n,
+                        ];
+                        for p in control_pts_mm {
+                            *p = rot_pt(*p, pivot);
+                        }
+                    }
                     CanvasShapeKind::Circle { .. }
+                    | CanvasShapeKind::Polygon { .. }
                     | CanvasShapeKind::Callout { .. }
-                    | CanvasShapeKind::Freehand { .. } => {}
+                    | CanvasShapeKind::Freehand { .. }
+                    | CanvasShapeKind::Polyline { .. }
+                    | CanvasShapeKind::Spline { .. } => {}
                 }
                 rot_ids.push(ent.id);
             }
@@ -1039,6 +1231,119 @@ impl UniversalCanvasState {
                             end: crate::core::P2(end_mm[0], end_mm[1]),
                             offset_mm: 350.0,
                         });
+                    }
+                    CanvasShapeKind::Polyline { points_mm, closed } if points_mm.len() >= 2 => {
+                        let count = if *closed && points_mm.len() >= 3 {
+                            points_mm.len()
+                        } else {
+                            points_mm.len() - 1
+                        };
+                        for i in 0..count {
+                            let p0 = crate::core::P2(points_mm[i][0], points_mm[i][1]);
+                            let p1 = crate::core::P2(
+                                points_mm[(i + 1) % points_mm.len()][0],
+                                points_mm[(i + 1) % points_mm.len()][1],
+                            );
+                            if p0.dist(p1) >= 150.0 {
+                                let wid = bim_project.alloc_id();
+                                bim_project.walls.push(crate::core::BimWall {
+                                    id: wid,
+                                    name: format!("Chain Wall W-{wid}"),
+                                    base_level_id: base_lvl_id,
+                                    top_level_id: Some(top_lvl_id).filter(|&t| t != base_lvl_id),
+                                    unconnected_height_mm: 3600.0,
+                                    start: p0,
+                                    end: p1,
+                                    thickness_mm: 200.0,
+                                    is_structural: true,
+                                    layers: crate::core::BimWall::default_compound_layers(200.0),
+                                    openings: Vec::new(),
+                                    alignment: None,
+                                });
+                                walls_added += 1;
+                            }
+                        }
+                        if *closed && points_mm.len() >= 3 {
+                            let sid = bim_project.alloc_id();
+                            bim_project.slabs.push(crate::core::BimSlab {
+                                id: sid,
+                                name: format!("Chain Slab S-{sid}"),
+                                level_id: base_lvl_id,
+                                boundary: points_mm.iter().map(|p| crate::core::P2(p[0], p[1])).collect(),
+                                openings: Vec::new(),
+                                thickness_mm: 160.0,
+                                is_roof: false,
+                                roof_slope_deg: 0.0,
+                                boundary_curves: Vec::new(),
+                            });
+                            slabs_added += 1;
+                        }
+                    }
+                    CanvasShapeKind::Polygon { center_mm, radius_mm, sides } => {
+                        let pts = regular_polygon_points(*center_mm, *radius_mm, *sides);
+                        if pts.len() >= 3 {
+                            let sid = bim_project.alloc_id();
+                            bim_project.slabs.push(crate::core::BimSlab {
+                                id: sid,
+                                name: format!("Poly Slab S-{sid}"),
+                                level_id: base_lvl_id,
+                                boundary: pts.iter().map(|p| crate::core::P2(p[0], p[1])).collect(),
+                                openings: Vec::new(),
+                                thickness_mm: 160.0,
+                                is_roof: false,
+                                roof_slope_deg: 0.0,
+                                boundary_curves: Vec::new(),
+                            });
+                            slabs_added += 1;
+                        }
+                    }
+                    CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                        let p0 = crate::core::P2(start_mm[0], start_mm[1]);
+                        let pm = crate::core::P2(mid_mm[0], mid_mm[1]);
+                        let p1 = crate::core::P2(end_mm[0], end_mm[1]);
+                        if p0.dist(p1) >= 150.0 {
+                            let wid = bim_project.alloc_id();
+                            bim_project.walls.push(crate::core::BimWall {
+                                id: wid,
+                                name: format!("Curved Wall W-{wid}"),
+                                base_level_id: base_lvl_id,
+                                top_level_id: Some(top_lvl_id).filter(|&t| t != base_lvl_id),
+                                unconnected_height_mm: 3600.0,
+                                start: p0,
+                                end: p1,
+                                thickness_mm: 200.0,
+                                is_structural: true,
+                                layers: crate::core::BimWall::default_compound_layers(200.0),
+                                openings: Vec::new(),
+                                alignment: Some(crate::core::bim_topology::AlignmentCurve::Arc3Pt {
+                                    start: p0,
+                                    mid: pm,
+                                    end: p1,
+                                }),
+                            });
+                            walls_added += 1;
+                        }
+                    }
+                    CanvasShapeKind::HatchRegion { min_mm, max_mm, .. } => {
+                        let c0 = crate::core::P2(min_mm[0], min_mm[1]);
+                        let c1 = crate::core::P2(max_mm[0], min_mm[1]);
+                        let c2 = crate::core::P2(max_mm[0], max_mm[1]);
+                        let c3 = crate::core::P2(min_mm[0], max_mm[1]);
+                        if c0.dist(c1) >= 200.0 && c1.dist(c2) >= 200.0 {
+                            let sid = bim_project.alloc_id();
+                            bim_project.slabs.push(crate::core::BimSlab {
+                                id: sid,
+                                name: format!("Filled Slab S-{sid}"),
+                                level_id: base_lvl_id,
+                                boundary: vec![c0, c1, c2, c3],
+                                openings: Vec::new(),
+                                thickness_mm: 160.0,
+                                is_roof: false,
+                                roof_slope_deg: 0.0,
+                                boundary_curves: Vec::new(),
+                            });
+                            slabs_added += 1;
+                        }
                     }
                     _ => {}
                 }
@@ -1456,7 +1761,9 @@ impl UniversalCanvasState {
                         endpoints.push(*end_mm);
                         segments.push((*start_mm, *end_mm));
                     }
-                    CanvasShapeKind::Rectangle { min_mm, max_mm } => {
+                    CanvasShapeKind::Rectangle { min_mm, max_mm }
+                    | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                    | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                         let c0 = *min_mm;
                         let c1 = [max_mm[0], min_mm[1]];
                         let c2 = *max_mm;
@@ -1474,10 +1781,49 @@ impl UniversalCanvasState {
                         endpoints.push([center_mm[0], center_mm[1] + radius_mm]);
                         endpoints.push([center_mm[0], center_mm[1] - radius_mm]);
                     }
+                    CanvasShapeKind::Polygon { center_mm, radius_mm, sides } => {
+                        let pts = regular_polygon_points(*center_mm, *radius_mm, *sides);
+                        for i in 0..pts.len() {
+                            endpoints.push(pts[i]);
+                            segments.push((pts[i], pts[(i + 1) % pts.len()]));
+                        }
+                    }
+                    CanvasShapeKind::Ellipse { center_mm, rx_mm, ry_mm } => {
+                        endpoints.push(*center_mm);
+                        endpoints.push([center_mm[0] + rx_mm, center_mm[1]]);
+                        endpoints.push([center_mm[0] - rx_mm, center_mm[1]]);
+                        endpoints.push([center_mm[0], center_mm[1] + ry_mm]);
+                        endpoints.push([center_mm[0], center_mm[1] - ry_mm]);
+                    }
+                    CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                        endpoints.push(*start_mm);
+                        endpoints.push(*mid_mm);
+                        endpoints.push(*end_mm);
+                        let pts = circumcircle_arc_points(*start_mm, *mid_mm, *end_mm, 12);
+                        for w in pts.windows(2) {
+                            segments.push((w[0], w[1]));
+                        }
+                    }
                     CanvasShapeKind::Freehand { points_mm } => {
                         if let (Some(&first), Some(&last)) = (points_mm.first(), points_mm.last()) {
                             endpoints.push(first);
                             endpoints.push(last);
+                        }
+                    }
+                    CanvasShapeKind::Polyline { points_mm, closed } => {
+                        endpoints.extend(points_mm.iter().copied());
+                        for w in points_mm.windows(2) {
+                            segments.push((w[0], w[1]));
+                        }
+                        if *closed && points_mm.len() >= 3 {
+                            segments.push((points_mm[points_mm.len() - 1], points_mm[0]));
+                        }
+                    }
+                    CanvasShapeKind::Spline { control_pts_mm } => {
+                        endpoints.extend(control_pts_mm.iter().copied());
+                        let pts = catmull_rom_spline_points(control_pts_mm, 6);
+                        for w in pts.windows(2) {
+                            segments.push((w[0], w[1]));
                         }
                     }
                     CanvasShapeKind::Callout { pos_mm, .. } => {
@@ -1573,5 +1919,262 @@ impl UniversalCanvasState {
             ],
             OsnapKind::Grid,
         )
+    }
+
+    /// Revit Split Element (`SL`): splits selected/latest Line, Polyline, or Arc cleanly at midpoint.
+    pub fn split_selected_or_last(&mut self) -> bool {
+        let indices = self.unlocked_target_entity_indices();
+        let Some(&idx) = indices.last() else {
+            return false;
+        };
+        let ent = self.entities[idx].clone();
+        let new_pair = match &ent.kind {
+            CanvasShapeKind::Line { start_mm, end_mm } => {
+                let mid = [0.5 * (start_mm[0] + end_mm[0]), 0.5 * (start_mm[1] + end_mm[1])];
+                Some((
+                    CanvasShapeKind::Line { start_mm: *start_mm, end_mm: mid },
+                    CanvasShapeKind::Line { start_mm: mid, end_mm: *end_mm },
+                ))
+            }
+            CanvasShapeKind::Polyline { points_mm, closed } if points_mm.len() >= 3 && !closed => {
+                let mid_i = points_mm.len() / 2;
+                let left = points_mm[..=mid_i].to_vec();
+                let right = points_mm[mid_i..].to_vec();
+                Some((
+                    CanvasShapeKind::Polyline { points_mm: left, closed: false },
+                    CanvasShapeKind::Polyline { points_mm: right, closed: false },
+                ))
+            }
+            CanvasShapeKind::Arc { start_mm, mid_mm, end_mm } => {
+                let pts = circumcircle_arc_points(*start_mm, *mid_mm, *end_mm, 8);
+                if pts.len() >= 5 {
+                    Some((
+                        CanvasShapeKind::Arc { start_mm: pts[0], mid_mm: pts[2], end_mm: pts[4] },
+                        CanvasShapeKind::Arc { start_mm: pts[4], mid_mm: pts[6], end_mm: pts[pts.len() - 1] },
+                    ))
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        let Some((k1, k2)) = new_pair else {
+            return false;
+        };
+        self.push_undo();
+        self.entities[idx].kind = k1;
+        let id2 = self.next_entity_id;
+        self.next_entity_id += 1;
+        let mut ent2 = ent;
+        ent2.id = id2;
+        ent2.kind = k2;
+        self.entities.push(ent2);
+        self.selected_entity_ids = vec![self.entities[idx].id, id2];
+        self.selected_entity_id = Some(id2);
+        true
+    }
+
+    /// Revit Trim/Extend to Corner (`TR`): computes infinite 2D intersection of the 2 selected
+    /// (or last 2) Line entities and trims/extends the closest endpoint of each line to meet cleanly.
+    pub fn trim_extend_selected_lines(&mut self) -> bool {
+        let mut line_idxs: Vec<usize> = self
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                self.selected_entity_ids.contains(&e.id)
+                    && matches!(e.kind, CanvasShapeKind::Line { .. })
+                    && !self.visibility_graphics.is_cad_layer_locked(&e.layer_id)
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if line_idxs.len() < 2 {
+            line_idxs = self
+                .entities
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| {
+                    matches!(e.kind, CanvasShapeKind::Line { .. })
+                        && !self.visibility_graphics.is_cad_layer_locked(&e.layer_id)
+                })
+                .map(|(i, _)| i)
+                .collect();
+        }
+        if line_idxs.len() < 2 {
+            return false;
+        }
+        let i0 = line_idxs[line_idxs.len() - 2];
+        let i1 = line_idxs[line_idxs.len() - 1];
+        let (CanvasShapeKind::Line { start_mm: a0, end_mm: a1 }, CanvasShapeKind::Line { start_mm: b0, end_mm: b1 }) =
+            (&self.entities[i0].kind, &self.entities[i1].kind)
+        else {
+            return false;
+        };
+        let Some(ix) = line_intersection_infinite_2d(*a0, *a1, *b0, *b1) else {
+            return false;
+        };
+        let dist2 = |p: [f64; 2], q: [f64; 2]| (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+        self.push_undo();
+        if let CanvasShapeKind::Line { start_mm, end_mm } = &mut self.entities[i0].kind {
+            if dist2(*start_mm, ix) < dist2(*end_mm, ix) {
+                *start_mm = ix;
+            } else {
+                *end_mm = ix;
+            }
+        }
+        if let CanvasShapeKind::Line { start_mm, end_mm } = &mut self.entities[i1].kind {
+            if dist2(*start_mm, ix) < dist2(*end_mm, ix) {
+                *start_mm = ix;
+            } else {
+                *end_mm = ix;
+            }
+        }
+        self.selected_entity_ids = vec![self.entities[i0].id, self.entities[i1].id];
+        self.selected_entity_id = Some(self.entities[i1].id);
+        true
+    }
+
+    /// Revit Match Type Properties (`MA`): copies stroke width, RGB color, and CAD layer from the
+    /// first selected entity to all other selected entities with full Undo support.
+    pub fn match_type_properties(&mut self) -> usize {
+        if self.selected_entity_ids.len() < 2 {
+            return 0;
+        }
+        let src_id = self.selected_entity_ids[0];
+        let Some(src) = self.entities.iter().find(|e| e.id == src_id).cloned() else {
+            return 0;
+        };
+        let target_ids: Vec<usize> = self.selected_entity_ids[1..].to_vec();
+        self.push_undo();
+        let mut updated = 0usize;
+        for ent in &mut self.entities {
+            if target_ids.contains(&ent.id)
+                && !self.visibility_graphics.is_cad_layer_locked(&ent.layer_id)
+            {
+                ent.color_rgb = src.color_rgb;
+                ent.stroke_width = src.stroke_width;
+                ent.layer_id = src.layer_id.clone();
+                updated += 1;
+            }
+        }
+        updated
+    }
+}
+
+/// Computes the vertices of a regular inscribed polygon (`sides >= 3`) in world millimetres.
+pub(crate) fn regular_polygon_points(center: [f64; 2], radius: f64, sides: u8) -> Vec<[f64; 2]> {
+    let n = sides.max(3) as usize;
+    let r = radius.abs().max(1.0);
+    let mut pts = Vec::with_capacity(n);
+    for i in 0..n {
+        let ang = (i as f64 / n as f64) * std::f64::consts::TAU - std::f64::consts::FRAC_PI_2;
+        pts.push([center[0] + r * ang.cos(), center[1] + r * ang.sin()]);
+    }
+    pts
+}
+
+/// Computes smooth points along the circular arc passing through `(start, mid, end)`.
+/// Falls back cleanly to a straight chord if the 3 points are nearly collinear.
+pub(crate) fn circumcircle_arc_points(
+    start: [f64; 2],
+    mid: [f64; 2],
+    end: [f64; 2],
+    segs: usize,
+) -> Vec<[f64; 2]> {
+    let n = segs.max(2);
+    let ax = start[0];
+    let ay = start[1];
+    let bx = mid[0];
+    let by = mid[1];
+    let cx = end[0];
+    let cy = end[1];
+    let d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+    if d.abs() < 1e-4 {
+        return vec![start, mid, end];
+    }
+    let a2 = ax * ax + ay * ay;
+    let b2 = bx * bx + by * by;
+    let c2 = cx * cx + cy * cy;
+    let ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d;
+    let uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
+    let r = (ax - ux).hypot(ay - uy);
+    if !r.is_finite() || r > 1e9 {
+        return vec![start, mid, end];
+    }
+    let a_s = (ay - uy).atan2(ax - ux);
+    let a_m = (by - uy).atan2(bx - ux);
+    let a_e = (cy - uy).atan2(cx - ux);
+    let norm_pos = |a: f64| a.rem_euclid(std::f64::consts::TAU);
+    let ccw_me = norm_pos(a_m - a_s);
+    let ccw_ee = norm_pos(a_e - a_s);
+    let sweep = if ccw_me <= ccw_ee {
+        ccw_ee
+    } else {
+        ccw_ee - std::f64::consts::TAU
+    };
+    let mut out = Vec::with_capacity(n + 1);
+    for i in 0..=n {
+        let ang = a_s + sweep * (i as f64 / n as f64);
+        out.push([ux + r * ang.cos(), uy + r * ang.sin()]);
+    }
+    out
+}
+
+/// Evaluates a smooth Catmull-Rom cubic spline passing through every control point.
+pub(crate) fn catmull_rom_spline_points(ctrl: &[[f64; 2]], segs_per_span: usize) -> Vec<[f64; 2]> {
+    if ctrl.len() < 3 {
+        return ctrl.to_vec();
+    }
+    let steps = segs_per_span.max(2);
+    let n = ctrl.len();
+    let mut out = Vec::with_capacity((n - 1) * steps + 1);
+    for i in 0..(n - 1) {
+        let p0 = ctrl[i.saturating_sub(1)];
+        let p1 = ctrl[i];
+        let p2 = ctrl[i + 1];
+        let p3 = ctrl[(i + 2).min(n - 1)];
+        for s in 0..steps {
+            let t = s as f64 / steps as f64;
+            let t2 = t * t;
+            let t3 = t2 * t;
+            let x = 0.5
+                * ((2.0 * p1[0])
+                    + (-p0[0] + p2[0]) * t
+                    + (2.0 * p0[0] - 5.0 * p1[0] + 4.0 * p2[0] - p3[0]) * t2
+                    + (-p0[0] + 3.0 * p1[0] - 3.0 * p2[0] + p3[0]) * t3);
+            let y = 0.5
+                * ((2.0 * p1[1])
+                    + (-p0[1] + p2[1]) * t
+                    + (2.0 * p0[1] - 5.0 * p1[1] + 4.0 * p2[1] - p3[1]) * t2
+                    + (-p0[1] + 3.0 * p1[1] - 3.0 * p2[1] + p3[1]) * t3);
+            out.push([x, y]);
+        }
+    }
+    out.push(ctrl[n - 1]);
+    out
+}
+
+/// Computes the 2D intersection point of two infinite lines `(a0, a1)` and `(b0, b1)`.
+fn line_intersection_infinite_2d(
+    a0: [f64; 2],
+    a1: [f64; 2],
+    b0: [f64; 2],
+    b1: [f64; 2],
+) -> Option<[f64; 2]> {
+    let d1x = a1[0] - a0[0];
+    let d1y = a1[1] - a0[1];
+    let d2x = b1[0] - b0[0];
+    let d2y = b1[1] - b0[1];
+    let denom = d1x * d2y - d1y * d2x;
+    if denom.abs() < 1e-6 {
+        return None;
+    }
+    let t = ((b0[0] - a0[0]) * d2y - (b0[1] - a0[1]) * d2x) / denom;
+    let ix = a0[0] + t * d1x;
+    let iy = a0[1] + t * d1y;
+    if ix.is_finite() && iy.is_finite() {
+        Some([ix, iy])
+    } else {
+        None
     }
 }

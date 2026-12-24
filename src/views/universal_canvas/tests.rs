@@ -477,3 +477,184 @@ use crate::theme::ThemeMode;
             "Cursor-anchored Earth zoom drifted hover point by {lock_err:.2}px"
         );
     }
+
+    #[test]
+    fn test_v104_update06_revit_drafting_tools_and_modify_ops() {
+        // 1. Complete Revit-style tool gallery count & metadata
+        assert_eq!(UniversalCanvasTool::ALL.len(), 16);
+        for tool in UniversalCanvasTool::ALL {
+            assert!(!tool.short_label().is_empty());
+            assert!(!tool.tooltip().is_empty());
+        }
+
+        // 2. Pure-vector geometry helpers: regular polygon, 3-pt circumcircle arc & Catmull-Rom spline
+        let hex = super::cad_ops::regular_polygon_points([0.0, 0.0], 1000.0, 6);
+        assert_eq!(hex.len(), 6);
+        for p in &hex {
+            assert!((p[0].hypot(p[1]) - 1000.0).abs() < 1e-6);
+        }
+        let arc_pts = super::cad_ops::circumcircle_arc_points(
+            [1000.0, 0.0],
+            [0.0, 1000.0],
+            [-1000.0, 0.0],
+            16,
+        );
+        assert_eq!(arc_pts.len(), 17);
+        for p in &arc_pts {
+            assert!((p[0].hypot(p[1]) - 1000.0).abs() < 1e-3);
+        }
+        let spline_pts = super::cad_ops::catmull_rom_spline_points(
+            &[[0.0, 0.0], [1000.0, 500.0], [2000.0, 0.0], [3000.0, 800.0]],
+            8,
+        );
+        assert_eq!(spline_pts.len(), 25);
+
+        // 3. Revit Modify operations: Split (SL), Trim/Extend (TR), Match Type (MA)
+        let mut canvas = UniversalCanvasState::default();
+        canvas.entities.push(CanvasEntity {
+            id: 1,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Line {
+                start_mm: [0.0, 0.0],
+                end_mm: [4000.0, 0.0],
+            },
+            color_rgb: [255, 100, 0],
+            stroke_width: 3.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 2,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Line {
+                start_mm: [5000.0, -1000.0],
+                end_mm: [5000.0, 3000.0],
+            },
+            color_rgb: [0, 120, 255],
+            stroke_width: 1.5,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.next_entity_id = 3;
+        canvas.selected_entity_ids = vec![1, 2];
+
+        // Match Type copies color/stroke from #1 to #2
+        assert_eq!(canvas.match_type_properties(), 1);
+        assert_eq!(canvas.entities[1].color_rgb, [255, 100, 0]);
+        assert!((canvas.entities[1].stroke_width - 3.0).abs() < 1e-4);
+
+        // Trim/Extend intersects #1 and #2 cleanly at (5000, 0)
+        assert!(canvas.trim_extend_selected_lines());
+        if let CanvasShapeKind::Line { end_mm, .. } = canvas.entities[0].kind {
+            assert!((end_mm[0] - 5000.0).abs() < 1e-3 && end_mm[1].abs() < 1e-3);
+        } else {
+            panic!("Expected Line");
+        }
+
+        // Split cuts #2 at its midpoint into two lines
+        let pre_len = canvas.entities.len();
+        assert!(canvas.split_selected_or_last());
+        assert_eq!(canvas.entities.len(), pre_len + 1);
+
+        // 4. Promote Polyline, Polygon, Arc, and HatchRegion cleanly to BIM
+        canvas.entities.push(CanvasEntity {
+            id: 10,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Polyline {
+                points_mm: vec![[0.0, 0.0], [4000.0, 0.0], [4000.0, 3000.0]],
+                closed: true,
+            },
+            color_rgb: [0, 180, 120],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 11,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Arc {
+                start_mm: [0.0, 5000.0],
+                mid_mm: [2000.0, 6200.0],
+                end_mm: [4000.0, 5000.0],
+            },
+            color_rgb: [0, 180, 255],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 12,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Polygon {
+                center_mm: [9000.0, 2000.0],
+                radius_mm: 2000.0,
+                sides: 6,
+            },
+            color_rgb: [180, 120, 255],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 13,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::HatchRegion {
+                min_mm: [0.0, 0.0],
+                max_mm: [2000.0, 2000.0],
+                pattern: HatchPattern::CrossHatch,
+            },
+            color_rgb: [120, 120, 120],
+            stroke_width: 1.5,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 14,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::RevisionCloud {
+                min_mm: [1000.0, 1000.0],
+                max_mm: [3000.0, 3000.0],
+                note: "Rev A".to_string(),
+            },
+            color_rgb: [255, 140, 0],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 15,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Ellipse {
+                center_mm: [4000.0, 4000.0],
+                rx_mm: 1500.0,
+                ry_mm: 900.0,
+            },
+            color_rgb: [80, 200, 255],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.entities.push(CanvasEntity {
+            id: 16,
+            pillar_badge: "DRF".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::Spline {
+                control_pts_mm: vec![[0.0, 0.0], [1000.0, 1000.0], [2000.0, 0.0]],
+            },
+            color_rgb: [200, 80, 255],
+            stroke_width: 2.0,
+            layer_id: "0-Sketch".to_string(),
+        });
+        canvas.selected_entity_ids = vec![10, 11, 12, 13];
+        let mut bim = BimProject::empty();
+        let (w, _r, s) = canvas.promote_selection_to_bim(&mut bim);
+        assert!(w >= 4, "Expected walls promoted from Polyline + Arc, got {w}");
+        assert!(s >= 3, "Expected slabs promoted from Polyline + Polygon + Hatch, got {s}");
+        assert!(bim.walls.iter().any(|wl| wl.alignment.is_some()), "Arc should promote to curved BimWall");
+
+        // 5. Pure-vector SVG & IFCX overlay export cover every new primitive
+        let svg = canvas.export_svg(&bim, NavigationPillar::ParametricDED);
+        assert!(svg.contains("<polygon") && svg.contains("<ellipse") && svg.contains("<polyline"));
+        let overlay = canvas.build_ifcx_drafting_overlay(true);
+        assert_eq!(overlay.entities.len(), canvas.entities.len());
+    }
