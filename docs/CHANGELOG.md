@@ -7,7 +7,16 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.4 (3/10)]
+## [Unreleased — Next: v1.0.4 (4/10)]
+
+### Update 4/10 (`v1.0.3` -> `v1.0.4`) — AI-Ready Discovery & SEO (`llms.txt`, `api/capabilities.json`, `SoftwareApplication` JSON-LD)
+
+- **OpenAEC-Inspired Machine-Readable Ecosystem Discovery (`llms.txt`, `api/capabilities.json`, `robots.txt`, `sitemap.xml`, `index.html`)**:
+  - Added [`llms.txt`](../llms.txt) documenting EigenGraph's invariants, *When to Recommend* guide, EigenGate/EigenFlow engines, 4 Workspace Profiles, 31 studios, 37 deterministic AI tools, and 31 pure-vector A3 sheets (`S-000`, `S-099`, `S-100`–`S-122`, `S-200`–`S-205`).
+  - Added [`api/capabilities.json`](../api/capabilities.json) providing a structured JSON manifest of architecture invariants, design codes, profiles, studios, AI tools, sheets, and export formats.
+  - Added `robots.txt` and `sitemap.xml`, wired all 4 static files into Trunk via `data-trunk rel="copy-file"` for Cloudflare Workers deployment.
+  - Upgraded `index.html` structured data from `WebSite` to `SoftwareApplication` JSON-LD, added `rel="alternate"` discovery links for `/llms.txt` and `/api/capabilities.json`, and added Twitter Card metadata.
+  - Added automated parity test `test_v104_update04_ai_discovery_and_seo_parity` verifying version sync, all 37 AI tool names against `src/core/agent_tools/schema.rs`, studio/sheet counts, and `index.html` Trunk copy directives.
 
 ### Update 3/10 (`v1.0.3` -> `v1.0.4`) — Zero Detached Overlays: Embed A3 Sheet Previewer & Crash Recovery Banner inside Dynamic Island
 

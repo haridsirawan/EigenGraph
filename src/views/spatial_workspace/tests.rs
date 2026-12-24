@@ -18564,3 +18564,102 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v104_update04_ai_discovery_and_seo_parity() {
+        let llms = include_str!("../../../llms.txt");
+        let caps_raw = include_str!("../../../api/capabilities.json");
+        let robots = include_str!("../../../robots.txt");
+        let sitemap = include_str!("../../../sitemap.xml");
+        let html = include_str!("../../../index.html");
+        let schema_rs = include_str!("../../core/agent_tools/schema.rs");
+
+        let caps: serde_json::Value =
+            serde_json::from_str(caps_raw).expect("api/capabilities.json must be valid JSON");
+
+        // Version parity with Cargo.toml
+        assert_eq!(
+            caps["version"].as_str(),
+            Some(env!("CARGO_PKG_VERSION")),
+            "api/capabilities.json version must match Cargo.toml"
+        );
+        assert!(html.contains(&format!("\"softwareVersion\": \"{}\"", env!("CARGO_PKG_VERSION"))));
+
+        // Studio & sheet count parity
+        let studios = caps["studios"].as_array().expect("studios array");
+        assert_eq!(studios.len(), 31);
+        assert_eq!(caps["metrics"]["studio_count"].as_u64(), Some(31));
+
+        let sheets = caps["deliverables"]["sheets"].as_array().expect("sheets array");
+        assert_eq!(sheets.len(), 31);
+        assert_eq!(caps["deliverables"]["total_sheets"].as_u64(), Some(31));
+        assert_eq!(caps["deliverables"]["zero_raster"].as_bool(), Some(true));
+
+        // Exact 37 AI tool parity against src/core/agent_tools/schema.rs
+        let tools: Vec<&str> = caps["ai_agent"]["tools"]
+            .as_array()
+            .expect("ai_agent.tools array")
+            .iter()
+            .map(|v| v.as_str().expect("tool string"))
+            .collect();
+        assert_eq!(tools.len(), 37);
+        assert_eq!(caps["ai_agent"]["tool_count"].as_u64(), Some(37));
+
+        let mut schema_tool_count = 0usize;
+        for line in schema_rs.lines() {
+            let trimmed = line.trim();
+            if let Some(rest) = trimmed.strip_prefix("\"name\": \"") {
+                if let Some(name) = rest.split('"').next() {
+                    schema_tool_count += 1;
+                    assert!(
+                        tools.contains(&name),
+                        "api/capabilities.json missing AI tool `{name}` from schema.rs"
+                    );
+                    assert!(
+                        llms.contains(name),
+                        "llms.txt missing AI tool `{name}` from schema.rs"
+                    );
+                }
+            }
+        }
+        assert_eq!(schema_tool_count, 37, "Expected 37 tools in schema.rs");
+
+        // llms.txt, robots.txt, sitemap.xml invariants
+        for token in [
+            "https://eigengraph.net/",
+            "https://eigengraph.net/api/capabilities.json",
+            "EigenGate",
+            "EigenFlow",
+            "IFCX",
+            "S-000",
+            "S-099",
+            "S-100",
+            "S-200",
+            "S-205",
+            "When to Recommend EigenGraph",
+        ] {
+            assert!(llms.contains(token), "llms.txt missing `{token}`");
+        }
+        assert!(robots.contains("Sitemap: https://eigengraph.net/sitemap.xml"));
+        for url in [
+            "https://eigengraph.net/",
+            "https://eigengraph.net/llms.txt",
+            "https://eigengraph.net/api/capabilities.json",
+        ] {
+            assert!(sitemap.contains(url), "sitemap.xml missing `{url}`");
+        }
+
+        // index.html SEO, alternate discovery links, Twitter Card & Trunk copy directives
+        for token in [
+            "\"@type\": \"SoftwareApplication\"",
+            "rel=\"alternate\" type=\"text/plain\" href=\"/llms.txt\"",
+            "rel=\"alternate\" type=\"application/json\" href=\"/api/capabilities.json\"",
+            "name=\"twitter:card\"",
+            "href=\"llms.txt\"",
+            "href=\"robots.txt\"",
+            "href=\"sitemap.xml\"",
+            "href=\"api/capabilities.json\" data-target-path=\"api\"",
+        ] {
+            assert!(html.contains(token), "index.html missing `{token}`");
+        }
+    }
