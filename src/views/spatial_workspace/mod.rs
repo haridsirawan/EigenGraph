@@ -661,6 +661,7 @@ impl SpatialWorkspaceState {
             || self.selected_target.is_some()
             || self.view_mode_menu_open
             || self.contextual_tool_layer_active
+            || self.launchpad.open
             || self.command_bar_expanded;
         hovered_island || engaged
     }
@@ -758,6 +759,11 @@ impl SpatialWorkspaceState {
             if !self.vault_drawer_open {
                 self.vault_path_popover_open = false;
             }
+        }
+        if drawer != "launchpad" {
+            self.launchpad.open = false;
+        } else {
+            self.launchpad.open = !self.launchpad.open;
         }
         if drawer != "context" {
             self.context_picker_open = false;
@@ -1533,6 +1539,8 @@ impl SpatialWorkspaceState {
         use crate::icons::AppIcon;
         if slash_mode {
             Some(("Slash Commands", AppIcon::Search))
+        } else if self.launchpad.open {
+            Some(("Welcome", AppIcon::Sparkles))
         } else if self.project_browser_drawer_open {
             Some(("Project Browser", AppIcon::Layers))
         } else if self.properties_drawer_open {
@@ -1707,6 +1715,7 @@ impl SpatialWorkspaceState {
         self.field_qaqc_ribbon_layer = FieldQaqcRibbonLayer::Root;
         self.collab_ribbon_layer = CollabRibbonLayer::Root;
         self.command_bar_expanded = false;
+        self.launchpad.open = false;
         self.selected_target = None;
         self.popup_pinned = false;
         if self.command_input.trim_start().starts_with('/') {

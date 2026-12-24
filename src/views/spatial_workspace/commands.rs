@@ -5689,12 +5689,12 @@ impl SpatialWorkspaceState {
                     );
                 }
                 "/launchpad" | "/welcome" | "/quickstart" => {
-                    self.launchpad.open = !self.launchpad.open;
+                    self.toggle_exclusive_drawer("launchpad");
                     self.push_trace(
                         if self.launchpad.open {
-                            "FTUE Launchpad opened (5 curated parametric templates)"
+                            "Welcome opened in Dynamic Island"
                         } else {
-                            "FTUE Launchpad closed"
+                            "Welcome closed"
                         },
                         true,
                     );

@@ -1993,7 +1993,13 @@ impl SpatialWorkspaceState {
                         None,
                         Some(&mut actions.open_settings),
                     );
-                    let expand_max_h = if !self.island_height_expanded {
+                    let expand_max_h = if self.launchpad.open {
+                        if is_mobile {
+                            (vp.y * 0.44).clamp(180.0, 340.0)
+                        } else {
+                            (vp.y * 0.46).clamp(210.0, 380.0)
+                        }
+                    } else if !self.island_height_expanded {
                         if is_mobile {
                             (vp.y * 0.26).clamp(128.0, 195.0)
                         } else {
@@ -2011,6 +2017,17 @@ impl SpatialWorkspaceState {
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                     ui.set_max_width(cap_w);
+                    if self.launchpad.open && !slash_mode {
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_launchpad_inline_in_island(
+                                ui,
+                                theme,
+                                (tray_w - 4.0).max(160.0),
+                                &mut actions,
+                            );
+                        });
+                        ui.add_space(4.0);
+                    }
                     if slash_mode {
                         let sub = Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
                             self.render_slash_palette_box(
@@ -2466,6 +2483,14 @@ impl SpatialWorkspaceState {
                             }
                             ui.add_space(4.0);
                         }
+                    }
+
+                    if !has_embedded_panel
+                        && !self.launchpad.open
+                        && self.launchpad.checklist.active
+                    {
+                        self.render_ftue_checklist_inline_in_island(ui, theme, &mut actions);
+                        ui.add_space(4.0);
                     }
 
                     if !has_embedded_panel

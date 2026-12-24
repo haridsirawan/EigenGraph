@@ -18054,6 +18054,11 @@ use crate::theme::MacTheme;
             let mut canvas = UniversalCanvasState::default();
             sp.launchpad.open = true;
             sp.mobile_deck_pinned = true;
+            assert_eq!(
+                sp.active_focus_layer_info(false).map(|(t, _)| t),
+                Some("Welcome")
+            );
+            assert!(sp.is_dynamic_island_expanded(&ctx));
             for _ in 0..3 {
                 let raw = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(
@@ -18078,7 +18083,10 @@ use crate::theme::MacTheme;
                 // Existing docked Dynamic Island HUD rect invariant remains strictly preserved
                 assert_eq!(sp.hud_rects.len(), 1);
                 let r = sp.hud_rects[0];
-                assert!(r.left() >= -1.0 && r.right() <= win_w + 1.0);
+                assert!(
+                    r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                    "Embedded Launchpad overflowed {win_w}x{win_h}: {r:?}"
+                );
             }
             // Also verify checklist pill renders cleanly across all 3 viewports
             sp.launchpad.open = false;

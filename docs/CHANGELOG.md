@@ -7,6 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v1.0.4 (1/10)]
+
+### Update 1/10 (`v1.0.3` -> `v1.0.4`) — Embed Welcome Launchpad Inside Dynamic Island with Refined Typography & Concise Copy
+
+- **Unified Dynamic Island Welcome Layer (`src/views/spatial_workspace/{launchpad_ui.rs, island_ui.rs, mod.rs, commands.rs}`)**:
+  - Moved the detached floating *"Welcome to EigenGraph"* pop-up and 3-step Quickstart checklist directly inside the single morphing Liquid Glass Dynamic Island (`is_dynamic_island_expanded`, `active_focus_layer_info`, `toggle_exclusive_drawer("launchpad")`, `close_focus_layer_return_to_ribbon`) with zero floating overlay clutter.
+  - Refined typography (`14.5px` header, `12.5px` card titles & CTA, `11.0–11.5px` metadata/actions/checkboxes) and tightened English copy (`"Start Quickstart (6F Office)"`, `"2F House"`, `"6F Office"`, `"15F Tower"`, `"Warehouse"`, `"Curved Podium"`, `"AI Brief"`, `"Open File"`, `"Blank"`, `"Hide on startup"`).
+  - Shortened the Quickstart checklist (`Edit` · `Info View` · `Export /ded`) and crash-recovery prompt text cleanly.
+
+---
+
 ## [v1.0.3] - 2026-12-24
 
 ### Update 10/10 (`v1.0.3` Milestone Release) — Version Bump, Local Parity Verification & Cloudflare Workers Production Deployment
