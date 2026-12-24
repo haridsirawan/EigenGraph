@@ -47,7 +47,9 @@ impl SpatialWorkspaceState {
         actions: &mut SpatialHudActions,
         cap_w: f32,
     ) {
-        if self.project_browser_drawer_open {
+        if self.workspace_profile_picker_open {
+            self.render_workspace_profile_ribbon_deck(ui, theme, actions, cap_w);
+        } else if self.project_browser_drawer_open {
             self.render_project_browser_ribbon_deck(
                 ui,
                 theme,
@@ -3417,6 +3419,170 @@ impl SpatialWorkspaceState {
             return;
         }
         self.render_view_modes_layer2_deck(ui, theme, universal_canvas, build_view, actions, deck_w);
+    }
+
+    // -------------------------------------------------------------------------
+    // 3b. Workspace Profile Ribbon Deck (Layer 2)
+    // -------------------------------------------------------------------------
+
+    pub(super) fn render_workspace_profile_ribbon_deck(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        actions: &mut SpatialHudActions,
+        cap_w: f32,
+    ) {
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.workspace_profile_picker_open = false;
+            return;
+        }
+        let deck_w = cap_w.max(165.0);
+        let hdr = Self::render_ribbon_deck_row_a_header(
+            ui,
+            theme,
+            deck_w,
+            AppIcon::SlidersPanel,
+            &format!(
+                "Workspace Profile · {} ({}/11)",
+                self.workspace_profile.short_badge(),
+                self.workspace_profile.visible_tabs().len()
+            ),
+            "Return to main Toolbox (Esc)",
+            "Close Workspace Profile (Esc)",
+            false,
+        );
+        if hdr.back_clicked || hdr.done_clicked {
+            self.workspace_profile_picker_open = false;
+            return;
+        }
+        if hdr.minimize_clicked {
+            self.collapse_dynamic_island();
+            return;
+        }
+        if hdr.settings_clicked {
+            actions.open_settings = true;
+            return;
+        }
+
+        let mut next_profile: Option<WorkspaceProfile> = None;
+        let mut jump_tab: Option<RibbonCategoryTab> = None;
+        let mut open_launchpad = false;
+        let mut open_slash = false;
+
+        Self::render_ribbon_tray_frame(
+            ui,
+            theme,
+            deck_w,
+            106.0,
+            "layer2_workspace_profile_tray",
+            |ui| {
+                Self::ribbon_group(ui, theme, "Profile", |ui| {
+                    for prof in WorkspaceProfile::ALL {
+                        let (icon, short_label, accent) = match prof {
+                            WorkspaceProfile::CoreStructural => {
+                                (AppIcon::Cube3D, "Core (4)", theme.accent_blue)
+                            }
+                            WorkspaceProfile::ArchitectAndUrban => {
+                                (AppIcon::Compass, "Architect (5)", theme.accent_green)
+                            }
+                            WorkspaceProfile::ResilienceAndResearch => {
+                                (AppIcon::Shield, "Resilience (5)", theme.accent_orange)
+                            }
+                            WorkspaceProfile::FullAecSuite => {
+                                (AppIcon::Grid, "Full Suite (11)", theme.text_secondary)
+                            }
+                        };
+                        let active = self.workspace_profile == prof;
+                        let tip = format!(
+                            "{} [{}]\n{}",
+                            prof.label(),
+                            prof.short_badge(),
+                            prof.description()
+                        );
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            icon,
+                            short_label,
+                            active,
+                            accent,
+                            &tip,
+                        )
+                        .clicked()
+                        {
+                            next_profile = Some(prof);
+                        }
+                    }
+                });
+
+                Self::ribbon_group(ui, theme, "Visible Tabs", |ui| {
+                    for &tab in self.workspace_profile.visible_tabs() {
+                        let short_label = match tab {
+                            RibbonCategoryTab::Industrialization => "Industry",
+                            RibbonCategoryTab::Sustainability => "Sustain.",
+                            RibbonCategoryTab::Construction => "Construct.",
+                            _ => tab.label(),
+                        };
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            tab.icon(),
+                            short_label,
+                            self.active_ribbon_tab == tab,
+                            theme.accent_blue,
+                            &format!("Jump to {} tab", tab.label()),
+                        )
+                        .clicked()
+                        {
+                            jump_tab = Some(tab);
+                        }
+                    }
+                });
+
+                Self::ribbon_group(ui, theme, "Quick Access", |ui| {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Sparkles,
+                        "Welcome",
+                        self.launchpad.open,
+                        theme.accent_blue,
+                        "Open Welcome & Quickstart templates",
+                    )
+                    .clicked()
+                    {
+                        open_launchpad = true;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Search,
+                        "All Tools",
+                        false,
+                        theme.accent_orange,
+                        "Open Slash Commands (/) for all 31 studios",
+                    )
+                    .clicked()
+                    {
+                        open_slash = true;
+                    }
+                });
+            },
+        );
+
+        if let Some(prof) = next_profile {
+            self.set_workspace_profile_persisted(prof);
+            self.workspace_profile_picker_open = false;
+        } else if let Some(tab) = jump_tab {
+            self.active_ribbon_tab = tab;
+            self.workspace_profile_picker_open = false;
+        } else if open_launchpad {
+            self.toggle_exclusive_drawer("launchpad");
+        } else if open_slash {
+            self.workspace_profile_picker_open = false;
+            self.command_input = "/".to_string();
+            self.request_focus_command = true;
+        }
     }
 
     // -------------------------------------------------------------------------

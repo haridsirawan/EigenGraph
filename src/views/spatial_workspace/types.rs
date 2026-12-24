@@ -1799,10 +1799,10 @@ impl WorkspaceProfile {
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::CoreStructural => "Daily structural workflow: Drafting, Modeling, Safety & Export (4/11 tabs)",
-            Self::ArchitectAndUrban => "Concept & spatial design: Planning, Drafting, Modeling, Sustainability & Export (5/11 tabs)",
-            Self::ResilienceAndResearch => "Seismic & digital twin: Modeling, Safety, Sustainability, Facility & Export (5/11 tabs)",
-            Self::FullAecSuite => "All 11 AEC lifecycle tabs & 31 engineering studios",
+            Self::CoreStructural => "Drafting, Modeling, Safety & Export (4/11)",
+            Self::ArchitectAndUrban => "Planning, Drafting, Modeling, Sustainability & Export (5/11)",
+            Self::ResilienceAndResearch => "Modeling, Safety, Sustainability, Facility & Export (5/11)",
+            Self::FullAecSuite => "All 11 lifecycle tabs & 31 studios",
         }
     }
 

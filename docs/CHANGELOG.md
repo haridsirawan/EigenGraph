@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.4 (1/10)]
+## [Unreleased — Next: v1.0.4 (2/10)]
+
+### Update 2/10 (`v1.0.3` -> `v1.0.4`) — Move `CORE` / `WorkspaceProfile` Picker into Native Layer-2 Dynamic Island Ribbon Deck
+
+- **Zero Detached Pop-Ups (`src/views/spatial_workspace/{ribbon_ui.rs, ribbon_decks.rs, mod.rs, types.rs}`)**:
+  - Removed the detached floating `workspace_profile_picker_popover` `egui::Area` over the viewport, aligning `CORE` / `WorkspaceProfile` strictly with `docs/UI_ARCHITECTURE.md` (`hud_rects.len() == 1`).
+  - Added native Layer-2 horizontal-slide `render_workspace_profile_ribbon_deck` using shared Row A breadcrumb (`render_ribbon_deck_row_a_header`) and Row B frosted tray (`render_ribbon_tray_frame`, `ribbon_group`, `ribbon_tool_tile`) with three concise groups: **`Profile`** (`Core`, `Architect`, `Resilience`, `Full Suite`), **`Visible Tabs`** (1-click jump), and **`Quick Access`** (`Welcome`, `All Tools /`).
+  - Unified Row A chip with `glass_pill_button`, routed `+{N} More` and `CORE` through `toggle_exclusive_drawer("workspace_profile")`, wired `active_focus_layer_info` / `is_active_focus_ribbon_deck` / `close_focus_layer_return_to_ribbon` (`Esc` & `< Back`), and shortened `WorkspaceProfile::description` tooltips.
 
 ### Update 1/10 (`v1.0.3` -> `v1.0.4`) — Embed Welcome Launchpad Inside Dynamic Island with Refined Typography & Concise Copy
 

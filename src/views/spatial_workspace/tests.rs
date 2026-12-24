@@ -18365,3 +18365,97 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v104_update02_workspace_profile_native_ribbon_deck() {
+        // Ensure the detached floating popover Area is completely removed.
+        let ribbon_src = include_str!("ribbon_ui.rs");
+        assert!(
+            !ribbon_src.contains("workspace_profile_picker_popover"),
+            "WorkspaceProfile must not render a detached egui::Area popover"
+        );
+
+        let mut spatial = SpatialWorkspaceState::default();
+        assert!(!spatial.workspace_profile_picker_open);
+        spatial.toggle_exclusive_drawer("workspace_profile");
+        assert!(spatial.workspace_profile_picker_open);
+        let check_ctx = egui::Context::default();
+        assert!(spatial.is_dynamic_island_expanded(&check_ctx));
+        assert_eq!(
+            spatial.active_focus_layer_info(false),
+            Some(("Workspace Profile", crate::icons::AppIcon::SlidersPanel))
+        );
+        assert!(spatial.is_active_focus_ribbon_deck(false));
+        // Slash mode always takes precedence over Layer-2 Workspace Profile deck.
+        assert!(!spatial.is_active_focus_ribbon_deck(true));
+        assert_eq!(
+            spatial.active_focus_layer_info(true),
+            Some(("Slash Commands", crate::icons::AppIcon::Search))
+        );
+
+        // Switching exclusive drawer closes Workspace Profile cleanly.
+        spatial.toggle_exclusive_drawer("launchpad");
+        assert!(!spatial.workspace_profile_picker_open);
+        assert!(spatial.launchpad.open);
+        spatial.toggle_exclusive_drawer("workspace_profile");
+        assert!(spatial.workspace_profile_picker_open);
+        assert!(!spatial.launchpad.open);
+
+        // Esc / Back unwinds cleanly to Layer-1 Toolbox.
+        spatial.close_focus_layer_return_to_ribbon();
+        assert!(!spatial.workspace_profile_picker_open);
+
+        // Single unified Dynamic Island (hud_rects.len() == 1) & zero overflow across viewports.
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::EngineeringLight);
+        let mut build = crate::views::build::BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for profile in WorkspaceProfile::ALL {
+            for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let ctx = egui::Context::default();
+                let mut sp = SpatialWorkspaceState::default();
+                let mut canvas = UniversalCanvasState::default();
+                sp.set_workspace_profile(profile);
+                sp.toggle_exclusive_drawer("workspace_profile");
+                for _ in 0..3 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(win_w, win_h),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let _ = sp.render_hud_overlays(
+                            ui.ctx(),
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                    out.textures_delta.clear();
+                    assert_eq!(
+                        sp.hud_rects.len(),
+                        1,
+                        "Expected single Dynamic Island rect for WorkspaceProfile deck ({} on {win_w}x{win_h})",
+                        profile.label()
+                    );
+                    let r = sp.hud_rects[0];
+                    assert!(
+                        r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                        "WorkspaceProfile Ribbon Deck ({}) overflowed {win_w}x{win_h}: {r:?}",
+                        profile.label()
+                    );
+                }
+            }
+        }
+    }

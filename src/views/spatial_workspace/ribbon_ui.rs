@@ -461,143 +461,31 @@ impl SpatialWorkspaceState {
 
         ui.separator();
 
-        // Compact Workspace Profile switcher chip (`CORE` / `ARCH` / `RES` / `FULL`)
-        // opening a 4-profile popover with descriptions, tab counts & `/` universal access note.
-        let prof_label = self.workspace_profile.short_badge();
-        let prof_tip = format!(
-            "Workspace Profile: {} ({}/11 tabs)\n{}\nClick to choose profile · Persists locally · `/` accesses all 31 studios",
-            self.workspace_profile.label(),
-            self.workspace_profile.visible_tabs().len(),
-            self.workspace_profile.description(),
-        );
+        // Native Dynamic Island Workspace Profile pill (`CORE` / `ARCH` / `RES` / `FULL`)
+        // — opens the Layer-2 horizontal-slide Ribbon Deck (zero detached pop-ups).
         let prof_accent = match self.workspace_profile {
             WorkspaceProfile::CoreStructural => theme.accent_blue,
             WorkspaceProfile::ArchitectAndUrban => theme.accent_green,
             WorkspaceProfile::ResilienceAndResearch => theme.accent_orange,
             WorkspaceProfile::FullAecSuite => theme.text_secondary,
         };
-        let prof_btn = ui
-            .add(
-                egui::Button::new(
-                    egui::RichText::new(prof_label)
-                        .size(9.5)
-                        .strong()
-                        .color(prof_accent),
-                )
-                .fill(prof_accent.linear_multiply(if self.workspace_profile_picker_open {
-                    0.26
-                } else {
-                    0.14
-                }))
-                .stroke(Stroke::new(
-                    if self.workspace_profile_picker_open { 1.2 } else { 0.8 },
-                    prof_accent.linear_multiply(0.55),
-                ))
-                .corner_radius(CornerRadius::same(6))
-                .min_size(Vec2::new(34.0, 22.0)),
-            )
-            .on_hover_text(prof_tip);
-        if prof_btn.clicked() {
-            self.workspace_profile_picker_open = !self.workspace_profile_picker_open;
-        }
-        if self.workspace_profile_picker_open {
-            if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.workspace_profile_picker_open = false;
-            } else {
-                let screen = ui.ctx().content_rect();
-                let pop_w = 276.0_f32.min((screen.width() - 16.0).max(180.0));
-                let pop_pos = Pos2::new(
-                    prof_btn
-                        .rect
-                        .left()
-                        .clamp(screen.left() + 8.0, (screen.right() - pop_w - 8.0).max(8.0)),
-                    (prof_btn.rect.bottom() + 6.0)
-                        .clamp(screen.top() + 8.0, (screen.bottom() - 220.0).max(8.0)),
-                );
-                egui::Area::new(egui::Id::new("workspace_profile_picker_popover"))
-                    .order(egui::Order::Foreground)
-                    .fixed_pos(pop_pos)
-                    .show(ui.ctx(), |ui| {
-                        Frame::new()
-                            .fill(theme.bg_card.gamma_multiply(0.96))
-                            .stroke(Stroke::new(1.0, theme.border_subtle))
-                            .corner_radius(CornerRadius::same(10))
-                            .inner_margin(Margin::same(10))
-                            .show(ui, |ui| {
-                                ui.set_width(pop_w - 20.0);
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        egui::RichText::new("Workspace Profile")
-                                            .size(11.5)
-                                            .strong()
-                                            .color(theme.text_primary),
-                                    );
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if ui.small_button("✕").clicked() {
-                                            self.workspace_profile_picker_open = false;
-                                        }
-                                    });
-                                });
-                                ui.add_space(4.0);
-                                for prof in WorkspaceProfile::ALL {
-                                    let active = self.workspace_profile == prof;
-                                    let p_col = match prof {
-                                        WorkspaceProfile::CoreStructural => theme.accent_blue,
-                                        WorkspaceProfile::ArchitectAndUrban => theme.accent_green,
-                                        WorkspaceProfile::ResilienceAndResearch => {
-                                            theme.accent_orange
-                                        }
-                                        WorkspaceProfile::FullAecSuite => theme.text_secondary,
-                                    };
-                                    let card_resp = ui.add(
-                                        egui::Button::new(
-                                            egui::RichText::new(format!(
-                                                "{} [{}] {} ({}/11 tabs)\n{}",
-                                                if active { "✓" } else { "·" },
-                                                prof.short_badge(),
-                                                prof.label(),
-                                                prof.visible_tabs().len(),
-                                                prof.description(),
-                                            ))
-                                            .size(10.0)
-                                            .color(if active {
-                                                theme.text_primary
-                                            } else {
-                                                theme.text_secondary
-                                            }),
-                                        )
-                                        .fill(if active {
-                                            p_col.linear_multiply(0.18)
-                                        } else {
-                                            theme.bg_sidebar.gamma_multiply(0.6)
-                                        })
-                                        .stroke(Stroke::new(
-                                            if active { 1.1 } else { 0.6 },
-                                            if active {
-                                                p_col.linear_multiply(0.65)
-                                            } else {
-                                                theme.border_subtle
-                                            },
-                                        ))
-                                        .corner_radius(CornerRadius::same(7))
-                                        .min_size(Vec2::new(pop_w - 20.0, 38.0)),
-                                    );
-                                    if card_resp.clicked() {
-                                        self.set_workspace_profile_persisted(prof);
-                                        self.workspace_profile_picker_open = false;
-                                    }
-                                    ui.add_space(3.0);
-                                }
-                                ui.label(
-                                    egui::RichText::new(
-                                        "Tip: `/` Slash Search accesses all 31 studios in every profile.",
-                                    )
-                                    .size(9.5)
-                                    .color(theme.text_muted),
-                                );
-                            });
-                    });
-            }
+        let prof_tip = format!(
+            "{} · {}\nClick to switch profile · `/` opens all 31 studios",
+            self.workspace_profile.label(),
+            self.workspace_profile.description(),
+        );
+        if Self::glass_pill_button(
+            ui,
+            theme,
+            None,
+            self.workspace_profile.short_badge(),
+            self.workspace_profile_picker_open,
+            prof_accent,
+            &prof_tip,
+        )
+        .clicked()
+        {
+            self.toggle_exclusive_drawer("workspace_profile");
         }
 
         // Visible AEC lifecycle category tabs for the active WorkspaceProfile
@@ -4448,7 +4336,7 @@ impl SpatialWorkspaceState {
                         )
                         .clicked()
                         {
-                            self.workspace_profile_picker_open = true;
+                            self.toggle_exclusive_drawer("workspace_profile");
                         }
                     });
                 }
@@ -4864,7 +4752,7 @@ impl SpatialWorkspaceState {
                         )
                         .clicked()
                         {
-                            self.workspace_profile_picker_open = true;
+                            self.toggle_exclusive_drawer("workspace_profile");
                         }
                     });
                 }
