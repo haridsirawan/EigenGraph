@@ -3453,13 +3453,32 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
-                "/earth" | "/globe" => {
+                "/earth" | "/globe" | "/planet" => {
                     self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
                     universal_canvas.globe_mode = true;
                     universal_canvas.active_tool = UniversalCanvasTool::SelectPan;
                     universal_canvas.earth_bim_author.active_tool =
                         crate::views::universal_canvas::EarthBimTool::None;
-                    self.push_trace("Focused 3D Earth Globe", true);
+                    let arg_l = arg.to_lowercase();
+                    if cmd == "/planet"
+                        || matches!(arg_l.as_str(), "full" | "overview" | "world" | "planet" | "all")
+                    {
+                        let focus_lon = universal_canvas.world_map.center_lat_lon.1;
+                        universal_canvas.earth_world.camera.tilt_deg = 12.0;
+                        universal_canvas.earth_world.camera.heading_deg = 0.0;
+                        universal_canvas.earth_world.show_atmosphere = true;
+                        universal_canvas.earth_world.show_hotspots = true;
+                        universal_canvas.earth_world.start_fly_to(
+                            &universal_canvas.world_map,
+                            4.0,
+                            focus_lon,
+                            1.55,
+                            "Full Planet Earth",
+                        );
+                        self.push_trace("Framed Full Planet 3D Vector Earth", true);
+                    } else {
+                        self.push_trace("Focused 3D Earth Globe", true);
+                    }
                 }
                 "/landscape" | "/bay" => {
                     self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;

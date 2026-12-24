@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use super::map_widget::{
     ear_clip_polygon, SlippyMapState, VectorEarthPalette, VectorEarthTheme, EARTH_RADIUS_METERS,
-    GLOBAL_CITY_CATALOG, WORLD_LANDMASSES, WORLD_MAJOR_RIVERS, WORLD_MOUNTAIN_RIDGES,
+    GLOBAL_CITY_CATALOG, WORLD_INLAND_WATERS, WORLD_LANDMASSES, WORLD_MAJOR_RIVERS,
+    WORLD_MOUNTAIN_RIDGES,
 };
 use super::tin_surface::TinSurfaceMesh;
 use crate::theme::MacTheme;
@@ -961,10 +962,27 @@ const GLOBE_HOTSPOTS: &[(&str, f64, f64)] = &[
     ("IKN Nusantara", -0.9730, 116.7090),
     ("Singapore", 1.3521, 103.8198),
     ("Tokyo", 35.6762, 139.6503),
+    ("Seoul", 37.5665, 126.9780),
+    ("Shanghai", 31.2304, 121.4737),
+    ("Bangkok", 13.7563, 100.5018),
+    ("Manila", 14.5995, 120.9842),
+    ("Mumbai", 19.0760, 72.8777),
+    ("Dubai", 25.2048, 55.2708),
+    ("Istanbul", 41.0082, 28.9784),
+    ("Moscow", 55.7558, 37.6173),
     ("London", 51.5072, -0.1276),
-    ("New York", 40.7128, -74.0060),
+    ("Paris", 48.8566, 2.3522),
+    ("Reykjavik", 64.1466, -21.9426),
     ("Cairo", 30.0444, 31.2357),
+    ("Lagos", 6.5244, 3.3792),
+    ("Cape Town", -33.9249, 18.4241),
+    ("New York", 40.7128, -74.0060),
+    ("Los Angeles", 34.0522, -118.2437),
+    ("Mexico City", 19.4326, -99.1332),
+    ("São Paulo", -23.5505, -46.6333),
+    ("Buenos Aires", -34.6037, -58.3816),
     ("Sydney", -33.8688, 151.2093),
+    ("Honolulu", 21.3069, -157.8583),
 ];
 
 impl PlanetaryWorldState {
@@ -1543,13 +1561,13 @@ impl PlanetaryWorldState {
         if !gpu_globe_active {
             // 1. Deep Space Starfield Backdrop + Outer Atmosphere Limb Glow (CPU fallback path)
             gp.rect_filled(rect, CornerRadius::same(10), pal.space_bg);
-            paint_starfield(&gp, rect, world_map.center_lat_lon);
+            paint_cosmos_starfield(&gp, rect, world_map.center_lat_lon, world_map.tile_provider);
 
             if self.show_atmosphere && xform.d_surf > 0.25 && r_limb < rect.height() * 2.2 {
                 let limb_center = xform
                     .project_tangent_h([0.0, 0.0, 0.0])
                     .map_or(rect.center(), |(p, _, _)| p);
-                for (scale, alpha) in [(1.09_f32, 16_u8), (1.045, 34), (1.015, 64)] {
+                for (scale, alpha) in [(1.14_f32, 10_u8), (1.09, 20), (1.045, 42), (1.015, 76)] {
                     gp.circle_filled(
                         limb_center,
                         r_limb * scale,
@@ -2156,6 +2174,49 @@ impl PlanetaryWorldState {
                 Stroke::new(coast_w, shaded_coast),
             ));
         }
+
+        // Major inland seas & freshwater lakes rendered above continental polygons
+        let inland_fill_raw = blend_colors(pal.deep_ocean, Color32::from_rgb(
+            pal.shallow_shelf.r(),
+            pal.shallow_shelf.g(),
+            pal.shallow_shelf.b(),
+        ), 0.30);
+        for lake in WORLD_INLAND_WATERS {
+            let mut dense_world: Vec<([f64; 3], f64, f64)> = Vec::with_capacity(lake.len());
+            for &(la, lo) in *lake {
+                let ph = xform.world_to_tangent_h(lat_lon_to_unit_sphere(la, lo));
+                dense_world.push((ph, la, lo));
+            }
+            if dense_world.len() < 3 {
+                continue;
+            }
+            let clipped_h = clip_poly_to_horizon(&dense_world, xform.cam_pos_h);
+            if clipped_h.len() < 3 {
+                continue;
+            }
+            let mut screen_pts = Vec::with_capacity(clipped_h.len());
+            let mut sum_h = [0.0_f64; 3];
+            for (ph, _) in &clipped_h {
+                if let Some((sp, _, _)) = xform.project_tangent_h(*ph) {
+                    screen_pts.push(sp);
+                    sum_h[0] += ph[0];
+                    sum_h[1] += ph[1];
+                    sum_h[2] += ph[2];
+                }
+            }
+            if screen_pts.len() < 3 {
+                continue;
+            }
+            let n_w = normalize3(xform.tangent_h_to_world(sum_h));
+            let shaded_water = self.shade_color(inland_fill_raw, n_w, xform);
+            if let Some(mesh) = ear_clip_polygon(&screen_pts, shaded_water) {
+                painter.add(egui::Shape::mesh(mesh));
+            }
+            painter.add(egui::epaint::PathShape::closed_line(
+                screen_pts,
+                Stroke::new(0.8, self.shade_color(pal.coast_stroke, n_w, xform)),
+            ));
+        }
     }
 
     fn paint_spherical_ridges_and_rivers(
@@ -2279,6 +2340,37 @@ impl PlanetaryWorldState {
                 painter.add(egui::Shape::line(seg, st));
             }
             lon += step_deg;
+        }
+
+        // Major planetary reference parallels: Tropics of Cancer/Capricorn & Polar Circles
+        if zoom_level < 8.0 {
+            let tropic_st = Stroke::new(0.85, pal.equator_stroke.gamma_multiply(0.55));
+            let polar_st = Stroke::new(0.85, pal.graticule_stroke.gamma_multiply(1.35));
+            for &(ref_lat, st) in &[
+                (23.436, tropic_st),
+                (-23.436, tropic_st),
+                (66.564, polar_st),
+                (-66.564, polar_st),
+            ] {
+                let mut seg = Vec::new();
+                for step in 0..=72 {
+                    let lo = -180.0 + (step as f64) * 5.0;
+                    if let Some((sp, _, front)) = xform.project_lat_lon_elev(ref_lat, lo, 0.0) {
+                        if front {
+                            seg.push(sp);
+                            continue;
+                        }
+                    }
+                    if seg.len() >= 2 {
+                        painter.add(egui::Shape::line(std::mem::take(&mut seg), st));
+                    } else {
+                        seg.clear();
+                    }
+                }
+                if seg.len() >= 2 {
+                    painter.add(egui::Shape::line(seg, st));
+                }
+            }
         }
     }
 
@@ -2441,16 +2533,37 @@ impl PlanetaryWorldState {
         ground_origin: (f64, f64),
         ground_anchored: bool,
     ) {
+        let mut occupied: Vec<Rect> = Vec::with_capacity(GLOBE_HOTSPOTS.len());
+        let pad_rect = xform.rect.shrink(6.0);
         for &(label, lat, lon) in GLOBE_HOTSPOTS {
             if let Some((sp, _, front)) = xform.project_lat_lon_elev(lat, lon, 0.0) {
-                if front && xform.rect.contains(sp) {
-                    painter.circle_filled(sp, 2.4, Color32::from_rgba_unmultiplied(248, 250, 252, 210));
+                if front && pad_rect.contains(sp) {
+                    let dot_col = Color32::from_rgba_unmultiplied(248, 250, 252, 225);
+                    painter.circle_filled(sp, 2.2, dot_col);
+                    let est_w = (label.len() as f32) * 5.6 + 6.0;
+                    let label_rect = Rect::from_min_size(
+                        sp + Vec2::new(4.0, -13.0),
+                        Vec2::new(est_w, 12.5),
+                    );
+                    if !pad_rect.contains(label_rect.right_top())
+                        || occupied.iter().any(|r| r.intersects(label_rect))
+                    {
+                        continue;
+                    }
+                    occupied.push(label_rect.expand(2.0));
+                    painter.text(
+                        sp + Vec2::new(5.5, -2.5),
+                        Align2::LEFT_BOTTOM,
+                        label,
+                        FontId::proportional(9.5),
+                        Color32::from_rgba_unmultiplied(10, 16, 28, 170),
+                    );
                     painter.text(
                         sp + Vec2::new(5.0, -3.0),
                         Align2::LEFT_BOTTOM,
                         label,
                         FontId::proportional(9.5),
-                        Color32::from_rgba_unmultiplied(226, 232, 240, 210),
+                        Color32::from_rgba_unmultiplied(238, 244, 252, 228),
                     );
                 }
             }
@@ -2552,21 +2665,56 @@ fn blend_colors(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(mix(a.r(), b.r()), mix(a.g(), b.g()), mix(a.b(), b.b()))
 }
 
-fn paint_starfield(painter: &egui::Painter, rect: Rect, center: (f64, f64)) {
-    let ox = (center.1 * 1.3) as f32;
-    let oy = (center.0 * 0.9) as f32;
-    for i in 0..72_u32 {
+/// Renders a crisp parallax-shifted deep-space starfield & subtle Milky Way nebula band
+/// behind the 3D Earth globe (shared across pure WebGPU and CPU fallback paths).
+pub(crate) fn paint_cosmos_starfield(
+    painter: &egui::Painter,
+    rect: Rect,
+    center: (f64, f64),
+    theme: VectorEarthTheme,
+) {
+    let w = rect.width().max(1.0);
+    let h = rect.height().max(1.0);
+
+    // Subtle soft Milky Way nebula veil (skipped on light Topographic paper theme)
+    if theme != VectorEarthTheme::Topographic {
+        let nebula_a = match theme {
+            VectorEarthTheme::NightTwin => Color32::from_rgba_unmultiplied(38, 72, 138, 20),
+            VectorEarthTheme::CoastalBlueprint => Color32::from_rgba_unmultiplied(56, 118, 148, 18),
+            _ => Color32::from_rgba_unmultiplied(64, 102, 178, 18),
+        };
+        for k in 0..5_usize {
+            let t = k as f32 / 4.0;
+            let cx = rect.left() + w * (0.14 + t * 0.72);
+            let cy = rect.top() + h * (0.82 - t * 0.64);
+            let rad = w.min(h) * (0.28 + (k % 2) as f32 * 0.08);
+            painter.circle_filled(Pos2::new(cx, cy), rad, nebula_a);
+        }
+    }
+
+    let ox = (center.1 * 1.45) as f32;
+    let oy = (center.0 * 1.05) as f32;
+    let star_count = if theme == VectorEarthTheme::Topographic { 48_u32 } else { 150_u32 };
+    for i in 0..star_count {
         let h1 = ((i.wrapping_mul(2654435761)) ^ 0x9E37_79B9) as f32 / u32::MAX as f32;
         let h2 = ((i.wrapping_mul(2246822519)) ^ 0x85EB_CA6B) as f32 / u32::MAX as f32;
-        let px = rect.left() + ((h1 * rect.width() - ox).rem_euclid(rect.width().max(1.0)));
-        let py = rect.top() + ((h2 * rect.height() + oy).rem_euclid(rect.height().max(1.0)));
-        let alpha = 75 + ((i * 37) % 130) as u8;
-        let radius = if i % 7 == 0 { 1.3 } else { 0.85 };
-        painter.circle_filled(
-            Pos2::new(px, py),
-            radius,
-            Color32::from_rgba_unmultiplied(226, 238, 255, alpha),
-        );
+        let parallax = if i % 5 == 0 { 1.35 } else { 0.85 };
+        let px = rect.left() + ((h1 * w - ox * parallax).rem_euclid(w));
+        let py = rect.top() + ((h2 * h + oy * parallax).rem_euclid(h));
+        let alpha = 60 + ((i * 37) % 165) as u8;
+        let radius = if i % 23 == 0 {
+            1.65
+        } else if i % 7 == 0 {
+            1.2
+        } else {
+            0.78
+        };
+        let col = match i % 11 {
+            0 | 1 => Color32::from_rgba_unmultiplied(192, 222, 255, alpha),
+            2 => Color32::from_rgba_unmultiplied(255, 232, 196, alpha),
+            _ => Color32::from_rgba_unmultiplied(234, 242, 255, alpha),
+        };
+        painter.circle_filled(Pos2::new(px, py), radius, col);
     }
 }
 
@@ -2708,6 +2856,67 @@ mod tests {
         assert!(
             (dx_from_center - pan_px).abs() < 0.75,
             "24px pan delta should equal ~24px on screen at z=16.0, got {dx_from_center:.2}px"
+        );
+    }
+
+    #[test]
+    fn test_v104_update05_full_earth_framing_and_zero_chord_clipping() {
+        let map = SlippyMapState::default();
+        let cam = GlobeCamera::default();
+        // Default launch view must frame 100% of the Earth limb inside Desktop, Tablet, and Mobile viewports
+        for &(label, w, h) in &[("desktop", 1280.0_f32, 800.0_f32), ("tablet", 768.0, 900.0), ("mobile", 390.0, 844.0)] {
+            let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(w, h));
+            let xf = GlobeScreenTransform::from_view(
+                rect,
+                map.center_lat_lon.0,
+                map.center_lat_lon.1,
+                map.zoom_level,
+                &cam,
+            );
+            let diam = xf.globe_limb_radius_px() * 2.0;
+            let min_dim = w.min(h);
+            assert!(
+                diam < min_dim * 0.90 && diam > min_dim * 0.65,
+                "Full Earth diameter should cleanly fit inside {label} ({w}x{h}): diam={diam:.1}px, min_dim={min_dim:.1}px"
+            );
+        }
+
+        // Every landmass triangle midpoint in the IFCX Earth layer must stay strictly outside the R=1.0 ocean sphere
+        let earth_doc = crate::core::ifcx::IfcxStage::build_earth_globe_layer(VectorEarthTheme::CityDaylight);
+        let mut inland_water_count = 0usize;
+        for node in &earth_doc.data {
+            if node.path.contains("/inland_waters/") {
+                inland_water_count += 1;
+            }
+            if !node.path.contains("/landmasses/") {
+                continue;
+            }
+            let Some(mesh) = node.mesh() else { continue };
+            for [i0, i1, i2] in mesh.triangulated_indices() {
+                let p0 = mesh.points[i0];
+                let p1 = mesh.points[i1];
+                let p2 = mesh.points[i2];
+                // Skip coastal cliff skirt triangles (vertices intentionally drop to SKIRT_R = 0.9994)
+                let r0 = (p0[0] * p0[0] + p0[1] * p0[1] + p0[2] * p0[2]).sqrt();
+                let r1 = (p1[0] * p1[0] + p1[1] * p1[1] + p1[2] * p1[2]).sqrt();
+                let r2 = (p2[0] * p2[0] + p2[1] * p2[1] + p2[2] * p2[2]).sqrt();
+                if r0 < 1.001 || r1 < 1.001 || r2 < 1.001 {
+                    continue;
+                }
+                let mx = (p0[0] + p1[0] + p2[0]) / 3.0;
+                let my = (p0[1] + p1[1] + p2[1]) / 3.0;
+                let mz = (p0[2] + p1[2] + p2[2]) / 3.0;
+                let rm = (mx * mx + my * my + mz * mz).sqrt();
+                assert!(
+                    rm > 1.0002,
+                    "Landmass triangle midpoint in {} dips below ocean sphere: r={rm:.6}",
+                    node.path
+                );
+            }
+        }
+        assert!(
+            inland_water_count >= 10,
+            "Expected >=10 inland water nodes in IFCX Earth layer, got {inland_water_count}"
         );
     }
 }

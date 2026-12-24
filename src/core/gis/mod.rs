@@ -58,8 +58,8 @@ pub use city_builder::{
 };
 
 pub use world_vectors::{
-    TileSource, VectorEarthPalette, VectorEarthTheme, WORLD_LANDMASSES, WORLD_MAJOR_RIVERS,
-    WORLD_MOUNTAIN_RIDGES,
+    TileSource, VectorEarthPalette, VectorEarthTheme, WORLD_INLAND_WATERS, WORLD_LANDMASSES,
+    WORLD_MAJOR_RIVERS, WORLD_MOUNTAIN_RIDGES,
 };
 
 pub use map_widget::{

@@ -8,8 +8,8 @@ use std::f64::consts::PI;
 use egui::{Color32, CornerRadius, FontId, Pos2, Rect, Stroke, Ui, Vec2};
 
 pub use super::world_vectors::{
-    TileSource, VectorEarthPalette, VectorEarthTheme, WORLD_LANDMASSES, WORLD_MAJOR_RIVERS,
-    WORLD_MOUNTAIN_RIDGES,
+    TileSource, VectorEarthPalette, VectorEarthTheme, WORLD_INLAND_WATERS, WORLD_LANDMASSES,
+    WORLD_MAJOR_RIVERS, WORLD_MOUNTAIN_RIDGES,
 };
 
 /// WGS84 Earth semi-major axis radius in meters (EPSG:3857 / WGS84 ellipsoid spherical approximation).
@@ -288,9 +288,9 @@ pub struct SlippyMapState {
 impl Default for SlippyMapState {
     fn default() -> Self {
         Self {
-            // Phase 64: Pure-Rust Vector Earth default centered on the Indonesian Archipelago & Asia-Pacific
+            // Full-planet Pure-Rust Vector Earth default framing Indonesia & Asia-Pacific with complete atmospheric limb
             center_lat_lon: (-2.0, 114.0),
-            zoom_level: 2.15,
+            zoom_level: 1.55,
             tile_provider: VectorEarthTheme::CityDaylight,
             vector_site_overlay: true,
             active_pin: None,

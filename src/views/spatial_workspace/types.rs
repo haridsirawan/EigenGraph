@@ -3590,7 +3590,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/earth",
         category: "Canvas",
-        description: "Reset focus on 3D Google Earth Globe",
+        description: "Focus 3D Earth Globe (`/earth full` for complete planet overview)",
         icon: AppIcon::Globe,
     },
     SlashCommandSpec {

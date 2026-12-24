@@ -7,7 +7,24 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.4 (4/10)]
+## [Unreleased — Next: v1.0.4 (5/10)]
+
+### Update 5/10 (`v1.0.3` -> `v1.0.4`) — Complete Full-Planet 3D Vector Earth View
+
+- **Full-Planet Default Framing & `/earth full` Overview (`src/core/gis/map_widget.rs`, `src/views/spatial_workspace/{commands.rs, types.rs}`)**:
+  - Calibrated `SlippyMapState::default().zoom_level` from `2.15` (cropped top/bottom at `113%` height) to `1.55`, framing the entire Earth limb + Rayleigh atmospheric glow inside Desktop (`1280×800`), Tablet (`768×900`), and Mobile (`390×844`) viewports on launch.
+  - Added `/earth full` (`/globe full`, `/planet`, `overview`/`world`/`all`) smooth fly-to framing (`zoom = 1.55`, `tilt = 12°`, atmosphere & hotspots enabled).
+- **Expanded Pure-Rust Global Cartography & Zero Chord Clipping (`src/core/gis/world_vectors.rs`, `src/core/gis/mod.rs`, `src/core/ifcx.rs`)**:
+  - Closed the Eastern European continental seam to Asia seamlessly and added missing major global islands (`Baffin`, `Victoria`, `Ellesmere`, `Newfoundland`, `Svalbard`, `Novaya Zemlya`, `Sakhalin`, `Corsica`, `Crete`, `Cyprus`, `Jamaica`, `Puerto Rico`, `Falklands`, `Hawaii`, `Solomon Islands`, `New Caledonia`, `Fiji`).
+  - Added `WORLD_INLAND_WATERS` (Caspian Sea, Black Sea, Aral Sea, Lake Baikal, Lake Victoria, Lake Tanganyika, Great Lakes, Lake Toba, Great Bear & Great Slave Lakes) extruded at `R = 1.0035` (`material_kind = 0.0`) inside `IfcxStage::build_earth_globe_layer` and mirrored in CPU fallback.
+  - Expanded `WORLD_MOUNTAIN_RIDGES` (Ural, Caucasus, Zagros, Sierra Madre, Appalachians, Atlas, Drakensberg, Great Dividing Range) and `WORLD_MAJOR_RIVERS` (Yellow, Indus, Euphrates/Tigris, Ob, Yenisei, Lena, Congo, Niger, Zambezi, Orinoco, Paraná, St. Lawrence, Rhine, Volga, Murray-Darling).
+  - Upgraded the spherical ocean dome from `64×32` to `96×48`, raised `LAND_R` to `1.0030` (`ridge = 1.0044`, `river = 1.0040`), and tightened `push_subdivided_spherical_tri` (`depth < 4`, `max_e2 > 0.012`) so zero continental triangle midpoints ever dip beneath the ocean sphere.
+- **Living Planetary WebGPU Shader, Cosmos Starfield & Graticule Parity (`src/views/webgpu_earth/mod.rs`, `src/core/gis/earth_globe.rs`)**:
+  - Upgraded `EARTH_WGSL` with seam-free 3D spherical drifting clouds across **both** ocean and land, natural pixel-level global biome gradients (rainforest, Sahara/Arabia/Outback arid belts, boreal tundra, polar snow/ice caps), warm Rayleigh twilight terminator scattering, golden nocturnal city lights on the night hemisphere, and polar sea-ice shimmer (preserving all 4 Vector Earth themes).
+  - Added shared `paint_cosmos_starfield` (multi-spectral stars + diagonal Milky Way nebula veil) in **both** pure WebGPU and CPU fallback paths, and aligned the multi-layer outer Rayleigh atmospheric halo strictly to `limb_center` when tilted.
+  - Added Tropic of Cancer (`+23.436°`), Tropic of Capricorn (`-23.436°`), Arctic Circle (`+66.564°`), and Antarctic Circle (`-66.564°`) reference parallels and expanded `GLOBE_HOTSPOTS` to 25 global cities with deterministic screen-space label collision culling.
+- **Verification**:
+  - Added `test_v104_update05_expanded_world_cartography_and_inland_waters` and `test_v104_update05_full_earth_framing_and_zero_chord_clipping`.
 
 ### Update 4/10 (`v1.0.3` -> `v1.0.4`) — AI-Ready Discovery & SEO (`llms.txt`, `api/capabilities.json`, `SoftwareApplication` JSON-LD)
 

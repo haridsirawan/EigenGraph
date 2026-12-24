@@ -31,8 +31,8 @@ use crate::core::gis::dem_stream::build_tin_from_3d_triangles;
 use crate::core::gis::district_hazard::{to_ifcx_hazard_node, DistrictMultiHazardReport};
 use crate::core::gis::earth_globe::lat_lon_to_unit_sphere;
 use crate::core::gis::map_widget::{
-    VectorEarthTheme, EARTH_RADIUS_METERS, GLOBAL_CITY_CATALOG, WORLD_LANDMASSES,
-    WORLD_MAJOR_RIVERS, WORLD_MOUNTAIN_RIDGES,
+    VectorEarthTheme, EARTH_RADIUS_METERS, GLOBAL_CITY_CATALOG, WORLD_INLAND_WATERS,
+    WORLD_LANDMASSES, WORLD_MAJOR_RIVERS, WORLD_MOUNTAIN_RIDGES,
 };
 use crate::core::gis::tin_surface::TinSurfaceMesh;
 use crate::core::gis::world_index::GeoPlacementSource;
@@ -2367,9 +2367,9 @@ impl IfcxStage {
             .children
             .insert("ocean".to_string(), "/earth/globe/ocean".to_string());
 
-        // 1. Spherical Ocean Dome (64×32 UV-Sphere, radius = 1.0 unit sphere)
-        const LON_SEGS: usize = 64;
-        const LAT_SEGS: usize = 32;
+        // 1. Spherical Ocean Dome (96×48 UV-Sphere, radius = 1.0 unit sphere for crisp horizon silhouette)
+        const LON_SEGS: usize = 96;
+        const LAT_SEGS: usize = 48;
         let ocean_rgba = color32_to_rgba(pal.deep_ocean);
         let mut ocean_pts = Vec::with_capacity((LAT_SEGS + 1) * (LON_SEGS + 1));
         let mut ocean_norms = Vec::with_capacity((LAT_SEGS + 1) * (LON_SEGS + 1));
@@ -2422,8 +2422,8 @@ impl IfcxStage {
         let land_arid = color32_to_rgba(pal.land_arid);
         let land_polar = color32_to_rgba(pal.land_polar);
         let coast_col = color32_to_rgba(pal.coast_stroke);
-        const LAND_R: f64 = 1.0022;
-        const SKIRT_R: f64 = 0.9995;
+        const LAND_R: f64 = 1.0030;
+        const SKIRT_R: f64 = 0.9994;
 
         let mut landmass_nodes = Vec::with_capacity(WORLD_LANDMASSES.len());
         for (idx, land) in WORLD_LANDMASSES.iter().enumerate() {
@@ -2501,6 +2501,7 @@ impl IfcxStage {
                     unit_pts[i2],
                     LAND_R,
                     fill_col,
+                    1.0,
                     0,
                 );
             }
@@ -2559,6 +2560,85 @@ impl IfcxStage {
             );
         }
 
+        // 2b. Major Inland Seas & Freshwater Lakes (`WORLD_INLAND_WATERS`) above continental crust
+        const INLAND_WATER_R: f64 = 1.0035;
+        let inland_water_col = mix_rgba(ocean_rgba, color32_to_rgba(pal.shallow_shelf), 0.35);
+        for (idx, lake) in WORLD_INLAND_WATERS.iter().enumerate() {
+            if lake.len() < 3 {
+                continue;
+            }
+            let unit_pts: Vec<[f64; 3]> = lake
+                .iter()
+                .map(|&(la, lo)| lat_lon_to_unit_sphere(la, lo))
+                .collect();
+            let mut c = [0.0_f64; 3];
+            for p in &unit_pts {
+                c[0] += p[0];
+                c[1] += p[1];
+                c[2] += p[2];
+            }
+            let c_n = norm3_f64(c);
+            let ref_up = if c_n[1].abs() < 0.92 { [0.0, 1.0, 0.0] } else { [1.0, 0.0, 0.0] };
+            let u_ax = norm3_f64(cross3_f64(ref_up, c_n));
+            let v_ax = norm3_f64(cross3_f64(c_n, u_ax));
+            let proj_2d: Vec<[f64; 2]> = unit_pts
+                .iter()
+                .map(|p| {
+                    let denom = (1.0 + p[0] * c_n[0] + p[1] * c_n[1] + p[2] * c_n[2]).max(0.25);
+                    [
+                        (p[0] * u_ax[0] + p[1] * u_ax[1] + p[2] * u_ax[2]) / denom,
+                        (p[0] * v_ax[0] + p[1] * v_ax[1] + p[2] * v_ax[2]) / denom,
+                    ]
+                })
+                .collect();
+            let mut pts = Vec::new();
+            let mut norms = Vec::new();
+            let mut vcols = Vec::new();
+            let mut vmeta = Vec::new();
+            let mut idxs = Vec::new();
+            let mut counts = Vec::new();
+            for [i0, i1, i2] in ear_clip_indices_2d(&proj_2d) {
+                push_subdivided_spherical_tri(
+                    &mut pts,
+                    &mut norms,
+                    &mut vcols,
+                    &mut vmeta,
+                    &mut idxs,
+                    &mut counts,
+                    unit_pts[i0],
+                    unit_pts[i1],
+                    unit_pts[i2],
+                    INLAND_WATER_R,
+                    inland_water_col,
+                    0.0,
+                    0,
+                );
+            }
+            if pts.is_empty() {
+                continue;
+            }
+            let mesh = UsdGeomMesh {
+                points: pts,
+                face_vertex_counts: counts,
+                face_vertex_indices: idxs,
+                normals: norms,
+                display_color: Some(inland_water_col),
+                vertex_colors: vcols,
+                vertex_meta: vmeta,
+                material_kind: 0.0,
+            };
+            let key = format!("water_{idx:03}");
+            let path = format!("/earth/globe/inland_waters/{key}");
+            globe_site.children.insert(key, path.clone());
+            landmass_nodes.push(
+                IfcxNode::new(path)
+                    .with_class("IfcGeographicElement")
+                    .with_prop(&format!("Inland Water #{idx}"), "Hydrosphere", "Major Inland Sea or Freshwater Lake")
+                    .with_attr(ns::EG_EARTH, json!({ "kind": "inland_water", "index": idx }))
+                    .with_mesh(&mesh),
+            );
+        }
+
         // 3. Mountain Ridges & Major Rivers as Spherical Ribbons
         let ridge_col = color32_to_rgba(pal.ridge_stroke);
         let river_col = color32_to_rgba(pal.river_stroke);
@@ -2607,7 +2687,7 @@ impl IfcxStage {
 
         let mut feature_nodes = Vec::new();
         for (idx, ridge) in WORLD_MOUNTAIN_RIDGES.iter().enumerate() {
-            let mesh = build_ribbon_mesh(ridge, 1.0032, 0.0024, ridge_col);
+            let mesh = build_ribbon_mesh(ridge, 1.0044, 0.0024, ridge_col);
             let key = format!("ridge_{idx:03}");
             let path = format!("/earth/globe/ridges/{key}");
             globe_site.children.insert(key, path.clone());
@@ -2620,7 +2700,7 @@ impl IfcxStage {
             );
         }
         for (idx, river) in WORLD_MAJOR_RIVERS.iter().enumerate() {
-            let mesh = build_ribbon_mesh(river, 1.0028, 0.0018, river_col);
+            let mesh = build_ribbon_mesh(river, 1.0040, 0.0018, river_col);
             let key = format!("river_{idx:03}");
             let path = format!("/earth/globe/rivers/{key}");
             globe_site.children.insert(key, path.clone());
@@ -6714,20 +6794,22 @@ fn push_subdivided_spherical_tri(
     c: [f64; 3],
     radius: f64,
     color: [f32; 4],
+    mat_kind: f32,
     depth: u8,
 ) {
     let dist_sq = |u: [f64; 3], v: [f64; 3]| -> f64 {
         (u[0] - v[0]).powi(2) + (u[1] - v[1]).powi(2) + (u[2] - v[2]).powi(2)
     };
     let max_e2 = dist_sq(a, b).max(dist_sq(b, c)).max(dist_sq(c, a));
-    if depth < 3 && max_e2 > 0.022 {
+    // Subdivide tightly so triangle chord sag never dips below the R=1.0 ocean sphere
+    if depth < 4 && max_e2 > 0.012 {
         let ab = norm3_f64([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
         let bc = norm3_f64([b[0] + c[0], b[1] + c[1], b[2] + c[2]]);
         let ca = norm3_f64([c[0] + a[0], c[1] + a[1], c[2] + a[2]]);
-        push_subdivided_spherical_tri(out_pts, out_norms, out_cols, out_meta, out_indices, out_counts, a, ab, ca, radius, color, depth + 1);
-        push_subdivided_spherical_tri(out_pts, out_norms, out_cols, out_meta, out_indices, out_counts, ab, b, bc, radius, color, depth + 1);
-        push_subdivided_spherical_tri(out_pts, out_norms, out_cols, out_meta, out_indices, out_counts, ca, bc, c, radius, color, depth + 1);
-        push_subdivided_spherical_tri(out_pts, out_norms, out_cols, out_meta, out_indices, out_counts, ab, bc, ca, radius, color, depth + 1);
+        push_subdivided_spherical_tri(out_pts, out_norms, out_cols, out_meta, out_indices, out_counts, a, ab, ca, radius, color, mat_kind, depth + 1);
+        push_subdivided_spherical_tri(out_pts, out_norms, out_cols, out_meta, out_indices, out_counts, ab, b, bc, radius, color, mat_kind, depth + 1);
+        push_subdivided_spherical_tri(out_pts, out_norms, out_cols, out_meta, out_indices, out_counts, ca, bc, c, radius, color, mat_kind, depth + 1);
+        push_subdivided_spherical_tri(out_pts, out_norms, out_cols, out_meta, out_indices, out_counts, ab, bc, ca, radius, color, mat_kind, depth + 1);
         return;
     }
     let base = out_pts.len() as u32;
@@ -6735,7 +6817,7 @@ fn push_subdivided_spherical_tri(
         out_pts.push([n[0] * radius, n[1] * radius, n[2] * radius]);
         out_norms.push(n);
         out_cols.push(color);
-        out_meta.push([1.0, 0.0, 1.0, 0.0]);
+        out_meta.push([mat_kind, 0.0, 1.0, 0.0]);
     }
     out_indices.extend_from_slice(&[base, base + 1, base + 2]);
     out_counts.push(3);

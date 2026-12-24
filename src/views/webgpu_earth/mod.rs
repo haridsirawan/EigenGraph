@@ -854,32 +854,69 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
     let u_fog_c = u.fog_and_time.xyz;
     let u_atmo = u.atmo_and_night.xyz;
 
+    let wp_len = length(f_in.world_pos);
+    let p_dir = select(vec3<f32>(0.0, 1.0, 0.0), f_in.world_pos / wp_len, wp_len > 1e-5);
+    let is_planet_sphere = (wp_len > 0.994 && wp_len < 1.012)
+        && (u_fog_d <= 0.000001)
+        && (abs(dot(p_dir, n)) > 0.42);
+
     if (kind < 0.5) {
         let w1 = sin(f_in.world_pos.x * 58.0 + u_time * 1.15) * cos(f_in.world_pos.z * 54.0 - u_time * 0.85);
         let w2 = sin((f_in.world_pos.y * 74.0 + f_in.world_pos.x * 42.0) - u_time * 1.45);
-        let ripple = n + vec3<f32>(w1 * 0.028, w2 * 0.022, (w1 - w2) * 0.022);
+        let ripple = n + vec3<f32>(w1 * 0.024, w2 * 0.020, (w1 - w2) * 0.020);
         n = normalize(ripple);
     }
 
     let ndotl = dot(n, l);
     let day_diffuse = smoothstep(-0.22, 0.85, ndotl);
-    let min_amb = select(0.24, 0.44, kind < 1.5 && u_night < 0.45);
+    let min_amb = select(0.24, 0.36, kind < 1.5 && u_night < 0.45);
     let lit = mix(1.0, mix(min_amb, 1.0, day_diffuse), u_lit);
     let hemi = 0.84 + 0.16 * clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
     let sun_tint = mix(vec3<f32>(1.0, 0.99, 0.96), vec3<f32>(1.0, 0.72, 0.44), u_gold * 0.75);
+    let terminator_band = exp(-pow((ndotl + 0.01) * 7.2, 2.0)) * u_lit * (1.0 - u_night * 0.65);
     var col = f_in.color.rgb * sun_tint * lit * hemi * ao;
     var out_alpha = f_in.color.a;
+
+    // Unified seamless spherical clouds across ocean AND land (trade-wind drift around spin axis Y)
+    var planet_cloud = 0.0;
+    if (is_planet_sphere && kind < 1.5) {
+        let drift = u_time * 0.016;
+        let cd = cos(drift);
+        let sd = sin(drift);
+        let q = vec3<f32>(p_dir.x * cd - p_dir.z * sd, p_dir.y, p_dir.x * sd + p_dir.z * cd);
+        let cw1 = sin(q.x * 6.0 + q.z * 4.6) * cos(q.y * 7.2 - q.x * 3.0);
+        let cw2 = sin(q.z * 11.4 - q.y * 8.0 + cw1 * 1.45) * cos(q.x * 9.5 + q.z * 6.2);
+        let cw3 = sin((q.x + q.y) * 15.8 - q.z * 12.2 + cw2 * 0.85);
+        let itcz = exp(-pow(q.y * 5.0, 2.0)) * 0.20;
+        let storm = exp(-pow((abs(q.y) - 0.72) * 4.6, 2.0)) * 0.24;
+        let c_fbm = cw1 * 0.48 + cw2 * 0.34 + cw3 * 0.18 + itcz + storm;
+        planet_cloud = smoothstep(0.30, 0.80, c_fbm);
+    }
 
     if (kind < 0.5) {
         let hv = l + v;
         let h = select(n, normalize(hv), dot(hv, hv) > 1e-8);
-        let spec = pow(max(dot(n, h), 0.0), 42.0) * max(ndotl, 0.0) * 0.42;
-        let fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 2.8);
-        let tropic = 1.0 - smoothstep(0.0, 0.75, abs(f_in.world_pos.y));
-        col = mix(col, col * vec3<f32>(0.88, 1.08, 1.18), tropic * 0.36);
-        let cloud_raw = sin(f_in.world_pos.x * 7.5 + f_in.world_pos.z * 5.2 + u_time * 0.04) * cos(f_in.world_pos.y * 9.0 - f_in.world_pos.x * 4.5);
-        let cloud = smoothstep(0.42, 0.88, cloud_raw) * (1.0 - u_night * 0.75) * 0.32;
-        col = mix(col + sun_tint * spec, vec3<f32>(0.96, 0.98, 1.0), cloud) + u_atmo * (fresnel * 0.62);
+        let spec = pow(max(dot(n, h), 0.0), 46.0) * max(ndotl, 0.0) * 0.48;
+        let fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 2.7);
+        if (is_planet_sphere) {
+            let abs_lat = abs(p_dir.y);
+            let tropic = 1.0 - smoothstep(0.0, 0.68, abs_lat);
+            let bathy = 0.5 + 0.5 * sin(p_dir.x * 9.0 + p_dir.z * 7.0) * cos(p_dir.y * 8.5);
+            let polar_ice = smoothstep(0.895, 0.965, abs_lat + (bathy - 0.5) * 0.05);
+            let base_luma = dot(f_in.color.rgb, vec3<f32>(0.299, 0.587, 0.114));
+            let is_daylight_ocean = step(0.18, f_in.color.b - f_in.color.r) * step(base_luma, 0.58);
+            col = mix(col, col * vec3<f32>(0.84, 1.12, 1.24), tropic * (0.28 + 0.18 * bathy) * is_daylight_ocean);
+            col = mix(col, vec3<f32>(0.86, 0.93, 0.98) * max(lit, 0.35), polar_ice * (0.85 * is_daylight_ocean + 0.35 * (1.0 - is_daylight_ocean)));
+            let cloud_lit = mix(vec3<f32>(0.22, 0.28, 0.40), vec3<f32>(0.97, 0.98, 1.0), smoothstep(-0.18, 0.45, ndotl));
+            let cloud_alpha = planet_cloud * (0.42 * (1.0 - u_night * 0.62)) * (0.35 + 0.65 * max(day_diffuse, 0.25));
+            col = mix(col + sun_tint * spec, cloud_lit, cloud_alpha);
+            col += vec3<f32>(0.92, 0.44, 0.20) * (terminator_band * 0.16 * is_daylight_ocean);
+            col += u_atmo * (fresnel * 0.68);
+        } else {
+            let tropic = 1.0 - smoothstep(0.0, 0.75, abs(f_in.world_pos.y));
+            col = mix(col, col * vec3<f32>(0.88, 1.08, 1.18), tropic * 0.36);
+            col = col + sun_tint * spec + u_atmo * (fresnel * 0.52);
+        }
     } else if (kind > 1.5 && kind < 2.5) {
         // Update v0.9.3 (8/10): Architectural Walls & Urban Buildings with Stucco/Precast Micro-Grain, Ground AO & PBR Glazing
         let px = f_in.world_pos.x;
@@ -1341,12 +1378,59 @@ fn fs_main(f_in: VertexOut, @builtin(front_facing) is_front: bool) -> @location(
         );
         col = filmic_aces_soft(pbr);
     } else if (kind < 1.5) {
-        let relief = 0.91 + 0.14 * sin(f_in.world_pos.x * 24.0) * cos(f_in.world_pos.z * 22.0);
-        let cloud_raw = sin(f_in.world_pos.x * 7.5 + f_in.world_pos.z * 5.2 + u_time * 0.04) * cos(f_in.world_pos.y * 9.0 - f_in.world_pos.x * 4.5);
-        let cloud = smoothstep(0.46, 0.90, cloud_raw) * (1.0 - u_night * 0.75) * 0.22;
-        let fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.2);
-        let ground_shadow = mix(0.42, 1.0, shadow_vis);
-        col = mix(col * relief * ground_shadow, vec3<f32>(0.96, 0.98, 1.0), cloud) + u_atmo * (fresnel * 0.24);
+        if (is_planet_sphere) {
+            let abs_lat = abs(p_dir.y);
+            let lon_rad = atan2(p_dir.x, p_dir.z);
+            let n_fbm = sin(p_dir.x * 11.0 + p_dir.z * 9.5) * cos(p_dir.y * 12.5 - p_dir.x * 6.0);
+            let n_fine = sin(p_dir.x * 29.0 - p_dir.y * 23.0 + p_dir.z * 26.0) * 0.5 + 0.5;
+            let relief = 0.89 + 0.12 * n_fbm + 0.07 * (n_fine - 0.5);
+
+            // Detect theme family purely from vertex base color (zero extra uniforms needed)
+            let is_daylight_land = step(0.45, f_in.color.g) * step(f_in.color.r, f_in.color.g + 0.16) * (1.0 - step(0.78, f_in.color.r * f_in.color.g));
+            let is_night_theme = step(dot(f_in.color.rgb, vec3<f32>(0.299, 0.587, 0.114)), 0.23);
+
+            // Natural global biome gradient (tropical rainforest -> desert belt -> temperate -> tundra -> polar ice)
+            let rainforest_k = 1.0 - smoothstep(0.06, 0.30, abs_lat + n_fbm * 0.04);
+            let sahara_arabia = exp(-pow((lon_rad - 0.50) * 2.1, 2.0)) * step(0.10, p_dir.y);
+            let outback = exp(-pow((lon_rad - 2.34) * 3.8, 2.0)) * step(p_dir.y, -0.18);
+            let arid_lat = exp(-pow((abs_lat - 0.40) * 4.8, 2.0)) * clamp(0.32 + sahara_arabia * 0.85 + outback * 0.80 + n_fbm * 0.18, 0.0, 1.0);
+            let boreal_k = smoothstep(0.58, 0.82, abs_lat + n_fbm * 0.04);
+            let snow_k = smoothstep(0.84, 0.94, abs_lat + n_fbm * 0.045);
+
+            var biome_col = vec3<f32>(0.28, 0.54, 0.28);
+            biome_col = mix(biome_col, vec3<f32>(0.14, 0.43, 0.21), rainforest_k * 0.85);
+            biome_col = mix(biome_col, vec3<f32>(0.76, 0.65, 0.44), arid_lat * 0.82);
+            biome_col = mix(biome_col, vec3<f32>(0.36, 0.44, 0.33), boreal_k * 0.72);
+            biome_col = mix(biome_col, vec3<f32>(0.90, 0.94, 0.98), snow_k);
+
+            let themed_land = mix(col, biome_col * sun_tint * lit * hemi * ao, is_daylight_land * 0.92);
+            col = themed_land * relief;
+
+            // Golden nocturnal city lights across inhabited latitudes on the dark hemisphere
+            let dark_k = max(smoothstep(0.08, -0.22, ndotl) * u_lit, is_night_theme * 0.92);
+            let inhabited_lat = (1.0 - smoothstep(0.62, 0.88, abs_lat)) * step(snow_k, 0.25);
+            let cell_u = floor((lon_rad + 3.14159265) * 42.0);
+            let cell_v = floor((p_dir.y + 1.0) * 42.0);
+            let city_h = fract(sin(cell_u * 12.9898 + cell_v * 78.233) * 43758.5453);
+            let cluster = smoothstep(0.15, 0.85, sin(lon_rad * 7.0 + p_dir.y * 9.0) * cos(lon_rad * 5.0 - p_dir.y * 11.0) * 0.5 + 0.5);
+            let city_dot = smoothstep(0.84, 0.985, city_h) * cluster * inhabited_lat * dark_k;
+            col += vec3<f32>(1.0, 0.78, 0.38) * (city_dot * (0.85 + 0.30 * is_night_theme));
+
+            // Seamless swirling clouds matching the ocean shader
+            let cloud_lit = mix(vec3<f32>(0.22, 0.28, 0.40), vec3<f32>(0.97, 0.98, 1.0), smoothstep(-0.18, 0.45, ndotl));
+            let cloud_alpha = planet_cloud * (0.36 * (1.0 - u_night * 0.62)) * (0.35 + 0.65 * max(day_diffuse, 0.25));
+            col = mix(col, cloud_lit, cloud_alpha);
+
+            // Twilight Rayleigh terminator glow + atmospheric Fresnel limb scatter
+            let fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.0);
+            col += vec3<f32>(0.94, 0.45, 0.20) * (terminator_band * 0.20 * (1.0 - is_night_theme * 0.7));
+            col += u_atmo * (fresnel * 0.36);
+        } else {
+            let relief = 0.91 + 0.14 * sin(f_in.world_pos.x * 24.0) * cos(f_in.world_pos.z * 22.0);
+            let fresnel = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.2);
+            let ground_shadow = mix(0.42, 1.0, shadow_vis);
+            col = col * relief * ground_shadow + u_atmo * (fresnel * 0.22);
+        }
     }
 
     if (u_edge_outline > 0.01 && is_front && ((kind > 1.5 && kind < 3.5) || (kind >= 33.5 && kind < 38.5))) {
@@ -3397,13 +3481,22 @@ impl WebGpuEarthState {
             painter.add(egui::Shape::mesh(sky_mesh));
         } else {
             painter.rect_filled(rect, egui::CornerRadius::same(10), pal.space_bg);
+            crate::core::gis::earth_globe::paint_cosmos_starfield(
+                painter,
+                rect,
+                world_map.center_lat_lon,
+                theme,
+            );
         }
         let r_limb = xform.globe_limb_radius_px();
         if earth_world.show_atmosphere && xform.d_surf > 0.25 && r_limb < rect.height() * 2.2 {
             let [ar, ag, ab] = pal.atmosphere_rgb;
-            for (scale, alpha) in [(1.09_f32, 18_u8), (1.045, 36), (1.015, 68)] {
+            let limb_center = xform
+                .project_lat_lon_elev(0.0, 0.0, -EARTH_RADIUS_METERS)
+                .map_or(rect.center(), |(p, _, _)| p);
+            for (scale, alpha) in [(1.14_f32, 10_u8), (1.09, 20), (1.045, 42), (1.015, 76)] {
                 painter.circle_filled(
-                    rect.center(),
+                    limb_center,
                     r_limb * scale,
                     Color32::from_rgba_unmultiplied(ar, ag, ab, alpha),
                 );
