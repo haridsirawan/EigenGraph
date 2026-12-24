@@ -3335,6 +3335,9 @@ impl SpatialWorkspaceState {
                         UniversalCanvasTool::CenterLine,
                         UniversalCanvasTool::BreakLine,
                         UniversalCanvasTool::SectionMark,
+                        UniversalCanvasTool::DetailCallout,
+                        UniversalCanvasTool::MatchLine,
+                        UniversalCanvasTool::NorthArrow,
                         UniversalCanvasTool::HatchRegion,
                     ] {
                         let ext_act = universal_canvas.active_tool == ext;
@@ -3365,6 +3368,8 @@ impl SpatialWorkspaceState {
                         UniversalCanvasTool::AngularDim,
                         UniversalCanvasTool::RadialDim,
                         UniversalCanvasTool::SpotElevation,
+                        UniversalCanvasTool::SlopeArrow,
+                        UniversalCanvasTool::ElevationMark,
                     ] {
                         let ext_act = universal_canvas.active_tool == ext;
                         if Self::ribbon_tool_tile(
@@ -3598,7 +3603,7 @@ impl SpatialWorkspaceState {
                         ui,
                         theme,
                         AppIcon::Plus,
-                        "Scale",
+                        "Scale+",
                         false,
                         theme.accent_blue,
                         "Revit Scale (RE): scale selected/last entity by 1.25× around centroid",
@@ -3607,6 +3612,70 @@ impl SpatialWorkspaceState {
                     {
                         if universal_canvas.scale_selected_or_last(1.25) {
                             self.push_trace("Scaled 2D selection 1.25×", true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Minus,
+                        "Scale-",
+                        false,
+                        theme.accent_blue,
+                        "Revit Scale (RE): scale selected/last entity by 0.80× around centroid",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.scale_selected_or_last(0.80) {
+                            self.push_trace("Scaled 2D selection 0.80×", true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Globe,
+                        "PolarAr",
+                        false,
+                        theme.accent_blue,
+                        "Revit Radial / Polar Array (AR): duplicate 6 copies evenly around R=3000 mm circle",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.radial_array_selected_or_last(6, 3000.0);
+                        if n > 0 {
+                            self.push_trace(format!("Polar arrayed +{n} copies (6×360°)"), true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ArrowRight,
+                        "DistX",
+                        false,
+                        theme.accent_blue,
+                        "Revit Distribute Evenly: space 3+ selected entities uniformly along X axis",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.distribute_selected_horizontally();
+                        if n > 0 {
+                            self.push_trace(format!("Distributed {n} entities evenly"), true);
+                        } else {
+                            self.push_trace("Select 3+ entities to distribute.", false);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Undo,
+                        "Flip",
+                        false,
+                        theme.accent_green,
+                        "Revit Flip (Space): reverse start/end orientation of line, arc, section, slope or marker",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.flip_selected_entities() {
+                            self.push_trace("Flipped 2D selection orientation", true);
                         }
                     }
                     if Self::ribbon_tool_tile(
@@ -3742,6 +3811,40 @@ impl SpatialWorkspaceState {
                     {
                         if universal_canvas.send_selected_to_back() {
                             self.push_trace("Sent selection to back", true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::SelectArrow,
+                        "Similar",
+                        false,
+                        theme.accent_green,
+                        "Revit Select All Instances (SA): select every visible entity of the same type",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.select_similar();
+                        if n > 0 {
+                            self.push_trace(format!("Selected {n} similar entities"), true);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Layers,
+                        "Pick BIM",
+                        false,
+                        theme.accent_green,
+                        "Revit Pick Lines (PL): trace existing BIM Walls, Beams & Grids into 2D sketch lines",
+                    )
+                    .clicked()
+                    {
+                        let n = universal_canvas.pick_bim_edges_to_sketch(&build_view.bim_bus.project);
+                        if n > 0 {
+                            self.push_trace(format!("Picked +{n} BIM edges to 2D sketch"), true);
+                        } else {
+                            self.push_trace("No BIM elements found or active CAD layer locked.", false);
                         }
                     }
                 });

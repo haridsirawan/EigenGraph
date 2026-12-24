@@ -1773,10 +1773,13 @@ impl UniversalCanvasState {
             UniversalCanvasTool::Line
             | UniversalCanvasTool::CenterLine
             | UniversalCanvasTool::BreakLine
+            | UniversalCanvasTool::SlopeArrow
+            | UniversalCanvasTool::MatchLine
             | UniversalCanvasTool::SectionMark
             | UniversalCanvasTool::RadialDim
             | UniversalCanvasTool::LeaderNote
             | UniversalCanvasTool::Rectangle
+            | UniversalCanvasTool::DetailCallout
             | UniversalCanvasTool::Polygon
             | UniversalCanvasTool::Circle
             | UniversalCanvasTool::Ellipse
@@ -1798,6 +1801,7 @@ impl UniversalCanvasState {
                             UniversalCanvasTool::Line
                                 | UniversalCanvasTool::CenterLine
                                 | UniversalCanvasTool::BreakLine
+                                | UniversalCanvasTool::MatchLine
                                 | UniversalCanvasTool::SectionMark
                                 | UniversalCanvasTool::Dimension
                         ) {
@@ -1830,6 +1834,26 @@ impl UniversalCanvasState {
                                         start_mm: start,
                                         end_mm: end,
                                     },
+                                    UniversalCanvasTool::SlopeArrow => {
+                                        CanvasShapeKind::SlopeArrow {
+                                            start_mm: start,
+                                            end_mm: end,
+                                            slope_pct: self.active_slope_pct,
+                                        }
+                                    }
+                                    UniversalCanvasTool::MatchLine => CanvasShapeKind::MatchLine {
+                                        start_mm: start,
+                                        end_mm: end,
+                                    },
+                                    UniversalCanvasTool::DetailCallout => {
+                                        let idx = self.active_detail_counter;
+                                        self.active_detail_counter += 1;
+                                        CanvasShapeKind::DetailCallout {
+                                            min_mm,
+                                            max_mm,
+                                            ref_label: format!("D{idx}/S-204"),
+                                        }
+                                    }
                                     UniversalCanvasTool::SectionMark => {
                                         let ch = (b'A' + (self.active_section_counter % 26) as u8)
                                             as char;
@@ -2079,6 +2103,45 @@ impl UniversalCanvasState {
                     }
                 }
             }
+            UniversalCanvasTool::ElevationMark | UniversalCanvasTool::NorthArrow => {
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    if !self.visibility_graphics.is_active_cad_layer_locked() {
+                        if let Some(pos) = response.interact_pointer_pos() {
+                            let w = self.snap_point(screen_to_world(pos));
+                            let kind = if self.active_tool == UniversalCanvasTool::NorthArrow {
+                                CanvasShapeKind::NorthArrow {
+                                    pos_mm: w,
+                                    rotation_deg: 0.0,
+                                }
+                            } else {
+                                let label = if self.callout_draft.trim().is_empty() {
+                                    "EL-1".to_string()
+                                } else {
+                                    self.callout_draft.trim().to_string()
+                                };
+                                CanvasShapeKind::ElevationMark {
+                                    pos_mm: w,
+                                    label,
+                                    dir_deg: 0.0,
+                                }
+                            };
+                            self.push_undo();
+                            let id = self.next_entity_id;
+                            self.next_entity_id += 1;
+                            self.set_single_selection(Some(id));
+                            self.entities.push(CanvasEntity {
+                                id,
+                                pillar_badge: badge,
+                                pillar_name: pname,
+                                kind,
+                                color_rgb: self.visibility_graphics.active_cad_layer_color_rgb(),
+                                stroke_width,
+                                layer_id: self.visibility_graphics.active_cad_layer_id.clone(),
+                            });
+                        }
+                    }
+                }
+            }
             UniversalCanvasTool::SpotElevation => {
                 if response.clicked_by(egui::PointerButton::Primary) {
                     if self.visibility_graphics.is_active_cad_layer_locked() {
@@ -2186,6 +2249,8 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Line { start_mm, end_mm }
                 | CanvasShapeKind::CenterLine { start_mm, end_mm }
                 | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+                | CanvasShapeKind::MatchLine { start_mm, end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim {
@@ -2205,6 +2270,7 @@ impl UniversalCanvasState {
                     .min(point_to_segment_dist(pt_mm, *vertex_mm, *arm2_mm)),
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
                 | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     let c0 = *min_mm;
                     let c1 = [max_mm[0], min_mm[1]];
@@ -2263,7 +2329,9 @@ impl UniversalCanvasState {
                         .fold(f64::MAX, f64::min)
                 }
                 CanvasShapeKind::Callout { pos_mm, .. }
-                | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
+                | CanvasShapeKind::SpotElevation { pos_mm, .. }
+                | CanvasShapeKind::ElevationMark { pos_mm, .. }
+                | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
                     (pt_mm[0] - pos_mm[0]).hypot(pt_mm[1] - pos_mm[1])
                 }
             };

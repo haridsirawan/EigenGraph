@@ -167,6 +167,8 @@ impl UniversalCanvasState {
             CanvasShapeKind::Line { start_mm, end_mm }
             | CanvasShapeKind::CenterLine { start_mm, end_mm }
             | CanvasShapeKind::BreakLine { start_mm, end_mm }
+            | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+            | CanvasShapeKind::MatchLine { start_mm, end_mm }
             | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
             | CanvasShapeKind::Dimension { start_mm, end_mm }
             | CanvasShapeKind::RadialDim {
@@ -195,6 +197,7 @@ impl UniversalCanvasState {
             }
             CanvasShapeKind::Rectangle { min_mm, max_mm }
             | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+            | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
             | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                 min_mm[0] += dx_mm;
                 min_mm[1] += dy_mm;
@@ -231,7 +234,9 @@ impl UniversalCanvasState {
                 }
             }
             CanvasShapeKind::Callout { pos_mm, .. }
-            | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
+            | CanvasShapeKind::SpotElevation { pos_mm, .. }
+            | CanvasShapeKind::ElevationMark { pos_mm, .. }
+            | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
                 pos_mm[0] += dx_mm;
                 pos_mm[1] += dy_mm;
             }
@@ -243,6 +248,8 @@ impl UniversalCanvasState {
             CanvasShapeKind::Line { start_mm, end_mm }
             | CanvasShapeKind::CenterLine { start_mm, end_mm }
             | CanvasShapeKind::BreakLine { start_mm, end_mm }
+            | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+            | CanvasShapeKind::MatchLine { start_mm, end_mm }
             | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
             | CanvasShapeKind::Dimension { start_mm, end_mm }
             | CanvasShapeKind::RadialDim {
@@ -273,6 +280,7 @@ impl UniversalCanvasState {
             ),
             CanvasShapeKind::Rectangle { min_mm, max_mm }
             | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+            | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
             | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => (*min_mm, *max_mm),
             CanvasShapeKind::Circle { center_mm, radius_mm }
             | CanvasShapeKind::Polygon { center_mm, radius_mm, .. } => (
@@ -327,7 +335,9 @@ impl UniversalCanvasState {
                 }
             }
             CanvasShapeKind::Callout { pos_mm, .. }
-            | CanvasShapeKind::SpotElevation { pos_mm, .. } => (*pos_mm, *pos_mm),
+            | CanvasShapeKind::SpotElevation { pos_mm, .. }
+            | CanvasShapeKind::ElevationMark { pos_mm, .. }
+            | CanvasShapeKind::NorthArrow { pos_mm, .. } => (*pos_mm, *pos_mm),
         }
     }
 
@@ -414,6 +424,8 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Line { start_mm, end_mm }
                 | CanvasShapeKind::CenterLine { start_mm, end_mm }
                 | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+                | CanvasShapeKind::MatchLine { start_mm, end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim {
@@ -447,6 +459,7 @@ impl UniversalCanvasState {
                 }
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
                 | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     min_mm[0] -= offset_mm;
                     min_mm[1] -= offset_mm;
@@ -481,7 +494,9 @@ impl UniversalCanvasState {
                     }
                 }
                 CanvasShapeKind::Callout { pos_mm, .. }
-                | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
+                | CanvasShapeKind::SpotElevation { pos_mm, .. }
+                | CanvasShapeKind::ElevationMark { pos_mm, .. }
+                | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
                     pos_mm[0] += offset_mm;
                     pos_mm[1] += offset_mm;
                 }
@@ -512,6 +527,8 @@ impl UniversalCanvasState {
                 CanvasShapeKind::Line { start_mm, end_mm }
                 | CanvasShapeKind::CenterLine { start_mm, end_mm }
                 | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+                | CanvasShapeKind::MatchLine { start_mm, end_mm }
                 | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                 | CanvasShapeKind::Dimension { start_mm, end_mm }
                 | CanvasShapeKind::RadialDim {
@@ -537,6 +554,7 @@ impl UniversalCanvasState {
                 }
                 CanvasShapeKind::Rectangle { min_mm, max_mm }
                 | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
                 | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                     let nx0 = mx(max_mm[0]);
                     let nx1 = mx(min_mm[0]);
@@ -565,7 +583,9 @@ impl UniversalCanvasState {
                     }
                 }
                 CanvasShapeKind::Callout { pos_mm, .. }
-                | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
+                | CanvasShapeKind::SpotElevation { pos_mm, .. }
+                | CanvasShapeKind::ElevationMark { pos_mm, .. }
+                | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
                     pos_mm[0] = mx(pos_mm[0]);
                 }
             }
@@ -766,6 +786,34 @@ impl UniversalCanvasState {
                 0.0,
                 0.0,
                 format!("EL {elev_m:+.2} m @ ({:.2}, {:.2})", pos_mm[0] * 0.001, pos_mm[1] * 0.001),
+            ),
+            CanvasShapeKind::SlopeArrow { start_mm, end_mm, slope_pct } => {
+                let len = ((end_mm[0] - start_mm[0]) * 0.001).hypot((end_mm[1] - start_mm[1]) * 0.001);
+                let ratio = if slope_pct.abs() > 0.01 { format!("1:{:.0}", 100.0 / slope_pct.abs()) } else { "Flat".to_string() };
+                ("Spot Slope", len, 0.0, 0.0, format!("i={slope_pct:.1}% ({ratio})"))
+            }
+            CanvasShapeKind::ElevationMark { pos_mm, label, dir_deg } => (
+                "Elevation Marker",
+                0.0,
+                0.0,
+                0.0,
+                format!("{label} ({dir_deg:.0}°) @ ({:.2}, {:.2})", pos_mm[0] * 0.001, pos_mm[1] * 0.001),
+            ),
+            CanvasShapeKind::DetailCallout { min_mm, max_mm, ref_label } => {
+                let w = (max_mm[0] - min_mm[0]).abs() * 0.001;
+                let h = (max_mm[1] - min_mm[1]).abs() * 0.001;
+                ("Detail Callout", 2.0 * (w + h), w * h, 0.0, format!("{ref_label} ({w:.2}x{h:.2}m)"))
+            }
+            CanvasShapeKind::MatchLine { start_mm, end_mm } => {
+                let len = ((end_mm[0] - start_mm[0]) * 0.001).hypot((end_mm[1] - start_mm[1]) * 0.001);
+                ("Matchline", len, 0.0, 0.0, format!("Sheet split {len:.2} m"))
+            }
+            CanvasShapeKind::NorthArrow { pos_mm, rotation_deg } => (
+                "North Arrow",
+                0.0,
+                0.0,
+                0.0,
+                format!("N @ {rotation_deg:.0}° ({:.2}, {:.2})", pos_mm[0] * 0.001, pos_mm[1] * 0.001),
             ),
             CanvasShapeKind::LeaderNote { tip_mm, tail_mm, text } => {
                 let len = ((tail_mm[0] - tip_mm[0]) * 0.001).hypot((tail_mm[1] - tip_mm[1]) * 0.001);
@@ -1038,6 +1086,8 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Line { start_mm, end_mm }
                     | CanvasShapeKind::CenterLine { start_mm, end_mm }
                     | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                    | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+                    | CanvasShapeKind::MatchLine { start_mm, end_mm }
                     | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                     | CanvasShapeKind::Dimension { start_mm, end_mm }
                     | CanvasShapeKind::RadialDim {
@@ -1067,6 +1117,7 @@ impl UniversalCanvasState {
                     }
                     CanvasShapeKind::Rectangle { min_mm, max_mm }
                     | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                    | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
                     | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                         let pivot = [0.5 * (min_mm[0] + max_mm[0]), 0.5 * (min_mm[1] + max_mm[1])];
                         let corners = [
@@ -1118,6 +1169,12 @@ impl UniversalCanvasState {
                         for p in control_pts_mm {
                             *p = rot_pt(*p, pivot);
                         }
+                    }
+                    CanvasShapeKind::NorthArrow { rotation_deg, .. } => {
+                        *rotation_deg = (*rotation_deg + angle_deg).rem_euclid(360.0);
+                    }
+                    CanvasShapeKind::ElevationMark { dir_deg, .. } => {
+                        *dir_deg = (*dir_deg + angle_deg).rem_euclid(360.0);
                     }
                     CanvasShapeKind::Circle { .. }
                     | CanvasShapeKind::Polygon { .. }
@@ -1905,6 +1962,8 @@ impl UniversalCanvasState {
             for ent in &self.entities {
                 match &ent.kind {
                     CanvasShapeKind::Line { start_mm, end_mm }
+                    | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+                    | CanvasShapeKind::MatchLine { start_mm, end_mm }
                     | CanvasShapeKind::Dimension { start_mm, end_mm } => {
                         endpoints.push(*start_mm);
                         endpoints.push(*end_mm);
@@ -1912,6 +1971,7 @@ impl UniversalCanvasState {
                     }
                     CanvasShapeKind::Rectangle { min_mm, max_mm }
                     | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                    | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
                     | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                         let c0 = *min_mm;
                         let c1 = [max_mm[0], min_mm[1]];
@@ -1976,7 +2036,9 @@ impl UniversalCanvasState {
                         }
                     }
                     CanvasShapeKind::Callout { pos_mm, .. }
-                    | CanvasShapeKind::SpotElevation { pos_mm, .. } => {
+                    | CanvasShapeKind::SpotElevation { pos_mm, .. }
+                    | CanvasShapeKind::ElevationMark { pos_mm, .. }
+                    | CanvasShapeKind::NorthArrow { pos_mm, .. } => {
                         endpoints.push(*pos_mm);
                     }
                     CanvasShapeKind::CenterLine { start_mm, end_mm }
@@ -2272,6 +2334,8 @@ impl UniversalCanvasState {
                     CanvasShapeKind::Line { start_mm, end_mm }
                     | CanvasShapeKind::CenterLine { start_mm, end_mm }
                     | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                    | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+                    | CanvasShapeKind::MatchLine { start_mm, end_mm }
                     | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
                     | CanvasShapeKind::Dimension { start_mm, end_mm }
                     | CanvasShapeKind::RadialDim { center_mm: start_mm, edge_mm: end_mm }
@@ -2281,6 +2345,7 @@ impl UniversalCanvasState {
                     }
                     CanvasShapeKind::Rectangle { min_mm, max_mm }
                     | CanvasShapeKind::HatchRegion { min_mm, max_mm, .. }
+                    | CanvasShapeKind::DetailCallout { min_mm, max_mm, .. }
                     | CanvasShapeKind::RevisionCloud { min_mm, max_mm, .. } => {
                         scale_pt(min_mm, c);
                         scale_pt(max_mm, c);
@@ -2314,7 +2379,10 @@ impl UniversalCanvasState {
                             scale_pt(p, c);
                         }
                     }
-                    CanvasShapeKind::Callout { .. } | CanvasShapeKind::SpotElevation { .. } => {}
+                    CanvasShapeKind::Callout { .. }
+                    | CanvasShapeKind::SpotElevation { .. }
+                    | CanvasShapeKind::ElevationMark { .. }
+                    | CanvasShapeKind::NorthArrow { .. } => {}
                 }
             }
         }
@@ -2639,6 +2707,203 @@ impl UniversalCanvasState {
         back.extend(rest);
         self.entities = back;
         true
+    }
+
+    /// Revit Pick Lines (`PL`): projects existing BIM Wall, Beam/Run, and Grid centerlines
+    /// onto the active 2D drafting layer as editable vector `Line` / `Arc` / `CenterLine` entities.
+    pub fn pick_bim_edges_to_sketch(&mut self, bim_project: &BimProject) -> usize {
+        if self.visibility_graphics.is_active_cad_layer_locked() {
+            return 0;
+        }
+        let col = self.visibility_graphics.active_cad_layer_color_rgb();
+        let layer_id = self.visibility_graphics.active_cad_layer_id.clone();
+        let mut added = 0usize;
+        self.push_undo();
+        for w in &bim_project.walls {
+            let id = self.next_entity_id;
+            self.next_entity_id += 1;
+            self.entities.push(CanvasEntity {
+                id,
+                pillar_badge: "DRF".to_string(),
+                pillar_name: "Drafting".to_string(),
+                kind: match w.alignment {
+                    Some(crate::core::bim_topology::AlignmentCurve::Arc3Pt { start, mid, end }) => {
+                        CanvasShapeKind::Arc {
+                            start_mm: [start.0, start.1],
+                            mid_mm: [mid.0, mid.1],
+                            end_mm: [end.0, end.1],
+                        }
+                    }
+                    _ => CanvasShapeKind::Line {
+                        start_mm: [w.start.0, w.start.1],
+                        end_mm: [w.end.0, w.end.1],
+                    },
+                },
+                color_rgb: col,
+                stroke_width: 1.8,
+                layer_id: layer_id.clone(),
+            });
+            added += 1;
+        }
+        for r in &bim_project.runs {
+            let id = self.next_entity_id;
+            self.next_entity_id += 1;
+            self.entities.push(CanvasEntity {
+                id,
+                pillar_badge: "DRF".to_string(),
+                pillar_name: "Drafting".to_string(),
+                kind: CanvasShapeKind::Line {
+                    start_mm: [r.start.0, r.start.1],
+                    end_mm: [r.end.0, r.end.1],
+                },
+                color_rgb: col,
+                stroke_width: 1.4,
+                layer_id: layer_id.clone(),
+            });
+            added += 1;
+        }
+        for g in &bim_project.grids {
+            let id = self.next_entity_id;
+            self.next_entity_id += 1;
+            self.entities.push(CanvasEntity {
+                id,
+                pillar_badge: "DRF".to_string(),
+                pillar_name: "Drafting".to_string(),
+                kind: CanvasShapeKind::CenterLine {
+                    start_mm: [g.start.0, g.start.1],
+                    end_mm: [g.end.0, g.end.1],
+                },
+                color_rgb: col,
+                stroke_width: 1.0,
+                layer_id: layer_id.clone(),
+            });
+            added += 1;
+        }
+        added
+    }
+
+    /// Revit Radial / Polar Array (`AR`): duplicates the selected/latest entity evenly around a circle.
+    pub fn radial_array_selected_or_last(&mut self, count: usize, radius_mm: f64) -> usize {
+        let n = count.clamp(2, 36);
+        let indices = self.unlocked_target_entity_indices();
+        let Some(&src_idx) = indices.last() else {
+            return 0;
+        };
+        let src = self.entities[src_idx].clone();
+        let r = radius_mm.max(200.0);
+        self.push_undo();
+        let mut new_ids = Vec::with_capacity(n);
+        for i in 1..n {
+            let ang = (i as f64 / n as f64) * std::f64::consts::TAU;
+            let dx = r * (ang.cos() - 1.0);
+            let dy = r * ang.sin();
+            let mut copy = src.clone();
+            Self::translate_kind(&mut copy.kind, dx, dy);
+            let id = self.next_entity_id;
+            self.next_entity_id += 1;
+            copy.id = id;
+            self.entities.push(copy);
+            new_ids.push(id);
+        }
+        self.selected_entity_ids = new_ids;
+        self.selected_entity_id = self.selected_entity_ids.first().copied();
+        self.selected_entity_ids.len()
+    }
+
+    /// Revit Distribute Evenly: spaces 3+ selected unlocked entities uniformly along the X axis.
+    pub fn distribute_selected_horizontally(&mut self) -> usize {
+        let mut items: Vec<(usize, f64)> = self
+            .entities
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                self.selected_entity_ids.contains(&e.id)
+                    && !self.visibility_graphics.is_cad_layer_locked(&e.layer_id)
+                    && !self.pinned_entity_ids.contains(&e.id)
+            })
+            .map(|(i, e)| {
+                let (mn, mx) = Self::entity_aabb(&e.kind);
+                (i, 0.5 * (mn[0] + mx[0]))
+            })
+            .collect();
+        if items.len() < 3 {
+            return 0;
+        }
+        items.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let min_x = items.first().unwrap().1;
+        let max_x = items.last().unwrap().1;
+        let step = (max_x - min_x) / (items.len() - 1) as f64;
+        self.push_undo();
+        let mut moved = 0usize;
+        for (pos, &(idx, cur_x)) in items.iter().enumerate() {
+            let target_x = min_x + step * pos as f64;
+            let dx = target_x - cur_x;
+            if dx.abs() > 1e-4 {
+                Self::translate_kind(&mut self.entities[idx].kind, dx, 0.0);
+                moved += 1;
+            }
+        }
+        moved
+    }
+
+    /// Revit Flip (`Space`): swaps start/end orientation of directional annotations & lines in-place.
+    pub fn flip_selected_entities(&mut self) -> bool {
+        let indices = self.unlocked_target_entity_indices();
+        if indices.is_empty() {
+            return false;
+        }
+        self.push_undo();
+        for idx in indices {
+            if let Some(ent) = self.entities.get_mut(idx) {
+                match &mut ent.kind {
+                    CanvasShapeKind::Line { start_mm, end_mm }
+                    | CanvasShapeKind::CenterLine { start_mm, end_mm }
+                    | CanvasShapeKind::BreakLine { start_mm, end_mm }
+                    | CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+                    | CanvasShapeKind::MatchLine { start_mm, end_mm }
+                    | CanvasShapeKind::SectionMark { start_mm, end_mm, .. }
+                    | CanvasShapeKind::Dimension { start_mm, end_mm } => {
+                        std::mem::swap(start_mm, end_mm);
+                    }
+                    CanvasShapeKind::LeaderNote { tip_mm, tail_mm, .. } => {
+                        std::mem::swap(tip_mm, tail_mm);
+                    }
+                    CanvasShapeKind::Arc { start_mm, end_mm, .. } => {
+                        std::mem::swap(start_mm, end_mm);
+                    }
+                    CanvasShapeKind::ElevationMark { dir_deg, .. } => {
+                        *dir_deg = (*dir_deg + 180.0).rem_euclid(360.0);
+                    }
+                    CanvasShapeKind::NorthArrow { rotation_deg, .. } => {
+                        *rotation_deg = (*rotation_deg + 180.0).rem_euclid(360.0);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        true
+    }
+
+    /// Revit Select All Instances (`SA`): selects every visible entity with the same variant as the selected one.
+    pub fn select_similar(&mut self) -> usize {
+        let Some(ref_id) = self.selected_entity_id.or_else(|| self.entities.last().map(|e| e.id)) else {
+            return 0;
+        };
+        let Some(ref_ent) = self.entities.iter().find(|e| e.id == ref_id) else {
+            return 0;
+        };
+        let disc = std::mem::discriminant(&ref_ent.kind);
+        self.selected_entity_ids = self
+            .entities
+            .iter()
+            .filter(|e| {
+                std::mem::discriminant(&e.kind) == disc
+                    && self.visibility_graphics.is_cad_layer_visible(&e.layer_id)
+            })
+            .map(|e| e.id)
+            .collect();
+        self.selected_entity_id = self.selected_entity_ids.first().copied();
+        self.selected_entity_ids.len()
     }
 }
 

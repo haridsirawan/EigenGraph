@@ -4135,6 +4135,102 @@ impl UniversalCanvasState {
                         }
                     }
                 }
+                CanvasShapeKind::SlopeArrow { start_mm, end_mm, slope_pct } => {
+                    let s0 = to_screen(*start_mm);
+                    let s1 = to_screen(*end_mm);
+                    if is_screen_valid(s0) && is_screen_valid(s1) {
+                        let d = s1 - s0;
+                        let dir = d.normalized();
+                        let n = Vec2::new(-dir.y, dir.x);
+                        clip_painter.line_segment([s0, s1], stroke);
+                        clip_painter.add(egui::Shape::convex_polygon(
+                            vec![s1, s1 - dir * 10.0 + n * 4.5, s1 - dir * 10.0 - n * 4.5],
+                            col,
+                            Stroke::NONE,
+                        ));
+                        let mid = Pos2::new(0.5 * (s0.x + s1.x), 0.5 * (s0.y + s1.y));
+                        let ratio = if slope_pct.abs() > 0.01 { format!("1:{:.0}", 100.0 / slope_pct.abs()) } else { "0%".to_string() };
+                        clip_painter.text(mid + n * 10.0, Align2::CENTER_CENTER, format!("i={slope_pct:.1}% ({ratio})"), egui::FontId::monospace(9.5), col);
+                    }
+                }
+                CanvasShapeKind::ElevationMark { pos_mm, label, dir_deg } => {
+                    let p = to_screen(*pos_mm);
+                    if is_screen_valid(p) {
+                        let r = 10.0_f32;
+                        let ang = (*dir_deg as f32).to_radians();
+                        let dir = Vec2::new(ang.cos(), -ang.sin());
+                        let n = Vec2::new(-dir.y, dir.x);
+                        clip_painter.add(egui::Shape::convex_polygon(
+                            vec![p + dir * (r + 8.0), p + dir * r + n * 5.5, p + dir * r - n * 5.5],
+                            col,
+                            Stroke::NONE,
+                        ));
+                        clip_painter.circle_filled(p, r, theme.bg_card);
+                        clip_painter.circle_stroke(p, r, Stroke::new(1.5, col));
+                        clip_painter.text(p, Align2::CENTER_CENTER, label, egui::FontId::monospace(8.5), col);
+                    }
+                }
+                CanvasShapeKind::DetailCallout { min_mm, max_mm, ref_label } => {
+                    let p0 = to_screen(*min_mm);
+                    let p1 = to_screen(*max_mm);
+                    if is_screen_valid(p0) && is_screen_valid(p1) {
+                        let r = Rect::from_two_pos(p0, p1);
+                        let dc = if is_selected { col } else { theme.accent_blue };
+                        let s = Stroke::new(stroke.width.max(1.4), dc);
+                        let draw_dashed = |a: Pos2, b: Pos2| {
+                            let d = b - a;
+                            let len = d.length().max(1.0);
+                            let dir = d / len;
+                            let mut cur = 0.0_f32;
+                            while cur < len {
+                                let end = (cur + 9.0).min(len);
+                                clip_painter.line_segment([a + dir * cur, a + dir * end], s);
+                                cur += 14.0;
+                            }
+                        };
+                        draw_dashed(r.left_top(), r.right_top());
+                        draw_dashed(r.right_top(), r.right_bottom());
+                        draw_dashed(r.right_bottom(), r.left_bottom());
+                        draw_dashed(r.left_bottom(), r.left_top());
+                        let bub = Pos2::new(r.right() + 14.0, r.top());
+                        clip_painter.line_segment([r.right_top(), bub], s);
+                        clip_painter.circle_filled(bub, 14.0, theme.bg_card);
+                        clip_painter.circle_stroke(bub, 14.0, s);
+                        clip_painter.text(bub, Align2::CENTER_CENTER, ref_label, egui::FontId::monospace(7.5), dc);
+                    }
+                }
+                CanvasShapeKind::MatchLine { start_mm, end_mm } => {
+                    let s0 = to_screen(*start_mm);
+                    let s1 = to_screen(*end_mm);
+                    if is_screen_valid(s0) && is_screen_valid(s1) {
+                        let d = s1 - s0;
+                        let len = d.length().max(1.0);
+                        let dir = d / len;
+                        let ms = Stroke::new(stroke.width.max(2.6), col.gamma_multiply(0.88));
+                        let mut cur = 0.0_f32;
+                        while cur < len {
+                            let end = (cur + 14.0).min(len);
+                            clip_painter.line_segment([s0 + dir * cur, s0 + dir * end], ms);
+                            cur += 21.0;
+                        }
+                        let mid = Pos2::new(0.5 * (s0.x + s1.x), 0.5 * (s0.y + s1.y));
+                        clip_painter.text(mid + Vec2::new(0.0, -8.0), Align2::CENTER_BOTTOM, "MATCHLINE", egui::FontId::monospace(8.5), col);
+                    }
+                }
+                CanvasShapeKind::NorthArrow { pos_mm, rotation_deg } => {
+                    let p = to_screen(*pos_mm);
+                    if is_screen_valid(p) {
+                        let r = 14.0_f32;
+                        let ang = (*rotation_deg as f32).to_radians() - std::f32::consts::FRAC_PI_2;
+                        let dir = Vec2::new(ang.cos(), ang.sin());
+                        let n = Vec2::new(-dir.y, dir.x);
+                        clip_painter.circle_stroke(p, r, Stroke::new(1.4, col));
+                        let tip = p + dir * (r + 3.0);
+                        clip_painter.add(egui::Shape::convex_polygon(vec![tip, p, p - n * 6.0], col, Stroke::NONE));
+                        clip_painter.add(egui::Shape::line(vec![tip, p, p + n * 6.0, tip], Stroke::new(1.2, col)));
+                        clip_painter.text(p + dir * (r + 12.0), Align2::CENTER_CENTER, "N", egui::FontId::monospace(10.0), col);
+                    }
+                }
                 CanvasShapeKind::CenterLine { start_mm, end_mm } => {
                     let s0 = to_screen(*start_mm);
                     let s1 = to_screen(*end_mm);
@@ -4508,6 +4604,8 @@ impl UniversalCanvasState {
                 UniversalCanvasTool::Line
                 | UniversalCanvasTool::CenterLine
                 | UniversalCanvasTool::BreakLine
+                | UniversalCanvasTool::SlopeArrow
+                | UniversalCanvasTool::MatchLine
                 | UniversalCanvasTool::SectionMark
                 | UniversalCanvasTool::RadialDim
                 | UniversalCanvasTool::LeaderNote
@@ -4536,6 +4634,7 @@ impl UniversalCanvasState {
                     }
                 }
                 UniversalCanvasTool::Rectangle
+                | UniversalCanvasTool::DetailCallout
                 | UniversalCanvasTool::HatchRegion
                 | UniversalCanvasTool::RevisionCloud => {
                     clip_painter.rect_stroke(

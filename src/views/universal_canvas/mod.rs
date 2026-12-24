@@ -57,7 +57,9 @@ pub struct UniversalCanvasState {
     pub active_polygon_sides: u8,
     pub active_hatch_pattern: HatchPattern,
     pub active_spot_elev_m: f64,
+    pub active_slope_pct: f64,
     pub active_section_counter: usize,
+    pub active_detail_counter: usize,
     pub pinned_entity_ids: Vec<usize>,
     marquee_anchor_mm: Option<[f64; 2]>,
     marquee_current_mm: Option<[f64; 2]>,
@@ -404,7 +406,9 @@ impl Default for UniversalCanvasState {
             active_polygon_sides: 6,
             active_hatch_pattern: HatchPattern::Diagonal45,
             active_spot_elev_m: 0.0,
+            active_slope_pct: 2.0,
             active_section_counter: 0,
+            active_detail_counter: 1,
             pinned_entity_ids: Vec::new(),
             marquee_anchor_mm: None,
             marquee_current_mm: None,
@@ -5600,6 +5604,42 @@ impl UniversalCanvasState {
                         pos_mm[0], -pos_mm[1], pos_mm[0] + 220.0, -pos_mm[1]
                     ));
                 }
+                CanvasShapeKind::SlopeArrow { start_mm, end_mm, slope_pct } => {
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"210\" font-family=\"monospace\">i={slope_pct:.1}%</text>\n",
+                        start_mm[0], -start_mm[1], end_mm[0], -end_mm[1], 0.5*(start_mm[0]+end_mm[0]), -0.5*(start_mm[1]+end_mm[1])
+                    ));
+                }
+                CanvasShapeKind::ElevationMark { pos_mm, label, .. } => {
+                    let safe = label.replace('&', "&amp;").replace('<', "&lt;");
+                    svg.push_str(&format!(
+                        "  <circle data-layer=\"{layer_attr}\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"240\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"210\" font-family=\"monospace\" text-anchor=\"middle\">{safe}</text>\n",
+                        pos_mm[0], -pos_mm[1], pos_mm[0], -pos_mm[1] + 70.0
+                    ));
+                }
+                CanvasShapeKind::DetailCallout { min_mm, max_mm, ref_label } => {
+                    let x = min_mm[0].min(max_mm[0]);
+                    let y = (-max_mm[1]).min(-min_mm[1]);
+                    let w = (max_mm[0] - min_mm[0]).abs();
+                    let h = (max_mm[1] - min_mm[1]).abs();
+                    let safe = ref_label.replace('&', "&amp;").replace('<', "&lt;");
+                    svg.push_str(&format!(
+                        "  <rect data-layer=\"{layer_attr}\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" rx=\"180\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\" stroke-dasharray=\"260,120\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"220\" font-family=\"monospace\">{safe}</text>\n",
+                        x, y - 120.0
+                    ));
+                }
+                CanvasShapeKind::MatchLine { start_mm, end_mm } => {
+                    svg.push_str(&format!(
+                        "  <line data-layer=\"{layer_attr}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"{col}\" stroke-width=\"{:.1}\" stroke-dasharray=\"460,180\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"210\" font-family=\"monospace\">MATCHLINE</text>\n",
+                        start_mm[0], -start_mm[1], end_mm[0], -end_mm[1], sw * 1.8, 0.5*(start_mm[0]+end_mm[0]), -0.5*(start_mm[1]+end_mm[1])
+                    ));
+                }
+                CanvasShapeKind::NorthArrow { pos_mm, .. } => {
+                    svg.push_str(&format!(
+                        "  <circle data-layer=\"{layer_attr}\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"300\" fill=\"none\" stroke=\"{col}\" stroke-width=\"{sw:.1}\"/>\n  <text data-layer=\"{layer_attr}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{col}\" font-size=\"260\" font-family=\"monospace\" text-anchor=\"middle\">N</text>\n",
+                        pos_mm[0], -pos_mm[1], pos_mm[0], -pos_mm[1] - 340.0
+                    ));
+                }
                 CanvasShapeKind::LeaderNote { tip_mm, tail_mm, text } => {
                     let safe = text.replace('&', "&amp;").replace('<', "&lt;");
                     svg.push_str(&format!(
@@ -5810,6 +5850,31 @@ impl UniversalCanvasState {
                         crate::core::ifcx::IfcxDraftingShape2D::Callout {
                             pos_mm: *pos_mm,
                             text: format!("EL {elev_m:+.2} m"),
+                        }
+                    }
+                    CanvasShapeKind::SlopeArrow { start_mm, end_mm, .. }
+                    | CanvasShapeKind::MatchLine { start_mm, end_mm } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Line {
+                            start_mm: *start_mm,
+                            end_mm: *end_mm,
+                        }
+                    }
+                    CanvasShapeKind::ElevationMark { pos_mm, label, .. } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Callout {
+                            pos_mm: *pos_mm,
+                            text: label.clone(),
+                        }
+                    }
+                    CanvasShapeKind::DetailCallout { min_mm, max_mm, .. } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Rectangle {
+                            min_mm: *min_mm,
+                            max_mm: *max_mm,
+                        }
+                    }
+                    CanvasShapeKind::NorthArrow { pos_mm, .. } => {
+                        crate::core::ifcx::IfcxDraftingShape2D::Callout {
+                            pos_mm: *pos_mm,
+                            text: "N".to_string(),
                         }
                     }
                     CanvasShapeKind::LeaderNote { tail_mm, text, .. } => {

@@ -7,7 +7,26 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.4 (7/10)]
+## [Unreleased — Next: v1.0.4 (8/10)]
+
+### Update 8/10 (`v1.0.3` -> `v1.0.4`) — Revit `Slope`, `Elevation`, `Callout`, `Matchline`, `North Arrow` & `Pick BIM` Suite
+
+- **5 New Architectural & Structural Documentation Primitives (`UniversalCanvasTool::ALL`: `23 -> 28`) (`src/views/universal_canvas/{types.rs, mod.rs, cad_ops.rs, interaction.rs, render_layers.rs}`)**:
+  - **`SlopeArrow` (`Slope`)**: directional ramp/roof slope arrow with auto-formatted `%` and `1:N` ratio readout.
+  - **`ElevationMark` (`Elev`)**: circular interior/exterior elevation marker with rotatable directional triangle pointer.
+  - **`DetailCallout` (`Callout`)**: dashed detail callout frame with linked reference bubble (`D1/S-204`).
+  - **`MatchLine` (`MatchLn`)**: heavy dashed sheet-split boundary line with `MATCHLINE` tag.
+  - **`NorthArrow` (`North`)**: rotatable architectural true-North compass rose symbol.
+  - Full hit-testing, rubberbands, OSNAP, transforms, SVG export, and IFCX overlay export.
+- **5 New Revit Productivity & Modify Operations (`src/views/universal_canvas/cad_ops.rs`, `src/views/spatial_workspace/ribbon_ui.rs`)**:
+  - **`pick_bim_edges_to_sketch` (`Pick BIM` / `PL`)**: projects existing BIM Walls (including curved `Arc3Pt`), Beams/Runs, and Grids straight onto the active 2D drafting layer.
+  - **`radial_array_selected_or_last` (`PolarAr`)**: duplicates entities around a 360° circle (`6×R=3000 mm`).
+  - **`distribute_selected_horizontally` (`DistX`)**: evenly spaces 3+ selected entities along X.
+  - **`flip_selected_entities` (`Flip`)**: reverses orientation of lines, arcs, sections, slopes, leaders, elevation marks, and north arrows.
+  - **`select_similar` (`Similar` / `SA`)**: selects all visible entities sharing the same primitive type.
+  - Added **`Scale-` (`0.80×`)** alongside **`Scale+` (`1.25×`)** inside `RibbonCategoryTab::Drafting`.
+- **Verification**:
+  - Added `test_v104_update08_revit_docs_pick_bim_and_advanced_modify`.
 
 ### Update 7/10 (`v1.0.3` -> `v1.0.4`) — Complete Revit `Detail`, `Annotate`, `Modify` & `Arrange` Suite
 

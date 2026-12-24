@@ -481,7 +481,7 @@ use crate::theme::ThemeMode;
     #[test]
     fn test_v104_update06_revit_drafting_tools_and_modify_ops() {
         // 1. Complete Revit-style tool gallery count & metadata
-        assert_eq!(UniversalCanvasTool::ALL.len(), 23);
+        assert_eq!(UniversalCanvasTool::ALL.len(), 28);
         for tool in UniversalCanvasTool::ALL {
             assert!(!tool.short_label().is_empty());
             assert!(!tool.tooltip().is_empty());
@@ -777,6 +777,73 @@ use crate::theme::ThemeMode;
         let bim = BimProject::empty();
         let svg = canvas.export_svg(&bim, NavigationPillar::ParametricDED);
         assert!(svg.contains("A-A") && svg.contains("EL +3.60m") && svg.contains("Typ. Rebar"));
+        let overlay = canvas.build_ifcx_drafting_overlay(true);
+        assert_eq!(overlay.entities.len(), canvas.entities.len());
+    }
+
+    #[test]
+    fn test_v104_update08_revit_docs_pick_bim_and_advanced_modify() {
+        let mut canvas = UniversalCanvasState::default();
+        let bim = BimProject::sample_bimcraft_building();
+
+        // 1. Pick Lines (PL) projects BIM walls, beams & grids into editable 2D drafting entities
+        let picked = canvas.pick_bim_edges_to_sketch(&bim);
+        assert!(picked > 0, "Expected BIM edges picked into 2D sketch");
+
+        // 2. Select Similar (SA) selects all matching entity types
+        let sim_n = canvas.select_similar();
+        assert!(sim_n >= 1);
+
+        // 3. Polar Array (AR), Flip, and Distribute Horizontally
+        canvas.entities.clear();
+        canvas.selected_entity_ids.clear();
+        for (i, x) in [0.0, 1000.0, 6000.0].into_iter().enumerate() {
+            canvas.entities.push(CanvasEntity {
+                id: i + 1,
+                pillar_badge: "DRF".to_string(),
+                pillar_name: "Drafting".to_string(),
+                kind: CanvasShapeKind::SlopeArrow {
+                    start_mm: [x, 0.0],
+                    end_mm: [x, 2000.0],
+                    slope_pct: 2.0,
+                },
+                color_rgb: [255, 140, 0],
+                stroke_width: 2.0,
+                layer_id: "0-Sketch".to_string(),
+            });
+        }
+        canvas.next_entity_id = 10;
+        canvas.selected_entity_ids = vec![1, 2, 3];
+        assert!(canvas.distribute_selected_horizontally() >= 1);
+        let (_, mid_x) = {
+            let (mn, mx) = UniversalCanvasState::entity_aabb(&canvas.entities[1].kind);
+            (mn[0], 0.5 * (mn[0] + mx[0]))
+        };
+        assert!((mid_x - 3000.0).abs() < 1e-2, "Expected middle item centered at 3000mm, got {mid_x}");
+        assert!(canvas.flip_selected_entities());
+        assert_eq!(canvas.radial_array_selected_or_last(6, 2000.0), 5);
+
+        // 4. All 5 new architectural documentation primitives export cleanly to SVG & IFCX
+        let docs = [
+            CanvasShapeKind::ElevationMark { pos_mm: [0.0, 0.0], label: "EL-1".to_string(), dir_deg: 0.0 },
+            CanvasShapeKind::DetailCallout { min_mm: [0.0, 0.0], max_mm: [2000.0, 1500.0], ref_label: "D1/S-204".to_string() },
+            CanvasShapeKind::MatchLine { start_mm: [0.0, 0.0], end_mm: [5000.0, 0.0] },
+            CanvasShapeKind::NorthArrow { pos_mm: [3000.0, 3000.0], rotation_deg: 15.0 },
+            CanvasShapeKind::SlopeArrow { start_mm: [0.0, 1000.0], end_mm: [2000.0, 1000.0], slope_pct: 5.0 },
+        ];
+        for (k, kind) in docs.into_iter().enumerate() {
+            canvas.entities.push(CanvasEntity {
+                id: 50 + k,
+                pillar_badge: "DRF".to_string(),
+                pillar_name: "Drafting".to_string(),
+                kind,
+                color_rgb: [40, 160, 255],
+                stroke_width: 2.0,
+                layer_id: "0-Sketch".to_string(),
+            });
+        }
+        let svg = canvas.export_svg(&bim, NavigationPillar::ParametricDED);
+        assert!(svg.contains("EL-1") && svg.contains("D1/S-204") && svg.contains("MATCHLINE") && svg.contains("i=5.0%"));
         let overlay = canvas.build_ifcx_drafting_overlay(true);
         assert_eq!(overlay.entities.len(), canvas.entities.len());
     }
