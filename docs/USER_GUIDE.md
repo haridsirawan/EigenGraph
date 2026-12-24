@@ -80,7 +80,5 @@ Open **IFCX Governance & Collab** to:
 - [Security, Privacy & Integrity](SECURITY.md)
 - [Spatial UI Architecture Contract](UI_ARCHITECTURE.md)
 - [Product Requirements Document (PRD)](PRD.md)
-- [Fluid BIM Roadmap (`v1.0.0` – `v1.0.2`)](FLUID_BIM_ROADMAP.md)
-- [IFCX Earth Architecture](IFCX%20Earth.md)
 - [Changelog](CHANGELOG.md)
 - [EigenThink 4B ML Training & R2 Hosting Guide](../ml/eigenthink/README.md)

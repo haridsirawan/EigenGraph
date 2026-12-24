@@ -8,7 +8,7 @@
 | **Target Evolution** | `v1.0.4` → `v1.1.0+` (From Powerhouse Engineering Workstation to World-Class Daily Production Application) |
 | **Owner / Author** | Harids Irawan (`haridsirawan/EigenGraph`) |
 | **Deployment Target** | [eigengraph.net](https://eigengraph.net/) (Cloudflare Workers PWA · WebAssembly + WebGPU) & Native Desktop (`wgpu`) |
-| **Related Specs** | [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) · [`docs/SECURITY.md`](SECURITY.md) · [`docs/UI_ARCHITECTURE.md`](UI_ARCHITECTURE.md) · [`docs/FLUID_BIM_ROADMAP.md`](FLUID_BIM_ROADMAP.md) · [`docs/IFCX Earth.md`](IFCX%20Earth.md) · [`docs/USER_GUIDE.md`](USER_GUIDE.md) |
+| **Related Specs** | [`docs/ARCHITECTURE.md`](ARCHITECTURE.md) · [`docs/SECURITY.md`](SECURITY.md) · [`docs/UI_ARCHITECTURE.md`](UI_ARCHITECTURE.md) · [`docs/USER_GUIDE.md`](USER_GUIDE.md) |
 
 ---
 

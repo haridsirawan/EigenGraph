@@ -15894,7 +15894,7 @@ use crate::theme::MacTheme;
             .any(|s| s.category_badge == "v0.9.5 Release" && s.title.contains("37 Tools")));
         assert_eq!(crate::core::registered_tool_names().len(), 37);
         assert!(include_str!("../../../README.md").contains("v1.0.3"));
-        assert!(include_str!("../../../docs/IFCX Earth.md").contains("v1.0.3"));
+        assert!(include_str!("../../../docs/CHANGELOG.md").contains("v1.0.3"));
     }
 
     #[test]
@@ -17817,7 +17817,7 @@ use crate::theme::MacTheme;
             .iter()
             .any(|s| s.category_badge == "v0.9.6 Release" && s.title.contains("25 Engineering Studios")));
         assert!(include_str!("../../../README.md").contains("v1.0.3"));
-        let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
+        let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.3"));
         assert!(ifcx_earth.contains("Phase 96"));
     }
@@ -17834,7 +17834,7 @@ use crate::theme::MacTheme;
         assert!(include_str!("../../../README.md").contains("v1.0.3"));
         assert!(include_str!("../../../docs/USER_GUIDE.md").contains("EigenGraph User Guide"));
         assert!(include_str!("../../../docs/UI_ARCHITECTURE.md").contains("All 31 Engineering Studio Ribbon Decks"));
-        let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
+        let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.3"));
         assert!(ifcx_earth.contains("Phase 97"));
     }
@@ -17851,7 +17851,7 @@ use crate::theme::MacTheme;
         assert!(include_str!("../../../README.md").contains("v1.0.3"));
         assert!(include_str!("../../../docs/PRD.md").contains("v1.1.0"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/solver-bench"));
-        let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
+        let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.3"));
         assert!(ifcx_earth.contains("Phase 98"));
     }
@@ -17868,7 +17868,7 @@ use crate::theme::MacTheme;
         assert!(include_str!("../../../README.md").contains("v1.0.3"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/ded"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/vv-cert"));
-        let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
+        let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.3"));
         assert!(ifcx_earth.contains("Phase 99"));
     }
@@ -17883,10 +17883,10 @@ use crate::theme::MacTheme;
             .any(|s| s.category_badge == "v1.0.0 Release"
                 && s.title.contains("Fluid BIM Stage 1")));
         assert!(include_str!("../../../README.md").contains("v1.0.3"));
-        let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
+        let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.3"));
         assert!(ifcx_earth.contains("Phase 100"));
-        assert!(include_str!("../../../docs/FLUID_BIM_ROADMAP.md").contains("Fluid BIM"));
+        assert!(include_str!("../../../docs/PRD.md").contains("Fluid BIM"));
     }
 
     #[test]
@@ -17899,7 +17899,7 @@ use crate::theme::MacTheme;
             .any(|s| s.category_badge == "v1.0.1 Release"
                 && s.title.contains("Fluid BIM Stage 2")));
         assert!(include_str!("../../../README.md").contains("v1.0.3"));
-        let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
+        let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.3"));
         assert!(ifcx_earth.contains("Phase 101"));
     }
@@ -17914,7 +17914,7 @@ use crate::theme::MacTheme;
             .any(|s| s.category_badge == "v1.0.2 Release"
                 && s.title.contains("Fluid BIM Stage 3")));
         assert!(include_str!("../../../README.md").contains("v1.0.3"));
-        let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
+        let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.3"));
         assert!(ifcx_earth.contains("Phase 102"));
     }
@@ -18268,7 +18268,7 @@ use crate::theme::MacTheme;
                 && s.title.contains("A3 Previewer")));
         assert!(include_str!("../../../README.md").contains("v1.0.3"));
         assert!(include_str!("../../../docs/PRD.md").contains("v1.0.3"));
-        let ifcx_earth = include_str!("../../../docs/IFCX Earth.md");
+        let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.3"));
         assert!(ifcx_earth.contains("Phase 103"));
     }
