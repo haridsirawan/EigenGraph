@@ -1801,7 +1801,8 @@ impl SpatialWorkspaceState {
         );
         let wide_t = ctx.animate_bool(
             Id::new("eigengraph_dynamic_island_wide"),
-            has_embedded_panel && !self.embedded_uses_ribbon_deck,
+            (has_embedded_panel && !self.embedded_uses_ribbon_deck)
+                || (self.sheet_preview.open && !slash_mode),
         );
 
         let max_allowed_w = (vp.x - 16.0).max(200.0);
@@ -1847,6 +1848,16 @@ impl SpatialWorkspaceState {
                             let cap_w = (dock_w - 18.0).max(160.0);
                             ui.set_width(cap_w);
                             ui.set_max_width(cap_w);
+
+                    if self.vault_recovery.pending_crash_recovery.is_some() {
+                        self.render_crash_recovery_inline_in_island(
+                            ui,
+                            &frame_theme,
+                            cap_w,
+                            &mut actions,
+                        );
+                        ui.add_space(4.0);
+                    }
 
                     // 0. Embedded Full Panel inside Dynamic Island (rendered BEFORE splitting host refs so host has full mutable access!)
                     if let Some((panel_title, panel_icon, ref mut close_panel)) = embedded_panel {
@@ -1993,7 +2004,13 @@ impl SpatialWorkspaceState {
                         None,
                         Some(&mut actions.open_settings),
                     );
-                    let expand_max_h = if self.launchpad.open {
+                    let expand_max_h = if self.sheet_preview.open && !slash_mode {
+                        if is_mobile {
+                            (vp.y * 0.56).clamp(220.0, 440.0)
+                        } else {
+                            (vp.y * 0.62).clamp(260.0, 520.0)
+                        }
+                    } else if self.launchpad.open {
                         if is_mobile {
                             (vp.y * 0.44).clamp(180.0, 340.0)
                         } else {
@@ -2023,6 +2040,24 @@ impl SpatialWorkspaceState {
                                 ui,
                                 theme,
                                 (tray_w - 4.0).max(160.0),
+                                &mut actions,
+                            );
+                        });
+                        ui.add_space(4.0);
+                    }
+                    if self.sheet_preview.open && !slash_mode {
+                        let canvas_h = if is_mobile {
+                            (vp.y * 0.34).clamp(150.0, 260.0)
+                        } else {
+                            (vp.y * 0.44).clamp(190.0, 380.0)
+                        };
+                        Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
+                            self.render_sheet_preview_inline_in_island(
+                                ui,
+                                theme,
+                                &build_view.bim_bus.project,
+                                (tray_w - 4.0).max(160.0),
+                                canvas_h,
                                 &mut actions,
                             );
                         });
@@ -2730,13 +2765,6 @@ impl SpatialWorkspaceState {
 
         self.dynamic_island_rect = dock_resp.response.rect;
         self.hud_rects.push(dock_resp.response.rect);
-
-        let (launchpad_theme, preview_project) = {
-            let (t, _, bv, _, _, _, _, _) = host.split_island_refs();
-            (t.clone(), bv.bim_bus.project.clone())
-        };
-        self.render_launchpad_overlay(ctx, &launchpad_theme, &mut actions);
-        self.render_sheet_preview_overlay(ctx, &launchpad_theme, &preview_project, &mut actions);
 
         actions
     }

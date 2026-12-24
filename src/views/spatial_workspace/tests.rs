@@ -18459,3 +18459,108 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v104_update03_zero_detached_areas_sheet_preview_and_recovery() {
+        // Zero detached egui::Area pop-ups remain in Spatial Workspace overlays.
+        for (name, src) in [
+            ("launchpad_ui.rs", include_str!("launchpad_ui.rs")),
+            ("sheet_preview_ui.rs", include_str!("sheet_preview_ui.rs")),
+            ("ribbon_ui.rs", include_str!("ribbon_ui.rs")),
+        ] {
+            assert!(
+                !src.contains("egui::Area::new"),
+                "{name} must not render a detached egui::Area pop-up"
+            );
+        }
+        assert!(
+            !include_str!("launchpad_ui.rs").contains("eigengraph_crash_recovery_banner")
+        );
+        assert!(
+            !include_str!("sheet_preview_ui.rs").contains("eigengraph_a3_sheet_previewer")
+        );
+
+        let mut sp_state = SpatialWorkspaceState::default();
+        sp_state.toggle_exclusive_drawer("sheet_preview");
+        assert!(sp_state.sheet_preview.open);
+        assert!(sp_state.is_dynamic_island_expanded(&egui::Context::default()));
+        assert_eq!(
+            sp_state.active_focus_layer_info(false),
+            Some(("A3 Sheet Preview", crate::icons::AppIcon::Document))
+        );
+        assert!(!sp_state.is_active_focus_ribbon_deck(false));
+        assert_eq!(
+            sp_state.active_focus_layer_info(true),
+            Some(("Slash Commands", crate::icons::AppIcon::Search))
+        );
+        sp_state.toggle_exclusive_drawer("launchpad");
+        assert!(!sp_state.sheet_preview.open);
+        assert!(sp_state.launchpad.open);
+        sp_state.toggle_exclusive_drawer("sheet_preview");
+        assert!(sp_state.sheet_preview.open);
+        assert!(!sp_state.launchpad.open);
+        sp_state.close_focus_layer_return_to_ribbon();
+        assert!(!sp_state.sheet_preview.open);
+
+        // Zero horizontal overflow & single Dynamic Island (hud_rects.len() == 1) across viewports.
+        let mut build = crate::views::build::BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            crate::core::build_starter_template(
+                crate::core::StarterTemplateId::MidRiseOffice6Story,
+            ),
+        );
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for mode in [
+            crate::theme::ThemeMode::EngineeringLight,
+            crate::theme::ThemeMode::ProDark,
+        ] {
+            let theme = MacTheme::for_mode(mode);
+            for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let ctx = egui::Context::default();
+                let mut sp = SpatialWorkspaceState::default();
+                let mut canvas = UniversalCanvasState::default();
+                sp.vault_recovery.push_checkpoint(
+                    "Recovery Check Tower",
+                    "Autosave",
+                    64,
+                    r#"{"project":"Recovery Check Tower"}"#,
+                    false,
+                );
+                sp.vault_recovery.detect_unclean_session_on_startup();
+                sp.toggle_exclusive_drawer("sheet_preview");
+                for _ in 0..3 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(win_w, win_h),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let _ = sp.render_hud_overlays(
+                            ui.ctx(),
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                    out.textures_delta.clear();
+                    assert_eq!(sp.hud_rects.len(), 1);
+                    let r = sp.hud_rects[0];
+                    assert!(
+                        r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                        "Embedded A3 Preview + Recovery ({mode:?}) overflowed {win_w}x{win_h}: {r:?}"
+                    );
+                }
+                assert_eq!(sp.sheet_preview.cached_sheets.len(), 6);
+            }
+        }
+    }

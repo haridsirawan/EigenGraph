@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.4 (2/10)]
+## [Unreleased — Next: v1.0.4 (3/10)]
+
+### Update 3/10 (`v1.0.3` -> `v1.0.4`) — Zero Detached Overlays: Embed A3 Sheet Previewer & Crash Recovery Banner inside Dynamic Island
+
+- **100% Unified Dynamic Island Compliance (`src/views/spatial_workspace/{sheet_preview_ui.rs, launchpad_ui.rs, island_ui.rs, mod.rs, commands.rs}`)**:
+  - Removed the last two detached `egui::Area` overlays in `src/views/spatial_workspace/`: `eigengraph_a3_sheet_previewer` and `eigengraph_crash_recovery_banner` (`hud_rects.len() == 1` everywhere in Spatial Mode).
+  - Embedded **A3 Pure-Vector Sheet Previewer** as a native Layer-2 frosted tray inside the wide Dynamic Island with shared `render_smart_layer2_header` (`< Back` / `× Done` / `Esc`), `glass_pill_button` sheet/zoom/export pills (zero `right_to_left` overflow inside `horizontal_wrapped`), and interactive drag/scroll pan-zoom `420×297 mm` vector rendering (`0%` raster).
+  - Embedded **Crash Recovery Alert** directly inside the top of the Liquid Glass Dynamic Island frame (light/dark adaptive contrast) so unclean-session recovery remains visible even while the island is resting in compact capsule mode.
 
 ### Update 2/10 (`v1.0.3` -> `v1.0.4`) — Move `CORE` / `WorkspaceProfile` Picker into Native Layer-2 Dynamic Island Ribbon Deck
 

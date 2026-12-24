@@ -5,7 +5,7 @@
 //! Desktop (`1280px`), Tablet (`768px`), and Mobile (`390px`) viewports.
 
 use egui::{
-    Color32, Context, CornerRadius, Frame, Margin, Pos2, RichText, Stroke, Ui, Vec2,
+    Color32, CornerRadius, Frame, Margin, RichText, Stroke, Ui, Vec2,
 };
 
 use crate::core::starter_templates::{all_starter_templates, StarterTemplateId};
@@ -24,17 +24,83 @@ fn short_template_meta(id: StarterTemplateId) -> (&'static str, &'static str) {
 }
 
 impl SpatialWorkspaceState {
-    /// Renders only the urgent crash-recovery banner outside the island (when an unclean prior
-    /// session exists). The Welcome Launchpad and Quickstart checklist live inside the Dynamic Island.
-    pub(crate) fn render_launchpad_overlay(
+    /// Renders an urgent crash-recovery alert strip directly inside the unified Liquid Glass
+    /// Dynamic Island (zero detached `egui::Area` pop-ups).
+    pub(crate) fn render_crash_recovery_inline_in_island(
         &mut self,
-        ctx: &Context,
+        ui: &mut Ui,
         theme: &MacTheme,
+        cap_w: f32,
         actions: &mut SpatialHudActions,
     ) {
-        if self.vault_recovery.pending_crash_recovery.is_some() {
-            self.render_crash_recovery_banner(ctx, theme, actions);
-        }
+        let Some(meta) = self.vault_recovery.pending_crash_recovery.clone() else {
+            return;
+        };
+        let inner_w = (cap_w - 22.0).max(120.0);
+        let fill = if theme.is_dark() {
+            Color32::from_rgba_unmultiplied(120, 53, 15, 190)
+        } else {
+            Color32::from_rgba_unmultiplied(255, 243, 214, 240)
+        };
+        let text_col = if theme.is_dark() {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(120, 53, 15)
+        };
+        Frame::new()
+            .fill(fill)
+            .stroke(Stroke::new(1.0, theme.accent_orange.gamma_multiply(0.85)))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Restore '{}' (#{} · {} elems)?",
+                            meta.project_name, meta.slot_id, meta.element_count
+                        ))
+                        .size(11.5)
+                        .strong()
+                        .color(text_col),
+                    );
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new("Restore")
+                                    .size(11.0)
+                                    .strong()
+                                    .color(Color32::WHITE),
+                            )
+                            .fill(theme.accent_green)
+                            .corner_radius(CornerRadius::same(6))
+                            .min_size(Vec2::new(0.0, 22.0)),
+                        )
+                        .clicked()
+                    {
+                        actions.restore_recovery_slot = Some(meta.slot_id);
+                        self.vault_recovery.dismiss_crash_banner();
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new("Dismiss").size(11.0).color(text_col),
+                            )
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::new(0.8, theme.accent_orange.gamma_multiply(0.55)))
+                            .corner_radius(CornerRadius::same(6))
+                            .min_size(Vec2::new(0.0, 22.0)),
+                        )
+                        .clicked()
+                    {
+                        self.vault_recovery.dismiss_crash_banner();
+                        self.vault_recovery.mark_clean_shutdown();
+                        crate::core::web_bridge::save_recovery_store(&self.vault_recovery);
+                    }
+                });
+            });
     }
 
     /// Renders the Welcome Launchpad inline inside the Dynamic Island's frosted Layer-2 tray.
@@ -306,71 +372,6 @@ impl SpatialWorkspaceState {
                         self.launchpad.checklist.active = false;
                     }
                 });
-            });
-    }
-
-    fn render_crash_recovery_banner(
-        &mut self,
-        ctx: &Context,
-        theme: &MacTheme,
-        actions: &mut SpatialHudActions,
-    ) {
-        let Some(meta) = self.vault_recovery.pending_crash_recovery.clone() else {
-            return;
-        };
-        let screen = ctx.content_rect();
-        let w = (screen.width() - 24.0).clamp(260.0, 520.0);
-        let pos = Pos2::new(
-            (screen.center().x - w * 0.5).max(screen.left() + 8.0),
-            screen.top() + 10.0,
-        );
-        egui::Area::new(egui::Id::new("eigengraph_crash_recovery_banner"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(pos)
-            .show(ctx, |ui| {
-                Frame::new()
-                    .fill(Color32::from_rgba_unmultiplied(120, 53, 15, 240))
-                    .stroke(Stroke::new(1.0, theme.accent_orange))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(12, 8))
-                    .show(ui, |ui| {
-                        ui.set_width(w - 24.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new(format!(
-                                    "Restore '{}' (#{} · {} elems)?",
-                                    meta.project_name, meta.slot_id, meta.element_count
-                                ))
-                                .size(12.0)
-                                .strong()
-                                .color(Color32::WHITE),
-                            );
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new("Restore")
-                                            .size(11.5)
-                                            .strong()
-                                            .color(Color32::WHITE),
-                                    )
-                                    .fill(theme.accent_green)
-                                    .corner_radius(CornerRadius::same(6)),
-                                )
-                                .clicked()
-                            {
-                                actions.restore_recovery_slot = Some(meta.slot_id);
-                                self.vault_recovery.dismiss_crash_banner();
-                            }
-                            if ui
-                                .small_button(RichText::new("Dismiss").size(11.5))
-                                .clicked()
-                            {
-                                self.vault_recovery.dismiss_crash_banner();
-                                self.vault_recovery.mark_clean_shutdown();
-                                crate::core::web_bridge::save_recovery_store(&self.vault_recovery);
-                            }
-                        });
-                    });
             });
     }
 }

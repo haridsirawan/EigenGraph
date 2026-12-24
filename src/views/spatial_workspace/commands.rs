@@ -5905,6 +5905,7 @@ impl SpatialWorkspaceState {
                         "s205" | "5" | "bbs" | "schedule" => 5,
                         _ => self.sheet_preview.active_sheet_idx.min(5),
                     };
+                    self.toggle_exclusive_drawer("sheet_preview");
                     self.sheet_preview.active_sheet_idx = idx;
                     self.sheet_preview.open = true;
                     self.sheet_preview.reset_view();

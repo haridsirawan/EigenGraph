@@ -663,6 +663,7 @@ impl SpatialWorkspaceState {
             || self.contextual_tool_layer_active
             || self.workspace_profile_picker_open
             || self.launchpad.open
+            || self.sheet_preview.open
             || self.command_bar_expanded;
         hovered_island || engaged
     }
@@ -770,6 +771,11 @@ impl SpatialWorkspaceState {
             self.workspace_profile_picker_open = false;
         } else {
             self.workspace_profile_picker_open = !self.workspace_profile_picker_open;
+        }
+        if drawer != "sheet_preview" {
+            self.sheet_preview.open = false;
+        } else {
+            self.sheet_preview.open = !self.sheet_preview.open;
         }
         if drawer != "context" {
             self.context_picker_open = false;
@@ -1549,6 +1555,8 @@ impl SpatialWorkspaceState {
             Some(("Workspace Profile", AppIcon::SlidersPanel))
         } else if self.launchpad.open {
             Some(("Welcome", AppIcon::Sparkles))
+        } else if self.sheet_preview.open {
+            Some(("A3 Sheet Preview", AppIcon::Document))
         } else if self.project_browser_drawer_open {
             Some(("Project Browser", AppIcon::Layers))
         } else if self.properties_drawer_open {
@@ -1726,6 +1734,7 @@ impl SpatialWorkspaceState {
         self.command_bar_expanded = false;
         self.workspace_profile_picker_open = false;
         self.launchpad.open = false;
+        self.sheet_preview.open = false;
         self.selected_target = None;
         self.popup_pinned = false;
         if self.command_input.trim_start().starts_with('/') {
