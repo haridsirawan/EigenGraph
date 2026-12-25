@@ -6395,6 +6395,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -6534,6 +6536,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -6706,6 +6710,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -6812,6 +6818,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -6929,6 +6937,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7055,6 +7065,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7189,6 +7201,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7310,6 +7324,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7491,6 +7507,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7642,6 +7660,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7859,6 +7879,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7991,6 +8013,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8158,6 +8182,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8315,6 +8341,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8368,6 +8396,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8451,6 +8481,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
 
         // 1. Dispatch Tools #18 & #19 through handle_gemini_reply cleanly
@@ -8519,6 +8551,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8735,6 +8769,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8959,6 +8995,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -9145,6 +9183,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -9298,6 +9338,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -9726,6 +9768,8 @@ use crate::theme::MacTheme;
         assert!(!spatial.island_height_expanded);
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = vec![StructuralMember::default()];
         let projects = Vec::new();
@@ -19120,6 +19164,8 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let mut members = Vec::new();
         let projects = Vec::new();

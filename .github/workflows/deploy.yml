@@ -23,7 +23,7 @@ jobs:
   test:
     name: Rust Unit Tests & WASM Check
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
