@@ -3624,6 +3624,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Compass,
     },
     SlashCommandSpec {
+        cmd: "/view2d",
+        category: "Canvas",
+        description: "Switch to dedicated pure-vector 2D Plan/Elevation/Section sheet (`/view2d [earth|plan [lvl]|elev s|n|e|w|sec x|y [m]|fit]`)",
+        icon: AppIcon::Layers,
+    },
+    SlashCommandSpec {
         cmd: "/landscape",
         category: "Canvas",
         description: "Load realistic tropical Bay, Beach & Volcano coastal landscape",

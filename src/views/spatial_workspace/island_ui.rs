@@ -933,7 +933,7 @@ impl SpatialWorkspaceState {
         self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
         {
             let (_, universal_canvas, build_view, _, _, _, _, _) = host.split_island_refs();
-            universal_canvas.globe_mode = true;
+            universal_canvas.globe_mode = !universal_canvas.ortho_2d.is_active();
 
             // Keep Earth 3D BIM Authoring Config synchronized with active Story & Element Dimensions
             let (sync_base_id, sync_top_id, _, _) =
@@ -1471,6 +1471,35 @@ impl SpatialWorkspaceState {
                     format!("Lot {:.0}m²", parcel.area_m2),
                     theme.accent_green,
                 );
+            }
+            if universal_canvas.ortho_2d.is_active() {
+                let sheet_lbl = if universal_canvas.ortho_2d.mode
+                    == crate::views::universal_canvas::Ortho2DViewMode::FloorPlan
+                {
+                    let (_, lname, _) = universal_canvas
+                        .ortho_2d
+                        .resolved_active_level(&build_view.bim_bus.project);
+                    format!("2D Plan · {lname}")
+                } else {
+                    universal_canvas.ortho_2d.mode.short_label().to_string()
+                };
+                icons::pill_badge(ui, AppIcon::Layers, sheet_lbl, theme.accent_blue);
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    Some(AppIcon::Globe),
+                    "Earth 3D",
+                    false,
+                    theme.accent_green,
+                    "Return from orthographic 2D sheet to 3D Real Earth",
+                )
+                .clicked()
+                {
+                    universal_canvas.set_ortho_2d_view(
+                        crate::views::universal_canvas::Ortho2DViewMode::Earth3D,
+                        &build_view.bim_bus.project,
+                    );
+                }
             }
             if universal_canvas.globe_mode {
                 let (lat, lon) = universal_canvas.cursor_lat_lon;

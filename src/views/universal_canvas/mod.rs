@@ -18,9 +18,14 @@ use crate::ui_kit;
 
 mod cad_ops;
 mod interaction;
+pub mod ortho_2d_view;
 mod render_layers;
 mod toolbars;
 mod types;
+pub use ortho_2d_view::{
+    project_bim_elevation_or_section, Ortho2DViewMode, Ortho2DViewState, OrthoProjectedDatumLine,
+    OrthoProjectedGridAxis, OrthoProjectedRect, OrthoSectionProjection,
+};
 pub use types::*;
 
 /// Shared interactive drawing canvas state synchronized across all 15 sidebar navigation modules.
@@ -381,6 +386,8 @@ pub struct UniversalCanvasState {
     pub parcel_setback_m: f64,
     pub parcel_auto_grade_pad: bool,
     pub parcel_auto_clear_osm: bool,
+    // Update v1.0.5 (6/10): Dedicated Pure-Vector 2D Plan / Elevation / Section Views
+    pub ortho_2d: Ortho2DViewState,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -685,11 +692,43 @@ impl Default for UniversalCanvasState {
             parcel_setback_m: 3.0,
             parcel_auto_grade_pad: true,
             parcel_auto_clear_osm: true,
+            ortho_2d: Ortho2DViewState::default(),
         }
     }
 }
 
 impl UniversalCanvasState {
+    /// Fits the active orthographic 2D sheet camera to the current BIM & site parcel extents.
+    pub fn fit_active_ortho_2d_view(&mut self, bim_project: &BimProject) {
+        let fit_rect = self
+            .last_canvas_rect
+            .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 760.0)));
+        self.ortho_2d
+            .fit_to_bim(bim_project, self.active_site_parcel.as_ref(), fit_rect);
+    }
+
+    /// Switches cleanly between 3D Real Earth and dedicated orthographic 2D Plan/Elevation/Section views.
+    pub fn set_ortho_2d_view(&mut self, mode: Ortho2DViewMode, bim_project: &BimProject) {
+        self.ortho_2d.mode = mode;
+        if mode.is_active() {
+            self.globe_mode = false;
+            self.parcel_pick_active = false;
+            self.parcel_draft_lat_lon.clear();
+            self.measure_active = false;
+            self.measure_3d.active = false;
+            self.last_globe_xform = None;
+            let fit_rect = self
+                .last_canvas_rect
+                .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 760.0)));
+            self.ortho_2d
+                .fit_to_bim(bim_project, self.active_site_parcel.as_ref(), fit_rect);
+            self.status_message = Some(format!("Switched to {}", mode.display_name()));
+        } else {
+            self.globe_mode = true;
+            self.status_message = Some("Returned to 3D Real Earth".to_string());
+        }
+    }
+
     /// Enters interactive click-to-trace polygon parcel picking mode on Real Earth.
     pub fn start_site_parcel_pick(&mut self) {
         self.parcel_pick_active = true;
@@ -5511,6 +5550,7 @@ impl UniversalCanvasState {
             map_zoom: Some(self.world_map.zoom_level),
             real_earth_basemap: Some(self.real_earth_basemap),
             active_site_parcel: self.active_site_parcel.clone(),
+            ortho_2d_view: Some(self.ortho_2d.clone()),
             globe_mode: self.globe_mode,
             planetary_world: self.earth_world.clone(),
             lifecycle_ops: {
@@ -5654,6 +5694,10 @@ impl UniversalCanvasState {
                     .suppress_way_ids(&parcel.cleared_osm_way_ids);
             }
             self.active_site_parcel = Some(parcel);
+        }
+        if let Some(ortho) = archive.ortho_2d_view {
+            self.ortho_2d = ortho;
+            self.globe_mode = !self.ortho_2d.is_active();
         }
         self.globe_mode = archive.globe_mode;
         self.earth_world = archive.planetary_world;
@@ -7144,7 +7188,10 @@ impl UniversalCanvasState {
         self.last_canvas_rect = Some(rect);
         self.last_inspector_rect = None;
 
-        if self.globe_mode {
+        if self.ortho_2d.is_active() {
+            self.globe_mode = false;
+            self.last_globe_xform = None;
+        } else if self.globe_mode {
             self.last_globe_xform = Some(GlobeScreenTransform::from_view(
                 rect,
                 self.world_map.center_lat_lon.0,
@@ -7174,8 +7221,18 @@ impl UniversalCanvasState {
             (Rect::NOTHING, false, false)
         };
 
-        let (pointer_in_nav_hud, compass_hovered, tilt_hovered) =
-            self.interact_earth_nav_hud(ui, rect);
+        let pointer_in_2d_nav = if self.ortho_2d.is_active() {
+            self.interact_ortho_2d_nav_hud(ui, rect, bim_project)
+        } else {
+            false
+        };
+        let (pointer_in_nav_hud, compass_hovered, tilt_hovered) = if self.ortho_2d.is_active() {
+            (pointer_in_2d_nav, false, false)
+        } else {
+            self.interact_earth_nav_hud(ui, rect)
+        };
+
+        let prev_next_ent_id = self.next_entity_id;
 
         // Handle Pan / Zoom / Drawing / Smart Element Picking (respecting Freeze Canvas & Floating Overlays)
         self.handle_canvas_interaction(
@@ -7186,6 +7243,38 @@ impl UniversalCanvasState {
             bim_project,
             pointer_in_freeze_pill || pointer_blocked_by_hud || pointer_in_nav_hud,
         );
+
+        if self.ortho_2d.is_active() {
+            for ent in &self.entities {
+                if ent.id >= prev_next_ent_id {
+                    self.ortho_2d.tag_entity_to_active_view(ent.id);
+                }
+            }
+            let world_to_screen = |w: [f64; 2]| self.ortho_2d.world_to_screen(rect, w);
+            self.paint_ortho_2d_sheet(&painter, rect, theme, bim_project, members, active_pillar);
+            self.paint_entities(&painter, rect, theme, active_pillar, &world_to_screen);
+            self.paint_live_preview(&painter, rect, theme, &world_to_screen);
+            self.paint_ortho_2d_nav_hud(&painter, rect, theme);
+            if show_freeze_pill {
+                Self::paint_floating_freeze_pill(
+                    &painter,
+                    freeze_pill_rect,
+                    theme,
+                    self.is_frozen,
+                    freeze_pill_hovered,
+                );
+            }
+            if corner_radius > 0.0 {
+                Self::paint_rounded_viewport_border(
+                    &painter,
+                    rect,
+                    corner_radius,
+                    theme.bg_sidebar,
+                    theme.border_subtle,
+                );
+            }
+            return rect;
+        }
 
         // 1a. Phase 64–75: 100% Pure WebGPU (`wgpu` / WGSL) 3D Pure-Vector IFCX Earth + City-Builder + Unified BIM/FEM/Modal/N-1
         let active_globe_xform = if self.globe_mode {
@@ -8378,7 +8467,13 @@ impl UniversalCanvasState {
             ));
         }
         if fb.fit_model {
-            if let Some(extents) = bim_project.plan_extents_mm() {
+            if self.ortho_2d.is_active() {
+                let fit_rect = self
+                    .last_canvas_rect
+                    .unwrap_or_else(|| Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 760.0)));
+                self.ortho_2d
+                    .fit_to_bim(bim_project, self.active_site_parcel.as_ref(), fit_rect);
+            } else if let Some(extents) = bim_project.plan_extents_mm() {
                 self.fit_world_to_bim_extents(Some(extents));
             } else {
                 self.fit_world_or_site(!bim_project.is_empty());

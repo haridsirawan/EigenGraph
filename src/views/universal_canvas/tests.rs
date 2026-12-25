@@ -1076,3 +1076,95 @@ use crate::theme::ThemeMode;
             "Terrain-anchored zoom drifted ridge point by {err_px:.2}px"
         );
     }
+
+    #[test]
+    fn test_v105_update06_ortho_2d_transforms_fit_and_per_view_entity_scoping() {
+        let mut st = Ortho2DViewState::default();
+        assert!(!st.is_active());
+        assert_eq!(st.active_view_key(), "");
+
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0));
+        st.mode = Ortho2DViewMode::FloorPlan;
+        st.active_level_idx = 1;
+        assert!(st.is_active());
+        assert_eq!(st.active_view_key(), "plan:1");
+
+        // Exact orthographic mm <-> screen roundtrip
+        let pt_mm = [4500.0, -3200.0];
+        let px = st.world_to_screen(rect, pt_mm);
+        let back = st.screen_to_world(rect, px);
+        assert!((back[0] - pt_mm[0]).abs() < 0.5);
+        assert!((back[1] - pt_mm[1]).abs() < 0.5);
+
+        // Zoom anchored at screen pixel preserves world coordinate under cursor
+        let focus = Pos2::new(720.0, 260.0);
+        let before = st.screen_to_world(rect, focus);
+        st.zoom_at_screen(2.0, Some(focus), rect);
+        let after = st.screen_to_world(rect, focus);
+        assert!((before[0] - after[0]).abs() < 1.0);
+        assert!((before[1] - after[1]).abs() < 1.0);
+
+        // Per-view CAD entity scoping keeps sheet annotations isolated from 3D Real Earth & other sheets
+        st.tag_entity_to_active_view(101);
+        st.mode = Ortho2DViewMode::SectionX;
+        st.tag_entity_to_active_view(202);
+        assert!(st.is_entity_visible_in_current_view(202));
+        assert!(!st.is_entity_visible_in_current_view(101));
+
+        st.mode = Ortho2DViewMode::FloorPlan;
+        st.active_level_idx = 1;
+        assert!(st.is_entity_visible_in_current_view(101));
+        assert!(!st.is_entity_visible_in_current_view(202));
+
+        st.mode = Ortho2DViewMode::Earth3D;
+        assert!(!st.is_entity_visible_in_current_view(101));
+        assert!(!st.is_entity_visible_in_current_view(202));
+        assert!(st.is_entity_visible_in_current_view(999)); // untagged / L0 entity visible
+    }
+
+    #[test]
+    fn test_v105_update06_floor_plan_elevation_and_section_cut_projection() {
+        let bim = BimProject::sample_bimcraft_building();
+        assert!(bim.levels.len() >= 2);
+        assert!(!bim.columns.is_empty());
+
+        let elev = project_bim_elevation_or_section(
+            &bim,
+            Ortho2DViewMode::ElevationSouth,
+            0.0,
+            6000.0,
+            None,
+        );
+        assert_eq!(elev.level_datums.len(), bim.levels.len());
+        assert!(!elev.rects.is_empty());
+        assert!(elev.rects.iter().all(|r| !r.is_cut));
+        assert!(elev.rects.iter().any(|r| r.kind == crate::core::BimElementKind::Column));
+
+        // Cut Section X right through the first column's Y coordinate
+        let col_y = bim.columns[0].pos.1;
+        let sec = project_bim_elevation_or_section(
+            &bim,
+            Ortho2DViewMode::SectionX,
+            col_y,
+            2500.0,
+            None,
+        );
+        assert!(
+            sec.rects
+                .iter()
+                .any(|r| r.kind == crate::core::BimElementKind::Column && r.is_cut),
+            "expected column intersecting Section X cut plane at Y={col_y:.0}mm to be marked is_cut"
+        );
+        // Verify painter's order: non-cut background elements always precede cut elements
+        let first_cut_idx = sec.rects.iter().position(|r| r.is_cut).unwrap();
+        assert!(sec.rects[first_cut_idx..].iter().all(|r| r.is_cut));
+
+        // Fit-to-BIM computes finite positive scale for both FloorPlan and Elevation
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0));
+        let mut st = Ortho2DViewState {
+            mode: Ortho2DViewMode::ElevationSouth,
+            ..Default::default()
+        };
+        st.fit_to_bim(&bim, None, rect);
+        assert!(st.px_per_mm.is_finite() && st.px_per_mm > 0.002);
+    }

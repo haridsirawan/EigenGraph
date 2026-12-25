@@ -3453,6 +3453,88 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
+                "/view2d" | "/plan2d" | "/elev2d" | "/sec2d" | "/sheet2d" => {
+                    use crate::views::universal_canvas::Ortho2DViewMode;
+                    let tokens: Vec<String> = arg
+                        .split_whitespace()
+                        .map(|t| t.to_ascii_lowercase())
+                        .collect();
+                    let head = tokens.first().map(String::as_str).unwrap_or("");
+                    match head {
+                        "earth" | "3d" | "exit" | "off" => {
+                            universal_canvas.set_ortho_2d_view(
+                                Ortho2DViewMode::Earth3D,
+                                &build_view.bim_bus.project,
+                            );
+                            self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                            self.push_trace("Returned to 3D Real Earth viewport", true);
+                        }
+                        "fit" => {
+                            universal_canvas.fit_active_ortho_2d_view(&build_view.bim_bus.project);
+                            self.push_trace("Fitted orthographic 2D sheet to BIM extents", true);
+                        }
+                        "" | "plan" => {
+                            if let Some(lvl_tok) = tokens.get(1) {
+                                if let Ok(idx) = lvl_tok.parse::<usize>() {
+                                    let max_lvl =
+                                        build_view.bim_bus.project.levels.len().saturating_sub(1);
+                                    universal_canvas.ortho_2d.active_level_idx = idx.min(max_lvl);
+                                }
+                            }
+                            universal_canvas.set_ortho_2d_view(
+                                Ortho2DViewMode::FloorPlan,
+                                &build_view.bim_bus.project,
+                            );
+                            let (_, lname, elev) = universal_canvas
+                                .ortho_2d
+                                .resolved_active_level(&build_view.bim_bus.project);
+                            self.push_trace(
+                                format!("Opened 2D Floor Plan: {lname} ({:+.2} m)", elev * 0.001),
+                                true,
+                            );
+                        }
+                        "elev" | "elevation" => {
+                            let dir = tokens.get(1).map(String::as_str).unwrap_or("s");
+                            let mode = match dir {
+                                "n" | "north" => Ortho2DViewMode::ElevationNorth,
+                                "e" | "east" => Ortho2DViewMode::ElevationEast,
+                                "w" | "west" => Ortho2DViewMode::ElevationWest,
+                                _ => Ortho2DViewMode::ElevationSouth,
+                            };
+                            universal_canvas.set_ortho_2d_view(mode, &build_view.bim_bus.project);
+                            self.push_trace(format!("Opened {}", mode.display_name()), true);
+                        }
+                        "sec" | "section" => {
+                            let axis = tokens.get(1).map(String::as_str).unwrap_or("x");
+                            let mode = if axis == "y" {
+                                Ortho2DViewMode::SectionY
+                            } else {
+                                Ortho2DViewMode::SectionX
+                            };
+                            if let Some(off_tok) = tokens.get(2) {
+                                if let Ok(off_m) = off_tok.parse::<f64>() {
+                                    universal_canvas.ortho_2d.section_cut_offset_mm =
+                                        off_m * 1000.0;
+                                }
+                            }
+                            universal_canvas.set_ortho_2d_view(mode, &build_view.bim_bus.project);
+                            self.push_trace(
+                                format!(
+                                    "Opened {} @ {:+.1} m",
+                                    mode.display_name(),
+                                    universal_canvas.ortho_2d.section_cut_offset_mm * 0.001
+                                ),
+                                true,
+                            );
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /view2d [earth|plan [lvl]|elev s|n|e|w|sec x|y [m]|fit]",
+                                false,
+                            );
+                        }
+                    }
+                }
                 "/compass" | "/north" | "/tilt" => {
                     let arg_l = arg.trim().to_ascii_lowercase();
                     if arg_l.is_empty() || arg_l == "north" || arg_l == "reset" {
@@ -8214,6 +8296,8 @@ impl SpatialWorkspaceState {
                     if let Some((label, lat, lon, zoom)) =
                         crate::core::gis::SlippyMapState::resolve_location_query(arg)
                     {
+                        universal_canvas.ortho_2d.mode =
+                            crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
                         self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
                         universal_canvas.globe_mode = true;
                         universal_canvas

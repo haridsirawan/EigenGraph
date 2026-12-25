@@ -3906,6 +3906,9 @@ impl UniversalCanvasState {
         };
 
         for ent in &self.entities {
+            if !self.ortho_2d.is_entity_visible_in_current_view(ent.id) {
+                continue;
+            }
             if !self.visibility_graphics.is_cad_layer_visible(&ent.layer_id) {
                 continue;
             }

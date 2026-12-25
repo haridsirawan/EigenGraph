@@ -2041,6 +2041,9 @@ impl UniversalCanvasState {
     }
 
     pub fn world_to_screen(&self, rect: Rect, world_mm: [f64; 2]) -> Pos2 {
+        if self.ortho_2d.is_active() {
+            return self.ortho_2d.world_to_screen(rect, world_mm);
+        }
         if self.globe_mode {
             let xform = self
                 .last_globe_xform
@@ -2070,6 +2073,9 @@ impl UniversalCanvasState {
     }
 
     pub fn screen_to_world(&self, rect: Rect, screen: Pos2) -> [f64; 2] {
+        if self.ortho_2d.is_active() {
+            return self.ortho_2d.screen_to_world(rect, screen);
+        }
         if self.globe_mode {
             let (lat, lon, _) = self.screen_to_lat_lon_with_hit(screen, rect);
             return SlippyMapState::lat_lon_to_world_mm(self.ground_origin_lat_lon, lat, lon);

@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.5 (5/10)]
+## [Unreleased — Next: v1.0.5 (6/10)]
+
+### Update 6/10 (`v1.0.4` -> `v1.0.5`) — Dedicated Pure-Vector 2D Floor Plan, Elevation & Section Views Decoupled from 3D Real Earth
+
+- **Orthographic 2D Documentation Sheet Engine (`src/views/universal_canvas/ortho_2d_view.rs`)**:
+  - Added [`Ortho2DViewMode`](../src/views/universal_canvas/ortho_2d_view.rs) (`Earth3D`, `FloorPlan`, `ElevationSouth`, `ElevationNorth`, `ElevationEast`, `ElevationWest`, `SectionX`, `SectionY`), `Ortho2DViewState`, and pure-Rust [`project_bim_elevation_or_section`](../src/views/universal_canvas/ortho_2d_view.rs) projecting `BimLevel` datums, perpendicular `BimGrid` axes, footings, columns, walls, slabs, and beams/runs with cut-plane poché & back-to-front depth sorting.
+  - Implemented per-view CAD entity scoping (`entity_view_scopes`, `tag_entity_to_active_view`, `is_entity_visible_in_current_view`) so annotations drawn on Elevations, Sections, and upper Floor Plans never clutter 3D Real Earth or other sheets.
+  - Added pure-vector sheet rendering (level-filtered Floor Plan with halftone level-below underlay and `SiteParcelBoundary` setback envelope; Elevation/Section ground line, datum triangles, bold cut poché), metric scale bar, and canvas-native top-right switcher/stepper HUD (`Earth 3D`, `Plan`, `Elev S`, `Sec X`, `Sec Y`, `Fit`, `L-/L+`, `-1m/+1m`).
+- **Canvas, Persistence & Interaction Integration (`src/views/universal_canvas/{mod.rs, types.rs, cad_ops.rs, interaction.rs, render_layers.rs}`)**:
+  - Integrated `ortho_2d: Ortho2DViewState` into `UniversalCanvasState` and `UnifiedWorkspaceArchive`, added `set_ortho_2d_view`, bypassed WebGPU 3D Earth passes cleanly in 2D sheet mode, routed `world_to_screen` / `screen_to_world` / pan / zoom / `Z` fit to exact orthographic millimeters, and skipped Earth-only tools so all 38 Revit+AutoCAD drafting tools work cleanly in 2D.
+- **Ribbon, Dynamic Island & `/view2d` Command (`src/views/spatial_workspace/{island_ui.rs, ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Preserved `ortho_2d` sheet mode when picking drafting tools (`RibbonCategoryTab::Drafting -> 2D Views` group and `View Modes -> 2D Sheets` group).
+  - Added active 2D sheet pill + 1-click **`Earth 3D`** return button inside the Dynamic Island, and `/view2d` (`/plan2d`, `/elev2d`, `/sec2d`, `/sheet2d`) supporting `earth`, `plan [lvl]`, `elev s|n|e|w`, `sec x|y [offset_m]`, and `fit`.
 
 ### Update 5/10 (`v1.0.4` -> `v1.0.5`) — Clean Earth Exploration HUD, Smooth Navigation, Terrain-Locked Zoom, Compass Rose & Metric Scale Bar
 

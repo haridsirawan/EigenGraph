@@ -704,6 +704,25 @@ impl SpatialWorkspaceState {
                         }
                     }
                 });
+                Self::ribbon_group(ui, theme, "2D Sheets", |ui| {
+                    for mode in crate::views::universal_canvas::Ortho2DViewMode::ALL_2D {
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::Layers,
+                            mode.short_label(),
+                            universal_canvas.ortho_2d.mode == mode,
+                            theme.accent_green,
+                            &format!("Open dedicated pure-vector {}", mode.display_name()),
+                        )
+                        .clicked()
+                        {
+                            universal_canvas
+                                .set_ortho_2d_view(mode, &build_view.bim_bus.project);
+                            self.view_mode_menu_open = false;
+                        }
+                    }
+                });
                 Self::ribbon_group(ui, theme, "Inspection & Fit", |ui| {
                     for &mode in ViewportViewMode::INSPECTION_MODES {
                         let active = match mode {
@@ -2648,6 +2667,8 @@ impl SpatialWorkspaceState {
                         )
                         .clicked()
                         {
+                            universal_canvas.ortho_2d.mode =
+                                crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
                             universal_canvas.real_earth_basemap = mode;
                             universal_canvas
                                 .earth_tile_atlas
@@ -2722,6 +2743,8 @@ impl SpatialWorkspaceState {
                     )
                     .clicked()
                     {
+                        universal_canvas.ortho_2d.mode =
+                            crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
                         self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
                         universal_canvas.globe_mode = true;
                         actions.fit_camera = true;
@@ -2783,6 +2806,9 @@ impl SpatialWorkspaceState {
                     )
                     .clicked()
                     {
+                        universal_canvas.ortho_2d.mode =
+                            crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
+                        universal_canvas.globe_mode = true;
                         self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
                         if universal_canvas.parcel_pick_active {
                             universal_canvas.parcel_pick_active = false;
@@ -2803,6 +2829,8 @@ impl SpatialWorkspaceState {
                     )
                     .clicked()
                     {
+                        universal_canvas.ortho_2d.mode =
+                            crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
                         self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
                         universal_canvas.globe_mode = true;
                         let _ = universal_canvas.create_quick_rect_site_parcel(30.0, 25.0, 0.0);
@@ -3379,7 +3407,7 @@ impl SpatialWorkspaceState {
                                               bv: &mut BuildView,
                                               tool: UniversalCanvasTool| {
                     ws.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
-                    uc.globe_mode = true;
+                    uc.globe_mode = !uc.ortho_2d.is_active();
                     bv.ground_author_tool = Ground3DAuthorTool::Orbit;
                     uc.earth_bim_author.active_tool =
                         crate::views::universal_canvas::EarthBimTool::None;
@@ -3407,6 +3435,59 @@ impl SpatialWorkspaceState {
                         uc.active_chain_pts_mm.clear();
                     }
                 };
+
+                Self::ribbon_group(ui, theme, "2D Views", |ui| {
+                    use crate::views::universal_canvas::Ortho2DViewMode;
+                    for (icon, lbl, mode) in [
+                        (AppIcon::Globe, "Earth 3D", Ortho2DViewMode::Earth3D),
+                        (AppIcon::Layers, "Plan 2D", Ortho2DViewMode::FloorPlan),
+                        (AppIcon::Building, "Elev S", Ortho2DViewMode::ElevationSouth),
+                        (AppIcon::Building, "Elev E", Ortho2DViewMode::ElevationEast),
+                        (AppIcon::SlidersPanel, "Sec X", Ortho2DViewMode::SectionX),
+                        (AppIcon::SlidersPanel, "Sec Y", Ortho2DViewMode::SectionY),
+                    ] {
+                        let active = universal_canvas.ortho_2d.mode == mode;
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            icon,
+                            lbl,
+                            active,
+                            if mode.is_active() {
+                                theme.accent_green
+                            } else {
+                                theme.accent_blue
+                            },
+                            &format!("Switch to {}", mode.display_name()),
+                        )
+                        .clicked()
+                        {
+                            universal_canvas
+                                .set_ortho_2d_view(mode, &build_view.bim_bus.project);
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ChevronUp,
+                        "Next Lvl",
+                        false,
+                        theme.accent_blue,
+                        "Cycle active structural level in 2D Floor Plan view",
+                    )
+                    .clicked()
+                    {
+                        let n_lvls = build_view.bim_bus.project.levels.len().max(1);
+                        universal_canvas.ortho_2d.active_level_idx =
+                            (universal_canvas.ortho_2d.active_level_idx + 1) % n_lvls;
+                        if universal_canvas.ortho_2d.mode != Ortho2DViewMode::FloorPlan {
+                            universal_canvas.set_ortho_2d_view(
+                                Ortho2DViewMode::FloorPlan,
+                                &build_view.bim_bus.project,
+                            );
+                        }
+                    }
+                });
 
                 Self::ribbon_group(ui, theme, "Select", |ui| {
                     let act = SpatialManualTool::OrbitPan

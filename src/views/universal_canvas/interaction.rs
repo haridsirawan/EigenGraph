@@ -256,7 +256,13 @@ impl UniversalCanvasState {
             };
             let raw_dz = wheel_dz + pinch_dz;
             if raw_dz.abs() > 1e-4 {
-                if self.globe_mode {
+                if self.ortho_2d.is_active() {
+                    self.ortho_2d.zoom_at_screen(
+                        2.0_f64.powf(raw_dz as f64),
+                        response.hover_pos(),
+                        rect,
+                    );
+                } else if self.globe_mode {
                     self.apply_globe_zoom_at_screen(rect, raw_dz, response.hover_pos());
                 } else {
                     let zoom_taper =
@@ -268,7 +274,11 @@ impl UniversalCanvasState {
             }
         }
 
-        let scale = self.world_map.pixels_per_mm_at_origin(self.ground_origin_lat_lon);
+        let scale = if self.ortho_2d.is_active() {
+            self.ortho_2d.px_per_mm as f32
+        } else {
+            self.world_map.pixels_per_mm_at_origin(self.ground_origin_lat_lon)
+        };
         let hit_radius_mm = (18.0 / scale.max(1e-9)) as f64;
         self.last_osnap_radius_mm = hit_radius_mm.clamp(250.0, 2500.0);
 
@@ -441,7 +451,9 @@ impl UniversalCanvasState {
             || (response.dragged() && (shift_held || alt_held))
         {
             let delta = response.drag_delta();
-            if self.globe_mode {
+            if self.ortho_2d.is_active() {
+                self.ortho_2d.pan_by_pixels(delta.x, delta.y);
+            } else if self.globe_mode {
                 let tilt_orbit = response.dragged_by(egui::PointerButton::Secondary)
                     || response.dragged_by(egui::PointerButton::Middle)
                     || alt_held;
@@ -571,7 +583,8 @@ impl UniversalCanvasState {
         }
 
         // Update v0.8.6.6 (6/10 -> v0.8.7): Live Interactive 3D Terrain & Water Sculpting (`IfcSite` Terraform)
-        if let Some(sculpt_brush) = self.terrain_sculpt.active_brush {
+        if !self.ortho_2d.is_active() {
+            if let Some(sculpt_brush) = self.terrain_sculpt.active_brush {
             if let Some(hover) = response.hover_pos().or_else(|| response.interact_pointer_pos()) {
                 let (lat, lon, hit) = self.screen_to_lat_lon_with_hit(hover, rect);
                 if hit {
@@ -766,9 +779,11 @@ impl UniversalCanvasState {
             }
             return;
         }
+        }
 
         let world_map_snapshot = self.world_map.clone();
         let origin_lat_lon = self.ground_origin_lat_lon;
+        let ortho_2d_snapshot = self.ortho_2d.is_active().then(|| self.ortho_2d.clone());
         let globe_xform_snapshot = if self.globe_mode {
             Some(
                 self.last_globe_xform
@@ -789,7 +804,9 @@ impl UniversalCanvasState {
             None
         };
         let to_world = |pos: Pos2| -> [f64; 2] {
-            if let Some(ref xf) = globe_xform_snapshot {
+            if let Some(ref ortho) = ortho_2d_snapshot {
+                ortho.screen_to_world(rect, pos)
+            } else if let Some(ref xf) = globe_xform_snapshot {
                 let (lat, lon, _) = xf.screen_to_lat_lon(pos);
                 SlippyMapState::lat_lon_to_world_mm(origin_lat_lon, lat, lon)
             } else {
@@ -1412,7 +1429,9 @@ impl UniversalCanvasState {
                     }
                 } else {
                     let delta = response.drag_delta();
-                    if self.globe_mode {
+                    if self.ortho_2d.is_active() {
+                        self.ortho_2d.pan_by_pixels(delta.x, delta.y);
+                    } else if self.globe_mode {
                         self.orbit_globe_by_pixels(rect, delta, alt_held, dt);
                     } else {
                         self.world_map.pan_by_pixels(delta.x, delta.y);
