@@ -118,13 +118,13 @@ impl SpatialWorkspaceState {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(10.0, 6.0);
             ui.label(
-                RichText::new("Welcome to EigenGraph")
+                RichText::new("Starter Templates")
                     .size(14.5)
                     .strong()
                     .color(theme.text_primary),
             );
             ui.label(
-                RichText::new("Local-first WebGPU BIM")
+                RichText::new("Parametric project presets")
                     .size(12.0)
                     .color(theme.text_muted),
             );
@@ -151,7 +151,7 @@ impl SpatialWorkspaceState {
 
         ui.add_space(8.0);
         ui.label(
-            RichText::new("Starter Templates")
+            RichText::new("Preset Library")
                 .size(12.0)
                 .strong()
                 .color(theme.text_secondary),

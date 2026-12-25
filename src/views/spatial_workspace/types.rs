@@ -1730,6 +1730,96 @@ impl RibbonCategoryTab {
     }
 }
 
+/// Top-level 4-Domain Navigation Layer reducing Dynamic Island front-screen clutter
+/// (`Hub` -> `Site & Earth` / `Design & 2D` / `Analyze` / `Deliver & Ops`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WorkspaceDomainLayer {
+    #[default]
+    Hub,
+    SiteAndEarth,
+    DesignAnd2D,
+    Analyze,
+    DeliverAndOps,
+}
+
+impl WorkspaceDomainLayer {
+    pub const DOMAINS: [Self; 4] = [
+        Self::SiteAndEarth,
+        Self::DesignAnd2D,
+        Self::Analyze,
+        Self::DeliverAndOps,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Hub => "Workspace",
+            Self::SiteAndEarth => "Site & Earth",
+            Self::DesignAnd2D => "Design & 2D",
+            Self::Analyze => "Analyze",
+            Self::DeliverAndOps => "Deliver & Ops",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::Hub => "Hub",
+            Self::SiteAndEarth => "Site",
+            Self::DesignAnd2D => "Design",
+            Self::Analyze => "Analyze",
+            Self::DeliverAndOps => "Deliver",
+        }
+    }
+
+    pub fn icon(self) -> AppIcon {
+        match self {
+            Self::Hub => AppIcon::Layers,
+            Self::SiteAndEarth => AppIcon::Globe,
+            Self::DesignAnd2D => AppIcon::RulerSquare,
+            Self::Analyze => AppIcon::Shield,
+            Self::DeliverAndOps => AppIcon::Building,
+        }
+    }
+
+    pub fn tooltip(self) -> &'static str {
+        match self {
+            Self::Hub => "Workspace domain hub",
+            Self::SiteAndEarth => "Real Earth, GIS parcel, terrain, roads, zoning, solar & carbon",
+            Self::DesignAnd2D => "2D drafting sheets, BIM modeling, MEP & structural datums",
+            Self::Analyze => "Life safety, seismic resilience, digital twin & predictions",
+            Self::DeliverAndOps => "4D phasing, 5D costing, field ops, automation & SVG/IFCX export",
+        }
+    }
+
+    pub fn tabs(self) -> &'static [RibbonCategoryTab] {
+        match self {
+            Self::Hub => &[],
+            Self::SiteAndEarth => &[RibbonCategoryTab::Planning, RibbonCategoryTab::Sustainability],
+            Self::DesignAnd2D => &[RibbonCategoryTab::Drafting, RibbonCategoryTab::Modeling],
+            Self::Analyze => &[RibbonCategoryTab::Safety, RibbonCategoryTab::Facility],
+            Self::DeliverAndOps => &[
+                RibbonCategoryTab::Scheduling,
+                RibbonCategoryTab::Budgeting,
+                RibbonCategoryTab::Construction,
+                RibbonCategoryTab::Industrialization,
+                RibbonCategoryTab::Export,
+            ],
+        }
+    }
+
+    pub fn for_tab(tab: RibbonCategoryTab) -> Self {
+        match tab {
+            RibbonCategoryTab::Planning | RibbonCategoryTab::Sustainability => Self::SiteAndEarth,
+            RibbonCategoryTab::Drafting | RibbonCategoryTab::Modeling => Self::DesignAnd2D,
+            RibbonCategoryTab::Safety | RibbonCategoryTab::Facility => Self::Analyze,
+            RibbonCategoryTab::Scheduling
+            | RibbonCategoryTab::Budgeting
+            | RibbonCategoryTab::Construction
+            | RibbonCategoryTab::Industrialization
+            | RibbonCategoryTab::Export => Self::DeliverAndOps,
+        }
+    }
+}
+
 /// Workspace experience profile controlling which lifecycle ribbon category tabs appear by default
 /// inside the Dynamic Island Row A.
 ///

@@ -896,6 +896,7 @@ impl SpatialWorkspaceState {
                     )
                     .clicked()
                     {
+                        this.enter_domain_layer(WorkspaceDomainLayer::SiteAndEarth);
                         this.active_ribbon_tab = RibbonCategoryTab::Planning;
                         this.mobile_deck_pinned = true;
                     }
@@ -973,18 +974,18 @@ impl SpatialWorkspaceState {
                         }
                     }
                     _ => {
-                        if is_mobile
-                            && !should_expand
+                        if !should_expand
                             && Self::glass_icon_button(
                                 ui,
                                 theme,
                                 AppIcon::Layers,
-                                true,
+                                false,
                                 theme.accent_blue,
-                                "Tools",
+                                "Open Workspace Domains",
                             )
                             .clicked()
                         {
+                            this.active_domain_layer = WorkspaceDomainLayer::Hub;
                             this.mobile_deck_pinned = true;
                         }
                     }
@@ -1807,7 +1808,9 @@ impl SpatialWorkspaceState {
                     )
                     .clicked()
                     {
+                        self.enter_domain_layer(WorkspaceDomainLayer::SiteAndEarth);
                         self.active_ribbon_tab = RibbonCategoryTab::Planning;
+                        self.mobile_deck_pinned = true;
                     }
                 } else if universal_canvas.world_map.zoom_level >= 14.5
                     && Self::glass_pill_button(

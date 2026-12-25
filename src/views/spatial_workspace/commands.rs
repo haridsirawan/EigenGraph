@@ -3849,9 +3849,96 @@ impl SpatialWorkspaceState {
                                 true,
                             );
                         }
+                        "dcr" => {
+                            let val = match tokens.get(1).map(String::as_str) {
+                                Some("on") | Some("true") | Some("1") => true,
+                                Some("off") | Some("false") | Some("0") => false,
+                                _ => !universal_canvas.ortho_2d.show_dcr_colors,
+                            };
+                            universal_canvas.ortho_2d.show_dcr_colors = val;
+                            self.push_trace(
+                                format!(
+                                    "2D Ortho DCR coloring: {}",
+                                    if val { "ON" } else { "OFF" }
+                                ),
+                                true,
+                            );
+                        }
+                        "tags" => {
+                            let val = match tokens.get(1).map(String::as_str) {
+                                Some("on") | Some("true") | Some("1") => true,
+                                Some("off") | Some("false") | Some("0") => false,
+                                _ => !universal_canvas.ortho_2d.show_member_tags,
+                            };
+                            universal_canvas.ortho_2d.show_member_tags = val;
+                            self.push_trace(
+                                format!(
+                                    "2D Ortho member tags: {}",
+                                    if val { "ON" } else { "OFF" }
+                                ),
+                                true,
+                            );
+                        }
+                        "dims" => {
+                            let val = match tokens.get(1).map(String::as_str) {
+                                Some("on") | Some("true") | Some("1") => true,
+                                Some("off") | Some("false") | Some("0") => false,
+                                _ => !universal_canvas.ortho_2d.show_auto_dimensions,
+                            };
+                            universal_canvas.ortho_2d.show_auto_dimensions = val;
+                            self.push_trace(
+                                format!(
+                                    "2D Ortho auto exterior dimensions: {}",
+                                    if val { "ON" } else { "OFF" }
+                                ),
+                                true,
+                            );
+                        }
+                        "sync" => {
+                            if let Some(off_mm) = universal_canvas.sync_section_cut_from_last_section_mark() {
+                                universal_canvas.fit_active_ortho_2d_view(&build_view.bim_bus.project);
+                                self.push_trace(
+                                    format!(
+                                        "Synced {} to SectionMark @ {:+.2} m",
+                                        universal_canvas.ortho_2d.mode.display_name(),
+                                        off_mm * 0.001
+                                    ),
+                                    true,
+                                );
+                            } else {
+                                self.push_trace("No SectionMark line found on canvas to sync", false);
+                            }
+                        }
+                        "svg" => {
+                            let svg = crate::views::universal_canvas::render_ortho_2d_sheet_svg(
+                                &build_view.bim_bus.project,
+                                &universal_canvas.ortho_2d,
+                                members,
+                                universal_canvas.active_site_parcel.as_ref(),
+                                &universal_canvas.entities,
+                            );
+                            let slug = universal_canvas
+                                .ortho_2d
+                                .mode
+                                .short_label()
+                                .to_ascii_lowercase()
+                                .replace(' ', "_");
+                            let fname = format!("eigengraph_{slug}_a3.svg");
+                            match crate::core::web_bridge::save_text_file(
+                                &fname,
+                                &svg,
+                                "image/svg+xml",
+                            ) {
+                                Ok(_) => self.push_trace(
+                                    format!("Exported pure-vector A3 SVG: {fname} ({} bytes)", svg.len()),
+                                    true,
+                                ),
+                                Err(e) => self.push_trace(format!("SVG export failed: {e}"), false),
+                            }
+                        }
                         _ => {
                             self.push_trace(
-                                "Usage: /view2d [earth|plan [lvl]|elev s|n|e|w|sec x|y [m]|fit]",
+                                "Usage: /view2d [earth|plan [lvl]|elev s|n|e|w|sec x|y [m]|dcr|tags|dims|sync|svg|fit]",
                                 false,
                             );
                         }

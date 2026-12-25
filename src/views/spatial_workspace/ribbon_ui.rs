@@ -302,7 +302,7 @@ impl SpatialWorkspaceState {
         returned_to_ribbon
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, dead_code)]
     fn render_ribbon_row_a_left_and_tabs(
         &mut self,
         ui: &mut Ui,
@@ -2301,97 +2301,348 @@ impl SpatialWorkspaceState {
             build_view.bim_bus.project.project_name.clone()
         };
 
-        // Row A: Quick-Access Icons + 11 Icon-Only AEC & Export Category Tabs beside Properties + Right Utilities
-        if deck_w >= 795.0 {
-            ui.horizontal(|ui| {
-                ui.set_width(deck_w);
-                ui.set_max_width(deck_w);
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                ui.spacing_mut().item_spacing.x = 6.0;
-                self.render_ribbon_row_a_left_and_tabs(
-                    ui,
-                    theme,
-                    universal_canvas,
-                    build_view,
-                    vault_connected,
-                    vault_name,
-                    &proj_name,
-                    &story_lbl,
-                    can_undo,
-                    can_redo,
-                    actions,
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    self.render_ribbon_row_a_utilities(ui, theme, actions, true);
-                });
-            });
-        } else {
-            ui.horizontal(|ui| {
-                ui.set_width(deck_w);
-                ui.set_max_width(deck_w);
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let left_scroll_w = (deck_w - 94.0).max(80.0);
-                ScrollArea::horizontal()
-                    .id_salt("smart_ribbon_row_a")
-                    .max_width(left_scroll_w)
-                    .max_height(28.0)
-                    .auto_shrink([false, true])
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 6.0;
-                            self.render_ribbon_row_a_left_and_tabs(
+        // Esc unwinds cleanly: Domain -> Hub -> Layer 0 (Resting Capsule)
+        if ui.ctx().input(|i| i.key_pressed(egui::Key::Escape))
+            && !ui.ctx().egui_wants_keyboard_input()
+        {
+            if self.active_domain_layer != WorkspaceDomainLayer::Hub {
+                self.active_domain_layer = WorkspaceDomainLayer::Hub;
+            } else {
+                self.collapse_dynamic_island();
+            }
+        }
+
+        let in_hub = self.active_domain_layer == WorkspaceDomainLayer::Hub;
+        let domain = self.active_domain_layer;
+
+        // Row A: Layered 4-Domain Hub header OR Focused Domain Tab Strip + Right Utilities
+        ui.horizontal(|ui| {
+            ui.set_width(deck_w);
+            ui.set_max_width(deck_w);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let left_scroll_w = (deck_w - if in_hub { 96.0 } else { 148.0 }).max(80.0);
+            ScrollArea::horizontal()
+                .id_salt(("smart_ribbon_row_a_layered", domain as usize))
+                .max_width(left_scroll_w)
+                .max_height(28.0)
+                .auto_shrink([false, true])
+                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        if in_hub {
+                            icons::icon_label(
+                                ui,
+                                AppIcon::Layers,
+                                13.0,
+                                theme.accent_blue,
+                                "Workspace",
+                                11.5,
+                                theme.text_primary,
+                                true,
+                            );
+                            ui.separator();
+                            if Self::glass_icon_button(
                                 ui,
                                 theme,
-                                universal_canvas,
-                                build_view,
-                                vault_connected,
-                                vault_name,
-                                &proj_name,
-                                &story_lbl,
-                                can_undo,
-                                can_redo,
-                                actions,
+                                AppIcon::Folder,
+                                self.vault_drawer_open,
+                                if vault_connected {
+                                    theme.accent_green
+                                } else {
+                                    theme.accent_blue
+                                },
+                                &if vault_connected {
+                                    format!("Vault · {vault_name}")
+                                } else {
+                                    "Vault".to_string()
+                                },
+                            )
+                            .clicked()
+                            {
+                                self.toggle_exclusive_drawer("vault");
+                            }
+                            if Self::glass_icon_button(
+                                ui,
+                                theme,
+                                AppIcon::Undo,
+                                false,
+                                theme.accent_blue,
+                                "Undo",
+                            )
+                            .clicked()
+                                && can_undo
+                            {
+                                actions.undo = true;
+                            }
+                            if Self::glass_icon_button(
+                                ui,
+                                theme,
+                                AppIcon::Redo,
+                                false,
+                                theme.accent_blue,
+                                "Redo",
+                            )
+                            .clicked()
+                                && can_redo
+                            {
+                                actions.redo = true;
+                            }
+                        } else {
+                            if Self::glass_pill_button(
+                                ui,
+                                theme,
+                                Some(AppIcon::ChevronLeft),
+                                "Hub",
+                                false,
+                                theme.text_secondary,
+                                "Return to Workspace Domain Hub (Esc)",
+                            )
+                            .clicked()
+                            {
+                                self.active_domain_layer = WorkspaceDomainLayer::Hub;
+                            }
+                            ui.separator();
+                            icons::icon_label(
+                                ui,
+                                domain.icon(),
+                                12.5,
+                                theme.accent_blue,
+                                domain.label(),
+                                10.8,
+                                theme.text_secondary,
+                                true,
                             );
-                        });
+                            ui.separator();
+                            for &tab in domain.tabs() {
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(tab.icon()),
+                                    tab.label(),
+                                    self.active_ribbon_tab == tab,
+                                    theme.accent_blue,
+                                    tab.label(),
+                                )
+                                .clicked()
+                                {
+                                    self.active_ribbon_tab = tab;
+                                }
+                            }
+                        }
                     });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    self.render_ribbon_row_a_utilities(ui, theme, actions, true);
                 });
+
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 5.0;
+                if in_hub {
+                    self.render_ribbon_row_a_utilities(ui, theme, actions, true);
+                } else {
+                    if Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::ChevronDown,
+                        false,
+                        theme.text_secondary,
+                        "Minimize",
+                    )
+                    .clicked()
+                    {
+                        self.collapse_dynamic_island();
+                    }
+                    if Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::SettingsGear,
+                        false,
+                        theme.text_secondary,
+                        "Settings",
+                    )
+                    .clicked()
+                    {
+                        actions.open_settings = true;
+                    }
+                    if Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::Redo,
+                        false,
+                        theme.accent_blue,
+                        "Redo",
+                    )
+                    .clicked()
+                        && can_redo
+                    {
+                        actions.redo = true;
+                    }
+                    if Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::Undo,
+                        false,
+                        theme.accent_blue,
+                        "Undo",
+                    )
+                    .clicked()
+                        && can_undo
+                    {
+                        actions.undo = true;
+                    }
+                }
             });
-        }
+        });
 
         ui.add_space(3.0);
 
-        // Row B: Frosted Ribbon Tray hosting Horizontal-Scrollable Grouped Icon-Above-Caption Tiles
+        // Row B: Frosted Ribbon Tray — 4-Domain Hub OR Active Tab Tool Groups
         let (_, max_dcr, min_eigengate, _) = self.structural_health_summary_cached(
             &build_view.bim_bus.project,
             members,
             &universal_canvas.earth_fem_cache,
         );
         let tray_bg = theme.ribbon_tray_fill();
-        Self::render_ribbon_tray_frame(
-            ui,
-            theme,
-            deck_w,
-            98.0,
-            ("smart_ribbon_tools", self.active_ribbon_tab as usize),
-            |ui| {
-                self.render_ribbon_tab_groups(
-                    ui,
-                    theme,
-                    universal_canvas,
-                    build_view,
-                    members,
-                    story_lbl,
-                    lvl_cnt,
-                    actions,
-                );
-            },
-        );
-        let _ = tray_bg;
+        if in_hub {
+            Self::render_ribbon_tray_frame(
+                ui,
+                theme,
+                deck_w,
+                98.0,
+                "smart_ribbon_domain_hub",
+                |ui| {
+                    Self::ribbon_group(ui, theme, "Domains", |ui| {
+                        for &dom in &WorkspaceDomainLayer::DOMAINS {
+                            let accent = match dom {
+                                WorkspaceDomainLayer::SiteAndEarth => theme.accent_green,
+                                WorkspaceDomainLayer::DesignAnd2D => theme.accent_blue,
+                                WorkspaceDomainLayer::Analyze => theme.accent_orange,
+                                _ => theme.text_secondary,
+                            };
+                            if Self::ribbon_tool_tile(
+                                ui,
+                                theme,
+                                dom.icon(),
+                                dom.label(),
+                                false,
+                                accent,
+                                dom.tooltip(),
+                            )
+                            .clicked()
+                            {
+                                self.enter_domain_layer(dom);
+                            }
+                        }
+                    });
+                    Self::ribbon_group(ui, theme, "Workspace", |ui| {
+                        let vg_filtered = !universal_canvas.visibility_graphics.bim.is_all_visible()
+                            || universal_canvas.visibility_graphics.bim.any_locked();
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::Layers,
+                            "Browser",
+                            self.project_browser_drawer_open || vg_filtered,
+                            if vg_filtered {
+                                theme.accent_orange
+                            } else {
+                                theme.accent_blue
+                            },
+                            "Open Project Browser & Visibility/Graphics",
+                        )
+                        .clicked()
+                        {
+                            self.toggle_exclusive_drawer("project_browser");
+                        }
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::SlidersPanel,
+                            "Properties",
+                            self.properties_drawer_open,
+                            theme.accent_green,
+                            "Open BIM & Site Properties Inspector",
+                        )
+                        .clicked()
+                        {
+                            self.toggle_exclusive_drawer("properties");
+                        }
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            self.active_view_mode.icon(),
+                            "Views",
+                            self.view_mode_menu_open,
+                            theme.accent_blue,
+                            "Open 3D Cameras & 2D Ortho Sheets",
+                        )
+                        .clicked()
+                        {
+                            self.toggle_exclusive_drawer("view_modes");
+                        }
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::Sparkles,
+                            "Templates",
+                            self.launchpad.open,
+                            theme.accent_blue,
+                            "Open Parametric Starter Template Library",
+                        )
+                        .clicked()
+                        {
+                            self.toggle_exclusive_drawer("launchpad");
+                        }
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            self.workspace_profile.icon(),
+                            "Profile",
+                            self.workspace_profile_picker_open,
+                            theme.text_secondary,
+                            "Switch Workspace Profile",
+                        )
+                        .clicked()
+                        {
+                            self.toggle_exclusive_drawer("workspace_profile");
+                        }
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::SaveDisk,
+                            "Save",
+                            false,
+                            theme.accent_green,
+                            "Export workspace archive (.eigen.json)",
+                        )
+                        .clicked()
+                        {
+                            actions.export_archive = true;
+                        }
+                    });
+                },
+            );
+        } else {
+            Self::render_ribbon_tray_frame(
+                ui,
+                theme,
+                deck_w,
+                98.0,
+                ("smart_ribbon_tools", self.active_ribbon_tab as usize),
+                |ui| {
+                    self.render_ribbon_tab_groups(
+                        ui,
+                        theme,
+                        universal_canvas,
+                        build_view,
+                        members,
+                        story_lbl,
+                        lvl_cnt,
+                        actions,
+                    );
+                },
+            );
+        }
+        let _ = (tray_bg, proj_name);
 
         if universal_canvas.section_box.enabled {
             ui.add_space(3.0);

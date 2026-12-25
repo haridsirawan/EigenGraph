@@ -22,8 +22,9 @@ mod render_layers;
 mod toolbars;
 mod types;
 pub use ortho_2d_view::{
-    project_bim_elevation_or_section, Ortho2DViewMode, Ortho2DViewState, OrthoProjectedDatumLine,
-    OrthoProjectedGridAxis, OrthoProjectedRect, OrthoSectionProjection,
+    pick_bim_element_in_ortho_2d, project_bim_elevation_or_section, render_ortho_2d_sheet_svg,
+    Ortho2DViewMode, Ortho2DViewState, OrthoProjectedDatumLine, OrthoProjectedGridAxis,
+    OrthoProjectedRect, OrthoSectionProjection,
 };
 pub use types::*;
 
@@ -7558,7 +7559,7 @@ impl UniversalCanvasState {
         };
 
         let pointer_in_2d_nav = if self.ortho_2d.is_active() {
-            self.interact_ortho_2d_nav_hud(ui, rect, bim_project)
+            self.interact_ortho_2d_nav_hud(ui, rect, bim_project, members)
         } else {
             false
         };

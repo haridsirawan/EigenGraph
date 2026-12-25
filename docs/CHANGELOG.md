@@ -7,7 +7,21 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.6 (5/10)]
+## [Unreleased — Next: v1.0.6 (6/10)]
+
+### Update 6/10 (`v1.0.5` -> `v1.0.6`) — Interactive 2D Ortho Views (`Pick`/`DCR`/`Dims`/`SVG`), Welcome Banner Removal & Layered 4-Domain Navigation Hub
+
+- **Interactive Pure-Vector 2D Ortho Views (`src/views/universal_canvas/{ortho_2d_view.rs, interaction.rs, mod.rs}`, `src/views/spatial_workspace/commands.rs`)**:
+  - Added persistent `#[serde(default)]` view flags on `Ortho2DViewState`: `show_dcr_colors`, `show_member_tags`, and `show_auto_dimensions`.
+  - Added [`pick_bim_element_in_ortho_2d`](../src/views/universal_canvas/ortho_2d_view.rs) for direct BIM hit-testing in Floor Plan (`Columns -> Walls -> Runs -> Footings -> Slabs`) and Elevation/Section (reverse painter's order) wired into `interaction.rs`.
+  - Upgraded Plan, Elevation, and Section viewports with live DCR utilization coloring, cyan selection highlighting, readable member profile tags, and automatic exterior bay/overall span dimensions (plus right-side story height chains).
+  - Added [`render_ortho_2d_sheet_svg`](../src/views/universal_canvas/ortho_2d_view.rs) (`1600×1131` A3 landscape, `0%` raster, zero `<image>`), `sync_section_cut_from_last_section_mark()`, `DCR` / `Dims` / `SVG` canvas HUD pills, and `/view2d [dcr|tags|dims|sync|svg]` slash subcommands.
+- **Removed Startup `"Welcome to EigenGraph"` Banner (`src/app.rs`, `src/views/spatial_workspace/launchpad_ui.rs`)**:
+  - Disabled automatic startup Launchpad pop-up and pinned deck clutter (`mobile_deck_pinned = false`), renamed modal & drawer headers to **`Connect Engineering Vault`** and **`Starter Templates`** / **`Parametric project presets`**, while preserving `/launchpad` and template library access.
+- **Layered 4-Domain Navigation Hub (`src/views/spatial_workspace/{types.rs, mod.rs, ribbon_ui.rs, island_ui.rs}`)**:
+  - Added `WorkspaceDomainLayer` (`Hub` -> `Site & Earth` / `Design & 2D` / `Analyze` / `Deliver & Ops`) cleanly partitioning all `11` `RibbonCategoryTab` modules with zero duplicates.
+  - Replaced the flat crowded Row A tab bar with a two-step layered hub inside the single morphing Dynamic Island (`Hub` shows only `Domains` + `Workspace`; clicking a domain reveals `[< Hub]` + only that domain's tabs; `Esc` unwinds `Domain -> Hub -> Layer 0`).
+  - Added a Layer 0 **`Layers`** button to open the Hub across Desktop, Tablet, and Mobile, and routed the `Lot` pill directly into `Site & Earth`.
 
 ### Update 5/10 (`v1.0.5` -> `v1.0.6`) — 9-Step End-to-End Audit, Override Fixes, 1-Click Auto-Size to PASS & Upgraded Initial Loading Page
 

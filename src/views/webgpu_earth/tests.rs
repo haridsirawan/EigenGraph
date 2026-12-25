@@ -6663,3 +6663,54 @@ use crate::core::ifcx::IfcxDocument;
         assert!(as_rep.after_max_dcr <= as_rep.before_max_dcr);
         assert!(as_rep.columns_upsized > 0 || as_rep.footings_upsized > 0);
     }
+
+    #[test]
+    fn test_v106_update06_ortho_2d_bim_picking_dcr_dims_and_pure_vector_svg() {
+        use crate::views::universal_canvas::{
+            pick_bim_element_in_ortho_2d, render_ortho_2d_sheet_svg, CanvasEntity, CanvasShapeKind,
+            Ortho2DViewMode, UniversalCanvasState,
+        };
+
+        let bim = BimProject::sample_bimcraft_building();
+        let mut uc = UniversalCanvasState::default();
+        uc.set_ortho_2d_view(Ortho2DViewMode::FloorPlan, &bim);
+        assert!(uc.ortho_2d.show_member_tags);
+        assert!(uc.ortho_2d.show_auto_dimensions);
+
+        // 1. Direct BIM picking on Floor Plan (first column)
+        let col = &bim.columns[0];
+        let hit_plan = pick_bim_element_in_ortho_2d(&bim, &uc.ortho_2d, [col.pos.0, col.pos.1], 200.0, None);
+        assert_eq!(hit_plan, Some((BimElementKind::Column, col.id)));
+
+        // 2. SectionMark cut sync
+        uc.entities.push(CanvasEntity {
+            id: 901,
+            pillar_badge: "DED".to_string(),
+            pillar_name: "Drafting".to_string(),
+            kind: CanvasShapeKind::SectionMark {
+                start_mm: [0.0, 4200.0],
+                end_mm: [12000.0, 4200.0],
+                label: "A-A".to_string(),
+            },
+            color_rgb: [37, 99, 235],
+            stroke_width: 2.0,
+            layer_id: String::new(),
+        });
+        let off = uc.sync_section_cut_from_last_section_mark();
+        assert_eq!(uc.ortho_2d.mode, Ortho2DViewMode::SectionX);
+        assert!((off.unwrap_or(0.0) - 4200.0).abs() < 1e-6);
+
+        // 3. Pure-vector A3 SVG export (Floor Plan + Section X, zero raster `<image>`)
+        uc.ortho_2d.show_dcr_colors = true;
+        uc.set_ortho_2d_view(Ortho2DViewMode::FloorPlan, &bim);
+        let svg_plan = render_ortho_2d_sheet_svg(&bim, &uc.ortho_2d, &[], None, &uc.entities);
+        assert!(svg_plan.contains("viewBox=\"0 0 1600 1131\""));
+        assert!(!svg_plan.contains("<image"));
+        assert!(svg_plan.contains("0% RASTER ARCHIVAL SHEET"));
+        assert!(svg_plan.contains("TOTAL "));
+
+        uc.set_ortho_2d_view(Ortho2DViewMode::SectionX, &bim);
+        let svg_sec = render_ortho_2d_sheet_svg(&bim, &uc.ortho_2d, &[], None, &uc.entities);
+        assert!(svg_sec.contains("SECTION X-X"));
+        assert!(!svg_sec.contains("<image"));
+    }

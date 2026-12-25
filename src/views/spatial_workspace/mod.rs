@@ -201,6 +201,8 @@ pub struct SpatialWorkspaceState {
     pub daylight_drawer_tab: usize,
     // Update v0.8.6.2 (2/10 -> v0.8.7): Smart Layered 10-Category AEC Ribbon Dynamic Island
     pub active_ribbon_tab: RibbonCategoryTab,
+    // Update v1.0.6 (6/10 -> v1.0.6): Layered 4-Domain Navigation Hub (`Hub` -> Domain -> Tab)
+    pub active_domain_layer: WorkspaceDomainLayer,
     // Update v1.0.3 (1/10): Focused Workspace Profile switcher reducing default Row A & Row B clutter
     pub workspace_profile: WorkspaceProfile,
     pub workspace_profile_picker_open: bool,
@@ -469,6 +471,7 @@ impl Default for SpatialWorkspaceState {
             daylight_drawer_open: false,
             daylight_drawer_tab: 0,
             active_ribbon_tab: RibbonCategoryTab::Modeling,
+            active_domain_layer: WorkspaceDomainLayer::Hub,
             workspace_profile: WorkspaceProfile::CoreStructural,
             workspace_profile_picker_open: false,
             launchpad: crate::core::LaunchpadState::default(),
@@ -678,8 +681,23 @@ impl SpatialWorkspaceState {
         hovered_island || engaged
     }
 
+    /// Switches the active layered 4-Domain Navigation Hub layer and ensures the selected
+    /// ribbon tab belongs to that domain when entering a domain layer.
+    pub fn enter_domain_layer(&mut self, domain: WorkspaceDomainLayer) {
+        self.active_domain_layer = domain;
+        if domain != WorkspaceDomainLayer::Hub {
+            let tabs = domain.tabs();
+            if !tabs.contains(&self.active_ribbon_tab) {
+                if let Some(&first) = tabs.first() {
+                    self.active_ribbon_tab = first;
+                }
+            }
+        }
+    }
+
     /// Collapses any pinned Dynamic Island drawers/popovers so moving cursor to Earth folds it back.
     pub fn collapse_dynamic_island(&mut self) {
+        self.active_domain_layer = WorkspaceDomainLayer::Hub;
         self.command_bar_expanded = false;
         self.view_mode_menu_open = false;
         self.context_picker_open = false;

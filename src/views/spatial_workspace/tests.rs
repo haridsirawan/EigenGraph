@@ -20151,3 +20151,120 @@ use crate::theme::MacTheme;
             assert!(html.contains(tok), "index.html missing '{tok}'");
         }
     }
+
+    #[test]
+    fn test_v106_update06_layered_domain_hub_no_welcome_banner_and_view2d_commands() {
+        // 1. Ensure "Welcome to EigenGraph" copy is completely removed from startup UI.
+        let lp_src = include_str!("launchpad_ui.rs");
+        let app_src = include_str!("../../app.rs");
+        assert!(
+            !lp_src.contains("Welcome to EigenGraph"),
+            "launchpad_ui.rs must not contain 'Welcome to EigenGraph'"
+        );
+        assert!(
+            !app_src.contains("Welcome to EigenGraph"),
+            "app.rs must not contain 'Welcome to EigenGraph'"
+        );
+
+        // 2. Verify all 11 RibbonCategoryTab variants partition cleanly across the 4 domains.
+        let mut seen = Vec::new();
+        for &dom in &WorkspaceDomainLayer::DOMAINS {
+            assert!(!dom.tabs().is_empty());
+            for &t in dom.tabs() {
+                assert_eq!(WorkspaceDomainLayer::for_tab(t), dom);
+                assert!(!seen.contains(&t), "duplicate tab {t:?} across domains");
+                seen.push(t);
+            }
+        }
+        assert_eq!(seen.len(), RibbonCategoryTab::ALL.len());
+
+        // 3. Domain transitions & /view2d subcommands.
+        let mut spatial = SpatialWorkspaceState::default();
+        assert_eq!(spatial.active_domain_layer, WorkspaceDomainLayer::Hub);
+        spatial.enter_domain_layer(WorkspaceDomainLayer::SiteAndEarth);
+        assert_eq!(spatial.active_domain_layer, WorkspaceDomainLayer::SiteAndEarth);
+        assert_eq!(spatial.active_ribbon_tab, RibbonCategoryTab::Planning);
+        spatial.collapse_dynamic_island();
+        assert_eq!(spatial.active_domain_layer, WorkspaceDomainLayer::Hub);
+
+        let mut uc = UniversalCanvasState::default();
+        let mut build = crate::views::build::BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let mut members = Vec::new();
+        let projects = Vec::new();
+
+        spatial.execute_slash_command(
+            "/view2d dcr on",
+            &mut uc,
+            &mut build,
+            &mut ai,
+            &mut members,
+            &projects,
+            &mut Vec::new(),
+        );
+        assert!(uc.ortho_2d.show_dcr_colors);
+        spatial.execute_slash_command(
+            "/view2d dims off",
+            &mut uc,
+            &mut build,
+            &mut ai,
+            &mut members,
+            &projects,
+            &mut Vec::new(),
+        );
+        assert!(!uc.ortho_2d.show_auto_dimensions);
+        spatial.execute_slash_command(
+            "/view2d tags off",
+            &mut uc,
+            &mut build,
+            &mut ai,
+            &mut members,
+            &projects,
+            &mut Vec::new(),
+        );
+        assert!(!uc.ortho_2d.show_member_tags);
+
+        // 4. Responsive single-island HUD verification across Hub & Domain modes.
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        let mut db_components = Vec::new();
+        for (mode_idx, dom) in [WorkspaceDomainLayer::Hub, WorkspaceDomainLayer::SiteAndEarth]
+            .into_iter()
+            .enumerate()
+        {
+            for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let ctx = egui::Context::default();
+                let mut sp = SpatialWorkspaceState::default();
+                sp.mobile_deck_pinned = true;
+                sp.enter_domain_layer(dom);
+                let mut canvas = UniversalCanvasState::default();
+                for _ in 0..2 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(win_w, win_h))),
+                        ..Default::default()
+                    };
+                    let _ = ctx.run(raw, |ctx| {
+                        let _ = sp.render_hud_overlays(
+                            ctx,
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                }
+                assert_eq!(sp.hud_rects.len(), 1, "Expected 1 Dynamic Island (mode {mode_idx}, {win_w}x{win_h})");
+                if win_w == 768.0 {
+                    assert!(
+                        sp.hud_rects[0].height() <= 270.0,
+                        "Tablet Dynamic Island exceeded 270px: {:.1} (dom={dom:?})",
+                        sp.hud_rects[0].height()
+                    );
+                }
+            }
+        }
+    }

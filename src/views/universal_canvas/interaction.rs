@@ -1552,7 +1552,20 @@ impl UniversalCanvasState {
                 }
             } else if response.clicked_by(egui::PointerButton::Primary) {
                 if let Some(pos) = response.interact_pointer_pos() {
-                    if let Some((kind, id)) = self.pick_bim_element_at_screen(pos, rect, bim_project) {
+                    let bim_hit = if self.ortho_2d.is_active() {
+                        let w2 = self.ortho_2d.screen_to_world(rect, pos);
+                        let tol_mm = (8.0 / self.ortho_2d.px_per_mm.max(1e-4)).clamp(120.0, 900.0);
+                        pick_bim_element_in_ortho_2d(
+                            bim_project,
+                            &self.ortho_2d,
+                            w2,
+                            tol_mm,
+                            self.active_site_parcel.as_ref(),
+                        )
+                    } else {
+                        self.pick_bim_element_at_screen(pos, rect, bim_project)
+                    };
+                    if let Some((kind, id)) = bim_hit {
                         if shift_held {
                             self.toggle_bim_selection((kind, id));
                         } else {
@@ -1576,7 +1589,7 @@ impl UniversalCanvasState {
                         if !shift_held {
                             self.clear_bim_selection();
                         }
-                        if picked.is_none() {
+                        if picked.is_none() && !self.ortho_2d.is_active() {
                             if let Some(outcome) = self.pick_world_building_or_cluster_at_screen(pos, rect) {
                                 self.earth_osm_cache.clear_selection();
                                 match outcome {

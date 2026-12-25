@@ -191,7 +191,7 @@ impl EigenGraphApp {
     /// Initializes `EigenGraphApp` with 100% Pure WebGPU (`egui_wgpu` / WGSL) 3D Vector Earth pipelines.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let mut app = Self::default();
-        app.spatial_workspace.mobile_deck_pinned = true;
+        app.spatial_workspace.mobile_deck_pinned = false;
         if let Some(saved_key) = crate::core::web_bridge::load_workspace_profile_key() {
             if let Some(profile) =
                 crate::views::spatial_workspace::WorkspaceProfile::from_key(&saved_key)
@@ -208,9 +208,6 @@ impl EigenGraphApp {
             if let Some(tier) = crate::views::webgpu_earth::GpuQualityTier::from_key(&tier_key) {
                 app.universal_canvas.webgpu_earth.gpu_resilience.set_quality_tier(tier);
             }
-        }
-        if !launchpad_dismissed && app.build_view.bim_bus.project.is_empty() {
-            app.spatial_workspace.launchpad.open = true;
         }
         if let Some(render_state) = &cc.wgpu_render_state {
             app.universal_canvas.init_webgpu_earth(render_state);
@@ -8105,7 +8102,7 @@ impl EigenGraphApp {
         let modal_size = MacTheme::clamp_modal_size(ctx, Vec2::new(760.0, 490.0));
         let mut close_panel = false;
 
-        egui::Window::new("Welcome to EigenGraph — Connect Your Engineering Vault")
+        egui::Window::new("Connect Engineering Vault")
             .collapsible(false)
             .resizable(true)
             .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
