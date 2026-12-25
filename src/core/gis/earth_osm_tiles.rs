@@ -637,10 +637,20 @@ impl EarthOsmContextCache {
     /// Suppresses all cached OSM buildings whose centroids lie inside `polygon_lat_lon`
     /// (used when clearing a selected project parcel while keeping neighboring 3D context).
     pub fn suppress_buildings_inside_polygon(&mut self, polygon_lat_lon: &[(f64, f64)]) -> usize {
+        self.suppress_buildings_inside_polygon_returning_ids(polygon_lat_lon)
+            .len()
+    }
+
+    /// Suppresses all cached OSM buildings whose centroids lie inside `polygon_lat_lon`
+    /// and returns the newly suppressed OSM `way_id`s so clearing a parcel can restore them later.
+    pub fn suppress_buildings_inside_polygon_returning_ids(
+        &mut self,
+        polygon_lat_lon: &[(f64, f64)],
+    ) -> Vec<u64> {
         if polygon_lat_lon.len() < 3 {
-            return 0;
+            return Vec::new();
         }
-        let mut added = 0usize;
+        let mut added_ids = Vec::new();
         for tile in self.tiles.values() {
             for b in &tile.buildings {
                 if point_in_poly_lat_lon(
@@ -649,13 +659,42 @@ impl EarthOsmContextCache {
                     polygon_lat_lon,
                 ) && self.suppressed_way_ids.insert(b.way_id)
                 {
-                    added += 1;
+                    added_ids.push(b.way_id);
                 }
+            }
+        }
+        added_ids.sort_unstable();
+        if !added_ids.is_empty() {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        added_ids
+    }
+
+    /// Suppresses explicit OSM building `way_id`s (e.g. a picked redevelopment target or restored archive).
+    pub fn suppress_way_ids(&mut self, ids: &[u64]) -> usize {
+        let mut added = 0usize;
+        for &id in ids {
+            if self.suppressed_way_ids.insert(id) {
+                added += 1;
             }
         }
         if added > 0 {
             self.revision = self.revision.wrapping_add(1);
         }
         added
+    }
+
+    /// Restores previously suppressed OSM building `way_id`s (e.g., when a parcel is cleared or replaced).
+    pub fn restore_suppressed_way_ids(&mut self, ids: &[u64]) -> usize {
+        let mut restored = 0usize;
+        for &id in ids {
+            if self.suppressed_way_ids.remove(&id) {
+                restored += 1;
+            }
+        }
+        if restored > 0 {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        restored
     }
 }

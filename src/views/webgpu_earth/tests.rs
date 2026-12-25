@@ -5840,3 +5840,131 @@ use crate::core::ifcx::IfcxDocument;
             "Live OSM WebGPU shadow+site pass triggered validation error: {val_err:?}"
         );
     }
+
+    #[test]
+    fn test_v105_update04_site_parcel_geometry_setback_grading_and_ifcx() {
+        use crate::core::gis::{
+            build_rectangular_site_parcel, build_site_parcel_ifcx_node,
+            grade_tin_to_site_parcel, DemTerrainPreset, TinSurfaceMesh, NS_EG_SITE_PARCEL,
+        };
+
+        let center = (-6.2088, 106.8456);
+        let mut parcel =
+            build_rectangular_site_parcel("Jakarta Lot A", center, 40.0, 30.0, 15.0, 3.0)
+                .expect("rectangular parcel should build");
+
+        assert!((parcel.area_m2 - 1200.0).abs() < 25.0, "area={}", parcel.area_m2);
+        assert!(
+            (parcel.perimeter_m - 140.0).abs() < 3.0,
+            "perim={}",
+            parcel.perimeter_m
+        );
+        assert_eq!(parcel.polygon_lat_lon.len(), 4);
+        assert_eq!(parcel.buildable_polygon_lat_lon.len(), 4);
+
+        let buildable_area =
+            crate::core::gis::SlippyMapState::geodetic_polygon_area_m2(&parcel.buildable_polygon_lat_lon);
+        assert!(
+            buildable_area > 600.0 && buildable_area < parcel.area_m2,
+            "buildable setback area {buildable_area} should shrink inside {}",
+            parcel.area_m2
+        );
+
+        let mut tin = TinSurfaceMesh::generate_from_dem_preset(
+            DemTerrainPreset::VolcanicFoothillsRidge,
+            160.0,
+            160.0,
+            25,
+            25,
+            1.0,
+        );
+        let rev_before = tin.revision;
+        let report = grade_tin_to_site_parcel(&mut tin, &parcel, None, 12.0)
+            .expect("grading report should be produced");
+        assert!(report.graded_vertex_count > 0);
+        assert!(tin.revision > rev_before);
+        assert!(
+            report.cut_volume_m3 > 0.0 || report.fill_volume_m3 > 0.0,
+            "sloped terrain should produce cut/fill volume"
+        );
+        let (center_z, center_slope) = tin.sample_elevation_and_slope(0.0, 0.0);
+        assert!(
+            (center_z - report.pad_elevation_m).abs() < 0.75,
+            "pad center z {center_z} should match target {}",
+            report.pad_elevation_m
+        );
+        assert!(center_slope < 6.0, "graded pad should be flat, got {center_slope}°");
+
+        parcel.grading_report = Some(report);
+        let ifcx_node = build_site_parcel_ifcx_node(&parcel);
+        let attrs = &ifcx_node["attributes"][NS_EG_SITE_PARCEL];
+        assert_eq!(attrs["name"].as_str(), Some("Jakarta Lot A"));
+        assert_eq!(attrs["boundaryLatLon"].as_array().unwrap().len(), 4);
+        assert_eq!(attrs["buildableLatLon"].as_array().unwrap().len(), 4);
+        assert!(attrs["grading"]["pad_elevation_m"].is_number());
+    }
+
+    #[test]
+    fn test_v105_update04_parcel_clears_only_overlapping_osm_and_preserves_neighbors() {
+        use crate::core::gis::{
+            build_rectangular_site_parcel, parse_overpass_tile_json, EarthOsmContextCache,
+            OsmTileKey, OSM_TILE_ZOOM,
+        };
+
+        let center = (-6.2088, 106.8456);
+        let mut cache = EarthOsmContextCache::default();
+        let key = OsmTileKey {
+            z: OSM_TILE_ZOOM,
+            x: 26109,
+            y: 16955,
+        };
+        let json = r#"{
+            "elements": [
+                {
+                    "type": "way", "id": 1001,
+                    "tags": {"building": "yes", "name": "Existing Inside"},
+                    "geometry": [
+                        {"lat": -6.20885, "lon": 106.84555},
+                        {"lat": -6.20885, "lon": 106.84565},
+                        {"lat": -6.20875, "lon": 106.84565},
+                        {"lat": -6.20875, "lon": 106.84555},
+                        {"lat": -6.20885, "lon": 106.84555}
+                    ]
+                },
+                {
+                    "type": "way", "id": 1002,
+                    "tags": {"building": "office", "name": "Neighbor Tower"},
+                    "geometry": [
+                        {"lat": -6.20885, "lon": 106.84620},
+                        {"lat": -6.20885, "lon": 106.84640},
+                        {"lat": -6.20865, "lon": 106.84640},
+                        {"lat": -6.20865, "lon": 106.84620},
+                        {"lat": -6.20885, "lon": 106.84620}
+                    ]
+                }
+            ]
+        }"#;
+        let payload = parse_overpass_tile_json(key, json).expect("valid overpass fixture");
+        cache.ingest_osm_tile(key, payload);
+        assert_eq!(cache.total_buildings_cached(), 2);
+
+        let parcel = build_rectangular_site_parcel("Lot", center, 40.0, 40.0, 0.0, 2.0)
+            .expect("parcel built");
+        let rev0 = cache.revision();
+        let cleared = cache.suppress_buildings_inside_polygon_returning_ids(&parcel.polygon_lat_lon);
+        assert_eq!(cleared, vec![1001]);
+        assert!(cache.suppressed_way_ids.contains(&1001));
+        assert!(!cache.suppressed_way_ids.contains(&1002));
+        assert!(cache.revision() > rev0);
+
+        let (visible, _, _) = cache.collect_visible_features(center, 500.0);
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].way_id, 1002);
+
+        let rev1 = cache.revision();
+        let restored = cache.restore_suppressed_way_ids(&cleared);
+        assert_eq!(restored, 1);
+        assert!(cache.revision() > rev1);
+        let (visible_after, _, _) = cache.collect_visible_features(center, 500.0);
+        assert_eq!(visible_after.len(), 2);
+    }

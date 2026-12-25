@@ -2776,6 +2776,54 @@ impl SpatialWorkspaceState {
                         ui,
                         theme,
                         AppIcon::Target,
+                        "Pick Site",
+                        universal_canvas.parcel_pick_active,
+                        theme.accent_green,
+                        "Click corners directly on Real Earth to define your project site parcel, auto-anchor IfcSite, clear overlapping OSM buildings, and grade a flat pad",
+                    )
+                    .clicked()
+                    {
+                        self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                        if universal_canvas.parcel_pick_active {
+                            universal_canvas.parcel_pick_active = false;
+                            universal_canvas.parcel_draft_lat_lon.clear();
+                        } else {
+                            universal_canvas.start_site_parcel_pick();
+                        }
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::RectShape,
+                        "Set Lot",
+                        universal_canvas.active_site_parcel.is_some()
+                            && !universal_canvas.parcel_pick_active,
+                        theme.accent_green,
+                        "Anchor a quick 30 × 25 m rectangular project lot at the current Real Earth view center",
+                    )
+                    .clicked()
+                    {
+                        self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                        universal_canvas.globe_mode = true;
+                        let _ = universal_canvas.create_quick_rect_site_parcel(30.0, 25.0, 0.0);
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Trash,
+                        "Clear Lot",
+                        false,
+                        theme.accent_orange,
+                        "Clear active site parcel and restore any OSM buildings suppressed inside it",
+                    )
+                    .clicked()
+                    {
+                        let _ = universal_canvas.clear_active_site_parcel();
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Target,
                         "Neighbors",
                         false,
                         theme.accent_orange,

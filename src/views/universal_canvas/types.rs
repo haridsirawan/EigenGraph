@@ -985,6 +985,8 @@ pub struct UnifiedWorkspaceArchive {
     pub map_zoom: Option<f32>,
     #[serde(default)]
     pub real_earth_basemap: Option<crate::core::gis::RealEarthBasemapMode>,
+    #[serde(default)]
+    pub active_site_parcel: Option<crate::core::gis::SiteParcelBoundary>,
     #[serde(default = "default_globe_true")]
     pub globe_mode: bool,
     #[serde(default)]

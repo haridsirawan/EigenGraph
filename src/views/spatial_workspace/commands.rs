@@ -3453,6 +3453,108 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
+                "/site-parcel" | "/parcel" | "/pick-site" | "/set-site" => {
+                    let arg_trim = arg.trim();
+                    let arg_l = arg_trim.to_ascii_lowercase();
+                    if arg_l.is_empty() || arg_l == "pick" || arg_l == "draw" {
+                        self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                        universal_canvas.start_site_parcel_pick();
+                        self.push_trace(
+                            "Site Parcel Pick enabled — click lot corners on Real Earth (click P1 / Enter to close)",
+                            true,
+                        );
+                    } else if arg_l == "clear" || arg_l == "reset" {
+                        let restored = universal_canvas.clear_active_site_parcel();
+                        self.push_trace(
+                            format!("Cleared active site parcel (restored {restored} OSM building(s))"),
+                            true,
+                        );
+                    } else if arg_l == "osm" || arg_l == "redevelop" {
+                        let center = universal_canvas.world_map.center_lat_lon;
+                        if let Some(msg) = universal_canvas
+                            .pick_osm_building_as_redevelopment_parcel(center.0, center.1)
+                        {
+                            self.push_trace(msg, true);
+                        } else {
+                            self.push_trace(
+                                "No cached OSM building footprint under current view center",
+                                false,
+                            );
+                        }
+                    } else if let Some(rest) = arg_l.strip_prefix("setback") {
+                        if let Ok(sb) = rest.trim().parse::<f64>() {
+                            universal_canvas.parcel_setback_m = sb.clamp(0.0, 40.0);
+                            if let Some(existing) = universal_canvas.active_site_parcel.clone() {
+                                if let Some(rebuilt) =
+                                    crate::core::gis::build_site_parcel_from_lat_lon(
+                                        &existing.name,
+                                        &existing.polygon_lat_lon,
+                                        universal_canvas.parcel_setback_m,
+                                        existing.source_osm_way_id,
+                                    )
+                                {
+                                    let msg = universal_canvas.commit_site_parcel(rebuilt);
+                                    self.push_trace(msg, true);
+                                }
+                            } else {
+                                self.push_trace(
+                                    format!(
+                                        "Site parcel setback set to {:.1} m",
+                                        universal_canvas.parcel_setback_m
+                                    ),
+                                    true,
+                                );
+                            }
+                        } else {
+                            self.push_trace("Usage: /site-parcel setback <meters>", false);
+                        }
+                    } else if let Some(rest) = arg_l.strip_prefix("grade") {
+                        let elev = rest.trim().parse::<f32>().ok();
+                        if let Some(msg) = universal_canvas.regrade_active_site_parcel(elev) {
+                            self.push_trace(msg, true);
+                        } else {
+                            self.push_trace(
+                                "No active site parcel — use `/site-parcel 30x25` or `/site-parcel pick` first",
+                                false,
+                            );
+                        }
+                    } else {
+                        // Parse `<W>x<D>[@<deg>]`
+                        let normalized = arg_l.replace('×', "x");
+                        let (dim_part, az_deg) = match normalized.split_once('@') {
+                            Some((d, a)) => (d.trim(), a.trim().parse::<f64>().unwrap_or(0.0)),
+                            None => (normalized.as_str(), 0.0),
+                        };
+                        if let Some((ws, ds)) = dim_part.split_once('x') {
+                            if let (Ok(w), Ok(d)) =
+                                (ws.trim().parse::<f64>(), ds.trim().parse::<f64>())
+                            {
+                                self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                                universal_canvas.globe_mode = true;
+                                if let Some(msg) =
+                                    universal_canvas.create_quick_rect_site_parcel(w, d, az_deg)
+                                {
+                                    self.push_trace(msg, true);
+                                } else {
+                                    self.push_trace(
+                                        "Failed to construct site parcel from dimensions",
+                                        false,
+                                    );
+                                }
+                            } else {
+                                self.push_trace(
+                                    "Usage: /site-parcel [pick|30x25@15|osm|grade [elev]|setback <m>|clear]",
+                                    false,
+                                );
+                            }
+                        } else {
+                            self.push_trace(
+                                "Usage: /site-parcel [pick|30x25@15|osm|grade [elev]|setback <m>|clear]",
+                                false,
+                            );
+                        }
+                    }
+                }
                 "/osm-3d" | "/osm-live" | "/context-3d" => {
                     let arg_l = arg.trim().to_ascii_lowercase();
                     match arg_l.as_str() {

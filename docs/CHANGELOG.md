@@ -7,7 +7,22 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.5 (3/10)]
+## [Unreleased — Next: v1.0.5 (4/10)]
+
+### Update 4/10 (`v1.0.4` -> `v1.0.5`) — Interactive Site Parcel Selection, Auto-Anchor (`IfcSite`), Parcel-Only OSM Demolition Clearing & Cut/Fill Pad Grading
+
+- **Pure-Rust Geodetic Site Parcel Engine (`src/core/gis/site_parcel.rs`, `src/core/gis/tin_surface.rs`, `src/core/gis/earth_osm_tiles.rs`, `src/core/gis/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`SiteParcelBoundary`](../src/core/gis/site_parcel.rs), `ParcelGradingReport`, `NS_EG_SITE_PARCEL`, `build_site_parcel_from_lat_lon`, `build_rectangular_site_parcel`, `build_parcel_from_osm_building`, `grade_tin_to_site_parcel` (balanced mean pad or target elevation with Hermite smoothstep batter slope, recomputing TIN slope metrics and bumping `revision`), and `build_site_parcel_ifcx_node`.
+  - Elevated `TinSurfaceMesh::recompute_metrics_for_mask` to `pub(crate)` for zero-duplication grading metric updates.
+  - Added `suppress_buildings_inside_polygon_returning_ids` and `restore_suppressed_way_ids` on `EarthOsmContextCache` so clearing a project lot suppresses *only* overlapping OSM footprints while keeping neighboring buildings intact for shadows/pounding (and restores them when the parcel is cleared or replaced).
+- **Canvas State, Auto-Anchor & Workspace Persistence (`src/views/universal_canvas/{types.rs, mod.rs}`)**:
+  - Persisted `active_site_parcel` inside `UnifiedWorkspaceArchive` (re-applying `cleared_osm_way_ids` on archive restore).
+  - Added `start_site_parcel_pick`, `commit_site_parcel`, `commit_draft_site_parcel`, `create_quick_rect_site_parcel`, `pick_osm_building_as_redevelopment_parcel`, `regrade_active_site_parcel`, and `clear_active_site_parcel` on `UniversalCanvasState`.
+- **Click-to-Trace Interaction & 3D Parcel Overlay (`src/views/universal_canvas/{interaction.rs, mod.rs}`)**:
+  - Added interactive Real Earth click-to-trace polygon picking (`Escape` cancel, `Backspace` undo, `Enter` / right-click / click-near-`P1` close, primary drag continues globe orbiting).
+  - Added `render_site_parcel_overlay` showing draft rubberbands, concave-safe emerald `ear_clip_polygon` parcel fill, survey stakes `P1..Pn`, edge length callouts (`zoom >= 15.5`), amber buildable setback ring, and centroid summary badge.
+- **Dynamic Island Controls & Slash Command (`src/views/spatial_workspace/{ribbon_ui.rs, island_ui.rs, types.rs, commands.rs}`)**:
+  - Added **`Pick Site`**, **`Set Lot`**, and **`Clear Lot`** tiles in `RibbonCategoryTab::Planning -> Site & GIS`, a compact `Lot {:.0}m²` pill inside the Dynamic Island, and `/site-parcel` (`/parcel`, `/pick-site`, `/set-site`) supporting `pick`, `<W>x<D>[@<deg>]`, `osm`/`redevelop`, `grade [elev_m]`, `setback <m>`, and `clear`.
 
 ### Update 3/10 (`v1.0.4` -> `v1.0.5`) — Automatic Viewport-Driven 3D OSM Buildings, Roads & Waterways Seated on Live 3D DEM
 

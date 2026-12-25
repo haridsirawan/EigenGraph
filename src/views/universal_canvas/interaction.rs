@@ -414,6 +414,70 @@ impl UniversalCanvasState {
             return;
         }
 
+        if self.globe_mode && self.parcel_pick_active {
+            let (esc_key, enter_key, bksp_key) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::Escape),
+                    i.key_pressed(egui::Key::Enter),
+                    i.key_pressed(egui::Key::Backspace),
+                )
+            });
+            if esc_key {
+                self.parcel_pick_active = false;
+                self.parcel_draft_lat_lon.clear();
+                self.status_message = Some("Cancelled site parcel selection".to_string());
+                return;
+            }
+            if bksp_key {
+                self.parcel_draft_lat_lon.pop();
+                return;
+            }
+            if (enter_key || response.clicked_by(egui::PointerButton::Secondary))
+                && self.parcel_draft_lat_lon.len() >= 3
+            {
+                let _ = self.commit_draft_site_parcel();
+                return;
+            }
+            if response.dragged_by(egui::PointerButton::Primary) {
+                let delta = response.drag_delta();
+                if delta.length_sq() > 0.0 {
+                    self.orbit_globe_by_pixels(rect, delta, alt_held, dt);
+                }
+                return;
+            }
+            if response.clicked_by(egui::PointerButton::Primary) {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    if self.parcel_draft_lat_lon.len() >= 3 {
+                        let first_ll = self.parcel_draft_lat_lon[0];
+                        let first_px = if let Some(ref xf) = self.last_globe_xform {
+                            xf.project_lat_lon_elev(first_ll.0, first_ll.1, 0.0)
+                                .filter(|(_, _, vis)| *vis)
+                                .map(|(p, _, _)| p)
+                        } else {
+                            Some(self.world_map.lat_lon_to_screen(first_ll.0, first_ll.1, rect))
+                        };
+                        if let Some(p0) = first_px {
+                            if pos.distance(p0) <= 14.0 {
+                                let _ = self.commit_draft_site_parcel();
+                                return;
+                            }
+                        }
+                    }
+                    let (lat, lon, hit) = self.screen_to_lat_lon_with_hit(pos, rect);
+                    if hit {
+                        self.parcel_draft_lat_lon.push((lat, lon));
+                        self.status_message = Some(format!(
+                            "Parcel vertex P{} placed ({:.5}°, {:.5}°) — click P1 or Enter to close",
+                            self.parcel_draft_lat_lon.len(),
+                            lat,
+                            lon
+                        ));
+                    }
+                }
+            }
+            return;
+        }
+
         if self.measure_active && response.clicked_by(egui::PointerButton::Primary) {
             if let Some(pos) = response.interact_pointer_pos() {
                 let (lat, lon, hit) = self.screen_to_lat_lon_with_hit(pos, rect);
@@ -1553,6 +1617,186 @@ impl UniversalCanvasState {
                 text,
                 egui::FontId::monospace(10.5),
                 theme.text_primary,
+            );
+        }
+    }
+
+    /// Renders active committed `SiteParcelBoundary` and live click-to-trace draft polygon on Earth.
+    pub fn render_site_parcel_overlay(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        theme: &MacTheme,
+        lat_lon_to_screen: &impl Fn(f64, f64) -> Pos2,
+    ) {
+        if !self.parcel_pick_active && self.active_site_parcel.is_none() {
+            return;
+        }
+        let clip = painter.with_clip_rect(rect);
+
+        if let Some(ref parcel) = self.active_site_parcel {
+            let pts: Vec<Pos2> = parcel
+                .polygon_lat_lon
+                .iter()
+                .map(|&(lat, lon)| lat_lon_to_screen(lat, lon))
+                .collect();
+            let visible_pts: Vec<Pos2> = pts.iter().copied().filter(|p| p.x > -1e5).collect();
+            if visible_pts.len() >= 3 {
+                if let Some(mesh) = crate::core::gis::map_widget::ear_clip_polygon(
+                    &visible_pts,
+                    theme.accent_green.gamma_multiply(0.14),
+                ) {
+                    clip.add(egui::Shape::mesh(mesh));
+                }
+                for i in 0..visible_pts.len() {
+                    let a = visible_pts[i];
+                    let b = visible_pts[(i + 1) % visible_pts.len()];
+                    clip.line_segment([a, b], Stroke::new(2.2, theme.accent_green));
+                }
+
+                // Setback / buildable envelope ring in amber
+                if parcel.buildable_polygon_lat_lon.len() >= 3 {
+                    let sb_pts: Vec<Pos2> = parcel
+                        .buildable_polygon_lat_lon
+                        .iter()
+                        .map(|&(lat, lon)| lat_lon_to_screen(lat, lon))
+                        .filter(|p| p.x > -1e5)
+                        .collect();
+                    if sb_pts.len() >= 3 {
+                        for i in 0..sb_pts.len() {
+                            let a = sb_pts[i];
+                            let b = sb_pts[(i + 1) % sb_pts.len()];
+                            clip.line_segment(
+                                [a, b],
+                                Stroke::new(1.3, theme.accent_orange.gamma_multiply(0.88)),
+                            );
+                        }
+                    }
+                }
+
+                let show_edge_dims = self.world_map.zoom_level >= 15.5;
+                for (i, &p) in visible_pts.iter().enumerate() {
+                    clip.circle_filled(p, 4.0, theme.accent_green);
+                    clip.circle_stroke(p, 4.0, Stroke::new(1.3, Color32::WHITE));
+                    if show_edge_dims {
+                        clip.text(
+                            p + Vec2::new(6.0, -6.0),
+                            Align2::LEFT_BOTTOM,
+                            format!("P{}", i + 1),
+                            egui::FontId::monospace(9.0),
+                            Color32::WHITE,
+                        );
+                        let j = (i + 1) % parcel.polygon_lat_lon.len();
+                        if j < visible_pts.len() {
+                            let len_m = crate::core::gis::SlippyMapState::geodetic_distance_m(
+                                parcel.polygon_lat_lon[i],
+                                parcel.polygon_lat_lon[j],
+                            );
+                            let mid = Pos2::new(
+                                0.5 * (p.x + visible_pts[j].x),
+                                0.5 * (p.y + visible_pts[j].y),
+                            );
+                            clip.text(
+                                mid + Vec2::new(0.0, -4.0),
+                                Align2::CENTER_BOTTOM,
+                                format!("{len_m:.1} m"),
+                                egui::FontId::monospace(9.0),
+                                theme.accent_green,
+                            );
+                        }
+                    }
+                }
+
+                let center = lat_lon_to_screen(parcel.anchor_lat_lon.0, parcel.anchor_lat_lon.1);
+                if rect.expand(24.0).contains(center) {
+                    let tag = if let Some(ref g) = parcel.grading_report {
+                        format!("{} • {:.0} m² • Pad {:+.1}m", parcel.name, parcel.area_m2, g.pad_elevation_m)
+                    } else {
+                        format!("{} • {:.0} m²", parcel.name, parcel.area_m2)
+                    };
+                    let tag_w = (tag.len() as f32 * 5.8 + 14.0).min(rect.width() - 28.0);
+                    let tag_rect = Rect::from_center_size(center, Vec2::new(tag_w, 20.0));
+                    clip.rect_filled(tag_rect, CornerRadius::same(5), theme.bg_card.gamma_multiply(0.90));
+                    clip.rect_stroke(
+                        tag_rect,
+                        CornerRadius::same(5),
+                        Stroke::new(1.0, theme.accent_green.gamma_multiply(0.75)),
+                        egui::StrokeKind::Inside,
+                    );
+                    clip.text(
+                        tag_rect.center(),
+                        Align2::CENTER_CENTER,
+                        tag,
+                        egui::FontId::monospace(9.5),
+                        theme.accent_green,
+                    );
+                }
+            }
+        }
+
+        if self.parcel_pick_active {
+            let draft_pts: Vec<Pos2> = self
+                .parcel_draft_lat_lon
+                .iter()
+                .map(|&(lat, lon)| lat_lon_to_screen(lat, lon))
+                .filter(|p| p.x > -1e5)
+                .collect();
+            for win in draft_pts.windows(2) {
+                clip.line_segment([win[0], win[1]], Stroke::new(2.2, theme.accent_green));
+            }
+            if let Some(&last) = draft_pts.last() {
+                let cursor_px = lat_lon_to_screen(self.cursor_lat_lon.0, self.cursor_lat_lon.1);
+                if cursor_px.x > -1e5 {
+                    clip.line_segment(
+                        [last, cursor_px],
+                        Stroke::new(1.6, theme.accent_green.gamma_multiply(0.75)),
+                    );
+                    if draft_pts.len() >= 3 {
+                        clip.line_segment(
+                            [cursor_px, draft_pts[0]],
+                            Stroke::new(1.2, theme.accent_orange.gamma_multiply(0.65)),
+                        );
+                    }
+                }
+            }
+            for (i, &p) in draft_pts.iter().enumerate() {
+                let r = if i == 0 && draft_pts.len() >= 3 { 6.5 } else { 4.5 };
+                clip.circle_filled(p, r, if i == 0 { theme.accent_orange } else { theme.accent_green });
+                clip.circle_stroke(p, r, Stroke::new(1.5, Color32::WHITE));
+                clip.text(
+                    p + Vec2::new(7.0, -7.0),
+                    Align2::LEFT_BOTTOM,
+                    format!("P{}", i + 1),
+                    egui::FontId::monospace(9.5),
+                    Color32::WHITE,
+                );
+            }
+            let chip_txt = if draft_pts.len() < 3 {
+                format!(
+                    "Pick Site Active ({} pts): Click at least 3 corners on Earth • Esc cancel",
+                    draft_pts.len()
+                )
+            } else {
+                format!(
+                    "Pick Site Active ({} pts): Click P1 / Enter / Right-click to close • Backspace undo",
+                    draft_pts.len()
+                )
+            };
+            let chip_pos = Pos2::new(rect.left() + 14.0, rect.bottom() - 52.0);
+            clip.rect_filled(
+                Rect::from_min_size(
+                    chip_pos,
+                    Vec2::new((chip_txt.len() as f32 * 6.0 + 18.0).min(rect.width() - 28.0), 22.0),
+                ),
+                CornerRadius::same(6),
+                theme.bg_card.gamma_multiply(0.92),
+            );
+            clip.text(
+                chip_pos + Vec2::new(8.0, 11.0),
+                Align2::LEFT_CENTER,
+                chip_txt,
+                egui::FontId::monospace(10.0),
+                theme.accent_green,
             );
         }
     }

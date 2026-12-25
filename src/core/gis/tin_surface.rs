@@ -1061,7 +1061,7 @@ impl TinSurfaceMesh {
         }
     }
 
-    fn recompute_metrics_for_mask(&mut self, modified_mask: &[bool]) {
+    pub(crate) fn recompute_metrics_for_mask(&mut self, modified_mask: &[bool]) {
         let mut min_z = f32::INFINITY;
         let mut max_z = f32::NEG_INFINITY;
         for p in &self.points {

@@ -20,6 +20,13 @@ pub mod real_world_stream;
 pub mod earth_tiles;
 pub mod earth_dem_tiles;
 pub mod earth_osm_tiles;
+pub mod site_parcel;
+
+pub use site_parcel::{
+    build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_parcel_from_lat_lon,
+    build_site_parcel_ifcx_node, grade_tin_to_site_parcel, min_distance_to_polygon_edge_m,
+    point_in_polygon_enu, ParcelGradingReport, SiteParcelBoundary, NS_EG_SITE_PARCEL,
+};
 
 pub use earth_osm_tiles::{
     parse_overpass_tile_json, EarthOsmContextCache, LiveOsmBuilding, LiveOsmRoad, LiveOsmWaterway,

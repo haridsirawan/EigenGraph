@@ -3612,6 +3612,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Building,
     },
     SlashCommandSpec {
+        cmd: "/site-parcel",
+        category: "Canvas",
+        description: "Pick/set project lot on Real Earth (`/site-parcel [pick|30x25@15|osm|grade [elev]|setback <m>|clear]`)",
+        icon: AppIcon::Target,
+    },
+    SlashCommandSpec {
         cmd: "/landscape",
         category: "Canvas",
         description: "Load realistic tropical Bay, Beach & Volcano coastal landscape",

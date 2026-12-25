@@ -374,6 +374,13 @@ pub struct UniversalCanvasState {
     // Update v1.0.5 (3/10): Automatic Viewport-Driven 3D OSM Context Cache
     pub earth_osm_cache: crate::core::gis::EarthOsmContextCache,
     last_osm_cam_state: (f64, f64, f32),
+    // Update v1.0.5 (4/10): Interactive Site Parcel Selection, Auto-Anchor & Cut/Fill Pad Grading
+    pub parcel_pick_active: bool,
+    pub parcel_draft_lat_lon: Vec<(f64, f64)>,
+    pub active_site_parcel: Option<crate::core::gis::SiteParcelBoundary>,
+    pub parcel_setback_m: f64,
+    pub parcel_auto_grade_pad: bool,
+    pub parcel_auto_clear_osm: bool,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -672,11 +679,195 @@ impl Default for UniversalCanvasState {
             cursor_dem_slope_deg: None,
             earth_osm_cache: crate::core::gis::EarthOsmContextCache::default(),
             last_osm_cam_state: (0.0, 0.0, 0.0),
+            parcel_pick_active: false,
+            parcel_draft_lat_lon: Vec::new(),
+            active_site_parcel: None,
+            parcel_setback_m: 3.0,
+            parcel_auto_grade_pad: true,
+            parcel_auto_clear_osm: true,
         }
     }
 }
 
 impl UniversalCanvasState {
+    /// Enters interactive click-to-trace polygon parcel picking mode on Real Earth.
+    pub fn start_site_parcel_pick(&mut self) {
+        self.parcel_pick_active = true;
+        self.parcel_draft_lat_lon.clear();
+        self.measure_active = false;
+        self.measure_3d.active = false;
+        self.globe_mode = true;
+        self.status_message = Some(
+            "Site Parcel Pick Active: Click corners on Earth (click P1 / Enter / Right-click to close)"
+                .to_string(),
+        );
+    }
+
+    /// Commits a normalized site parcel: restores prior cleared OSM IDs, anchors `IfcSite`,
+    /// suppresses overlapping OSM footprints *only* inside the parcel, and grades a local pad.
+    pub fn commit_site_parcel(
+        &mut self,
+        mut parcel: crate::core::gis::SiteParcelBoundary,
+    ) -> String {
+        if let Some(prev) = self.active_site_parcel.take() {
+            if !prev.cleared_osm_way_ids.is_empty() {
+                self.earth_osm_cache
+                    .restore_suppressed_way_ids(&prev.cleared_osm_way_ids);
+            }
+        }
+
+        self.ground_origin_lat_lon = parcel.anchor_lat_lon;
+        self.ground_origin_anchored = true;
+
+        let mut cleared_ids = Vec::new();
+        if self.parcel_auto_clear_osm {
+            cleared_ids = self
+                .earth_osm_cache
+                .suppress_buildings_inside_polygon_returning_ids(&parcel.polygon_lat_lon);
+            if let Some(src_id) = parcel.source_osm_way_id {
+                let _ = self.earth_osm_cache.suppress_way_ids(&[src_id]);
+                if !cleared_ids.contains(&src_id) {
+                    cleared_ids.push(src_id);
+                }
+            }
+            cleared_ids.sort_unstable();
+            cleared_ids.dedup();
+        }
+        parcel.cleared_osm_way_ids = cleared_ids;
+
+        if self.parcel_auto_grade_pad {
+            let had_dem = self.extract_site_tin_from_live_dem(260.0).is_some();
+            if !had_dem {
+                self.ensure_site_tin_generated();
+            }
+            if let Some(ref mut tin) = self.active_site_tin {
+                parcel.grading_report =
+                    crate::core::gis::grade_tin_to_site_parcel(tin, &parcel, None, 10.0);
+            }
+        }
+
+        let summary = if let Some(ref g) = parcel.grading_report {
+            format!(
+                "Anchored {} • {:.0} m² • Cleared {} OSM • Pad {:+.1} m (Cut {:.0} / Fill {:.0} m³)",
+                parcel.name,
+                parcel.area_m2,
+                parcel.cleared_osm_way_ids.len(),
+                g.pad_elevation_m,
+                g.cut_volume_m3,
+                g.fill_volume_m3
+            )
+        } else {
+            format!(
+                "Anchored {} • {:.0} m² • Cleared {} OSM",
+                parcel.name,
+                parcel.area_m2,
+                parcel.cleared_osm_way_ids.len()
+            )
+        };
+
+        self.parcel_pick_active = false;
+        self.parcel_draft_lat_lon.clear();
+        self.active_site_parcel = Some(parcel);
+        self.lifecycle_ops.site_coupling = self.active_site_coupling();
+        self.status_message = Some(summary.clone());
+        summary
+    }
+
+    /// Commits the current click-traced draft parcel polygon if at least 3 vertices exist.
+    pub fn commit_draft_site_parcel(&mut self) -> Option<String> {
+        if self.parcel_draft_lat_lon.len() < 3 {
+            return None;
+        }
+        let draft = std::mem::take(&mut self.parcel_draft_lat_lon);
+        let parcel = crate::core::gis::build_site_parcel_from_lat_lon(
+            "",
+            &draft,
+            self.parcel_setback_m,
+            None,
+        )?;
+        Some(self.commit_site_parcel(parcel))
+    }
+
+    /// Creates and commits a rectangular parcel centered at the current view or anchored origin.
+    pub fn create_quick_rect_site_parcel(
+        &mut self,
+        width_m: f64,
+        depth_m: f64,
+        azimuth_deg: f64,
+    ) -> Option<String> {
+        let center = if self.globe_mode {
+            self.world_map.center_lat_lon
+        } else if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+        let label = format!("Project Lot ({width_m:.0}×{depth_m:.0} m)");
+        let parcel = crate::core::gis::build_rectangular_site_parcel(
+            &label,
+            center,
+            width_m,
+            depth_m,
+            azimuth_deg,
+            self.parcel_setback_m,
+        )?;
+        Some(self.commit_site_parcel(parcel))
+    }
+
+    /// Picks the cached real-world OSM building at `(lat, lon)` as a redevelopment parcel.
+    pub fn pick_osm_building_as_redevelopment_parcel(
+        &mut self,
+        lat: f64,
+        lon: f64,
+    ) -> Option<String> {
+        let bldg = self.earth_osm_cache.pick_building_at_lat_lon(lat, lon)?;
+        let parcel = crate::core::gis::build_parcel_from_osm_building(&bldg, self.parcel_setback_m)?;
+        Some(self.commit_site_parcel(parcel))
+    }
+
+    /// Re-grades the active site parcel pad to a balanced mean or explicit elevation (m MSL).
+    pub fn regrade_active_site_parcel(&mut self, target_elev_m: Option<f32>) -> Option<String> {
+        let parcel = self.active_site_parcel.clone()?;
+        if self.active_site_tin.is_none() {
+            if self.extract_site_tin_from_live_dem(260.0).is_none() {
+                self.ensure_site_tin_generated();
+            }
+        }
+        let report = if let Some(ref mut tin) = self.active_site_tin {
+            crate::core::gis::grade_tin_to_site_parcel(tin, &parcel, target_elev_m, 10.0)
+        } else {
+            None
+        }?;
+        let msg = format!(
+            "Graded pad {:+.1} m MSL (Cut {:.0} m³ / Fill {:.0} m³ / Net {:+.0} m³)",
+            report.pad_elevation_m,
+            report.cut_volume_m3,
+            report.fill_volume_m3,
+            report.net_earthwork_m3
+        );
+        if let Some(ref mut active) = self.active_site_parcel {
+            active.grading_report = Some(report);
+        }
+        self.status_message = Some(msg.clone());
+        Some(msg)
+    }
+
+    /// Clears the active site parcel and restores any OSM buildings suppressed solely for that lot.
+    pub fn clear_active_site_parcel(&mut self) -> usize {
+        self.parcel_pick_active = false;
+        self.parcel_draft_lat_lon.clear();
+        let restored = if let Some(prev) = self.active_site_parcel.take() {
+            self.earth_osm_cache
+                .restore_suppressed_way_ids(&prev.cleared_osm_way_ids)
+        } else {
+            0
+        };
+        self.status_message = Some(format!(
+            "Cleared active site parcel (restored {restored} OSM building(s))"
+        ));
+        restored
+    }
+
     /// Extracts a local editable `TinSurfaceMesh` from cached live 3D DEM tiles around the active site.
     pub fn extract_site_tin_from_live_dem(&mut self, radius_m: f64) -> Option<(f32, f32)> {
         let origin = if self.ground_origin_anchored {
@@ -5319,6 +5510,7 @@ impl UniversalCanvasState {
             map_center_lat_lon: Some(self.world_map.center_lat_lon),
             map_zoom: Some(self.world_map.zoom_level),
             real_earth_basemap: Some(self.real_earth_basemap),
+            active_site_parcel: self.active_site_parcel.clone(),
             globe_mode: self.globe_mode,
             planetary_world: self.earth_world.clone(),
             lifecycle_ops: {
@@ -5446,6 +5638,22 @@ impl UniversalCanvasState {
         }
         if let Some(basemap) = archive.real_earth_basemap {
             self.real_earth_basemap = basemap;
+        }
+        if let Some(prev) = self.active_site_parcel.take() {
+            if !prev.cleared_osm_way_ids.is_empty() {
+                self.earth_osm_cache
+                    .restore_suppressed_way_ids(&prev.cleared_osm_way_ids);
+            }
+        }
+        if let Some(parcel) = archive.active_site_parcel {
+            self.ground_origin_lat_lon = parcel.anchor_lat_lon;
+            self.ground_origin_anchored = true;
+            if !parcel.cleared_osm_way_ids.is_empty() {
+                let _ = self
+                    .earth_osm_cache
+                    .suppress_way_ids(&parcel.cleared_osm_way_ids);
+            }
+            self.active_site_parcel = Some(parcel);
         }
         self.globe_mode = archive.globe_mode;
         self.earth_world = archive.planetary_world;
@@ -8034,6 +8242,7 @@ impl UniversalCanvasState {
             }
         };
         self.render_geodetic_measure_overlay(&painter, rect, theme, &geo_to_screen);
+        self.render_site_parcel_overlay(&painter, rect, theme, &geo_to_screen);
         self.render_fluid_authoring_overlay(&painter, rect, theme, &world_to_screen);
 
         // Highlight clicked Earth target pin when an open Earth location is inspected
@@ -8115,6 +8324,8 @@ impl UniversalCanvasState {
             self.measure_active = false;
             self.measure_3d.active = false;
             self.measure_3d.clear_pending();
+            self.parcel_pick_active = false;
+            self.parcel_draft_lat_lon.clear();
             self.set_single_selection(None);
             self.active_tool = UniversalCanvasTool::SelectPan;
         }

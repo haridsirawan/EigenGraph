@@ -505,6 +505,11 @@ pub use gis::earth_osm_tiles::{
     OsmTileKey, OsmTilePayload, OSM_MIN_DISPLAY_ZOOM, OSM_MIN_STREAM_ZOOM,
     OSM_TILE_CACHE_CAPACITY, OSM_TILE_ZOOM,
 };
+pub use gis::site_parcel::{
+    build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_parcel_from_lat_lon,
+    build_site_parcel_ifcx_node, grade_tin_to_site_parcel, ParcelGradingReport,
+    SiteParcelBoundary, NS_EG_SITE_PARCEL,
+};
 pub use bim_delta::{BimDelta, BimDeltaEntry, BimDeltaHistory};
 pub use bim_topology::{
     auto_split_beam_at_t_junctions, auto_split_wall_at_t_junctions,

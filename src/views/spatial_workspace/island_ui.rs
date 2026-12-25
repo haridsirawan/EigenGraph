@@ -1464,6 +1464,14 @@ impl SpatialWorkspaceState {
                     }
                 }
             }
+            if let Some(ref parcel) = universal_canvas.active_site_parcel {
+                icons::pill_badge(
+                    ui,
+                    AppIcon::Target,
+                    format!("Lot {:.0}m²", parcel.area_m2),
+                    theme.accent_green,
+                );
+            }
             if universal_canvas.active_tool.is_earth_tool() {
                 ui.label(
                     RichText::new(format!(

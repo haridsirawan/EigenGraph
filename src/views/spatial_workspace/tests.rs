@@ -18881,3 +18881,162 @@ use crate::theme::MacTheme;
         );
         assert_eq!(canvas.earth_osm_cache.loaded_tile_count(), 0);
     }
+
+    #[test]
+    fn test_v105_update04_site_parcel_commands_redevelop_and_archive_roundtrip() {
+        use crate::core::gis::{parse_overpass_tile_json, OsmTileKey, OSM_TILE_ZOOM};
+        use crate::views::universal_canvas::{UniversalCanvasState, WorkspaceCanvasSettings};
+        use crate::views::{AiAssistantView, BuildView};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let mut members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let center = (-6.2088, 106.8456);
+        canvas.world_map.set_center(center.0, center.1);
+        canvas.world_map.zoom_level = 17.0;
+
+        let key = OsmTileKey {
+            z: OSM_TILE_ZOOM,
+            x: 26109,
+            y: 16955,
+        };
+        let osm_json = r#"{
+            "elements": [
+                {
+                    "type": "way", "id": 5001,
+                    "tags": {"building": "commercial", "name": "Old Plaza"},
+                    "geometry": [
+                        {"lat": -6.20890, "lon": 106.84550},
+                        {"lat": -6.20890, "lon": 106.84570},
+                        {"lat": -6.20870, "lon": 106.84570},
+                        {"lat": -6.20870, "lon": 106.84550},
+                        {"lat": -6.20890, "lon": 106.84550}
+                    ]
+                },
+                {
+                    "type": "way", "id": 5002,
+                    "tags": {"building": "office", "name": "Adjacent Tower"},
+                    "geometry": [
+                        {"lat": -6.20890, "lon": 106.84620},
+                        {"lat": -6.20890, "lon": 106.84640},
+                        {"lat": -6.20870, "lon": 106.84640},
+                        {"lat": -6.20870, "lon": 106.84620},
+                        {"lat": -6.20890, "lon": 106.84620}
+                    ]
+                }
+            ]
+        }"#;
+        let payload = parse_overpass_tile_json(key, osm_json).unwrap();
+        canvas.earth_osm_cache.ingest_osm_tile(key, payload);
+
+        // 1. Redevelop the OSM building directly under view center
+        let _ = spatial.execute_spatial_input(
+            "/site-parcel osm",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        let p = canvas
+            .active_site_parcel
+            .as_ref()
+            .expect("redevelop parcel should be active");
+        assert_eq!(p.source_osm_way_id, Some(5001));
+        assert!(canvas.ground_origin_anchored);
+        assert!(canvas.earth_osm_cache.suppressed_way_ids.contains(&5001));
+        assert!(!canvas.earth_osm_cache.suppressed_way_ids.contains(&5002));
+
+        // 2. Quick rectangular lot + setback + explicit pad grade
+        let _ = spatial.execute_spatial_input(
+            "/site-parcel 30x25@15",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        let lot = canvas.active_site_parcel.as_ref().unwrap();
+        assert!((lot.area_m2 - 750.0).abs() < 20.0);
+
+        let _ = spatial.execute_spatial_input(
+            "/site-parcel grade 12.5",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        let graded = canvas
+            .active_site_parcel
+            .as_ref()
+            .unwrap()
+            .grading_report
+            .as_ref()
+            .unwrap();
+        assert!((graded.pad_elevation_m - 12.5).abs() < 1e-3);
+
+        // 3. Unified workspace archive roundtrip restores parcel + suppressed OSM IDs
+        let mut vars = Vec::new();
+        let bim_project = crate::core::BimProject::default();
+        let archive = canvas.build_unified_archive(
+            &bim_project,
+            &members,
+            &vars,
+            WorkspaceCanvasSettings {
+                theme_mode: crate::theme::ThemeMode::ProDark,
+                canvas_height_ratio: 1.0,
+                freeze_by_default: false,
+                show_grid: true,
+                snap_to_grid: true,
+                grid_spacing_mm: 1000.0,
+                show_bim_base_layer: true,
+                show_domain_overlay: true,
+                sync_all_layers: true,
+                show_floating_inspector: false,
+                show_ai_copilot: false,
+                unit_system: "SI (kN, m)".to_string(),
+                design_standard: "SNI 2847:2019 / ACI 318-19".to_string(),
+                solver_threads: 4,
+                enable_svd_guard: true,
+                enable_anti_leakage: true,
+            },
+        );
+        let serialized = archive.to_pretty_json().expect("archive json");
+
+        let mut canvas_restored = UniversalCanvasState::default();
+        let mut bim_restored = bim_project.clone();
+        canvas_restored
+            .apply_unified_archive(&serialized, &mut bim_restored, &mut members, &mut vars)
+            .expect("archive restore");
+        assert!(canvas_restored.ground_origin_anchored);
+        let rp = canvas_restored
+            .active_site_parcel
+            .as_ref()
+            .expect("restored parcel");
+        assert!((rp.area_m2 - 750.0).abs() < 20.0);
+        for &id in &rp.cleared_osm_way_ids {
+            assert!(canvas_restored.earth_osm_cache.suppressed_way_ids.contains(&id));
+        }
+
+        // 4. Clear restores OSM building IDs
+        let _ = spatial.execute_spatial_input(
+            "/site-parcel clear",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.active_site_parcel.is_none());
+        assert!(!canvas.earth_osm_cache.suppressed_way_ids.contains(&5001));
+    }
