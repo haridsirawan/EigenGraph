@@ -5571,3 +5571,272 @@ use crate::core::ifcx::IfcxDocument;
             (lat, lon)
         }
     }
+
+    #[test]
+    fn test_v105_update03_osm_tile_parser_dedup_lru_debounce_and_polygon_suppress() {
+        use crate::core::gis::{
+            parse_overpass_tile_json, EarthOsmContextCache, OsmTileKey, OSM_TILE_ZOOM,
+        };
+        use crate::core::web_bridge::{
+            earth_osm_tile_poll_decoded, push_osm_tile_event_for_test, DecodedOsmTileEvent,
+        };
+
+        let sample_json = r#"{
+          "elements": [
+            {
+              "type": "way",
+              "id": 1001,
+              "tags": { "building": "office", "building:levels": "5", "roof:shape": "flat", "name": "Tower A" },
+              "geometry": [
+                { "lat": -6.9170, "lon": 107.6190 },
+                { "lat": -6.9170, "lon": 107.6194 },
+                { "lat": -6.9173, "lon": 107.6194 },
+                { "lat": -6.9173, "lon": 107.6190 },
+                { "lat": -6.9170, "lon": 107.6190 }
+              ]
+            },
+            {
+              "type": "way",
+              "id": 1002,
+              "tags": { "building": "house", "roof:shape": "gabled" },
+              "geometry": [
+                { "lat": -6.9180, "lon": 107.6200 },
+                { "lat": -6.9180, "lon": 107.6202 },
+                { "lat": -6.9182, "lon": 107.6202 },
+                { "lat": -6.9182, "lon": 107.6200 }
+              ]
+            },
+            {
+              "type": "way",
+              "id": 2001,
+              "tags": { "highway": "primary", "bridge": "yes", "name": "Jl. Braga" },
+              "geometry": [
+                { "lat": -6.9175, "lon": 107.6185 },
+                { "lat": -6.9175, "lon": 107.6205 }
+              ]
+            },
+            {
+              "type": "way",
+              "id": 3001,
+              "tags": { "waterway": "river", "name": "Cikapundung" },
+              "geometry": [
+                { "lat": -6.9165, "lon": 107.6192 },
+                { "lat": -6.9185, "lon": 107.6192 }
+              ]
+            }
+          ]
+        }"#;
+
+        let k1 = OsmTileKey {
+            z: OSM_TILE_ZOOM,
+            x: 26179,
+            y: 17014,
+        };
+        let k2 = OsmTileKey {
+            z: OSM_TILE_ZOOM,
+            x: 26180,
+            y: 17014,
+        };
+        let p1 = parse_overpass_tile_json(k1, sample_json).expect("parse tile 1");
+        let p2 = parse_overpass_tile_json(k2, sample_json).expect("parse tile 2");
+        assert_eq!(p1.buildings.len(), 2);
+        assert_eq!(p1.roads.len(), 1);
+        assert!(p1.roads[0].is_bridge);
+        assert_eq!(p1.waterways.len(), 1);
+
+        // Zoom gate + debounce check
+        assert!(EarthOsmContextCache::compute_needed_osm_tiles(-6.9175, 107.6191, 13.0).is_empty());
+        let needed = EarthOsmContextCache::compute_needed_osm_tiles(-6.9175, 107.6191, 16.0);
+        assert!(!needed.is_empty() && needed.len() <= 4);
+
+        let mut cache = EarthOsmContextCache::new(4);
+        assert!(cache.request_missing_osm_tiles(&needed, 1.0, true).is_empty());
+        assert!(cache.request_missing_osm_tiles(&needed, 1.2, false).is_empty());
+        let dispatched = cache.request_missing_osm_tiles(&needed, 1.6, false);
+        assert!(!dispatched.is_empty() && dispatched.len() <= 2);
+
+        // Cross-tile deduplication by way_id
+        cache.begin_frame();
+        cache.ingest_osm_tile(k1, p1);
+        cache.ingest_osm_tile(k2, p2);
+        let (b, r, w) = cache.collect_visible_features((-6.9175, 107.6191), 1000.0);
+        assert_eq!(b.len(), 2, "Duplicate buildings across tiles must dedupe");
+        assert_eq!(r.len(), 1);
+        assert_eq!(w.len(), 1);
+
+        // Ray-cast building pick + parcel polygon suppression
+        let hit = cache
+            .pick_building_at_lat_lon(-6.91715, 107.6192)
+            .expect("must pick Tower A");
+        assert_eq!(hit.way_id, 1001);
+        let parcel = vec![
+            (-6.9168, 107.6188),
+            (-6.9168, 107.6196),
+            (-6.9175, 107.6196),
+            (-6.9175, 107.6188),
+        ];
+        assert_eq!(cache.suppress_buildings_inside_polygon(&parcel), 1);
+        let (b_after, _, _) = cache.collect_visible_features((-6.9175, 107.6191), 1000.0);
+        assert_eq!(b_after.len(), 1);
+        assert_eq!(b_after[0].way_id, 1002);
+
+        // Bridge queue polling check
+        push_osm_tile_event_for_test(DecodedOsmTileEvent {
+            z: OSM_TILE_ZOOM,
+            x: 26179,
+            y: 17014,
+            ok: true,
+            json: sample_json.to_string(),
+        });
+        assert_eq!(earth_osm_tile_poll_decoded(2).len(), 1);
+    }
+
+    #[test]
+    fn test_v105_update03_live_osm_3d_mesh_dem_seating_and_wgpu_validation() {
+        use crate::core::gis::{
+            parse_overpass_tile_json, DemTileKey, EarthDemTileCache, EarthOsmContextCache,
+            OsmTileKey, WebMercator, DEM_GRID_RES, OSM_TILE_ZOOM,
+        };
+
+        let (lat, lon) = (-6.9175, 107.6191);
+        let (tx, ty) = WebMercator::lat_lon_to_tile_coords(lat, lon, 14.0);
+        let dem_key = DemTileKey {
+            z: 14,
+            x: tx.floor() as u32,
+            y: ty.floor() as u32,
+        };
+        let n = DEM_GRID_RES;
+        let elevs: Vec<f32> = (0..(n * n))
+            .map(|i| 700.0 + (i % n) as f32 * 4.0 + (i / n) as f32 * 3.0)
+            .collect();
+        let mut dem_cache = EarthDemTileCache::default();
+        assert!(dem_cache.ingest_dem_tile(dem_key, n, elevs));
+
+        let osm_json = r#"{
+          "elements": [
+            {
+              "type": "way",
+              "id": 5001,
+              "tags": { "building": "commercial", "height": "22", "roof:shape": "gabled" },
+              "geometry": [
+                { "lat": -6.9171, "lon": 107.6189 },
+                { "lat": -6.9171, "lon": 107.6193 },
+                { "lat": -6.9174, "lon": 107.6193 },
+                { "lat": -6.9174, "lon": 107.6189 }
+              ]
+            },
+            {
+              "type": "way",
+              "id": 6001,
+              "tags": { "highway": "secondary" },
+              "geometry": [
+                { "lat": -6.9176, "lon": 107.6185 },
+                { "lat": -6.9176, "lon": 107.6198 }
+              ]
+            },
+            {
+              "type": "way",
+              "id": 7001,
+              "tags": { "waterway": "canal" },
+              "geometry": [
+                { "lat": -6.9168, "lon": 107.6194 },
+                { "lat": -6.9182, "lon": 107.6194 }
+              ]
+            }
+          ]
+        }"#;
+        let mut osm_cache = EarthOsmContextCache::default();
+        let ok = OsmTileKey {
+            z: OSM_TILE_ZOOM,
+            x: 26179,
+            y: 17014,
+        };
+        let payload = parse_overpass_tile_json(ok, osm_json).expect("parse osm tile");
+        osm_cache.ingest_osm_tile(ok, payload);
+
+        let mesh = build_rtc_live_osm_context_mesh(
+            &osm_cache,
+            (lat, lon),
+            16.0,
+            false,
+            None,
+            Some(&dem_cache),
+            VectorEarthTheme::CityDaylight,
+        );
+        assert!(mesh.indices.len() / 3 > 16);
+        assert!(mesh
+            .vertices
+            .iter()
+            .all(|v| v.pos.iter().all(|f| f.is_finite()) && v.normal.iter().all(|f| f.is_finite())));
+        assert!(
+            mesh.vertices.iter().any(|v| (v.meta[0] - 2.0).abs() < 0.05 && v.pos[2] > 18.0),
+            "Live OSM building must extrude above 18m"
+        );
+        assert!(mesh.vertices.iter().any(|v| (v.meta[0] - 3.0).abs() < 0.05), "Roads must emit geometry");
+        assert!(mesh.vertices.iter().any(|v| (v.meta[0] - 4.5).abs() < 0.05), "Waterways must emit geometry");
+
+        // Headless WebGPU Pass 1.5 (shadow) + Pass 2 (site) validation
+        fn poll_fut<F: std::future::Future>(fut: F) -> F::Output {
+            let mut fut = std::pin::pin!(fut);
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(&waker);
+            loop {
+                if let std::task::Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
+                    return out;
+                }
+                std::thread::yield_now();
+            }
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = poll_fut(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        let Ok((device, queue)) =
+            poll_fut(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        else {
+            return;
+        };
+        let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut res = WebGpuEarthResources::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        res.live_osm
+            .upload(&device, &queue, "test_live_osm_v105_u3", 1, &mesh);
+        let cam = GlobeCamera::default();
+        let xf = GlobeScreenTransform::from_view(
+            Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(64.0, 64.0)),
+            lat,
+            lon,
+            16.0,
+            &cam,
+        );
+        let uniforms = RtcCameraUniforms::from_globe_xform(
+            &xf,
+            VectorEarthTheme::CityDaylight,
+            &cam,
+            (lat, lon),
+            0.5,
+            true,
+        );
+        queue.write_buffer(
+            &res.site_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_unclipped_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_unclipped_pass_uniforms()),
+        );
+        res.ensure_targets(&device, 64, 64);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        res.render_offscreen_passes(&mut encoder, true);
+        queue.submit([encoder.finish()]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let val_err = poll_fut(val_scope.pop());
+        assert!(
+            val_err.is_none(),
+            "Live OSM WebGPU shadow+site pass triggered validation error: {val_err:?}"
+        );
+    }

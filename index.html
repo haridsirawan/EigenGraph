@@ -2507,6 +2507,9 @@ self.onmessage = async (ev) => {
         const demReadyQueue = [];
         const demInFlightKeys = new Set();
         let lastDemElevs = new Float32Array(0);
+        const MAX_OSM_READY_QUEUE = 8;
+        const osmReadyQueue = [];
+        const osmInFlightKeys = new Set();
         let tileCanvas = null;
         let tileCtx = null;
 
@@ -2718,6 +2721,60 @@ self.onmessage = async (ev) => {
             const out = lastDemElevs;
             lastDemElevs = new Float32Array(0);
             return out;
+          },
+          requestOsmTile: (z, x, y, south, west, north, east) => {
+            const zi = Number(z || 15);
+            const xi = Number(x || 0);
+            const yi = Number(y || 0);
+            const key = `${zi}/${xi}/${yi}`;
+            if (osmInFlightKeys.has(key)) return false;
+            osmInFlightKeys.add(key);
+
+            const s = Number(south).toFixed(6);
+            const w = Number(west).toFixed(6);
+            const n = Number(north).toFixed(6);
+            const e = Number(east).toFixed(6);
+            const ql = `[out:json][timeout:14];(way["building"](${s},${w},${n},${e});way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|service)"](${s},${w},${n},${e});way["waterway"~"^(river|canal|stream)"](${s},${w},${n},${e});way["natural"="water"](${s},${w},${n},${e}););out geom 650;`;
+            const endpoints = [
+              "https://overpass-api.de/api/interpreter",
+              "https://overpass.kumi.systems/api/interpreter",
+              "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+            ];
+
+            (async () => {
+              let jsonText = "";
+              let ok = false;
+              for (const ep of endpoints) {
+                const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+                const timer = ctrl ? setTimeout(() => ctrl.abort(), 15000) : null;
+                try {
+                  const body = new URLSearchParams({ data: ql }).toString();
+                  const res = await fetch(ep, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+                    body,
+                    signal: ctrl ? ctrl.signal : undefined
+                  });
+                  if (!res.ok) throw new Error(`Overpass HTTP ${res.status}`);
+                  jsonText = await res.text();
+                  ok = true;
+                  break;
+                } catch (_) {
+                  ok = false;
+                } finally {
+                  if (timer) clearTimeout(timer);
+                }
+              }
+              if (osmReadyQueue.length >= MAX_OSM_READY_QUEUE) osmReadyQueue.shift();
+              osmReadyQueue.push({ z: zi, x: xi, y: yi, ok, json: ok ? jsonText : "" });
+              osmInFlightKeys.delete(key);
+            })();
+            return true;
+          },
+          pollNextOsmTileJson: () => {
+            if (osmReadyQueue.length === 0) return "";
+            const item = osmReadyQueue.shift();
+            return JSON.stringify(item);
           }
         };
       })();

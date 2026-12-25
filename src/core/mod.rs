@@ -500,6 +500,11 @@ pub use gis::earth_dem_tiles::{
     decode_terrarium_rgb, DemCursorTelemetry, DemTileGrid, DemTileKey, EarthDemTileCache,
     DEM_CACHE_CAPACITY, DEM_GRID_RES, DEM_MAX_ZOOM, DEM_MIN_ZOOM,
 };
+pub use gis::earth_osm_tiles::{
+    parse_overpass_tile_json, EarthOsmContextCache, LiveOsmBuilding, LiveOsmRoad, LiveOsmWaterway,
+    OsmTileKey, OsmTilePayload, OSM_MIN_DISPLAY_ZOOM, OSM_MIN_STREAM_ZOOM,
+    OSM_TILE_CACHE_CAPACITY, OSM_TILE_ZOOM,
+};
 pub use bim_delta::{BimDelta, BimDeltaEntry, BimDeltaHistory};
 pub use bim_topology::{
     auto_split_beam_at_t_junctions, auto_split_wall_at_t_junctions,

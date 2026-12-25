@@ -29,11 +29,13 @@ mod compute_pass;
 mod dirty_cache;
 mod gpu_resilience;
 mod mesh_builders;
+mod osm_mesh;
 mod tile_pass;
 pub use compute_pass::*;
 pub use dirty_cache::*;
 pub use gpu_resilience::*;
 pub use mesh_builders::*;
+pub use osm_mesh::*;
 pub use tile_pass::*;
 
 /// Compact GPU vertex layout (`56 bytes`, `14 x f32`) shared by Planetary and RTC Site WebGPU passes.
@@ -1700,6 +1702,7 @@ pub struct WebGpuEarthResources {
     site_tile_bind_group: wgpu::BindGroup,
     planet_tiles: GpuTileMeshSlot,
     site_tiles: GpuTileMeshSlot,
+    live_osm: GpuMeshSlot,
     bim: GpuMeshSlot,
     rebar_cages: GpuMeshSlot,
     concrete_xray_mode: bool,
@@ -2296,6 +2299,7 @@ impl WebGpuEarthResources {
             site_tile_bind_group,
             planet_tiles: GpuTileMeshSlot::default(),
             site_tiles: GpuTileMeshSlot::default(),
+            live_osm: GpuMeshSlot::default(),
             water_surface: GpuMeshSlot::default(),
             city_ambience: GpuMeshSlot::default(),
             bim_shadows: GpuMeshSlot::default(),
@@ -2501,6 +2505,7 @@ impl WebGpuEarthResources {
         // Pass 2: Floating-Origin RTC Local Site Scene with fresh [0.0, 1.0] 24-bit depth
         let has_site = self.site.index_count > 0
             || self.site_tiles.index_count > 0
+            || self.live_osm.index_count > 0
             || self.water_surface.index_count > 0
             || self.city_ambience.index_count > 0
             || self.bim_shadows.index_count > 0
@@ -2566,6 +2571,7 @@ impl WebGpuEarthResources {
                     shadow_pass.set_pipeline(&self.shadow_pipeline);
                     shadow_pass.set_bind_group(0, &self.shadow_bind_group, &[]);
                     self.site.draw(&mut shadow_pass);
+                    self.live_osm.draw(&mut shadow_pass);
                     self.rebar_cages.draw(&mut shadow_pass);
                     if !self.concrete_xray_mode {
                         self.bim.draw(&mut shadow_pass);
@@ -2612,6 +2618,7 @@ impl WebGpuEarthResources {
             pass.set_pipeline(&self.opaque_pipeline);
             pass.set_bind_group(0, terrain_bg, &[]);
             self.site.draw(&mut pass);
+            self.live_osm.draw(&mut pass);
             pass.set_bind_group(0, &self.site_bind_group, &[]);
             self.rebar_cages.draw(&mut pass);
             if !self.concrete_xray_mode {
@@ -2692,6 +2699,7 @@ struct WebGpuEarthPaintCallback {
     pending_tile_uploads: Vec<crate::core::gis::PendingTileUpload>,
     pending_planet_tiles: Option<(u64, EarthTileMeshPayload)>,
     pending_site_tiles: Option<(u64, EarthTileMeshPayload)>,
+    pending_live_osm: Option<(u64, GpuMeshPayload)>,
     pending_bim: Option<(u64, GpuMeshPayload)>,
     pending_bim_shadows: Option<(u64, GpuMeshPayload)>,
     pending_force_diagrams: Option<(u64, GpuMeshPayload)>,
@@ -2775,6 +2783,12 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
             if res.site_tiles.revision_uploaded != rev {
                 res.site_tiles
                     .upload(device, queue, "site_tiles_mesh", rev, mesh);
+            }
+        }
+        if let Some((rev, ref mesh)) = self.pending_live_osm {
+            if res.live_osm.revision_uploaded != rev {
+                res.live_osm
+                    .upload(device, queue, "live_osm_context_mesh", rev, mesh);
             }
         }
         res.concrete_xray_mode = self.concrete_xray_mode;
@@ -3271,6 +3285,9 @@ pub struct WebGpuEarthState {
     pending_site_tiles: Option<(u64, EarthTileMeshPayload)>,
     cached_tile_mesh_hash: u64,
     pub last_earth_tile_tris: usize,
+    pending_live_osm: Option<(u64, GpuMeshPayload)>,
+    cached_live_osm_hash: u64,
+    pub last_live_osm_tris: usize,
     #[cfg(not(target_arch = "wasm32"))]
     wgpu_device: Option<wgpu::Device>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -3399,6 +3416,9 @@ impl Default for WebGpuEarthState {
             pending_site_tiles: None,
             cached_tile_mesh_hash: 0,
             last_earth_tile_tris: 0,
+            pending_live_osm: None,
+            cached_live_osm_hash: 0,
+            last_live_osm_tris: 0,
             #[cfg(not(target_arch = "wasm32"))]
             wgpu_device: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -3790,6 +3810,79 @@ impl WebGpuEarthState {
             self.pending_planet_tiles = Some((rev, EarthTileMeshPayload::default()));
             self.pending_site_tiles = Some((rev, mesh));
         }
+    }
+
+    /// Rebuilds the live-streamed 3D OpenStreetMap context mesh (buildings, roads, waterways)
+    /// when OSM cache, visibility toggles, selected building, origin, DEM relief, or theme changes.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_live_osm_context(
+        &mut self,
+        osm_cache: &crate::core::gis::EarthOsmContextCache,
+        world_map: &SlippyMapState,
+        ground_origin_lat_lon: (f64, f64),
+        ground_origin_anchored: bool,
+        show_terrain_contours: bool,
+        active_site_tin: Option<&TinSurfaceMesh>,
+        dem_cache: Option<&crate::core::gis::EarthDemTileCache>,
+    ) {
+        if !osm_cache.enabled
+            || world_map.zoom_level < crate::core::gis::OSM_MIN_DISPLAY_ZOOM
+            || osm_cache.loaded_tile_count() == 0
+        {
+            if self.cached_live_osm_hash != 0 {
+                self.cached_live_osm_hash = 0;
+                self.last_live_osm_tris = 0;
+                self.pending_live_osm = Some((0, GpuMeshPayload::default()));
+            }
+            return;
+        }
+        let effective_origin = if ground_origin_anchored
+            && (ground_origin_lat_lon.0 - world_map.center_lat_lon.0).abs() < 0.35
+            && (ground_origin_lat_lon.1 - world_map.center_lat_lon.1).abs() < 0.35
+        {
+            ground_origin_lat_lon
+        } else {
+            world_map.center_lat_lon
+        };
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mix = |acc: &mut u64, v: u64| {
+            *acc ^= v;
+            *acc = acc.wrapping_mul(0x0100_0000_01b3);
+        };
+        mix(&mut h, osm_cache.revision());
+        mix(&mut h, u64::from(osm_cache.show_buildings));
+        mix(&mut h, u64::from(osm_cache.show_roads) << 1);
+        mix(&mut h, u64::from(osm_cache.show_waterways) << 2);
+        mix(&mut h, osm_cache.selected_way_id.unwrap_or(0));
+        mix(&mut h, osm_cache.suppressed_way_ids.len() as u64);
+        mix(&mut h, (effective_origin.0 * 100_000.0).round() as i64 as u64);
+        mix(&mut h, (effective_origin.1 * 100_000.0).round() as i64 as u64);
+        mix(&mut h, u64::from(show_terrain_contours));
+        mix(&mut h, world_map.tile_provider as u64 + 1);
+        if let Some(d) = dem_cache {
+            mix(&mut h, d.revision());
+            mix(&mut h, u64::from(d.enabled));
+            mix(&mut h, d.vertical_exaggeration.to_bits() as u64);
+        }
+        if let Some(t) = active_site_tin {
+            mix(&mut h, t.points.len() as u64);
+            mix(&mut h, t.min_elevation.to_bits() as u64);
+        }
+        if h == self.cached_live_osm_hash {
+            return;
+        }
+        self.cached_live_osm_hash = h;
+        let mesh = build_rtc_live_osm_context_mesh(
+            osm_cache,
+            effective_origin,
+            world_map.zoom_level,
+            show_terrain_contours,
+            active_site_tin,
+            dem_cache,
+            world_map.tile_provider,
+        );
+        self.last_live_osm_tris = mesh.indices.len() / 3;
+        self.pending_live_osm = Some((h, mesh));
     }
 
     /// Schedules the 100% Pure WebGPU (`egui_wgpu`) 3D Vector Earth pass onto `painter`.
@@ -5487,6 +5580,7 @@ impl WebGpuEarthState {
                 pending_tile_uploads: std::mem::take(&mut self.pending_tile_uploads),
                 pending_planet_tiles: self.pending_planet_tiles.take(),
                 pending_site_tiles: self.pending_site_tiles.take(),
+                pending_live_osm: self.pending_live_osm.take(),
                 pending_bim,
                 pending_bim_shadows,
                 pending_force_diagrams,

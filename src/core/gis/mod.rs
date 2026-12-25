@@ -19,6 +19,13 @@ pub mod urban_utilities;
 pub mod real_world_stream;
 pub mod earth_tiles;
 pub mod earth_dem_tiles;
+pub mod earth_osm_tiles;
+
+pub use earth_osm_tiles::{
+    parse_overpass_tile_json, EarthOsmContextCache, LiveOsmBuilding, LiveOsmRoad, LiveOsmWaterway,
+    OsmTileKey, OsmTilePayload, OSM_MIN_DISPLAY_ZOOM, OSM_MIN_STREAM_ZOOM,
+    OSM_TILE_CACHE_CAPACITY, OSM_TILE_ZOOM,
+};
 
 pub use earth_dem_tiles::{
     decode_terrarium_rgb, DemCursorTelemetry, DemTileGrid, DemTileKey, EarthDemTileCache,

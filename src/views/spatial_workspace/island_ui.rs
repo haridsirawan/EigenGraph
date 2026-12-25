@@ -1446,6 +1446,24 @@ impl SpatialWorkspaceState {
                     );
                 }
             }
+            if universal_canvas.globe_mode
+                && universal_canvas.world_map.zoom_level >= crate::core::gis::OSM_MIN_DISPLAY_ZOOM
+                && universal_canvas.earth_osm_cache.enabled
+            {
+                if universal_canvas.earth_osm_cache.in_flight_count() > 0 {
+                    icons::pill_badge(ui, AppIcon::Building, "OSM...", theme.accent_blue);
+                } else {
+                    let b_cnt = universal_canvas.earth_osm_cache.total_buildings_cached();
+                    if b_cnt > 0 {
+                        icons::pill_badge(
+                            ui,
+                            AppIcon::Building,
+                            format!("OSM {b_cnt}"),
+                            theme.accent_blue,
+                        );
+                    }
+                }
+            }
             if universal_canvas.active_tool.is_earth_tool() {
                 ui.label(
                     RichText::new(format!(

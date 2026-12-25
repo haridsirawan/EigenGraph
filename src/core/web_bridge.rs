@@ -271,6 +271,20 @@ mod js_vault {
 
         #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = takeLastDemElevations)]
         pub fn dem_tile_take_last_elevations() -> js_sys::Float32Array;
+
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = requestOsmTile)]
+        pub fn osm_tile_request(
+            z: u8,
+            x: u32,
+            y: u32,
+            south: f64,
+            west: f64,
+            north: f64,
+            east: f64,
+        ) -> bool;
+
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = pollNextOsmTileJson)]
+        pub fn osm_tile_poll_next_json() -> String;
     }
 
     #[wasm_bindgen]
@@ -2819,6 +2833,71 @@ pub fn earth_dem_tile_poll_decoded(max_per_frame: usize) -> Vec<DecodedDemTileEv
                     grid_res: meta.grid_res,
                     elevations_m: elevs,
                 });
+            }
+        }
+    }
+    out
+}
+
+/// Decoded Overpass bounding-box JSON payload event returned by `EigenGraphTileBridge`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DecodedOsmTileEvent {
+    pub z: u8,
+    pub x: u32,
+    pub y: u32,
+    pub ok: bool,
+    pub json: String,
+}
+
+static PENDING_OSM_TILE_EVENTS: std::sync::Mutex<Vec<DecodedOsmTileEvent>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Queues a synthetic Overpass JSON tile response for deterministic native unit tests.
+pub fn push_osm_tile_event_for_test(ev: DecodedOsmTileEvent) {
+    if let Ok(mut queue) = PENDING_OSM_TILE_EVENTS.lock() {
+        queue.push(ev);
+    }
+}
+
+/// Dispatches an asynchronous Overpass QL bounding-box fetch (no-op on native).
+pub fn earth_osm_tile_request(
+    z: u8,
+    x: u32,
+    y: u32,
+    south: f64,
+    west: f64,
+    north: f64,
+    east: f64,
+) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = js_vault::osm_tile_request(z, x, y, south, west, north, east);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (z, x, y, south, west, north, east);
+    }
+}
+
+/// Drains up to `max_per_frame` completed OSM Overpass tile payloads without blocking rendering.
+pub fn earth_osm_tile_poll_decoded(max_per_frame: usize) -> Vec<DecodedOsmTileEvent> {
+    let limit = max_per_frame.max(1);
+    let mut out = Vec::with_capacity(limit.min(4));
+    if let Ok(mut queue) = PENDING_OSM_TILE_EVENTS.lock() {
+        let take = queue.len().min(limit);
+        if take > 0 {
+            out.extend(queue.drain(0..take));
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        while out.len() < limit {
+            let raw = js_vault::osm_tile_poll_next_json();
+            if raw.trim().is_empty() {
+                break;
+            }
+            if let Ok(ev) = serde_json::from_str::<DecodedOsmTileEvent>(&raw) {
+                out.push(ev);
             }
         }
     }

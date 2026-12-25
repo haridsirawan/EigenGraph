@@ -2690,6 +2690,25 @@ impl SpatialWorkspaceState {
                     {
                         let _ = universal_canvas.earth_dem_cache.cycle_exaggeration();
                     }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Building,
+                        "3D OSM",
+                        universal_canvas.earth_osm_cache.enabled,
+                        theme.accent_blue,
+                        &format!(
+                            "Auto-stream real 3D OSM buildings, roads & waterways ({} bldgs, {} roads, {} tiles)",
+                            universal_canvas.earth_osm_cache.total_buildings_cached(),
+                            universal_canvas.earth_osm_cache.total_roads_cached(),
+                            universal_canvas.earth_osm_cache.loaded_tile_count(),
+                        ),
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_osm_cache.enabled =
+                            !universal_canvas.earth_osm_cache.enabled;
+                    }
                 });
                 Self::ribbon_group(ui, theme, "Site & GIS", |ui| {
                     if Self::ribbon_tool_tile(

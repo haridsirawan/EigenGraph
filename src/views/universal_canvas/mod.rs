@@ -371,6 +371,9 @@ pub struct UniversalCanvasState {
     pub earth_dem_cache: crate::core::gis::EarthDemTileCache,
     pub cursor_dem_elev_m: Option<f32>,
     pub cursor_dem_slope_deg: Option<f32>,
+    // Update v1.0.5 (3/10): Automatic Viewport-Driven 3D OSM Context Cache
+    pub earth_osm_cache: crate::core::gis::EarthOsmContextCache,
+    last_osm_cam_state: (f64, f64, f32),
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -667,6 +670,8 @@ impl Default for UniversalCanvasState {
             earth_dem_cache: crate::core::gis::EarthDemTileCache::default(),
             cursor_dem_elev_m: None,
             cursor_dem_slope_deg: None,
+            earth_osm_cache: crate::core::gis::EarthOsmContextCache::default(),
+            last_osm_cam_state: (0.0, 0.0, 0.0),
         }
     }
 }
@@ -7654,6 +7659,68 @@ impl UniversalCanvasState {
                 self.active_site_tin.as_ref(),
                 self.real_earth_basemap,
                 &mut self.earth_tile_atlas,
+                Some(&self.earth_dem_cache),
+            );
+
+            // Update v1.0.5 (3/10): Automatic Viewport-Driven 3D OSM Buildings, Roads & Waterways
+            for ev in crate::core::web_bridge::earth_osm_tile_poll_decoded(2) {
+                let key = crate::core::gis::OsmTileKey {
+                    z: ev.z,
+                    x: ev.x,
+                    y: ev.y,
+                };
+                if ev.ok {
+                    if let Ok(payload) = crate::core::gis::parse_overpass_tile_json(key, &ev.json) {
+                        self.earth_osm_cache.ingest_osm_tile(key, payload);
+                    } else {
+                        self.earth_osm_cache.record_failed_osm_tile(key);
+                    }
+                } else {
+                    self.earth_osm_cache.record_failed_osm_tile(key);
+                }
+            }
+            self.earth_osm_cache.begin_frame();
+            let now_secs = ui.ctx().input(|i| i.time);
+            let curr_cam = (
+                self.world_map.center_lat_lon.0,
+                self.world_map.center_lat_lon.1,
+                self.world_map.zoom_level,
+            );
+            let cam_moving = (curr_cam.0 - self.last_osm_cam_state.0).abs() > 1e-5
+                || (curr_cam.1 - self.last_osm_cam_state.1).abs() > 1e-5
+                || (curr_cam.2 - self.last_osm_cam_state.2).abs() > 0.02;
+            self.last_osm_cam_state = curr_cam;
+            if self.globe_mode
+                && self.earth_osm_cache.enabled
+                && self.world_map.zoom_level >= crate::core::gis::OSM_MIN_STREAM_ZOOM
+            {
+                let needed_osm = crate::core::gis::EarthOsmContextCache::compute_needed_osm_tiles(
+                    curr_cam.0,
+                    curr_cam.1,
+                    curr_cam.2,
+                );
+                let to_fetch_osm = self
+                    .earth_osm_cache
+                    .request_missing_osm_tiles(&needed_osm, now_secs, cam_moving);
+                for key in to_fetch_osm {
+                    let (south, north, west, east) =
+                        crate::core::gis::tile_bounds_lat_lon(key.z, key.x, key.y);
+                    crate::core::web_bridge::earth_osm_tile_request(
+                        key.z, key.x, key.y, south, west, north, east,
+                    );
+                }
+            }
+            if self.earth_osm_cache.in_flight_count() > 0 {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            self.webgpu_earth.sync_live_osm_context(
+                &self.earth_osm_cache,
+                &self.world_map,
+                self.ground_origin_lat_lon,
+                self.ground_origin_anchored,
+                self.show_terrain_contours,
+                self.active_site_tin.as_ref(),
                 Some(&self.earth_dem_cache),
             );
 

@@ -7,7 +7,20 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.5 (2/10)]
+## [Unreleased — Next: v1.0.5 (3/10)]
+
+### Update 3/10 (`v1.0.4` -> `v1.0.5`) — Automatic Viewport-Driven 3D OSM Buildings, Roads & Waterways Seated on Live 3D DEM
+
+- **Pure-Rust Spatial OSM Tile Streaming Cache (`src/core/gis/earth_osm_tiles.rs`, `src/core/gis/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`parse_overpass_tile_json`](../src/core/gis/earth_osm_tiles.rs), `OsmTileKey`, `LiveOsmBuilding`, `LiveOsmRoad`, `LiveOsmWaterway`, `OsmTilePayload`, and [`EarthOsmContextCache`](../src/core/gis/earth_osm_tiles.rs) (`32`-tile `z = 15` LRU cache, strict `0.45 s` camera-settle debounce & `0.60 s` dispatch throttling, max `2` concurrent Overpass calls, cross-tile `way_id` deduplication, ray-cast building picking, and `suppress_buildings_inside_polygon`).
+- **Overpass Bounding-Box Browser Bridge (`index.html`, `src/core/web_bridge.rs`)**:
+  - Extended `window.EigenGraphTileBridge` with `requestOsmTile(z, x, y, south, west, north, east)` (strict Overpass `(s, w, n, e)` bbox ordering with 3-endpoint fallback) and `pollNextOsmTileJson`.
+  - Added cross-platform `DecodedOsmTileEvent`, `earth_osm_tile_request`, `earth_osm_tile_poll_decoded`, and `push_osm_tile_event_for_test` in `src/core/web_bridge.rs`.
+- **WebGPU 3D Live OSM Context Mesh Seated on 3D DEM (`src/views/webgpu_earth/{osm_mesh.rs, mod.rs}`)**:
+  - Added [`build_rtc_live_osm_context_mesh`](../src/views/webgpu_earth/osm_mesh.rs) using the exact same `ref_z` datum as `tile_pass.rs` so existing buildings seat flush on hillsides with `-1.5 m` foundation skirts, typology-based material palettes, sloped hip/gable/pyramid roof caps, terrain-draped roads/bridges, and rivers/waterbodies.
+  - Integrated `live_osm: GpuMeshSlot` into **both** Pass 1.5 (`shadow_pass` — real neighbors cast 2048px soft shadows onto satellite ground & BIM!) and Pass 2 (`site_pass`), plus `sync_live_osm_context`.
+- **Automatic Streaming, HUD Telemetry & Controls (`src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{ribbon_ui.rs, island_ui.rs, types.rs, commands.rs}`)**:
+  - Auto-streams nearby `z = 15` OSM context when `zoom >= 14.5`, adds the **`3D OSM`** toggle in `RibbonCategoryTab::SiteEarth -> Real Earth`, a compact `OSM {n}` / `OSM...` pill inside the Dynamic Island, and `/osm-3d` (`/osm-live`, `/context-3d`).
 
 ### Update 2/10 (`v1.0.4` -> `v1.0.5`) — Automatic Global 3D DEM Terrain Streaming, Skirted Relief Meshes & Live Cursor Elevation
 

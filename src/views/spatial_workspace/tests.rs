@@ -18797,3 +18797,87 @@ use crate::theme::MacTheme;
         assert!(canvas.active_site_tin.is_some());
         assert!(canvas.show_terrain_contours);
     }
+
+    #[test]
+    fn test_v105_update03_osm_3d_commands_and_toggles() {
+        use crate::core::gis::{parse_overpass_tile_json, OsmTileKey, OSM_TILE_ZOOM};
+        use crate::views::universal_canvas::UniversalCanvasState;
+        use crate::views::{AiAssistantView, BuildView};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/osm-3d"));
+        assert!(canvas.earth_osm_cache.enabled);
+
+        for (cmd, check) in [
+            ("/osm-3d off", false),
+            ("/osm-3d on", true),
+        ] {
+            let _ = spatial.execute_spatial_input(
+                cmd,
+                &mut canvas,
+                &mut build,
+                &mut ai,
+                &members,
+                &projects,
+                &mut db_components,
+            );
+            assert_eq!(canvas.earth_osm_cache.enabled, check, "cmd `{cmd}`");
+        }
+
+        let _ = spatial.execute_spatial_input(
+            "/osm-3d buildings",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.earth_osm_cache.show_buildings);
+        let _ = spatial.execute_spatial_input(
+            "/osm-3d roads",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.earth_osm_cache.show_roads);
+        let _ = spatial.execute_spatial_input(
+            "/osm-3d water",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.earth_osm_cache.show_waterways);
+
+        let key = OsmTileKey {
+            z: OSM_TILE_ZOOM,
+            x: 100,
+            y: 200,
+        };
+        let p = parse_overpass_tile_json(key, r#"{"elements":[]}"#).unwrap();
+        canvas.earth_osm_cache.ingest_osm_tile(key, p);
+        assert_eq!(canvas.earth_osm_cache.loaded_tile_count(), 1);
+        let _ = spatial.execute_spatial_input(
+            "/osm-3d clear",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.earth_osm_cache.loaded_tile_count(), 0);
+    }

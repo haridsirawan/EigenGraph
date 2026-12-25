@@ -3606,6 +3606,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Mountain,
     },
     SlashCommandSpec {
+        cmd: "/osm-3d",
+        category: "Canvas",
+        description: "Toggle live 3D OSM buildings/roads/waterways (`/osm-3d on|off|buildings|roads|water|clear`)",
+        icon: AppIcon::Building,
+    },
+    SlashCommandSpec {
         cmd: "/landscape",
         category: "Canvas",
         description: "Load realistic tropical Bay, Beach & Volcano coastal landscape",

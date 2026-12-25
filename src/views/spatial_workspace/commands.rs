@@ -3453,6 +3453,83 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
+                "/osm-3d" | "/osm-live" | "/context-3d" => {
+                    let arg_l = arg.trim().to_ascii_lowercase();
+                    match arg_l.as_str() {
+                        "on" => {
+                            universal_canvas.earth_osm_cache.enabled = true;
+                            self.push_trace("Live 3D OSM context streaming enabled", true);
+                        }
+                        "off" => {
+                            universal_canvas.earth_osm_cache.enabled = false;
+                            self.push_trace("Live 3D OSM context streaming disabled", true);
+                        }
+                        "buildings" | "bldg" => {
+                            universal_canvas.earth_osm_cache.show_buildings =
+                                !universal_canvas.earth_osm_cache.show_buildings;
+                            self.push_trace(
+                                format!(
+                                    "3D OSM Buildings {}",
+                                    if universal_canvas.earth_osm_cache.show_buildings {
+                                        "ON"
+                                    } else {
+                                        "OFF"
+                                    }
+                                ),
+                                true,
+                            );
+                        }
+                        "roads" | "road" => {
+                            universal_canvas.earth_osm_cache.show_roads =
+                                !universal_canvas.earth_osm_cache.show_roads;
+                            self.push_trace(
+                                format!(
+                                    "3D OSM Roads {}",
+                                    if universal_canvas.earth_osm_cache.show_roads {
+                                        "ON"
+                                    } else {
+                                        "OFF"
+                                    }
+                                ),
+                                true,
+                            );
+                        }
+                        "water" | "rivers" => {
+                            universal_canvas.earth_osm_cache.show_waterways =
+                                !universal_canvas.earth_osm_cache.show_waterways;
+                            self.push_trace(
+                                format!(
+                                    "3D OSM Waterways {}",
+                                    if universal_canvas.earth_osm_cache.show_waterways {
+                                        "ON"
+                                    } else {
+                                        "OFF"
+                                    }
+                                ),
+                                true,
+                            );
+                        }
+                        "clear" => {
+                            universal_canvas.earth_osm_cache.clear_cache();
+                            self.push_trace("Cleared cached 3D OSM context tiles", true);
+                        }
+                        _ => {
+                            universal_canvas.earth_osm_cache.enabled =
+                                !universal_canvas.earth_osm_cache.enabled;
+                            self.push_trace(
+                                format!(
+                                    "Live 3D OSM context {}",
+                                    if universal_canvas.earth_osm_cache.enabled {
+                                        "ON"
+                                    } else {
+                                        "OFF"
+                                    }
+                                ),
+                                true,
+                            );
+                        }
+                    }
+                }
                 "/dem-3d" | "/terrain-3d" | "/relief" => {
                     let arg_l = arg.trim().to_ascii_lowercase();
                     if arg_l == "on" {
