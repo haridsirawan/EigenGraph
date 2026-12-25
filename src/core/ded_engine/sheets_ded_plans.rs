@@ -105,7 +105,25 @@ pub fn build_ded_sheet_s200_floor_plan(
     config: &DedPlanConfig,
 ) -> DedSheetExport {
     let (lvl_id, lvl_name, lvl_elev_mm) = resolve_level(project, level_id);
-    let (w_min, w_max, gx, gy) = project_world_bounds(project);
+    let (mut w_min, mut w_max, gx, gy) = project_world_bounds(project);
+    if let Some(ref ctx) = config.site_context {
+        for &[ex, ey] in &ctx.parcel_enu_m {
+            let x = ex * 1000.0;
+            let y = ey * 1000.0;
+            w_min = P2(w_min.0.min(x), w_min.1.min(y));
+            w_max = P2(w_max.0.max(x), w_max.1.max(y));
+        }
+        for nb in &ctx.neighbor_footprints {
+            for &[ex, ey] in &nb.polygon_enu_m {
+                if ex.abs() <= 28.0 && ey.abs() <= 28.0 {
+                    let x = ex * 1000.0;
+                    let y = ey * 1000.0;
+                    w_min = P2(w_min.0.min(x), w_min.1.min(y));
+                    w_max = P2(w_max.0.max(x), w_max.1.max(y));
+                }
+            }
+        }
+    }
     let req_scale = match config.scale {
         DedScale::Auto => DedScale::S1_100,
         other => other,
@@ -125,6 +143,13 @@ pub fn build_ded_sheet_s200_floor_plan(
         lvl_elev_mm / 1000.0,
         DedScale::format_label(vp.scale_denom),
     );
+
+    // 0. Pure-vector Site Parcel, GSB Setback & Real OSM Neighbor Context (0% raster)
+    if let Some(ref ctx) = config.site_context {
+        super::draw_site_context_overlay_svg(&mut svg, &vp, ctx, true);
+        super::draw_true_north_arrow_svg(&mut svg, 314.0, 38.0, 7.5, ctx.true_north_deg);
+        super::draw_site_geodetic_stamp_svg(&mut svg, ctx);
+    }
 
     // 1. Slabs & shaft opening voids (projection weight)
     let mut element_count = 0usize;
@@ -235,14 +260,31 @@ pub fn build_ded_sheet_s200_floor_plan(
         draw_chained_dimensions(&mut svg, &vp, &gx, &gy);
     }
 
-    let notes = vec![
+    let mut notes = vec![
         "All dimensions in millimeters (mm); elevations in meters (m).".to_string(),
         "Cut walls & columns drawn with ISO 128 0.50mm line weight.".to_string(),
         "Verify slab shaft openings against MEP coordination sheet S-116.".to_string(),
         "Do not scale directly from printed sheet; follow figured dimensions.".to_string(),
         format!("Bidirectionally generated from IFCX ECS ({element_count} plan entities)."),
     ];
-    let seal = compute_sha256_hex(&format!("S-200|{}|{}|{}|{element_count}", project.project_name, lvl_name, config.revision));
+    let site_sig = if let Some(ref ctx) = config.site_context {
+        notes.push(format!(
+            "Site WGS84 {:.5}°, {:.5}° | SNI 1726 {} Sds {:.2}g / SDC {}.",
+            ctx.origin_lat_lon.0, ctx.origin_lat_lon.1, ctx.site_class, ctx.sds_g, ctx.sdc
+        ));
+        format!(
+            "{:.5},{:.5},{}",
+            ctx.origin_lat_lon.0,
+            ctx.origin_lat_lon.1,
+            ctx.neighbor_footprints.len()
+        )
+    } else {
+        String::new()
+    };
+    let seal = compute_sha256_hex(&format!(
+        "S-200|{}|{}|{}|{element_count}|{site_sig}",
+        project.project_name, lvl_name, config.revision
+    ));
     let seal_short = &seal[..16];
 
     draw_a3_title_block_with_profile(
@@ -425,6 +467,17 @@ pub fn build_ded_sheet_s201_framing_plan(
         draw_chained_dimensions(&mut svg, &vp, &gx, &gy);
     }
 
+    if let Some(ref ctx) = config.site_context {
+        super::draw_site_context_overlay_svg(&mut svg, &vp, ctx, false);
+        super::draw_true_north_arrow_svg(&mut svg, 314.0, 38.0, 7.5, ctx.true_north_deg);
+        super::draw_site_geodetic_stamp_svg(&mut svg, ctx);
+    }
+
+    let site_sig = config
+        .site_context
+        .as_ref()
+        .map(|c| format!("{:.5},{:.5}", c.origin_lat_lon.0, c.origin_lat_lon.1))
+        .unwrap_or_default();
     let notes = vec![
         format!("Beams on level: {beam_count} | Columns: {col_count} | Slabs: {slab_count}."),
         "Beam edges shown dashed (ISO 128 0.18mm hidden soffit line).".to_string(),
@@ -432,7 +485,10 @@ pub fn build_ded_sheet_s201_framing_plan(
         "Concrete cover: 40mm beams/columns, 20mm slabs (SNI 2847:2019).".to_string(),
         "Verify punching shear b0 perimeters against Sheet S-122.".to_string(),
     ];
-    let seal = compute_sha256_hex(&format!("S-201|{}|{}|{}|{element_count}", project.project_name, lvl_name, config.revision));
+    let seal = compute_sha256_hex(&format!(
+        "S-201|{}|{}|{}|{element_count}|{site_sig}",
+        project.project_name, lvl_name, config.revision
+    ));
     let seal_short = &seal[..16];
 
     draw_a3_title_block_with_profile(

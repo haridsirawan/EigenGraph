@@ -1199,6 +1199,72 @@ impl UniversalCanvasState {
         report
     }
 
+    /// Builds a pure-vector `DedSiteContext` from the anchored site, parcel, GSB setback,
+    /// SNI 1726 spectrum, live nearby OSM building footprints, and latest audit verdict.
+    pub fn build_ded_site_context(&self) -> Option<crate::core::DedSiteContext> {
+        if !self.ground_origin_anchored && self.active_site_parcel.is_none() {
+            return None;
+        }
+        let coupling = self.active_site_coupling();
+        let spec = self.active_sni1726_spectrum();
+        let origin = (coupling.lat_deg, coupling.lon_deg);
+
+        let (parcel_enu_m, buildable_enu_m, parcel_area_m2) =
+            if let Some(ref parcel) = self.active_site_parcel {
+                let build_enu: Vec<[f64; 2]> = parcel
+                    .buildable_polygon_lat_lon
+                    .iter()
+                    .map(|&(la, lo)| {
+                        let mm = SlippyMapState::lat_lon_to_world_mm(parcel.anchor_lat_lon, la, lo);
+                        [mm[0] * 0.001, mm[1] * 0.001]
+                    })
+                    .collect();
+                (parcel.local_enu_m.clone(), build_enu, parcel.area_m2)
+            } else {
+                (Vec::new(), Vec::new(), 0.0)
+            };
+
+        let (osm_bldgs, _, _) = self.earth_osm_cache.collect_visible_features(origin, 80.0);
+        let neighbor_footprints = osm_bldgs
+            .into_iter()
+            .take(24)
+            .map(|b| {
+                let poly: Vec<[f64; 2]> = b
+                    .footprint_lat_lon
+                    .iter()
+                    .map(|&(la, lo)| {
+                        let mm = SlippyMapState::lat_lon_to_world_mm(origin, la, lo);
+                        [mm[0] * 0.001, mm[1] * 0.001]
+                    })
+                    .collect();
+                crate::core::DedNeighborFootprint {
+                    name: b.name.clone(),
+                    polygon_enu_m: poly,
+                    height_m: b.height_m,
+                }
+            })
+            .collect();
+
+        Some(crate::core::DedSiteContext {
+            site_label: coupling.site_label,
+            origin_lat_lon: origin,
+            pad_elevation_m: coupling.elevation_m,
+            true_north_deg: 0.0,
+            parcel_enu_m,
+            buildable_enu_m,
+            parcel_area_m2,
+            neighbor_footprints,
+            sds_g: spec.sds_g,
+            sd1_g: spec.sd1_g,
+            sdc: spec.sdc,
+            site_class: spec.site_class_code,
+            audit_verdict: self
+                .last_e2e_audit
+                .as_ref()
+                .map(|r| r.summary_verdict.clone()),
+        })
+    }
+
     /// Evaluates SNI 1726:2019 Tables 6 & 7 site-amplified seismic spectrum for the active site.
     pub fn active_sni1726_spectrum(&self) -> crate::core::Sni1726SiteSpectrum {
         crate::core::evaluate_sni1726_site_spectrum(&self.active_site_coupling())

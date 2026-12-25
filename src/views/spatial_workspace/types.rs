@@ -3648,6 +3648,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Shield,
     },
     SlashCommandSpec {
+        cmd: "/site-sheets",
+        category: "Export",
+        description: "Preview or export pure-vector A3 S-200..S-205 sheets stamped with real site parcel, North arrow & OSM neighbors (`/site-sheets [preview|export]`)",
+        icon: AppIcon::Clipboard,
+    },
+    SlashCommandSpec {
         cmd: "/landscape",
         category: "Canvas",
         description: "Load realistic tropical Bay, Beach & Volcano coastal landscape",

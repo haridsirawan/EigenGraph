@@ -46,8 +46,29 @@ impl SheetPreviewState {
     }
 
     pub fn ensure_sheets(&mut self, project: &BimProject, profile: &TitleBlockProfile) {
+        self.ensure_sheets_with_context(project, profile, None);
+    }
+
+    pub fn ensure_sheets_with_context(
+        &mut self,
+        project: &BimProject,
+        profile: &TitleBlockProfile,
+        site_ctx: Option<&crate::core::DedSiteContext>,
+    ) {
+        let site_key = site_ctx
+            .map(|c| {
+                format!(
+                    "{:.5},{:.5},{:.0},{},{}",
+                    c.origin_lat_lon.0,
+                    c.origin_lat_lon.1,
+                    c.parcel_area_m2,
+                    c.neighbor_footprints.len(),
+                    c.audit_verdict.as_deref().unwrap_or("")
+                )
+            })
+            .unwrap_or_default();
         let key = format!(
-            "{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}",
             project.content_revision_hash(),
             project.project_name,
             profile.firm_name,
@@ -55,6 +76,7 @@ impl SheetPreviewState {
             profile.license_number,
             profile.current_revision,
             profile.revisions.len(),
+            site_key,
         );
         if self.cached_rev_key == key && !self.cached_sheets.is_empty() {
             return;
@@ -63,6 +85,7 @@ impl SheetPreviewState {
         cfg.revision = profile.current_revision.clone();
         cfg.drawn_by = profile.drawn_by.clone();
         cfg.title_block = Some(profile.clone());
+        cfg.site_context = site_ctx.cloned();
         let (sheets, _) = build_all_ded_sheets(project, &cfg, None);
         self.cached_sheets = sheets;
         self.cached_rev_key = key;
@@ -75,17 +98,19 @@ impl SheetPreviewState {
 impl SpatialWorkspaceState {
     /// Renders the interactive A3 pure-vector sheet previewer inline inside the Dynamic Island's
     /// Layer-2 frosted tray (zero detached `egui::Area` pop-ups, zero horizontal overflow).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn render_sheet_preview_inline_in_island(
         &mut self,
         ui: &mut Ui,
         theme: &MacTheme,
         project: &BimProject,
+        site_ctx: Option<&crate::core::DedSiteContext>,
         tray_w: f32,
         canvas_h: f32,
         actions: &mut SpatialHudActions,
     ) {
         self.sheet_preview
-            .ensure_sheets(project, &self.title_block_profile);
+            .ensure_sheets_with_context(project, &self.title_block_profile, site_ctx);
         let inner_w = (tray_w - 4.0).max(160.0);
         ui.set_max_width(inner_w);
 

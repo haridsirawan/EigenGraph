@@ -3453,6 +3453,30 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
+                "/site-sheets" | "/ded-site" | "/export-site-ded" => {
+                    let arg_l = arg.trim().to_ascii_lowercase();
+                    self.toggle_exclusive_drawer("__none");
+                    self.sheet_preview.active_sheet_idx = 0;
+                    let site_ctx = universal_canvas.build_ded_site_context();
+                    self.sheet_preview.ensure_sheets_with_context(
+                        &build_view.bim_bus.project,
+                        &self.title_block_profile,
+                        site_ctx.as_ref(),
+                    );
+                    self.sheet_preview.open = true;
+                    if arg_l == "export" {
+                        actions.export_ded_drawing_set = true;
+                        self.push_trace(
+                            "Exporting pure-vector A3 S-200..S-205 drawing set stamped with live site context",
+                            true,
+                        );
+                    } else {
+                        self.push_trace(
+                            "Opened pure-vector A3 S-200 Site Context & Floor Plan preview",
+                            true,
+                        );
+                    }
+                }
                 "/solve-audit" | "/e2e-audit" | "/calc-trace" => {
                     let toks: Vec<String> = arg
                         .split_whitespace()

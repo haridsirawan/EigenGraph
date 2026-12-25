@@ -309,8 +309,9 @@ pub use ded_engine::{
     build_ded_sheet_s205_schedules_and_bbs, draw_chained_dimensions,
     draw_footing_section_detail_1_20, draw_grid_axes_and_bubbles, draw_rc_section_detail_1_20,
     draw_revision_cloud_svg, extract_revision_clouds_from_diff, project_point_to_2d,
-    AntiCollisionPlacer, CutPlaneKind, DedDrawingSetExport, DedPlanConfig, DedScale,
-    DedSheetExport, Iso128LineWeight, LabelRect, OrthogonalViewport2D, RcSectionDetailSpec,
+    AntiCollisionPlacer, CutPlaneKind, DedDrawingSetExport, DedNeighborFootprint, DedPlanConfig,
+    DedScale, DedSheetExport, DedSiteContext, Iso128LineWeight, LabelRect, OrthogonalViewport2D,
+    RcSectionDetailSpec,
     RevisionCloudMarker, PAPER_A3_HEIGHT_MM, PAPER_A3_WIDTH_MM,
 };
 pub use vv_suite::{

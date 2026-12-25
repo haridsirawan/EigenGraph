@@ -108,7 +108,20 @@ pub fn build_ded_sheet_s202_column_details(
         "All hoop hooks bent 135° with min 6db (>=75 mm) extension.".to_string(),
         "Cross-check column axial-moment ratios with Sheet S-100.".to_string(),
     ];
-    let seal = compute_sha256_hex(&format!("S-202|{}|{}|{}", project.project_name, config.revision, specs.len()));
+    if let Some(ref ctx) = config.site_context {
+        super::draw_site_geodetic_stamp_svg(&mut svg, ctx);
+    }
+    let site_sig = config
+        .site_context
+        .as_ref()
+        .map(|c| format!("{:.5},{:.5}", c.origin_lat_lon.0, c.origin_lat_lon.1))
+        .unwrap_or_default();
+    let seal = compute_sha256_hex(&format!(
+        "S-202|{}|{}|{}|{site_sig}",
+        project.project_name,
+        config.revision,
+        specs.len()
+    ));
     draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,
@@ -219,13 +232,28 @@ pub fn build_ded_sheet_s203_foundation_plan(
         .unwrap_or_else(|| ("F1-TYP".to_string(), 1_600.0, 450.0));
     draw_footing_section_detail_1_20(&mut svg, 272.0, 148.0, 20.0, &typ_name, typ_w, typ_t, 450.0);
 
+    if let Some(ref ctx) = config.site_context {
+        super::draw_site_context_overlay_svg(&mut svg, &vp, ctx, false);
+        super::draw_true_north_arrow_svg(&mut svg, 212.0, 40.0, 6.5, ctx.true_north_deg);
+        super::draw_site_geodetic_stamp_svg(&mut svg, ctx);
+    }
+    let site_sig = config
+        .site_context
+        .as_ref()
+        .map(|c| format!("{:.5},{:.5}", c.origin_lat_lon.0, c.origin_lat_lon.1))
+        .unwrap_or_default();
     let notes = vec![
         format!("Total pad footings: {}.", project.footings.len()),
         "Minimum bearing depth: verify against Sheet S-113 geotech log.".to_string(),
         "Provide 50mm lean concrete blinding (fc' 10 MPa) under footings.".to_string(),
         "Minimum concrete cover against cast-in-earth: 75mm.".to_string(),
     ];
-    let seal = compute_sha256_hex(&format!("S-203|{}|{}|{}", project.project_name, config.revision, project.footings.len()));
+    let seal = compute_sha256_hex(&format!(
+        "S-203|{}|{}|{}|{site_sig}",
+        project.project_name,
+        config.revision,
+        project.footings.len()
+    ));
     draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,
@@ -368,7 +396,20 @@ pub fn build_ded_sheet_s204_sections(
         "Refer to Sheet S-200/S-201 for plan cut locations.".to_string(),
         "Verify story drift limits against Sheet S-122.".to_string(),
     ];
-    let seal = compute_sha256_hex(&format!("S-204|{}|{}|{}", project.project_name, config.revision, project.levels.len()));
+    if let Some(ref ctx) = config.site_context {
+        super::draw_site_geodetic_stamp_svg(&mut svg, ctx);
+    }
+    let site_sig = config
+        .site_context
+        .as_ref()
+        .map(|c| format!("{:.5},{:.5}", c.origin_lat_lon.0, c.origin_lat_lon.1))
+        .unwrap_or_default();
+    let seal = compute_sha256_hex(&format!(
+        "S-204|{}|{}|{}|{site_sig}",
+        project.project_name,
+        config.revision,
+        project.levels.len()
+    ));
     draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,
@@ -489,13 +530,27 @@ pub fn build_ded_sheet_s205_schedules_and_bbs(
   <text x="310.0" y="255.0" font-size="2.9" font-weight="bold" text-anchor="end" fill="#b91c1c">{total_steel_kg:.1} kg</text>"##,
     );
 
-    let notes = vec![
+    if let Some(ref ctx) = config.site_context {
+        super::draw_site_geodetic_stamp_svg(&mut svg, ctx);
+    }
+    let mut notes = vec![
         format!("Total reinforcing steel mass: {total_steel_kg:.1} kg."),
         "Cutting-stock bar optimization (12m/6m): see Sheet S-103.".to_string(),
         "Steel unit weight based on 7,850 kg/m³ nominal density.".to_string(),
         "Confirm laps & hooks before shop bending fabrication.".to_string(),
     ];
-    let seal = compute_sha256_hex(&format!("S-205|{}|{}|{total_steel_kg:.1}", project.project_name, config.revision));
+    let site_sig = if let Some(ref ctx) = config.site_context {
+        if let Some(ref verdict) = ctx.audit_verdict {
+            notes.push(format!("Audit: {verdict}"));
+        }
+        format!("{:.5},{:.5}", ctx.origin_lat_lon.0, ctx.origin_lat_lon.1)
+    } else {
+        String::new()
+    };
+    let seal = compute_sha256_hex(&format!(
+        "S-205|{}|{}|{total_steel_kg:.1}|{site_sig}",
+        project.project_name, config.revision
+    ));
     draw_a3_title_block_with_profile(
         &mut svg,
         &project.project_name,

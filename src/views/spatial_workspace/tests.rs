@@ -19547,3 +19547,87 @@ use crate::theme::MacTheme;
             );
         }
     }
+
+    #[test]
+    fn test_v105_update09_site_sheets_command_preview_and_single_island_zero_overflow() {
+        use crate::views::universal_canvas::UniversalCanvasState;
+        use crate::views::{AiAssistantView, BuildView};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(crate::core::BimProject::empty());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/site-sheets"));
+        canvas.world_map.set_center(-6.2088, 106.8456);
+
+        for cmd in ["/site-parcel 30x24", "/site-frame 3 6", "/solve-audit", "/site-sheets"] {
+            let _ = spatial.execute_spatial_input(
+                cmd,
+                &mut canvas,
+                &mut build,
+                &mut ai,
+                &members,
+                &projects,
+                &mut db_components,
+            );
+        }
+
+        assert!(spatial.sheet_preview.open);
+        assert_eq!(spatial.sheet_preview.active_sheet_idx, 0);
+        assert_eq!(spatial.sheet_preview.cached_sheets.len(), 6);
+        let s200 = &spatial.sheet_preview.cached_sheets[0];
+        assert_eq!(s200.sheet_code, "S-200");
+        assert!(s200.svg_content.contains("-6.20880"));
+        assert!(!s200.svg_content.contains("<image"));
+
+        // Verify single Dynamic Island & zero overflow with A3 Sheet Previewer open across 3 viewports
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        for win_w in [1000.0_f32, 700.0, 390.0] {
+            let ctx = egui::Context::default();
+            for _ in 0..2 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, 840.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    egui::CentralPanel::default()
+                        .frame(Frame::new().fill(theme.bg_canvas))
+                        .show(ui, |ui| {
+                            canvas.show_spatial_fullscreen(
+                                ui,
+                                &theme,
+                                NavigationPillar::GeometryAssembly,
+                                &mut build.bim_bus.project,
+                                &members,
+                                false,
+                            );
+                        });
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(spatial.hud_rects.len(), 1);
+            let r = spatial.hud_rects[0];
+            assert!(
+                r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                "Site Sheets Preview overflowed viewport width {win_w}: {r:?}"
+            );
+        }
+    }

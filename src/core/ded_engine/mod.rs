@@ -41,6 +41,35 @@ pub use sheets_ded_plans::{
     build_ded_sheet_s200_floor_plan, build_ded_sheet_s201_framing_plan,
 };
 
+/// Neighboring real-world OSM building footprint rendered strictly as pure-vector context
+/// on A3 construction sheets (`S-200`, 0% raster).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DedNeighborFootprint {
+    pub name: String,
+    pub polygon_enu_m: Vec<[f64; 2]>,
+    pub height_m: f32,
+}
+
+/// Real-world site provenance, parcel boundary, GSB setback, SNI 1726 spectrum, and nearby
+/// OSM building context stamped directly onto pure-vector A3 sheets (`S-200`–`S-205`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DedSiteContext {
+    pub site_label: String,
+    pub origin_lat_lon: (f64, f64),
+    pub pad_elevation_m: f32,
+    pub true_north_deg: f64,
+    pub parcel_enu_m: Vec<[f64; 2]>,
+    pub buildable_enu_m: Vec<[f64; 2]>,
+    pub parcel_area_m2: f64,
+    pub neighbor_footprints: Vec<DedNeighborFootprint>,
+    pub sds_g: f32,
+    pub sd1_g: f32,
+    pub sdc: String,
+    pub site_class: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_verdict: Option<String>,
+}
+
 /// Configuration options for generating a DED 2D construction sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DedPlanConfig {
@@ -52,6 +81,8 @@ pub struct DedPlanConfig {
     pub show_member_tags: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_block: Option<crate::core::TitleBlockProfile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site_context: Option<DedSiteContext>,
 }
 
 impl Default for DedPlanConfig {
@@ -64,8 +95,144 @@ impl Default for DedPlanConfig {
             show_grid_bubbles: true,
             show_member_tags: true,
             title_block: None,
+            site_context: None,
         }
     }
+}
+
+/// Renders a crisp pure-vector architectural True North compass arrow rotated by `north_deg`.
+pub(super) fn draw_true_north_arrow_svg(
+    svg: &mut String,
+    cx: f64,
+    cy: f64,
+    r: f64,
+    north_deg: f64,
+) {
+    let nr = r.max(4.0);
+    let _ = writeln!(
+        svg,
+        r##"  <g transform="translate({cx:.2},{cy:.2}) rotate({north_deg:.1})">
+    <circle cx="0" cy="0" r="{nr:.2}" fill="#ffffff" fill-opacity="0.92" stroke="#0f172a" stroke-width="0.28"/>
+    <polygon points="0,{:.2} {:.2},0 0,{:.2}" fill="#0f172a"/>
+    <polygon points="0,{:.2} {:.2},0 0,{:.2}" fill="#ffffff" stroke="#0f172a" stroke-width="0.18"/>
+    <text x="0" y="{:.2}" font-size="2.3" font-weight="bold" text-anchor="middle" fill="#b91c1c">N</text>
+  </g>"##,
+        -nr * 0.72,
+        nr * 0.28,
+        nr * 0.56,
+        -nr * 0.72,
+        -nr * 0.28,
+        nr * 0.56,
+        -nr - 1.2,
+    );
+}
+
+/// Renders pure-vector site parcel boundary (ISO 128 property line), GSB setback ring, and
+/// optional neighboring real-world OSM footprints (`0%` raster).
+pub(super) fn draw_site_context_overlay_svg(
+    svg: &mut String,
+    vp: &OrthogonalViewport2D,
+    ctx: &DedSiteContext,
+    draw_neighbors: bool,
+) {
+    if draw_neighbors {
+        for nb in &ctx.neighbor_footprints {
+            if nb.polygon_enu_m.len() < 3 {
+                continue;
+            }
+            let mut pts = String::new();
+            let mut sx = 0.0;
+            let mut sy = 0.0;
+            let mut in_bounds = false;
+            for (i, &[ex, ey]) in nb.polygon_enu_m.iter().enumerate() {
+                let pp = vp.world_to_paper(crate::core::P2(ex * 1000.0, ey * 1000.0));
+                if pp.0 >= 14.0 && pp.0 <= 324.0 && pp.1 >= 22.0 && pp.1 <= 278.0 {
+                    in_bounds = true;
+                }
+                sx += pp.0;
+                sy += pp.1;
+                if i > 0 {
+                    pts.push(' ');
+                }
+                let _ = write!(pts, "{:.2},{:.2}", pp.0, pp.1);
+            }
+            if !in_bounds {
+                continue;
+            }
+            let cx = sx / nb.polygon_enu_m.len() as f64;
+            let cy = sy / nb.polygon_enu_m.len() as f64;
+            let _ = writeln!(
+                svg,
+                r##"  <polygon points="{pts}" fill="#f1f5f9" stroke="#94a3b8" stroke-width="0.14" stroke-dasharray="1.8,1.0"/>"##,
+            );
+            if cx >= 20.0 && cx <= 316.0 && cy >= 28.0 && cy <= 270.0 {
+                let tag = if nb.name.trim().is_empty() {
+                    format!("OSM {:.0}m", nb.height_m)
+                } else {
+                    format!("{} ({:.0}m)", nb.name.trim(), nb.height_m)
+                };
+                let _ = writeln!(
+                    svg,
+                    r##"  <text x="{cx:.2}" y="{cy:.2}" font-size="1.45" text-anchor="middle" fill="#64748b">{}</text>"##,
+                    escape_xml(&tag),
+                );
+            }
+        }
+    }
+
+    if ctx.parcel_enu_m.len() >= 3 {
+        let mut pts = String::new();
+        for (i, &[ex, ey]) in ctx.parcel_enu_m.iter().enumerate() {
+            let pp = vp.world_to_paper(crate::core::P2(ex * 1000.0, ey * 1000.0));
+            if i > 0 {
+                pts.push(' ');
+            }
+            let _ = write!(pts, "{:.2},{:.2}", pp.0, pp.1);
+        }
+        let _ = writeln!(
+            svg,
+            r##"  <polygon points="{pts}" fill="none" stroke="#047857" stroke-width="0.35" stroke-dasharray="4.2,1.2,0.8,1.2"/>"##,
+        );
+    }
+
+    if ctx.buildable_enu_m.len() >= 3 {
+        let mut pts = String::new();
+        for (i, &[ex, ey]) in ctx.buildable_enu_m.iter().enumerate() {
+            let pp = vp.world_to_paper(crate::core::P2(ex * 1000.0, ey * 1000.0));
+            if i > 0 {
+                pts.push(' ');
+            }
+            let _ = write!(pts, "{:.2},{:.2}", pp.0, pp.1);
+        }
+        let _ = writeln!(
+            svg,
+            r##"  <polygon points="{pts}" fill="none" stroke="#d97706" stroke-width="0.22" stroke-dasharray="2.2,1.4"/>"##,
+        );
+    }
+}
+
+/// Stamps the pure-vector WGS84 Site Geodetic & SNI 1726 Provenance box on A3 sheets (`x=196..320mm`).
+pub(super) fn draw_site_geodetic_stamp_svg(svg: &mut String, ctx: &DedSiteContext) {
+    let line1 = format!(
+        "SITE: {} | WGS84 {:.5}°, {:.5}° | EL {:+.1}m",
+        ctx.site_label, ctx.origin_lat_lon.0, ctx.origin_lat_lon.1, ctx.pad_elevation_m
+    );
+    let line2 = format!(
+        "LOT {:.0}m² | SNI 1726 {} Sds {:.2}g / SDC {} | {} OSM NEIGHBORS",
+        ctx.parcel_area_m2,
+        ctx.site_class,
+        ctx.sds_g,
+        ctx.sdc,
+        ctx.neighbor_footprints.len()
+    );
+    let _ = writeln!(
+        svg,
+        r##"  <rect x="196.0" y="13.5" width="124.0" height="10.5" rx="0.8" fill="#f0fdf4" stroke="#047857" stroke-width="0.22"/>
+  <text x="198.5" y="17.8" font-size="1.65" font-weight="bold" fill="#065f46">{}</text>
+  <text x="198.5" y="21.9" font-size="1.55" fill="#334155">{}</text>"##,
+        escape_xml(&line1),
+        escape_xml(&line2),
+    );
 }
 
 /// Verified pure-vector DED 2D construction drawing payload (0% raster, 0 `<image>` tags).

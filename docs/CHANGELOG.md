@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.5 (8/10)]
+## [Unreleased — Next: v1.0.5 (9/10)]
+
+### Update 9/10 (`v1.0.4` -> `v1.0.5`) — Pure-Vector Real Site Context A3 Deliverables (`S-200`–`S-205`) & Recovery Persistence Hardening
+
+- **Pure-Vector Site Context Stamping (`src/core/ded_engine/{mod.rs, sheets_ded_plans.rs, sheets_ded_details.rs}`, `src/core/mod.rs`)**:
+  - Added [`DedSiteContext`](../src/core/ded_engine/mod.rs), `DedNeighborFootprint`, `DedPlanConfig::site_context`, `draw_true_north_arrow_svg`, `draw_site_context_overlay_svg`, and `draw_site_geodetic_stamp_svg` (`0%` raster, zero `<image>` tags).
+  - Updated `S-200` (expanding bounds to parcel + stamping ISO 128 property line, GSB setback ring, nearby OSM neighbor footprints, True North compass arrow & provenance box), `S-201` / `S-203` (parcel, GSB, North arrow & provenance box), and `S-202` / `S-204` / `S-205` (provenance box + `S-205` audit verdict), mixing site coordinates into each sheet's SHA-256 seal.
+- **Live Preview, Exports & `/site-sheets` Command (`src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{sheet_preview_ui.rs, island_ui.rs, types.rs, commands.rs}`, `src/app.rs`)**:
+  - Added `UniversalCanvasState::build_ded_site_context` collecting the anchored site, parcel, GSB, SNI 1726 spectrum, closest 24 OSM neighbors within 80 m, and audit verdict.
+  - Added `SheetPreviewState::ensure_sheets_with_context`, wired live `site_context` into both `export_unified_dossier_binder` and `export_ded_drawing_set`, and added `/site-sheets` (`/ded-site`, `/export-site-ded`).
+- **Crash-Safe Recovery Pruning (`src/core/vault_recovery.rs`)**:
+  - Added `VaultRecoveryStore::auto_prune_corrupted_slots` (automatically invoked during `load_from_disk_at`) and `latest_verified_recovery_summary` so a single corrupted snapshot never blocks restoring valid `v1.0.5` archives.
 
 ### Update 8/10 (`v1.0.4` -> `v1.0.5`) — 1-Click End-to-End Site-to-Code-Audit Flow, Editable Loads/Modifiers & Calculation Trace Inspector
 

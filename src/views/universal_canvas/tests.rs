@@ -1168,3 +1168,74 @@ use crate::theme::ThemeMode;
         st.fit_to_bim(&bim, None, rect);
         assert!(st.px_per_mm.is_finite() && st.px_per_mm > 0.002);
     }
+
+    #[test]
+    fn test_v105_update09_vault_recovery_prunes_corrupted_slot_and_preserves_v105_archive() {
+        use crate::core::gis::RealEarthBasemapMode;
+        use crate::core::VaultRecoveryStore;
+
+        let mut canvas = UniversalCanvasState::default();
+        canvas.real_earth_basemap = RealEarthBasemapMode::Hybrid;
+        canvas.world_map.set_center(-6.2088, 106.8456);
+        let _ = canvas.create_quick_rect_site_parcel(26.0, 20.0, 0.0);
+        canvas.ortho_2d.mode = Ortho2DViewMode::SectionX;
+        canvas.ortho_2d.section_cut_offset_mm = 3000.0;
+        canvas.design_overrides.floor_ll_kpa = 4.5;
+        canvas.design_overrides.seismic_r_factor = 6.0;
+
+        let bim = BimProject::sample_bimcraft_building();
+        let mut members = Vec::new();
+        let mut vars = Vec::new();
+        let archive = canvas.build_unified_archive(
+            &bim,
+            &members,
+            &vars,
+            WorkspaceCanvasSettings {
+                theme_mode: crate::theme::ThemeMode::ProDark,
+                canvas_height_ratio: 1.0,
+                freeze_by_default: false,
+                show_grid: true,
+                snap_to_grid: true,
+                grid_spacing_mm: 1000.0,
+                show_bim_base_layer: true,
+                show_domain_overlay: true,
+                sync_all_layers: true,
+                show_floating_inspector: false,
+                show_ai_copilot: false,
+                unit_system: "SI (kN, m)".to_string(),
+                design_standard: "SNI 2847:2019 / ACI 318-19".to_string(),
+                solver_threads: 4,
+                enable_svd_guard: true,
+                enable_anti_leakage: true,
+            },
+        );
+        let valid_json = archive.to_pretty_json().expect("archive json");
+
+        let mut store = VaultRecoveryStore::new();
+        store.push_checkpoint("Jakarta Tower", "Valid Autosave", 24, &valid_json, false);
+        store.push_checkpoint("Jakarta Tower", "Corrupt Autosave", 25, r#"{"ok":true}"#, false);
+        // Simulate truncated/tampered latest checkpoint
+        store.checkpoints[1].archive_json = r#"{"ok":false,"tampered":true}"#.to_string();
+
+        let pruned = store.auto_prune_corrupted_slots();
+        assert_eq!(pruned, 1);
+        assert_eq!(store.checkpoints.len(), 1);
+        assert!(store.latest_verified_recovery_summary().unwrap().contains("Jakarta Tower"));
+
+        let pending = store.detect_unclean_session_on_startup().expect("valid pending");
+        let (_, json_back) = store
+            .get_verified_archive(Some(pending.slot_id))
+            .expect("verified payload");
+
+        let mut restored = UniversalCanvasState::default();
+        let mut bim_r = bim.clone();
+        restored
+            .apply_unified_archive(json_back, &mut bim_r, &mut members, &mut vars)
+            .expect("restore v1.0.5 archive");
+        assert_eq!(restored.real_earth_basemap, RealEarthBasemapMode::Hybrid);
+        assert!(restored.active_site_parcel.is_some());
+        assert_eq!(restored.ortho_2d.mode, Ortho2DViewMode::SectionX);
+        assert!((restored.ortho_2d.section_cut_offset_mm - 3000.0).abs() < 1e-3);
+        assert!((restored.design_overrides.floor_ll_kpa - 4.5).abs() < 1e-4);
+        assert!((restored.design_overrides.seismic_r_factor - 6.0).abs() < 1e-4);
+    }

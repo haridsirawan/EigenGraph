@@ -6232,3 +6232,72 @@ use crate::core::ifcx::IfcxDocument;
             pin_rep.max_displacement_mm
         );
     }
+
+    #[test]
+    fn test_v105_update09_ded_s200_to_s205_site_context_north_arrow_neighbors_zero_raster() {
+        use crate::core::gis::{build_rectangular_site_parcel, build_site_fitted_bim_project};
+        use crate::core::{build_all_ded_sheets, DedNeighborFootprint, DedPlanConfig, DedSiteContext};
+
+        let parcel =
+            build_rectangular_site_parcel("Lot S200", (-6.2088, 106.8456), 24.0, 18.0, 0.0, 3.0)
+                .expect("parcel");
+        let bim = build_site_fitted_bim_project(&parcel, 3, 6.0, 3.6);
+        let site_ctx = DedSiteContext {
+            site_label: "Lot S200".to_string(),
+            origin_lat_lon: (-6.2088, 106.8456),
+            pad_elevation_m: 14.5,
+            true_north_deg: 0.0,
+            parcel_enu_m: parcel.local_enu_m.clone(),
+            buildable_enu_m: vec![[-9.0, -6.0], [9.0, -6.0], [9.0, 6.0], [-9.0, 6.0]],
+            parcel_area_m2: parcel.area_m2,
+            neighbor_footprints: vec![
+                DedNeighborFootprint {
+                    name: "Neighbor East".to_string(),
+                    polygon_enu_m: vec![[15.0, -6.0], [23.0, -6.0], [23.0, 6.0], [15.0, 6.0]],
+                    height_m: 18.0,
+                },
+                DedNeighborFootprint {
+                    name: "Neighbor North".to_string(),
+                    polygon_enu_m: vec![[-6.0, 12.0], [6.0, 12.0], [6.0, 20.0], [-6.0, 20.0]],
+                    height_m: 12.0,
+                },
+            ],
+            sds_g: 0.85,
+            sd1_g: 0.42,
+            sdc: "D".to_string(),
+            site_class: "SD".to_string(),
+            audit_verdict: Some("PASS • Max DCR 64.2%".to_string()),
+        };
+
+        let mut cfg = DedPlanConfig::default();
+        cfg.site_context = Some(site_ctx.clone());
+        let (sheets, _) = build_all_ded_sheets(&bim, &cfg, None);
+        assert_eq!(sheets.len(), 6);
+
+        for sh in &sheets {
+            assert!(
+                !sh.svg_content.contains("<image") && !sh.svg_content.contains("data:image/"),
+                "Sheet {} must stay 0% pure-vector raster-free",
+                sh.sheet_code
+            );
+            assert!(
+                sh.svg_content.contains("-6.20880") && sh.svg_content.contains("106.84560"),
+                "Sheet {} missing stamped WGS84 site coordinates",
+                sh.sheet_code
+            );
+            assert!(sh.svg_content.contains("SDC D"));
+        }
+
+        let s200 = &sheets[0];
+        assert!(s200.svg_content.contains("Neighbor East"));
+        assert!(s200.svg_content.contains("2 OSM NEIGHBORS"));
+        assert!(s200.svg_content.contains("#047857")); // ISO 128 property boundary
+        assert!(s200.svg_content.contains("#d97706")); // GSB setback ring
+        assert!(s200.svg_content.contains(">N</text>")); // True North arrow
+
+        // Changing coordinates changes SHA-256 provenance seal deterministically
+        let mut cfg2 = cfg.clone();
+        cfg2.site_context.as_mut().unwrap().origin_lat_lon = (-7.2575, 112.7521);
+        let (sheets2, _) = build_all_ded_sheets(&bim, &cfg2, None);
+        assert_ne!(sheets[0].sha256_seal, sheets2[0].sha256_seal);
+    }

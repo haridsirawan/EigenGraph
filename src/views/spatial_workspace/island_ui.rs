@@ -2211,11 +2211,13 @@ impl SpatialWorkspaceState {
                         } else {
                             (vp.y * 0.44).clamp(190.0, 380.0)
                         };
+                        let site_ctx = universal_canvas.build_ded_site_context();
                         Self::render_layer2_frosted_drawer_tray(ui, theme, cap_w, |ui, tray_w| {
                             self.render_sheet_preview_inline_in_island(
                                 ui,
                                 theme,
                                 &build_view.bim_bus.project,
+                                site_ctx.as_ref(),
                                 (tray_w - 4.0).max(160.0),
                                 canvas_h,
                                 &mut actions,

@@ -5187,9 +5187,16 @@ impl EigenGraphApp {
                 s122,
             ));
 
+            let mut binder_ded_cfg = crate::core::DedPlanConfig::default();
+            binder_ded_cfg.revision =
+                self.spatial_workspace.title_block_profile.current_revision.clone();
+            binder_ded_cfg.drawn_by =
+                self.spatial_workspace.title_block_profile.drawn_by.clone();
+            binder_ded_cfg.title_block = Some(self.spatial_workspace.title_block_profile.clone());
+            binder_ded_cfg.site_context = self.universal_canvas.build_ded_site_context();
             let (ded_sheets, _) = crate::core::build_all_ded_sheets(
                 &self.build_view.bim_bus.project,
-                &crate::core::DedPlanConfig::default(),
+                &binder_ded_cfg,
                 self.universal_canvas.last_ifcx_visual_diff.as_ref(),
             );
             for ds in ded_sheets {
@@ -5228,6 +5235,7 @@ impl EigenGraphApp {
             ded_cfg.revision = self.spatial_workspace.title_block_profile.current_revision.clone();
             ded_cfg.drawn_by = self.spatial_workspace.title_block_profile.drawn_by.clone();
             ded_cfg.title_block = Some(self.spatial_workspace.title_block_profile.clone());
+            ded_cfg.site_context = self.universal_canvas.build_ded_site_context();
             let ded = crate::core::build_ded_drawing_set_html(
                 &self.build_view.bim_bus.project,
                 &ded_cfg,

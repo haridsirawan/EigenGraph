@@ -229,6 +229,32 @@ impl VaultRecoveryStore {
             .is_some_and(RecoveryCheckpointRecord::verify_integrity)
     }
 
+    /// Removes any checkpoint slot failing SHA-256 integrity checks so a single truncated
+    /// snapshot never blocks clean crash recovery on startup.
+    pub fn auto_prune_corrupted_slots(&mut self) -> usize {
+        let before = self.checkpoints.len();
+        self.checkpoints.retain(RecoveryCheckpointRecord::verify_integrity);
+        let removed = before.saturating_sub(self.checkpoints.len());
+        self.quota.checkpoint_count = self.checkpoints.len();
+        if removed > 0 {
+            self.detect_unclean_session_on_startup();
+        }
+        removed
+    }
+
+    /// Returns a concise single-line summary of the newest integrity-verified recovery slot.
+    pub fn latest_verified_recovery_summary(&self) -> Option<String> {
+        let rec = self
+            .checkpoints
+            .iter()
+            .rev()
+            .find(|r| r.verify_integrity())?;
+        Some(format!(
+            "Slot #{} · {} · {} els · SHA {}",
+            rec.meta.slot_id, rec.meta.project_name, rec.meta.element_count, rec.meta.sha256_prefix
+        ))
+    }
+
     /// Verifies integrity across all stored checkpoints, returning `(valid_count, total_count)`.
     pub fn verify_all_checkpoints(&self) -> (usize, usize) {
         let total = self.checkpoints.len();
@@ -284,6 +310,7 @@ impl VaultRecoveryStore {
     pub fn load_from_disk_at(path: &std::path::Path) -> Option<Self> {
         let raw = std::fs::read_to_string(path).ok()?;
         let mut store = Self::from_json(&raw).ok()?;
+        let _ = store.auto_prune_corrupted_slots();
         store.detect_unclean_session_on_startup();
         Some(store)
     }
