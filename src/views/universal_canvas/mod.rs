@@ -8,8 +8,7 @@ use egui::{Align2, Color32, CornerRadius, Frame, Margin, Pos2, Rect, Sense, Stro
 use crate::core::gis::earth_globe::{GlobeScreenTransform, PlanetaryWorldState};
 use crate::core::gis::SlippyMapState;
 use crate::core::{
-    compute_site_environmental_coupling, BimProject, DiskExporter, LifecycleOpsState,
-    SiteEnvironmentalCoupling,
+    BimProject, DiskExporter, LifecycleOpsState, SiteEnvironmentalCoupling,
 };
 use crate::models::{NavigationPillar, ParametricVariable, StructuralMember};
 use crate::theme::MacTheme;
@@ -388,6 +387,8 @@ pub struct UniversalCanvasState {
     pub parcel_auto_clear_osm: bool,
     // Update v1.0.5 (6/10): Dedicated Pure-Vector 2D Plan / Elevation / Section Views
     pub ortho_2d: Ortho2DViewState,
+    // Update v1.0.5 (7/10): Live parcel GSB setback violation warning on 3D BIM placement
+    pub last_parcel_setback_warning: Option<String>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -693,6 +694,7 @@ impl Default for UniversalCanvasState {
             parcel_auto_grade_pad: true,
             parcel_auto_clear_osm: true,
             ortho_2d: Ortho2DViewState::default(),
+            last_parcel_setback_warning: None,
         }
     }
 }
@@ -895,6 +897,7 @@ impl UniversalCanvasState {
     pub fn clear_active_site_parcel(&mut self) -> usize {
         self.parcel_pick_active = false;
         self.parcel_draft_lat_lon.clear();
+        self.last_parcel_setback_warning = None;
         let restored = if let Some(prev) = self.active_site_parcel.take() {
             self.earth_osm_cache
                 .restore_suppressed_way_ids(&prev.cleared_osm_way_ids)
@@ -1140,14 +1143,42 @@ impl UniversalCanvasState {
     }
 
     /// Computes coupled geotechnical, seismic, wind, flood, and site logistics telemetry
-    /// from the currently anchored Earth coordinate (or viewport focus) and planetary terrain.
+    /// from the currently anchored Earth coordinate (or viewport focus), prioritizing real
+    /// graded-pad / active TIN / live DEM elevation over baseline planetary relief.
     pub fn active_site_coupling(&self) -> SiteEnvironmentalCoupling {
         let (lat, lon) = if self.ground_origin_anchored {
             self.ground_origin_lat_lon
         } else {
             self.world_map.center_lat_lon
         };
-        compute_site_environmental_coupling(lat, lon, &self.earth_world)
+        let real_elev_m = self
+            .active_site_parcel
+            .as_ref()
+            .and_then(|p| p.grading_report.as_ref())
+            .map(|g| g.pad_elevation_m)
+            .or_else(|| {
+                self.active_site_tin
+                    .as_ref()
+                    .filter(|t| !t.points.is_empty())
+                    .map(|t| t.sample_elevation_and_slope(0.0, 0.0).0)
+            })
+            .or_else(|| {
+                self.earth_dem_cache
+                    .sample_elevation_m(lat, lon, crate::core::gis::DEM_MAX_ZOOM)
+            });
+        let site_name = self.active_site_parcel.as_ref().map(|p| p.name.as_str());
+        crate::core::compute_site_environmental_coupling_with_elevation(
+            lat,
+            lon,
+            real_elev_m,
+            site_name,
+            &self.earth_world,
+        )
+    }
+
+    /// Evaluates SNI 1726:2019 Tables 6 & 7 site-amplified seismic spectrum for the active site.
+    pub fn active_sni1726_spectrum(&self) -> crate::core::Sni1726SiteSpectrum {
+        crate::core::evaluate_sni1726_site_spectrum(&self.active_site_coupling())
     }
 
     /// Generates `active_site_tin` on demand using pure-Rust procedural `site_tin_preset`

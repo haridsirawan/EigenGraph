@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.5 (6/10)]
+## [Unreleased — Next: v1.0.5 (7/10)]
+
+### Update 7/10 (`v1.0.4` -> `v1.0.5`) — Site-Coupled 3D BIM Framing, Parcel GSB Setback Snap/Guardrails, SNI 1726:2019 Auto-Coupling & Live Shadows
+
+- **SNI 1726:2019 Seismic Auto-Coupling & Real Elevation Priority (`src/core/lifecycle_ops.rs`, `src/core/mod.rs`, `src/views/universal_canvas/mod.rs`)**:
+  - Added [`Sni1726SiteSpectrum`](../src/core/lifecycle_ops.rs), piecewise-linear Tables 6 & 7 [`evaluate_sni1726_site_spectrum`](../src/core/lifecycle_ops.rs) (`Fa`, `Fv`, `Sms`, `Sm1`, `Sds`, `Sd1`, Risk Category II `SDC`, approximate `Cs`), and `compute_site_environmental_coupling_with_elevation`.
+  - Upgraded `UniversalCanvasState::active_site_coupling` to prioritize real graded pad → active `TinSurfaceMesh` → live `EarthDemTileCache` elevation, plus `active_sni1726_spectrum`.
+- **Parcel Setback Snapping, GSB Guardrails & Site-Fitted RC Frame Builder (`src/core/gis/site_parcel.rs`, `src/core/gis/mod.rs`, `src/core/mod.rs`)**:
+  - Added `ParcelSetbackCheck`, `check_point_against_parcel_enu`, `snap_enu_to_parcel_buildable`, and [`build_site_fitted_bim_project`](../src/core/gis/site_parcel.rs) inscribing a multi-bay RC frame (levels, grids, footings, columns, beams, floor/roof slabs) strictly inside the parcel's GSB buildable envelope.
+  - Upgraded 3D BIM placement in `src/views/universal_canvas/interaction.rs` to unproject onto live DEM/graded terrain, snap to buildable vertices/edges, and flag `last_parcel_setback_warning` on GSB violations.
+- **Dynamic Island Telemetry, Modeling Ribbon & Slash Commands (`src/views/spatial_workspace/{island_ui.rs, ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Added compact **`Sds / SDC`**, clickable **`DCR%`** heatmap toggle, and **`GSB`** warning pills inside the unified Dynamic Island.
+  - Added **`Site Frame`**, **`Live DCR`**, and **`Sun Study`** tiles in `RibbonCategoryTab::Modeling -> Build`, plus `/site-frame` (`/parcel-frame`) and `/site-shadow` (`/shadow-study`).
 
 ### Update 6/10 (`v1.0.4` -> `v1.0.5`) — Dedicated Pure-Vector 2D Floor Plan, Elevation & Section Views Decoupled from 3D Real Earth
 

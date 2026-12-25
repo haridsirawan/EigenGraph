@@ -282,7 +282,9 @@ pub use lifecycle_ops::{
     CommercialPositionSummary, ConcreteCylinderBatch, DailyDiaryEntry, DailyDiarySummary,
     FieldQualityControlLedger, ItpInspectionItem, LifecycleOpsState, MepSizingInput,
     MepSizingResult, MepTestingItem, NcrPunchItem, ProcurementContractLedger, ProcurementStatus,
+    compute_site_environmental_coupling_with_elevation, evaluate_sni1726_site_spectrum,
     PurchaseOrderRow, QualityScorecardSummary, SiteDailyDiaryLedger, SiteEnvironmentalCoupling,
+    Sni1726SiteSpectrum,
     VariationOrderRow,
 };
 pub use vector_dossier::{
@@ -507,9 +509,10 @@ pub use gis::earth_osm_tiles::{
 };
 pub use gis::earth_globe::nice_metric_scale_bar;
 pub use gis::site_parcel::{
-    build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_parcel_from_lat_lon,
-    build_site_parcel_ifcx_node, grade_tin_to_site_parcel, ParcelGradingReport,
-    SiteParcelBoundary, NS_EG_SITE_PARCEL,
+    build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_fitted_bim_project,
+    build_site_parcel_from_lat_lon, build_site_parcel_ifcx_node, check_point_against_parcel_enu,
+    grade_tin_to_site_parcel, snap_enu_to_parcel_buildable, ParcelGradingReport,
+    ParcelSetbackCheck, SiteParcelBoundary, NS_EG_SITE_PARCEL,
 };
 pub use bim_delta::{BimDelta, BimDeltaEntry, BimDeltaHistory};
 pub use bim_topology::{

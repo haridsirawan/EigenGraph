@@ -19291,3 +19291,108 @@ use crate::theme::MacTheme;
         assert_eq!(canvas.ortho_2d.mode, Ortho2DViewMode::Earth3D);
         assert!(canvas.globe_mode);
     }
+
+    #[test]
+    fn test_v105_update07_site_frame_shadow_commands_live_dcr_and_single_island() {
+        use crate::views::universal_canvas::UniversalCanvasState;
+        use crate::views::{AiAssistantView, BuildView};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let mut members = vec![StructuralMember {
+            utilization: 0.62,
+            ..Default::default()
+        }];
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/site-frame"));
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/site-shadow"));
+
+        canvas.world_map.set_center(-6.2088, 106.8456);
+        let acts = spatial.execute_spatial_input(
+            "/site-frame 4 6",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(acts.sync_fem_and_earth);
+        assert!(acts.fit_camera);
+        assert!(canvas.active_site_parcel.is_some());
+        assert!(canvas.hardware_shadows_enabled);
+        assert_eq!(build.bim_bus.project.levels.len(), 5);
+        assert!(!build.bim_bus.project.columns.is_empty());
+
+        let _ = spatial.execute_spatial_input(
+            "/site-shadow 16",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((canvas.earth_world.camera.sun_time_of_day - 16.0).abs() < 0.05);
+        assert!(canvas.hardware_shadows_enabled);
+
+        let _ = spatial.execute_spatial_input(
+            "/site-shadow play",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.earth_world.camera.sun_timelapse_playing);
+
+        // Verify single Dynamic Island & zero overflow with SNI 1726 + DCR% + GSB pills visible
+        canvas.last_parcel_setback_warning = Some("GSB Violation (1.1m from lot edge)".to_string());
+        members[0].utilization = 0.88;
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        for win_w in [1000.0_f32, 700.0, 390.0] {
+            let ctx = egui::Context::default();
+            for _ in 0..2 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, 840.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    egui::CentralPanel::default()
+                        .frame(Frame::new().fill(theme.bg_canvas))
+                        .show(ui, |ui| {
+                            canvas.show_spatial_fullscreen(
+                                ui,
+                                &theme,
+                                NavigationPillar::GeometryAssembly,
+                                &mut build.bim_bus.project,
+                                &members,
+                                false,
+                            );
+                        });
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(spatial.hud_rects.len(), 1);
+            let r = spatial.hud_rects[0];
+            assert!(r.left() >= -1.0 && r.right() <= win_w + 1.0);
+        }
+    }

@@ -6031,3 +6031,97 @@ use crate::core::ifcx::IfcxDocument;
         assert!(px3 <= 120.0 && px3 >= 40.0);
         assert_eq!(lbl3, "100 km");
     }
+
+    #[test]
+    fn test_v105_update07_sni1726_auto_coupling_and_real_dem_elevation() {
+        use crate::core::{
+            compute_site_environmental_coupling_with_elevation, evaluate_sni1726_site_spectrum,
+            gis::PlanetaryWorldState,
+        };
+
+        let world = PlanetaryWorldState::default();
+        // Jakarta (Indonesian subduction arc -> high Ss, low elevation -> SE / SD)
+        let jkt = compute_site_environmental_coupling_with_elevation(
+            -6.2088,
+            106.8456,
+            Some(8.0),
+            Some("Jakarta Lot"),
+            &world,
+        );
+        assert!((jkt.elevation_m - 8.0).abs() < 1e-3);
+        assert!(jkt.site_label.contains("Jakarta Lot"));
+        let jkt_spec = evaluate_sni1726_site_spectrum(&jkt);
+        assert!(jkt_spec.sds_g >= 0.50, "Jakarta Sds expected high, got {}", jkt_spec.sds_g);
+        assert_eq!(jkt_spec.sdc, "D");
+        assert!(jkt_spec.fa >= 0.8 && jkt_spec.fv >= 1.4);
+
+        // Bandung highland override (elev 780 m -> SC)
+        let bdg = compute_site_environmental_coupling_with_elevation(
+            -6.9175,
+            107.6191,
+            Some(780.0),
+            Some("Bandung Ridge"),
+            &world,
+        );
+        let bdg_spec = evaluate_sni1726_site_spectrum(&bdg);
+        assert_eq!(bdg_spec.site_class_code, "SC");
+        assert!((bdg.elevation_m - 780.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn test_v105_update07_parcel_setback_snap_guardrail_and_site_fitted_bim_frame() {
+        use crate::core::gis::{
+            build_rectangular_site_parcel, build_site_fitted_bim_project,
+            check_point_against_parcel_enu, snap_enu_to_parcel_buildable,
+        };
+
+        let parcel =
+            build_rectangular_site_parcel("Lot B", (-6.2088, 106.8456), 24.0, 18.0, 0.0, 3.0)
+                .expect("parcel built");
+
+        // Center is inside both parcel and GSB buildable envelope
+        let c_chk = check_point_against_parcel_enu([0.0, 0.0], &parcel);
+        assert!(c_chk.inside_parcel);
+        assert!(c_chk.inside_buildable);
+        assert!(c_chk.clearance_to_boundary_m > 8.0);
+
+        // Point 1.0 m from lot edge (inside parcel, violates 3.0 m GSB setback)
+        let edge_chk = check_point_against_parcel_enu([11.0, 0.0], &parcel);
+        assert!(edge_chk.inside_parcel);
+        assert!(!edge_chk.inside_buildable);
+        assert!(edge_chk.clearance_to_boundary_m < 1.5);
+
+        // Snap near buildable corner (9.0, 6.0)
+        let snapped = snap_enu_to_parcel_buildable([9.4, 6.3], &parcel, 1.2)
+            .expect("should snap to buildable corner");
+        assert!((snapped[0] - 9.0).abs() < 0.35 && (snapped[1] - 6.0).abs() < 0.35);
+
+        // Site-fitted 3-story RC frame places EVERY column strictly inside buildable GSB
+        let bim = build_site_fitted_bim_project(&parcel, 3, 6.0, 3.6);
+        assert_eq!(bim.levels.len(), 4);
+        assert!(!bim.columns.is_empty());
+        assert!(!bim.runs.is_empty());
+        assert_eq!(bim.slabs.len(), 3);
+        for col in &bim.columns {
+            let chk = check_point_against_parcel_enu([col.pos.0 * 0.001, col.pos.1 * 0.001], &parcel);
+            assert!(
+                chk.inside_buildable,
+                "Column {} at ({:.2}m, {:.2}m) escaped parcel GSB",
+                col.name,
+                col.pos.0 * 0.001,
+                col.pos.1 * 0.001
+            );
+        }
+        // Verify frame compiles cleanly into a valid FEM StructuralModel
+        let world = crate::core::gis::PlanetaryWorldState::default();
+        let coupling = crate::core::compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(10.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let (fem, _, load_sum) = bim.to_structural_model_with_site_loads_and_ssi(&coupling, None);
+        assert!(!fem.elements.is_empty());
+        assert!(load_sum.total_gravity_kn > 0.0);
+    }

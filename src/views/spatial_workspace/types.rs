@@ -3630,6 +3630,18 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {
+        cmd: "/site-frame",
+        category: "Modeling",
+        description: "Generate site-fitted RC frame inside active parcel GSB (`/site-frame [stories] [bay_m]`)",
+        icon: AppIcon::Building,
+    },
+    SlashCommandSpec {
+        cmd: "/site-shadow",
+        category: "Canvas",
+        description: "Drive live surrounding OSM shadow study (`/site-shadow [08|12|16|play|stop|on|off]`)",
+        icon: AppIcon::Sun,
+    },
+    SlashCommandSpec {
         cmd: "/landscape",
         category: "Canvas",
         description: "Load realistic tropical Bay, Beach & Volcano coastal landscape",

@@ -29,6 +29,118 @@ impl Default for SiteEnvironmentalCoupling {
     }
 }
 
+/// SNI 1726:2019 / ASCE 7-16 site-amplified seismic design spectrum summary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Sni1726SiteSpectrum {
+    pub site_class_code: String,
+    pub ss_g: f32,
+    pub s1_g: f32,
+    pub fa: f32,
+    pub fv: f32,
+    pub sms_g: f32,
+    pub sm1_g: f32,
+    pub sds_g: f32,
+    pub sd1_g: f32,
+    pub sdc: String,
+    pub cs_approx: f32,
+}
+
+fn interp_piecewise(x: f32, xs: &[f32; 5], ys: &[f32; 5]) -> f32 {
+    if x <= xs[0] {
+        return ys[0];
+    }
+    if x >= xs[4] {
+        return ys[4];
+    }
+    for i in 0..4 {
+        if x >= xs[i] && x <= xs[i + 1] {
+            let t = (x - xs[i]) / (xs[i + 1] - xs[i]).max(1e-6);
+            return ys[i] + t * (ys[i + 1] - ys[i]);
+        }
+    }
+    ys[4]
+}
+
+/// Evaluates SNI 1726:2019 Tables 6 & 7 site amplification (`Fa`, `Fv`), design spectral
+/// accelerations (`Sds`, `Sd1`), Risk Category II Seismic Design Category (`SDC`), and approximate `Cs`.
+pub fn evaluate_sni1726_site_spectrum(coupling: &SiteEnvironmentalCoupling) -> Sni1726SiteSpectrum {
+    let class_upper = coupling.recommended_soil_class.to_ascii_uppercase();
+    let site_class_code = if class_upper.starts_with("SE") {
+        "SE"
+    } else if class_upper.starts_with("SC") {
+        "SC"
+    } else {
+        "SD"
+    };
+
+    let ss_g = coupling.seismic_pga_ss_g.max(0.05);
+    let s1_g = coupling.seismic_pga_s1_g.max(0.02);
+
+    const SS_PTS: [f32; 5] = [0.25, 0.50, 0.75, 1.00, 1.25];
+    const S1_PTS: [f32; 5] = [0.10, 0.20, 0.30, 0.40, 0.50];
+
+    let (fa, fv) = match site_class_code {
+        "SC" => (
+            interp_piecewise(ss_g, &SS_PTS, &[1.3, 1.3, 1.2, 1.2, 1.2]),
+            interp_piecewise(s1_g, &S1_PTS, &[1.5, 1.5, 1.5, 1.5, 1.4]),
+        ),
+        "SE" => (
+            interp_piecewise(ss_g, &SS_PTS, &[2.4, 1.7, 1.3, 1.1, 0.9]),
+            interp_piecewise(s1_g, &S1_PTS, &[4.2, 3.3, 2.8, 2.4, 2.2]),
+        ),
+        _ => (
+            interp_piecewise(ss_g, &SS_PTS, &[1.6, 1.4, 1.2, 1.1, 1.0]),
+            interp_piecewise(s1_g, &S1_PTS, &[2.4, 2.2, 2.0, 1.9, 1.8]),
+        ),
+    };
+
+    let sms_g = fa * ss_g;
+    let sm1_g = fv * s1_g;
+    let sds_g = (2.0 / 3.0) * sms_g;
+    let sd1_g = (2.0 / 3.0) * sm1_g;
+
+    let rank_s = if sds_g >= 0.50 {
+        3
+    } else if sds_g >= 0.33 {
+        2
+    } else if sds_g >= 0.167 {
+        1
+    } else {
+        0
+    };
+    let rank_1 = if sd1_g >= 0.20 {
+        3
+    } else if sd1_g >= 0.133 {
+        2
+    } else if sd1_g >= 0.067 {
+        1
+    } else {
+        0
+    };
+    let sdc = match rank_s.max(rank_1) {
+        3 => "D",
+        2 => "C",
+        1 => "B",
+        _ => "A",
+    }
+    .to_string();
+    let cs_approx = (sds_g / 8.0).clamp(0.01, sds_g);
+
+    Sni1726SiteSpectrum {
+        site_class_code: site_class_code.to_string(),
+        ss_g,
+        s1_g,
+        fa,
+        fv,
+        sms_g,
+        sm1_g,
+        sds_g,
+        sd1_g,
+        sdc,
+        cs_approx,
+    }
+}
+
 /// Deterministically derives structural hazard & site construction telemetry from
 /// the active Earth coordinate `(lat_deg, lon_deg)` and live planetary terraforming state.
 pub fn compute_site_environmental_coupling(
@@ -36,7 +148,21 @@ pub fn compute_site_environmental_coupling(
     lon_deg: f64,
     world: &PlanetaryWorldState,
 ) -> SiteEnvironmentalCoupling {
-    let elev_m = world.effective_elevation_m(lat_deg, lon_deg);
+    compute_site_environmental_coupling_with_elevation(lat_deg, lon_deg, None, None, world)
+}
+
+/// Same as `compute_site_environmental_coupling` but accepts an explicit real DEM / graded-pad
+/// elevation override (m MSL) and optional site/parcel label.
+pub fn compute_site_environmental_coupling_with_elevation(
+    lat_deg: f64,
+    lon_deg: f64,
+    elev_override_m: Option<f32>,
+    site_name: Option<&str>,
+    world: &PlanetaryWorldState,
+) -> SiteEnvironmentalCoupling {
+    let elev_m = elev_override_m
+        .filter(|e| e.is_finite())
+        .unwrap_or_else(|| world.effective_elevation_m(lat_deg, lon_deg));
     let hazard_shield: f32 = ((world.vitals.seawall_count as f32 * 0.06)
         + (world.vitals.forest_cells as f32 * 0.002))
         .clamp(0.0_f32, 0.75_f32);
@@ -113,8 +239,13 @@ pub fn compute_site_environmental_coupling(
         )
     };
 
+    let site_label = match site_name.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(lbl) => format!("{lbl} ({lat_deg:.3}°, {lon_deg:.3}°)"),
+        None => format!("{lat_deg:.3}°, {lon_deg:.3}°"),
+    };
+
     SiteEnvironmentalCoupling {
-        site_label: format!("{:.3}°, {:.3}°", lat_deg, lon_deg),
+        site_label,
         lat_deg,
         lon_deg,
         elevation_m: elev_m,

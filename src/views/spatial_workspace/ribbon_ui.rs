@@ -4548,6 +4548,71 @@ impl SpatialWorkspaceState {
                         ui,
                         theme,
                         AppIcon::Building,
+                        "Site Frame",
+                        !build_view.bim_bus.project.is_empty()
+                            && universal_canvas.active_site_parcel.is_some(),
+                        theme.accent_green,
+                        "Generate a 3-story RC frame fitted strictly inside the active site parcel's buildable setback envelope with live SNI 1726 loads & shadows",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.active_site_parcel.is_none() {
+                            let _ = universal_canvas.create_quick_rect_site_parcel(24.0, 18.0, 0.0);
+                        }
+                        if let Some(parcel) = universal_canvas.active_site_parcel.clone() {
+                            let proj = crate::core::gis::build_site_fitted_bim_project(
+                                &parcel, 3, 6.0, 3.6,
+                            );
+                            build_view.bim_bus = crate::core::BimCommandBus::from_project(proj);
+                            universal_canvas.ortho_2d.mode =
+                                crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
+                            universal_canvas.globe_mode = true;
+                            universal_canvas.hardware_shadows_enabled = true;
+                            actions.sync_fem_and_earth = true;
+                            actions.fit_camera = true;
+                        }
+                    }
+                    let dcr_on = universal_canvas.earth_bim_author.active_lens
+                        == crate::views::universal_canvas::EarthBimLens::DcrHeatmap;
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ChartLine,
+                        "Live DCR",
+                        dcr_on,
+                        theme.accent_orange,
+                        "Toggle live 3D DCR% utilization heatmap directly on Real Earth",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_bim_author.active_lens = if dcr_on {
+                            crate::views::universal_canvas::EarthBimLens::Clean
+                        } else {
+                            crate::views::universal_canvas::EarthBimLens::DcrHeatmap
+                        };
+                    }
+                    let sun_playing = universal_canvas.earth_world.camera.sun_timelapse_playing;
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Sun,
+                        "Sun Study",
+                        sun_playing,
+                        theme.accent_orange,
+                        "Play/pause daylight shadow study showing real surrounding OSM building shadows on your site",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.hardware_shadows_enabled = true;
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_sun_timelapse(!sun_playing, Some(1.5));
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Building,
                         "Massing",
                         self.massing_drawer_open || universal_canvas.massing_overlay_visible,
                         theme.accent_blue,

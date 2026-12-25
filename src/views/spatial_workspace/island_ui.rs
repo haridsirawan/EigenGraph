@@ -1030,6 +1030,7 @@ impl SpatialWorkspaceState {
         theme: &MacTheme,
         universal_canvas: &mut UniversalCanvasState,
         build_view: &mut BuildView,
+        members: &[StructuralMember],
         actions: &mut SpatialHudActions,
         cap_w: f32,
     ) {
@@ -1471,6 +1472,64 @@ impl SpatialWorkspaceState {
                     format!("Lot {:.0}m²", parcel.area_m2),
                     theme.accent_green,
                 );
+            }
+            if universal_canvas.globe_mode
+                && (universal_canvas.ground_origin_anchored
+                    || !build_view.bim_bus.project.is_empty())
+            {
+                let spec = universal_canvas.active_sni1726_spectrum();
+                let sdc_col = if spec.sdc == "D" {
+                    theme.accent_orange
+                } else {
+                    theme.accent_green
+                };
+                icons::pill_badge(
+                    ui,
+                    AppIcon::Shield,
+                    format!("Sds {:.2}g · SDC {}", spec.sds_g, spec.sdc),
+                    sdc_col,
+                );
+            }
+            if universal_canvas.globe_mode && !members.is_empty() {
+                let max_dcr = members
+                    .iter()
+                    .map(|m| m.utilization)
+                    .fold(0.0_f64, f64::max);
+                let dcr_col = if max_dcr >= 1.0 {
+                    theme.accent_red
+                } else if max_dcr >= 0.75 {
+                    theme.accent_orange
+                } else {
+                    theme.accent_green
+                };
+                let dcr_active = universal_canvas.earth_bim_author.active_lens
+                    == crate::views::universal_canvas::EarthBimLens::DcrHeatmap;
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    Some(AppIcon::ChartLine),
+                    format!("DCR {:.0}%", max_dcr * 100.0),
+                    dcr_active,
+                    dcr_col,
+                    "Toggle live 3D DCR% utilization heatmap lens on Real Earth",
+                )
+                .clicked()
+                {
+                    universal_canvas.earth_bim_author.active_lens = if dcr_active {
+                        crate::views::universal_canvas::EarthBimLens::Clean
+                    } else {
+                        crate::views::universal_canvas::EarthBimLens::DcrHeatmap
+                    };
+                }
+            }
+            if let Some(ref gsb_warn) = universal_canvas.last_parcel_setback_warning {
+                icons::pill_badge(
+                    ui,
+                    AppIcon::AlertTriangle,
+                    "GSB",
+                    theme.accent_orange,
+                );
+                let _ = gsb_warn;
             }
             if universal_canvas.ortho_2d.is_active() {
                 let sheet_lbl = if universal_canvas.ortho_2d.mode
@@ -2543,6 +2602,7 @@ impl SpatialWorkspaceState {
                                     theme,
                                     universal_canvas,
                                     build_view,
+                                    members,
                                     &mut actions,
                                     cap_w,
                                 );

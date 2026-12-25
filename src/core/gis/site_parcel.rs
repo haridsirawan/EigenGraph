@@ -449,6 +449,285 @@ pub fn grade_tin_to_site_parcel(
     })
 }
 
+/// Result of checking a 2D ENU point (meters) against a project parcel & its buildable setback ring.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParcelSetbackCheck {
+    pub inside_parcel: bool,
+    pub inside_buildable: bool,
+    pub clearance_to_boundary_m: f64,
+}
+
+fn parcel_buildable_enu_m(parcel: &SiteParcelBoundary) -> Vec<[f64; 2]> {
+    if parcel.buildable_polygon_lat_lon.len() >= 3 {
+        parcel
+            .buildable_polygon_lat_lon
+            .iter()
+            .map(|&(la, lo)| {
+                let mm = SlippyMapState::lat_lon_to_world_mm(parcel.anchor_lat_lon, la, lo);
+                [mm[0] * 0.001, mm[1] * 0.001]
+            })
+            .collect()
+    } else {
+        parcel.local_enu_m.clone()
+    }
+}
+
+/// Evaluates whether `pt_enu_m` sits inside the parcel boundary and inside its GSB buildable envelope.
+pub fn check_point_against_parcel_enu(
+    pt_enu_m: [f64; 2],
+    parcel: &SiteParcelBoundary,
+) -> ParcelSetbackCheck {
+    let buildable = parcel_buildable_enu_m(parcel);
+    let inside_parcel = point_in_polygon_enu(pt_enu_m[0], pt_enu_m[1], &parcel.local_enu_m);
+    let inside_buildable = point_in_polygon_enu(pt_enu_m[0], pt_enu_m[1], &buildable);
+    let clearance_to_boundary_m =
+        min_distance_to_polygon_edge_m(pt_enu_m[0], pt_enu_m[1], &parcel.local_enu_m);
+    ParcelSetbackCheck {
+        inside_parcel,
+        inside_buildable,
+        clearance_to_boundary_m,
+    }
+}
+
+/// Snaps `pt_enu_m` to the nearest vertex or edge on `parcel`'s buildable setback envelope
+/// when within `snap_radius_m`.
+pub fn snap_enu_to_parcel_buildable(
+    pt_enu_m: [f64; 2],
+    parcel: &SiteParcelBoundary,
+    snap_radius_m: f64,
+) -> Option<[f64; 2]> {
+    let buildable = parcel_buildable_enu_m(parcel);
+    if buildable.len() < 3 || snap_radius_m <= 0.0 {
+        return None;
+    }
+    let r_sq = snap_radius_m * snap_radius_m;
+
+    // 1. Prefer snapping cleanly to buildable corner vertices
+    let mut best_v: Option<(f64, [f64; 2])> = None;
+    for &v in &buildable {
+        let dx = pt_enu_m[0] - v[0];
+        let dy = pt_enu_m[1] - v[1];
+        let d2 = dx * dx + dy * dy;
+        if d2 <= r_sq && best_v.is_none_or(|(bd, _)| d2 < bd) {
+            best_v = Some((d2, v));
+        }
+    }
+    if let Some((_, v)) = best_v {
+        return Some(v);
+    }
+
+    // 2. Fallback to nearest point on any buildable setback edge
+    let mut best_e: Option<(f64, [f64; 2])> = None;
+    for i in 0..buildable.len() {
+        let a = buildable[i];
+        let b = buildable[(i + 1) % buildable.len()];
+        let abx = b[0] - a[0];
+        let aby = b[1] - a[1];
+        let len_sq = abx * abx + aby * aby;
+        if len_sq < 1e-8 {
+            continue;
+        }
+        let t = (((pt_enu_m[0] - a[0]) * abx + (pt_enu_m[1] - a[1]) * aby) / len_sq).clamp(0.0, 1.0);
+        let proj = [a[0] + t * abx, a[1] + t * aby];
+        let dx = pt_enu_m[0] - proj[0];
+        let dy = pt_enu_m[1] - proj[1];
+        let d2 = dx * dx + dy * dy;
+        if d2 <= r_sq && best_e.is_none_or(|(bd, _)| d2 < bd) {
+            best_e = Some((d2, proj));
+        }
+    }
+    best_e.map(|(_, p)| p)
+}
+
+/// Generates a real, code-coupled 3D RC structural frame (`BimProject`) fitted strictly inside
+/// `parcel`'s buildable setback envelope using native `BimCommand` execution.
+pub fn build_site_fitted_bim_project(
+    parcel: &SiteParcelBoundary,
+    stories: usize,
+    bay_span_m: f64,
+    story_height_m: f64,
+) -> crate::core::BimProject {
+    use crate::core::{BimCommand, BimCommandBus, BimProject, RunCategory, RunJustify, P2};
+
+    let buildable = parcel_buildable_enu_m(parcel);
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    for &[x, y] in &buildable {
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_y = min_y.min(y);
+        max_y = max_y.max(y);
+    }
+    if !min_x.is_finite() || !min_y.is_finite() {
+        min_x = -6.0;
+        max_x = 6.0;
+        min_y = -6.0;
+        max_y = 6.0;
+    }
+
+    let c = polygon_centroid_enu(&buildable);
+    let mut hw = (0.5 * (max_x - min_x)).max(2.0);
+    let mut hd = (0.5 * (max_y - min_y)).max(2.0);
+    // Shrink uniformly until all 4 corners lie strictly inside the buildable polygon
+    for _ in 0..22 {
+        let corners = [
+            [c[0] - hw, c[1] - hd],
+            [c[0] + hw, c[1] - hd],
+            [c[0] + hw, c[1] + hd],
+            [c[0] - hw, c[1] + hd],
+        ];
+        if corners.iter().all(|p| point_in_polygon_enu(p[0], p[1], &buildable)) {
+            break;
+        }
+        hw *= 0.96;
+        hd *= 0.96;
+        if hw < 2.0 || hd < 2.0 {
+            break;
+        }
+    }
+    // Keep slight interior margin so column half-widths stay inside GSB
+    let fit_hw = (hw - 0.25).max(1.8);
+    let fit_hd = (hd - 0.25).max(1.8);
+    let x0 = c[0] - fit_hw;
+    let x1 = c[0] + fit_hw;
+    let y0 = c[1] - fit_hd;
+    let y1 = c[1] + fit_hd;
+
+    let bay = bay_span_m.clamp(3.0, 12.0);
+    let nx = (((x1 - x0) / bay).round() as usize).clamp(1, 6);
+    let ny = (((y1 - y0) / bay).round() as usize).clamp(1, 6);
+    let xs: Vec<f64> = (0..=nx)
+        .map(|i| (x0 + (x1 - x0) * (i as f64 / nx as f64)) * 1000.0)
+        .collect();
+    let ys: Vec<f64> = (0..=ny)
+        .map(|j| (y0 + (y1 - y0) * (j as f64 / ny as f64)) * 1000.0)
+        .collect();
+
+    let n_stories = stories.clamp(1, 12);
+    let h_mm = story_height_m.clamp(2.8, 6.0) * 1000.0;
+
+    let mut bus = BimCommandBus::from_project(BimProject::empty());
+    bus.project.levels.clear();
+    bus.project.project_name = format!("{} Frame ({n_stories}F)", parcel.name);
+
+    // 1. Levels
+    for s in 0..=n_stories {
+        let _ = bus.execute(BimCommand::AddLevel {
+            name: if s == 0 {
+                "Level 0 (Ground)".to_string()
+            } else if s == n_stories {
+                format!("Roof (L{s})")
+            } else {
+                format!("Level {s}")
+            },
+            elevation_mm: s as f64 * h_mm,
+        });
+    }
+    let mut sorted_lvls = bus.project.levels.clone();
+    sorted_lvls.sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
+    let lvl_ids: Vec<usize> = sorted_lvls.iter().map(|l| l.id).collect();
+
+    // 2. Structural grids
+    let pad_mm = 1500.0;
+    for (i, &x_mm) in xs.iter().enumerate() {
+        let label = ((b'A' + (i as u8 % 26)) as char).to_string();
+        let _ = bus.execute(BimCommand::AddGridLine {
+            label,
+            start: P2(x_mm, ys[0] - pad_mm),
+            end: P2(x_mm, *ys.last().unwrap() + pad_mm),
+        });
+    }
+    for (j, &y_mm) in ys.iter().enumerate() {
+        let _ = bus.execute(BimCommand::AddGridLine {
+            label: format!("{}", j + 1),
+            start: P2(xs[0] - pad_mm, y_mm),
+            end: P2(*xs.last().unwrap() + pad_mm, y_mm),
+        });
+    }
+
+    // 3. Isolated footings on Level 0
+    if let Some(&l0) = lvl_ids.first() {
+        for &x_mm in &xs {
+            for &y_mm in &ys {
+                let _ = bus.execute(BimCommand::AddFooting {
+                    level_id: l0,
+                    pos: P2(x_mm, y_mm),
+                    width_mm: 1400.0,
+                    length_mm: 1400.0,
+                    thickness_mm: 450.0,
+                });
+            }
+        }
+    }
+
+    // 4. Story columns, beams & slabs
+    for s in 0..n_stories {
+        let base_id = lvl_ids[s];
+        let top_id = lvl_ids[s + 1];
+        for &x_mm in &xs {
+            for &y_mm in &ys {
+                let _ = bus.execute(BimCommand::AddColumn {
+                    base_level_id: base_id,
+                    top_level_id: top_id,
+                    pos: P2(x_mm, y_mm),
+                    width_mm: 400.0,
+                    depth_mm: 400.0,
+                    is_round: false,
+                    profile_name: "C400x400".to_string(),
+                });
+            }
+        }
+        // X beams
+        for &y_mm in &ys {
+            for i in 0..nx {
+                let _ = bus.execute(BimCommand::AddBeamRun {
+                    level_id: top_id,
+                    category: RunCategory::StructuralBeam,
+                    start: P2(xs[i], y_mm),
+                    end: P2(xs[i + 1], y_mm),
+                    width_mm: 300.0,
+                    depth_mm: 500.0,
+                    justify: RunJustify::Top,
+                    profile_name: "B300x500".to_string(),
+                });
+            }
+        }
+        // Y beams
+        for &x_mm in &xs {
+            for j in 0..ny {
+                let _ = bus.execute(BimCommand::AddBeamRun {
+                    level_id: top_id,
+                    category: RunCategory::StructuralBeam,
+                    start: P2(x_mm, ys[j]),
+                    end: P2(x_mm, ys[j + 1]),
+                    width_mm: 300.0,
+                    depth_mm: 500.0,
+                    justify: RunJustify::Top,
+                    profile_name: "B300x500".to_string(),
+                });
+            }
+        }
+        // Slab plate covering the frame footprint
+        let _ = bus.execute(BimCommand::AddSlab {
+            level_id: top_id,
+            boundary: vec![
+                P2(xs[0], ys[0]),
+                P2(*xs.last().unwrap(), ys[0]),
+                P2(*xs.last().unwrap(), *ys.last().unwrap()),
+                P2(xs[0], *ys.last().unwrap()),
+            ],
+            openings: Vec::new(),
+            thickness_mm: 150.0,
+            is_roof: s + 1 == n_stories,
+            roof_slope_deg: 0.0,
+        });
+    }
+
+    bus.project
+}
+
 /// Serializes the active parcel boundary into a native IFCX `IfcSite` attribute payload.
 pub fn build_site_parcel_ifcx_node(parcel: &SiteParcelBoundary) -> Value {
     let boundary_arr: Vec<Value> = parcel

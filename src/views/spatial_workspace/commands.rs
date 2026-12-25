@@ -3453,6 +3453,114 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
+                "/site-frame" | "/parcel-frame" => {
+                    let toks: Vec<&str> = arg.split_whitespace().collect();
+                    let stories = toks
+                        .first()
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .unwrap_or(3)
+                        .clamp(1, 12);
+                    let bay_m = toks
+                        .get(1)
+                        .and_then(|s| s.parse::<f64>().ok())
+                        .unwrap_or(6.0)
+                        .clamp(3.0, 12.0);
+                    if universal_canvas.active_site_parcel.is_none() {
+                        let _ = universal_canvas.create_quick_rect_site_parcel(24.0, 18.0, 0.0);
+                    }
+                    if let Some(parcel) = universal_canvas.active_site_parcel.clone() {
+                        let proj = crate::core::gis::build_site_fitted_bim_project(
+                            &parcel, stories, bay_m, 3.6,
+                        );
+                        let n_cols = proj.columns.len();
+                        let n_beams = proj.runs.len();
+                        let n_slabs = proj.slabs.len();
+                        build_view.bim_bus = crate::core::BimCommandBus::from_project(proj);
+                        universal_canvas.ortho_2d.mode =
+                            crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
+                        universal_canvas.globe_mode = true;
+                        universal_canvas.hardware_shadows_enabled = true;
+                        let spec = universal_canvas.active_sni1726_spectrum();
+                        actions.sync_fem_and_earth = true;
+                        actions.fit_camera = true;
+                        self.push_trace(
+                            format!(
+                                "Site Frame built ({stories}F: {n_cols} cols, {n_beams} beams, {n_slabs} slabs) • SNI 1726 Sds {:.2}g / SDC {}",
+                                spec.sds_g, spec.sdc
+                            ),
+                            true,
+                        );
+                    } else {
+                        self.push_trace("Failed to create site parcel for frame generation", false);
+                    }
+                }
+                "/site-shadow" | "/shadow-study" => {
+                    let arg_l = arg.trim().to_ascii_lowercase();
+                    let center_lon = universal_canvas.world_map.center_lat_lon.1;
+                    match arg_l.as_str() {
+                        "on" => {
+                            universal_canvas.hardware_shadows_enabled = true;
+                            self.push_trace("Live 2048px PCF hardware shadows enabled", true);
+                        }
+                        "off" => {
+                            universal_canvas.hardware_shadows_enabled = false;
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_sun_timelapse(false, None);
+                            self.push_trace("Hardware shadows disabled", true);
+                        }
+                        "play" => {
+                            universal_canvas.hardware_shadows_enabled = true;
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_sun_timelapse(true, Some(1.5));
+                            self.push_trace("Daylight shadow study playing (1.5 hr/s)", true);
+                        }
+                        "stop" | "pause" => {
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_sun_timelapse(false, None);
+                            self.push_trace("Daylight shadow study paused", true);
+                        }
+                        other => {
+                            if let Ok(hr) = other.parse::<f32>() {
+                                universal_canvas.hardware_shadows_enabled = true;
+                                universal_canvas
+                                    .earth_world
+                                    .camera
+                                    .set_sun_timelapse(false, None);
+                                universal_canvas
+                                    .earth_world
+                                    .camera
+                                    .set_local_sun_hour(hr.clamp(0.0, 24.0), center_lon);
+                                self.push_trace(
+                                    format!("Shadow study sun hour set to {:05.2}", hr.clamp(0.0, 24.0)),
+                                    true,
+                                );
+                            } else {
+                                let next = !universal_canvas
+                                    .earth_world
+                                    .camera
+                                    .sun_timelapse_playing;
+                                universal_canvas.hardware_shadows_enabled = true;
+                                universal_canvas
+                                    .earth_world
+                                    .camera
+                                    .set_sun_timelapse(next, Some(1.5));
+                                self.push_trace(
+                                    format!(
+                                        "Daylight shadow study {}",
+                                        if next { "PLAYING" } else { "PAUSED" }
+                                    ),
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                }
                 "/view2d" | "/plan2d" | "/elev2d" | "/sec2d" | "/sheet2d" => {
                     use crate::views::universal_canvas::Ortho2DViewMode;
                     let tokens: Vec<String> = arg

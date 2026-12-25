@@ -928,7 +928,22 @@ impl UniversalCanvasState {
                     let was_anchored = self.ground_origin_anchored;
                     self.ensure_ground_origin_at_screen(pos, rect);
                     let active_origin = self.ground_origin_lat_lon;
-                    let raw = if !was_anchored {
+                    let raw = if matches!(
+                        self.earth_bim_author.active_tool,
+                        EarthBimTool::Column
+                            | EarthBimTool::Beam
+                            | EarthBimTool::Wall
+                            | EarthBimTool::Slab
+                            | EarthBimTool::Footing
+                    ) && self.globe_mode
+                    {
+                        let (tlat, tlon, _, thit) = self.screen_to_lat_lon_on_terrain(pos, rect);
+                        if thit {
+                            SlippyMapState::lat_lon_to_world_mm(active_origin, tlat, tlon)
+                        } else {
+                            to_world(pos)
+                        }
+                    } else if !was_anchored {
                         if let Some(ref xf) = globe_xform_snapshot {
                             let (lat, lon, _) = xf.screen_to_lat_lon(pos);
                             SlippyMapState::lat_lon_to_world_mm(active_origin, lat, lon)
@@ -940,6 +955,38 @@ impl UniversalCanvasState {
                     };
                     let mut pt = bim_snap(self, raw, self.earth_bim_author.pending_start_mm);
                     // Phase 67: Road & Parcel Setback Snapping for BIM columns/walls/footings
+                    let mut setback_warn_suffix = "";
+                    if matches!(
+                        self.earth_bim_author.active_tool,
+                        EarthBimTool::Column
+                            | EarthBimTool::Wall
+                            | EarthBimTool::Footing
+                            | EarthBimTool::Beam
+                            | EarthBimTool::Slab
+                    ) {
+                        if let Some(ref parcel) = self.active_site_parcel {
+                            if let Some(snapped_m) = crate::core::gis::snap_enu_to_parcel_buildable(
+                                [pt[0] * 0.001, pt[1] * 0.001],
+                                parcel,
+                                1.2,
+                            ) {
+                                pt = [snapped_m[0] * 1000.0, snapped_m[1] * 1000.0];
+                            }
+                            let chk = crate::core::gis::check_point_against_parcel_enu(
+                                [pt[0] * 0.001, pt[1] * 0.001],
+                                parcel,
+                            );
+                            if !chk.inside_buildable {
+                                self.last_parcel_setback_warning = Some(format!(
+                                    "GSB Violation ({:.1}m from lot edge)",
+                                    chk.clearance_to_boundary_m
+                                ));
+                                setback_warn_suffix = " • outside GSB setback";
+                            } else {
+                                self.last_parcel_setback_warning = None;
+                            }
+                        }
+                    }
                     if matches!(
                         self.earth_bim_author.active_tool,
                         EarthBimTool::Column | EarthBimTool::Wall | EarthBimTool::Footing
@@ -952,6 +999,7 @@ impl UniversalCanvasState {
                             self.active_vector_snap_az_deg = Some(hit.bearing_deg);
                         }
                     }
+                    let _ = setback_warn_suffix;
                     let base_level_id = self.earth_bim_author.base_level_id.max(1);
                     let top_level_id = self.earth_bim_author.top_level_id.max(base_level_id);
                     let p2 = crate::core::P2(pt[0], pt[1]);
