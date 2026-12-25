@@ -19902,3 +19902,108 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v106_update03_contour_slope_profile_commands_and_single_island() {
+        use crate::models::StructuralMember;
+        use crate::theme::MacTheme;
+        use crate::views::{AiAssistantView, BuildView, UniversalCanvasState};
+        use egui::{Rect, Vec2};
+
+        let mut sp = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members: Vec<StructuralMember> = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+
+        let _ = sp.execute_spatial_input(
+            "/contours 5",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.live_dem_contours_enabled);
+        assert!((canvas.live_dem_contour_interval_m - 5.0).abs() < 1e-4);
+
+        let _ = sp.execute_spatial_input(
+            "/slope-map on",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.live_slope_hazard_enabled);
+
+        let _ = sp.execute_spatial_input(
+            "/terrain-profile 160",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.terrain_profile_enabled);
+        assert!(canvas.active_terrain_profile.is_some());
+
+        // Archive persistence roundtrip
+        let arch = canvas.build_unified_archive(
+            &build.bim_bus.project,
+            &members,
+            &[],
+            Default::default(),
+        );
+        let json = arch.to_pretty_json().expect("archive json");
+        let parsed = crate::views::universal_canvas::UnifiedWorkspaceArchive::from_json(&json)
+            .expect("parse archive");
+        let mut restored = UniversalCanvasState::default();
+        let _ = restored.restore_unified_archive(parsed);
+        assert!(restored.live_dem_contours_enabled);
+        assert!((restored.live_dem_contour_interval_m - 5.0).abs() < 1e-4);
+        assert!(restored.live_slope_hazard_enabled);
+
+        // Single Dynamic Island zero-overflow across Desktop / Tablet (<= 270px) / Mobile
+        for (win_w, win_h, check_tablet_h) in [
+            (1280.0_f32, 800.0_f32, false),
+            (768.0_f32, 900.0_f32, true),
+            (390.0_f32, 844.0_f32, false),
+        ] {
+            let ctx = egui::Context::default();
+            for _ in 0..2 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, win_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let _ = sp.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(sp.hud_rects.len(), 1);
+            let r = sp.hud_rects[0];
+            assert!(r.left() >= -1.0 && r.right() <= win_w + 1.0);
+            if check_tablet_h {
+                assert!(r.height() <= 270.0, "Tablet height exceeded 270px: {}", r.height());
+            }
+        }
+    }

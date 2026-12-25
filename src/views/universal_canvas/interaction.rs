@@ -2059,6 +2059,258 @@ impl UniversalCanvasState {
         );
     }
 
+    /// Renders live DEM topographic contours, SNI 8460 slope hazard cells, and cut/fill terrain
+    /// elevation section profile directly onto the viewport painter (zero detached pop-ups).
+    pub fn render_live_terrain_analysis_overlay(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        theme: &MacTheme,
+        lat_lon_to_screen: &impl Fn(f64, f64) -> Pos2,
+    ) {
+        if !self.live_slope_hazard_enabled
+            && !self.live_dem_contours_enabled
+            && !self.terrain_profile_enabled
+        {
+            return;
+        }
+        let clip = painter.with_clip_rect(rect);
+
+        // 1. SNI 8460 Slope-Steepness Hazard Quads
+        if self.live_slope_hazard_enabled {
+            if let Some(ref grid) = self.cached_slope_hazard {
+                for cell in &grid.cells {
+                    let pts: Vec<Pos2> = cell
+                        .corners_lat_lon
+                        .iter()
+                        .map(|&(la, lo)| lat_lon_to_screen(la, lo))
+                        .collect();
+                    if pts.iter().any(|p| p.x < -1e5) {
+                        continue;
+                    }
+                    if !pts.iter().any(|p| rect.expand(24.0).contains(*p)) {
+                        continue;
+                    }
+                    let (fill_col, stroke_opt) = match cell.class {
+                        crate::core::gis::SlopeHazardClass::FlatSafe => {
+                            (theme.accent_green.gamma_multiply(0.14), None)
+                        }
+                        crate::core::gis::SlopeHazardClass::ModerateCaution => {
+                            (theme.accent_orange.gamma_multiply(0.28), None)
+                        }
+                        crate::core::gis::SlopeHazardClass::SteepHazard => (
+                            theme.accent_red.gamma_multiply(0.42),
+                            Some(Stroke::new(1.0, theme.accent_red.gamma_multiply(0.75))),
+                        ),
+                    };
+                    if let Some(mesh) = crate::core::gis::map_widget::ear_clip_polygon(&pts, fill_col) {
+                        clip.add(egui::Shape::mesh(mesh));
+                    }
+                    if let Some(st) = stroke_opt {
+                        for i in 0..pts.len() {
+                            clip.line_segment([pts[i], pts[(i + 1) % pts.len()]], st);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Live Iso-Elevation Contours (Marching Squares)
+        if self.live_dem_contours_enabled {
+            if let Some(ref cset) = self.cached_live_contours {
+                let minor_stroke = Stroke::new(1.0, theme.accent_green.gamma_multiply(0.50));
+                let major_stroke = Stroke::new(1.8, theme.accent_orange.gamma_multiply(0.88));
+                let inner_rect = rect.shrink(32.0);
+                let mut major_seen = 0usize;
+                for seg in &cset.segments {
+                    let pa = lat_lon_to_screen(seg.a_lat_lon.0, seg.a_lat_lon.1);
+                    let pb = lat_lon_to_screen(seg.b_lat_lon.0, seg.b_lat_lon.1);
+                    if pa.x < -1e5 || pb.x < -1e5 {
+                        continue;
+                    }
+                    if !rect.expand(12.0).contains(pa) && !rect.expand(12.0).contains(pb) {
+                        continue;
+                    }
+                    clip.line_segment(
+                        [pa, pb],
+                        if seg.is_major { major_stroke } else { minor_stroke },
+                    );
+                    if seg.is_major {
+                        major_seen += 1;
+                        if major_seen % 18 == 1 {
+                            let mid = Pos2::new(0.5 * (pa.x + pb.x), 0.5 * (pa.y + pb.y));
+                            if inner_rect.contains(mid) {
+                                clip.text(
+                                    mid + Vec2::new(0.0, -3.0),
+                                    Align2::CENTER_BOTTOM,
+                                    format!("{:+.0}m", seg.elev_m),
+                                    egui::FontId::monospace(8.5),
+                                    theme.accent_orange,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top-left compact legends (below metric scale bar at y ~ 50)
+        let mut cursor_y = rect.top() + 50.0;
+        if self.live_slope_hazard_enabled {
+            if let Some(ref grid) = self.cached_slope_hazard {
+                let txt = format!(
+                    "SNI 8460 Slope · <15° {:.0}% · 15-30° {:.0}% · >30° {:.0}% (Max {:.1}°)",
+                    grid.pct_flat, grid.pct_moderate, grid.pct_steep, grid.max_slope_deg
+                );
+                let pill_w = (txt.len() as f32 * 5.2 + 16.0).min((rect.width() - 28.0).max(160.0));
+                let pill_r = Rect::from_min_size(
+                    Pos2::new(rect.left() + 14.0, cursor_y),
+                    Vec2::new(pill_w, 20.0),
+                );
+                clip.rect_filled(pill_r, CornerRadius::same(5), theme.bg_card.gamma_multiply(0.90));
+                clip.rect_stroke(
+                    pill_r,
+                    CornerRadius::same(5),
+                    Stroke::new(1.0, theme.accent_orange.gamma_multiply(0.70)),
+                    egui::StrokeKind::Inside,
+                );
+                clip.text(
+                    pill_r.center(),
+                    Align2::CENTER_CENTER,
+                    txt,
+                    egui::FontId::monospace(8.8),
+                    theme.text_primary,
+                );
+                cursor_y += 26.0;
+            }
+        }
+
+        // 3. Cut/Fill Terrain Section Profile Transect & Pure-Vector Plot
+        if self.terrain_profile_enabled {
+            if let Some(ref prof) = self.active_terrain_profile {
+                let pa = lat_lon_to_screen(prof.start_lat_lon.0, prof.start_lat_lon.1);
+                let pb = lat_lon_to_screen(prof.end_lat_lon.0, prof.end_lat_lon.1);
+                if pa.x > -1e5 && pb.x > -1e5 {
+                    clip.line_segment([pa, pb], Stroke::new(2.2, theme.accent_blue));
+                    for (p, lbl) in [(pa, "A"), (pb, "B")] {
+                        if rect.expand(16.0).contains(p) {
+                            clip.circle_filled(p, 7.0, theme.accent_blue);
+                            clip.circle_stroke(p, 7.0, Stroke::new(1.4, Color32::WHITE));
+                            clip.text(
+                                p,
+                                Align2::CENTER_CENTER,
+                                lbl,
+                                egui::FontId::monospace(8.8),
+                                Color32::WHITE,
+                            );
+                        }
+                    }
+                }
+
+                let card_w = (rect.width() - 28.0).clamp(180.0, 290.0);
+                let card_h = 94.0;
+                if rect.height() > cursor_y - rect.top() + card_h + 120.0 {
+                    let card_r = Rect::from_min_size(
+                        Pos2::new(rect.left() + 14.0, cursor_y),
+                        Vec2::new(card_w, card_h),
+                    );
+                    clip.rect_filled(card_r, CornerRadius::same(7), theme.bg_card.gamma_multiply(0.92));
+                    clip.rect_stroke(
+                        card_r,
+                        CornerRadius::same(7),
+                        Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.70)),
+                        egui::StrokeKind::Inside,
+                    );
+                    let hdr = format!(
+                        "{} ({:.0}m) · {:.0}..{:.0}m · Max {:.1}°",
+                        prof.label, prof.total_length_m, prof.min_elev_m, prof.max_elev_m, prof.max_slope_deg
+                    );
+                    clip.text(
+                        Pos2::new(card_r.left() + 8.0, card_r.top() + 10.0),
+                        Align2::LEFT_CENTER,
+                        hdr,
+                        egui::FontId::monospace(8.3),
+                        theme.text_primary,
+                    );
+
+                    let plot_r = Rect::from_min_max(
+                        Pos2::new(card_r.left() + 8.0, card_r.top() + 22.0),
+                        Pos2::new(card_r.right() - 8.0, card_r.bottom() - 20.0),
+                    );
+                    clip.rect_filled(plot_r, CornerRadius::same(4), theme.bg_sidebar.gamma_multiply(0.65));
+
+                    let e_span = (prof.max_elev_m - prof.min_elev_m).max(2.0);
+                    let to_plot = |d_m: f64, e_m: f32| -> Pos2 {
+                        let tx = (d_m / prof.total_length_m.max(1.0)).clamp(0.0, 1.0) as f32;
+                        let ty = ((e_m - prof.min_elev_m) / e_span).clamp(0.0, 1.0);
+                        Pos2::new(
+                            plot_r.left() + 4.0 + tx * (plot_r.width() - 8.0),
+                            plot_r.bottom() - 4.0 - ty * (plot_r.height() - 8.0),
+                        )
+                    };
+
+                    if prof.samples.len() >= 2 {
+                        // Subtle cut/fill vertical bars
+                        for s in &prof.samples {
+                            if s.cut_fill_delta_m.abs() > 0.05 {
+                                let pn = to_plot(s.distance_m, s.natural_elev_m);
+                                let pg = to_plot(s.distance_m, s.graded_elev_m);
+                                let col = if s.cut_fill_delta_m < 0.0 {
+                                    theme.accent_red.gamma_multiply(0.45)
+                                } else {
+                                    theme.accent_blue.gamma_multiply(0.45)
+                                };
+                                clip.line_segment([pn, pg], Stroke::new(2.0, col));
+                            }
+                        }
+
+                        // Natural DEM line
+                        let nat_pts: Vec<Pos2> = prof
+                            .samples
+                            .iter()
+                            .map(|s| to_plot(s.distance_m, s.natural_elev_m))
+                            .collect();
+                        for w in nat_pts.windows(2) {
+                            clip.line_segment(
+                                [w[0], w[1]],
+                                Stroke::new(1.3, theme.accent_orange.gamma_multiply(0.85)),
+                            );
+                        }
+
+                        // Graded line
+                        let grd_pts: Vec<Pos2> = prof
+                            .samples
+                            .iter()
+                            .map(|s| to_plot(s.distance_m, s.graded_elev_m))
+                            .collect();
+                        for w in grd_pts.windows(2) {
+                            clip.line_segment([w[0], w[1]], Stroke::new(1.9, theme.accent_green));
+                        }
+                    }
+
+                    let footer = if prof.cut_area_m2 + prof.fill_area_m2 > 0.1 {
+                        format!(
+                            "Cut {:.1} m² · Fill {:.1} m² (Green=Graded, Orange=DEM)",
+                            prof.cut_area_m2, prof.fill_area_m2
+                        )
+                    } else {
+                        format!(
+                            "Natural relief {:.1} m · A -> B",
+                            (prof.max_elev_m - prof.min_elev_m).max(0.0)
+                        )
+                    };
+                    clip.text(
+                        Pos2::new(card_r.left() + 8.0, card_r.bottom() - 10.0),
+                        Align2::LEFT_CENTER,
+                        footer,
+                        egui::FontId::monospace(8.0),
+                        theme.text_secondary,
+                    );
+                }
+            }
+        }
+    }
+
     /// Renders active committed `SiteParcelBoundary` and live click-to-trace draft polygon on Earth.
     pub fn render_site_parcel_overlay(
         &self,

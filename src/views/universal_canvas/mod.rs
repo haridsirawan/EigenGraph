@@ -392,6 +392,15 @@ pub struct UniversalCanvasState {
     // Update v1.0.5 (8/10): Editable Structural Design Overrides & End-to-End Calculation Trace Report
     pub design_overrides: crate::core::StructuralDesignOverrides,
     pub last_e2e_audit: Option<crate::core::EndToEndStructuralAuditReport>,
+    // Update v1.0.6 (3/10): Live DEM Topographic Contours, SNI 8460 Slope Hazard Lens & Cut/Fill Profile
+    pub live_dem_contours_enabled: bool,
+    pub live_dem_contour_interval_m: f32,
+    pub live_slope_hazard_enabled: bool,
+    pub terrain_profile_enabled: bool,
+    pub cached_live_contours: Option<crate::core::gis::LiveContourSet>,
+    pub cached_slope_hazard: Option<crate::core::gis::SlopeHazardGridReport>,
+    pub active_terrain_profile: Option<crate::core::gis::TerrainElevationProfile>,
+    pub terrain_analysis_cache_hash: u64,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -700,6 +709,14 @@ impl Default for UniversalCanvasState {
             last_parcel_setback_warning: None,
             design_overrides: crate::core::StructuralDesignOverrides::default(),
             last_e2e_audit: None,
+            live_dem_contours_enabled: false,
+            live_dem_contour_interval_m: 2.0,
+            live_slope_hazard_enabled: false,
+            terrain_profile_enabled: false,
+            cached_live_contours: None,
+            cached_slope_hazard: None,
+            active_terrain_profile: None,
+            terrain_analysis_cache_hash: 0,
         }
     }
 }
@@ -948,6 +965,129 @@ impl UniversalCanvasState {
             "Cleared active site parcel (restored {restored} OSM building(s))"
         ));
         restored
+    }
+
+    /// Recomputes cached live DEM contours, SNI 8460 slope hazard cells, and cut/fill terrain
+    /// section profile whenever camera region, zoom tier, DEM revision, TIN, or parcel state changes.
+    pub fn refresh_live_terrain_analysis_if_needed(&mut self) {
+        if !self.live_dem_contours_enabled
+            && !self.live_slope_hazard_enabled
+            && !self.terrain_profile_enabled
+        {
+            return;
+        }
+        let origin = if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+        let zoom = self.world_map.zoom_level;
+        let radius_m: f64 = if zoom >= 16.5 {
+            160.0
+        } else if zoom >= 14.5 {
+            380.0
+        } else if zoom >= 12.5 {
+            950.0
+        } else {
+            1_800.0
+        };
+
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mix = |acc: &mut u64, v: u64| {
+            *acc ^= v;
+            *acc = acc.wrapping_mul(0x0100_0000_01b3);
+        };
+        mix(&mut h, (origin.0 * 20_000.0).round() as i64 as u64);
+        mix(&mut h, (origin.1 * 20_000.0).round() as i64 as u64);
+        mix(&mut h, radius_m.to_bits());
+        mix(&mut h, self.earth_dem_cache.revision());
+        mix(&mut h, self.earth_dem_cache.loaded_tile_count() as u64);
+        if let Some(ref tin) = self.active_site_tin {
+            mix(&mut h, tin.revision);
+            mix(&mut h, tin.points.len() as u64);
+        }
+        mix(&mut h, u64::from(self.live_dem_contours_enabled));
+        mix(&mut h, self.live_dem_contour_interval_m.to_bits() as u64);
+        mix(&mut h, u64::from(self.live_slope_hazard_enabled) << 1);
+        mix(&mut h, u64::from(self.terrain_profile_enabled) << 2);
+        if let Some(ref p) = self.active_site_parcel {
+            mix(&mut h, p.area_m2.to_bits());
+            if let Some(ref g) = p.grading_report {
+                mix(&mut h, g.pad_elevation_m.to_bits() as u64);
+            }
+        }
+        if h == self.terrain_analysis_cache_hash {
+            return;
+        }
+        self.terrain_analysis_cache_hash = h;
+
+        let dem_opt = Some(&self.earth_dem_cache);
+        let tin_opt = self.active_site_tin.as_ref();
+        if self.live_dem_contours_enabled {
+            self.cached_live_contours = Some(crate::core::gis::extract_live_dem_contours(
+                origin,
+                radius_m,
+                25,
+                self.live_dem_contour_interval_m,
+                dem_opt,
+                tin_opt,
+            ));
+        }
+        if self.live_slope_hazard_enabled {
+            self.cached_slope_hazard = Some(crate::core::gis::evaluate_live_slope_hazard_grid(
+                origin, radius_m, 16, dem_opt, tin_opt,
+            ));
+        }
+        if self.terrain_profile_enabled {
+            let (lbl, s_ll, e_ll) = crate::core::gis::compute_parcel_profile_transect(
+                origin,
+                self.active_site_parcel.as_ref(),
+                radius_m * 1.4,
+            );
+            self.active_terrain_profile = Some(crate::core::gis::sample_terrain_elevation_profile(
+                &lbl,
+                s_ll,
+                e_ll,
+                49,
+                dem_opt,
+                tin_opt,
+                self.active_site_parcel.as_ref(),
+            ));
+        }
+    }
+
+    /// Generates (or updates) the active cut/fill terrain elevation section profile.
+    pub fn generate_terrain_profile(
+        &mut self,
+        length_m: Option<f64>,
+    ) -> crate::core::gis::TerrainElevationProfile {
+        self.terrain_profile_enabled = true;
+        let origin = if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+        let (lbl, s_ll, e_ll) = if let Some(len) = length_m {
+            crate::core::gis::compute_parcel_profile_transect(origin, None, len)
+        } else {
+            crate::core::gis::compute_parcel_profile_transect(
+                origin,
+                self.active_site_parcel.as_ref(),
+                240.0,
+            )
+        };
+        let prof = crate::core::gis::sample_terrain_elevation_profile(
+            &lbl,
+            s_ll,
+            e_ll,
+            49,
+            Some(&self.earth_dem_cache),
+            self.active_site_tin.as_ref(),
+            self.active_site_parcel.as_ref(),
+        );
+        self.active_terrain_profile = Some(prof.clone());
+        self.terrain_analysis_cache_hash = 0;
+        prof
     }
 
     /// Extracts a local editable `TinSurfaceMesh` from cached live 3D DEM tiles around the active site.
@@ -5707,6 +5847,9 @@ impl UniversalCanvasState {
             active_site_parcel: self.active_site_parcel.clone(),
             ortho_2d_view: Some(self.ortho_2d.clone()),
             design_overrides: Some(self.design_overrides.clone()),
+            live_dem_contours_enabled: self.live_dem_contours_enabled,
+            live_dem_contour_interval_m: self.live_dem_contour_interval_m,
+            live_slope_hazard_enabled: self.live_slope_hazard_enabled,
             globe_mode: self.globe_mode,
             planetary_world: self.earth_world.clone(),
             lifecycle_ops: {
@@ -5858,6 +6001,12 @@ impl UniversalCanvasState {
         if let Some(ov) = archive.design_overrides {
             self.design_overrides = ov.sanitized();
         }
+        self.live_dem_contours_enabled = archive.live_dem_contours_enabled;
+        if archive.live_dem_contour_interval_m > 0.0 {
+            self.live_dem_contour_interval_m = archive.live_dem_contour_interval_m.clamp(0.5, 100.0);
+        }
+        self.live_slope_hazard_enabled = archive.live_slope_hazard_enabled;
+        self.terrain_analysis_cache_hash = 0;
         self.globe_mode = archive.globe_mode;
         self.earth_world = archive.planetary_world;
         self.earth_world.recompute_vitals();
@@ -8366,6 +8515,7 @@ impl UniversalCanvasState {
         };
 
         // 1b. Render Pure-Vector Grid (only in flat 2D or anchored 2D drafting mode), Local Vault Vector Layers, IFC/Survey TIN & World Buildings
+        self.refresh_live_terrain_analysis_if_needed();
         let world_to_screen = |w: [f64; 2]| self.world_to_screen(rect, w);
         if self.should_paint_2d_cad_grid() {
             self.paint_grid(&painter, rect, theme, &world_to_screen);
@@ -8493,6 +8643,7 @@ impl UniversalCanvasState {
             }
         };
         self.render_geodetic_measure_overlay(&painter, rect, theme, &geo_to_screen);
+        self.render_live_terrain_analysis_overlay(&painter, rect, theme, &geo_to_screen);
         self.render_site_parcel_overlay(&painter, rect, theme, &geo_to_screen);
         self.render_fluid_authoring_overlay(&painter, rect, theme, &world_to_screen);
         if let Some(ref xf) = active_globe_xform {

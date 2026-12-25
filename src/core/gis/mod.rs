@@ -21,6 +21,13 @@ pub mod earth_tiles;
 pub mod earth_dem_tiles;
 pub mod earth_osm_tiles;
 pub mod site_parcel;
+pub mod terrain_analysis;
+
+pub use terrain_analysis::{
+    compute_parcel_profile_transect, evaluate_live_slope_hazard_grid, extract_live_dem_contours,
+    sample_terrain_elevation_profile, LiveContourSegment, LiveContourSet, SlopeHazardCell,
+    SlopeHazardClass, SlopeHazardGridReport, TerrainElevationProfile, TerrainProfileSample,
+};
 
 pub use site_parcel::{
     build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_fitted_bim_project,

@@ -3627,6 +3627,24 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Database,
     },
     SlashCommandSpec {
+        cmd: "/contours",
+        category: "Canvas",
+        description: "Toggle live DEM topographic contours or set interval (`/contours [on|off|1|2|5|10]`)",
+        icon: AppIcon::Mountain,
+    },
+    SlashCommandSpec {
+        cmd: "/slope-map",
+        category: "Canvas",
+        description: "Toggle SNI 8460 DEM slope-steepness hazard lens (`/slope-map [on|off]`)",
+        icon: AppIcon::AlertTriangle,
+    },
+    SlashCommandSpec {
+        cmd: "/terrain-profile",
+        category: "Canvas",
+        description: "Show cut/fill terrain elevation section profile (`/terrain-profile [on|off|parcel|<m>|clear]`)",
+        icon: AppIcon::ChartLine,
+    },
+    SlashCommandSpec {
         cmd: "/site-parcel",
         category: "Canvas",
         description: "Pick/set project lot on Real Earth (`/site-parcel [pick|30x25@15|osm|grade [elev]|setback <m>|clear]`)",

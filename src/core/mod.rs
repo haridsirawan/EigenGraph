@@ -521,6 +521,11 @@ pub use gis::site_parcel::{
     grade_tin_to_site_parcel, snap_enu_to_parcel_buildable, ParcelGradingReport,
     ParcelSetbackCheck, SiteParcelBoundary, NS_EG_SITE_PARCEL,
 };
+pub use gis::terrain_analysis::{
+    compute_parcel_profile_transect, evaluate_live_slope_hazard_grid, extract_live_dem_contours,
+    sample_terrain_elevation_profile, LiveContourSegment, LiveContourSet, SlopeHazardCell,
+    SlopeHazardClass, SlopeHazardGridReport, TerrainElevationProfile, TerrainProfileSample,
+};
 pub use bim_delta::{BimDelta, BimDeltaEntry, BimDeltaHistory};
 pub use bim_topology::{
     auto_split_beam_at_t_junctions, auto_split_wall_at_t_junctions,

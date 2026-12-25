@@ -991,6 +991,12 @@ pub struct UnifiedWorkspaceArchive {
     pub ortho_2d_view: Option<crate::views::universal_canvas::Ortho2DViewState>,
     #[serde(default)]
     pub design_overrides: Option<crate::core::StructuralDesignOverrides>,
+    #[serde(default)]
+    pub live_dem_contours_enabled: bool,
+    #[serde(default)]
+    pub live_dem_contour_interval_m: f32,
+    #[serde(default)]
+    pub live_slope_hazard_enabled: bool,
     #[serde(default = "default_globe_true")]
     pub globe_mode: bool,
     #[serde(default)]

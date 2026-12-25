@@ -2705,6 +2705,57 @@ impl SpatialWorkspaceState {
                         universal_canvas.earth_osm_cache.enabled =
                             !universal_canvas.earth_osm_cache.enabled;
                     }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Mountain,
+                        "Contours",
+                        universal_canvas.live_dem_contours_enabled,
+                        theme.accent_green,
+                        &format!(
+                            "Toggle live DEM iso-elevation contours ({:.1} m interval)",
+                            universal_canvas.live_dem_contour_interval_m
+                        ),
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.live_dem_contours_enabled =
+                            !universal_canvas.live_dem_contours_enabled;
+                        universal_canvas.terrain_analysis_cache_hash = 0;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::AlertTriangle,
+                        "Slope Map",
+                        universal_canvas.live_slope_hazard_enabled,
+                        theme.accent_orange,
+                        "Toggle SNI 8460 DEM slope-steepness hazard lens (<15° / 15-30° / >30°)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.live_slope_hazard_enabled =
+                            !universal_canvas.live_slope_hazard_enabled;
+                        universal_canvas.terrain_analysis_cache_hash = 0;
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::ChartLine,
+                        "Profile",
+                        universal_canvas.terrain_profile_enabled,
+                        theme.accent_blue,
+                        "Toggle cut/fill terrain elevation section profile (A -> B)",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.terrain_profile_enabled {
+                            universal_canvas.terrain_profile_enabled = false;
+                            universal_canvas.active_terrain_profile = None;
+                        } else {
+                            let _ = universal_canvas.generate_terrain_profile(None);
+                        }
+                    }
                     let tile_stats = crate::core::web_bridge::earth_tile_cache_stats();
                     let cache_tip = format!(
                         "Clear Real Earth cache (RAM: {}i/{}d/{}o • IDB: {} tiles · {:.1} MB · {} hits)",

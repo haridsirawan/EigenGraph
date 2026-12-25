@@ -6424,3 +6424,86 @@ use crate::core::ifcx::IfcxDocument;
         assert_eq!(restored, 1);
         assert!(canvas.earth_osm_cache.building_by_way_id(9001).is_some());
     }
+
+    #[test]
+    fn test_v106_update03_live_dem_contours_slope_hazard_and_cut_fill_profile() {
+        use crate::core::gis::{
+            build_rectangular_site_parcel, compute_parcel_profile_transect,
+            evaluate_live_slope_hazard_grid, extract_live_dem_contours, grade_tin_to_site_parcel,
+            sample_terrain_elevation_profile, DemTileKey, EarthDemTileCache, TinPoint,
+            TinSurfaceMesh,
+        };
+        use crate::core::gis::map_widget::WebMercator;
+
+        let origin = (-6.9175, 107.6191);
+        let (tx, ty) = WebMercator::lat_lon_to_tile_coords(origin.0, origin.1, 14.0);
+        let mut dem = EarthDemTileCache::default();
+        let grid_res = 33usize;
+        let mut elevs = Vec::with_capacity(grid_res * grid_res);
+        for iy in 0..grid_res {
+            for ix in 0..grid_res {
+                // Smooth linear hill rising 0 -> 60 m across the tile
+                let z = (ix as f32 / (grid_res - 1) as f32) * 60.0;
+                elevs.push(z);
+            }
+        }
+        dem.ingest_dem_tile(
+            DemTileKey {
+                z: 14,
+                x: tx.floor() as u32,
+                y: ty.floor() as u32,
+            },
+            grid_res,
+            elevs,
+        );
+
+        let cset = extract_live_dem_contours(origin, 260.0, 21, 2.0, Some(&dem), None);
+        assert!(!cset.segments.is_empty(), "expected contour segments on sloped DEM");
+        assert!(cset.segments.iter().any(|s| s.is_major));
+        for s in &cset.segments {
+            assert!(s.elev_m >= cset.min_elev_m - 1e-3 && s.elev_m <= cset.max_elev_m + 1e-3);
+        }
+
+        let slope_rep = evaluate_live_slope_hazard_grid(origin, 260.0, 14, Some(&dem), None);
+        assert_eq!(slope_rep.cells.len(), 14 * 14);
+        let pct_sum = slope_rep.pct_flat + slope_rep.pct_moderate + slope_rep.pct_steep;
+        assert!((pct_sum - 100.0).abs() < 0.5, "pct_sum={pct_sum}");
+        assert!(slope_rep.max_slope_deg > 0.1);
+
+        // Create a sloped local TIN and grade a flat parcel pad for cut/fill profile integration
+        let parcel =
+            build_rectangular_site_parcel("Hill Lot", origin, 40.0, 30.0, 0.0, 3.0).expect("parcel");
+        let mut tin = TinSurfaceMesh::generate_from_dem_preset(
+            crate::core::gis::DemTerrainPreset::FlatPlain,
+            240.0,
+            240.0,
+            13,
+            13,
+            1.0,
+        );
+        for p in &mut tin.points {
+            p.z = 20.0 + p.x * 0.15;
+        }
+        tin.min_elevation = 2.0;
+        tin.max_elevation = 38.0;
+        let _ = grade_tin_to_site_parcel(&mut tin, &parcel, Some(20.0), 8.0).expect("grade");
+
+        let (lbl, s_ll, e_ll) = compute_parcel_profile_transect(origin, Some(&parcel), 160.0);
+        let prof = sample_terrain_elevation_profile(
+            &lbl,
+            s_ll,
+            e_ll,
+            49,
+            Some(&dem),
+            Some(&tin),
+            Some(&parcel),
+        );
+        assert_eq!(prof.samples.len(), 49);
+        assert!(prof.samples.iter().any(|s| s.inside_parcel));
+        assert!(prof.cut_area_m2 + prof.fill_area_m2 > 0.0);
+        let _ = TinPoint {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+        };
+    }

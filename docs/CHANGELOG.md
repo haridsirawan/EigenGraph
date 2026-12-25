@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.6 (2/10)]
+## [Unreleased — Next: v1.0.6 (3/10)]
+
+### Update 3/10 (`v1.0.5` -> `v1.0.6`) — Live DEM Topographic Contours, SNI 8460 Slope Hazard Lens & Cut/Fill Terrain Profile
+
+- **Pure-Rust Terrain Analysis Engine (`src/core/gis/terrain_analysis.rs`, `src/core/gis/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`SlopeHazardClass`](../src/core/gis/terrain_analysis.rs) (`<15° Safe`, `15-30° Moderate`, `>30° Steep` per SNI 8460:2017), `LiveContourSet`, `SlopeHazardGridReport`, and `TerrainElevationProfile`.
+  - Implemented Marching-Squares [`extract_live_dem_contours`](../src/core/gis/terrain_analysis.rs) (major index every 5th interval, capped to 36 levels / 2,400 segments), physical unexaggerated [`evaluate_live_slope_hazard_grid`](../src/core/gis/terrain_analysis.rs), [`compute_parcel_profile_transect`](../src/core/gis/terrain_analysis.rs), and trapezoidal cut/fill [`sample_terrain_elevation_profile`](../src/core/gis/terrain_analysis.rs).
+- **Canvas Persistence, Caching & Viewport Overlays (`src/views/universal_canvas/{types.rs, mod.rs, interaction.rs}`)**:
+  - Persisted `live_dem_contours_enabled`, `live_dem_contour_interval_m`, and `live_slope_hazard_enabled` inside `UnifiedWorkspaceArchive` with `#[serde(default)]` backward compatibility.
+  - Added hash-cached `UniversalCanvasState::refresh_live_terrain_analysis_if_needed`, `generate_terrain_profile`, and pure-vector `render_live_terrain_analysis_overlay` (slope hazard quads + legend pill, minor/major contour polylines + labels, cyan `A-B` transect line, and compact top-left cut/fill profile chart — zero detached `egui::Area` capsules).
+- **Real Earth Ribbon Tiles & Slash Commands (`src/views/spatial_workspace/{ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Added **`Contours`**, **`Slope Map`**, and **`Profile`** tiles inside `RibbonCategoryTab::SiteEarth -> Real Earth`.
+  - Added `/contours [on|off|1|2|5|10]`, `/slope-map [on|off]`, and `/terrain-profile [on|off|parcel|<m>|clear]`.
 
 ### Update 2/10 (`v1.0.5` -> `v1.0.6`) — Persistent Real Earth Tile Cache, Inline `/fly` Place Search & Direct 3D OSM Building Picking
 

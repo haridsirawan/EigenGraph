@@ -4080,6 +4080,95 @@ impl SpatialWorkspaceState {
                         }
                     }
                 }
+                "/contours" | "/dem-contours" => {
+                    let arg_l = arg.trim().to_ascii_lowercase();
+                    if arg_l == "on" {
+                        universal_canvas.live_dem_contours_enabled = true;
+                    } else if arg_l == "off" {
+                        universal_canvas.live_dem_contours_enabled = false;
+                    } else if let Ok(v) = arg_l.parse::<f32>() {
+                        if v.is_finite() {
+                            universal_canvas.live_dem_contour_interval_m = v.clamp(0.5, 100.0);
+                            universal_canvas.live_dem_contours_enabled = true;
+                        }
+                    } else {
+                        universal_canvas.live_dem_contours_enabled =
+                            !universal_canvas.live_dem_contours_enabled;
+                    }
+                    universal_canvas.terrain_analysis_cache_hash = 0;
+                    if universal_canvas.live_dem_contours_enabled {
+                        universal_canvas.refresh_live_terrain_analysis_if_needed();
+                        let segs = universal_canvas
+                            .cached_live_contours
+                            .as_ref()
+                            .map_or(0, |c| c.segments.len());
+                        self.push_trace(
+                            format!(
+                                "Live DEM contours ON ({:.1} m interval, {segs} segments)",
+                                universal_canvas.live_dem_contour_interval_m
+                            ),
+                            true,
+                        );
+                    } else {
+                        self.push_trace("Live DEM contours OFF", true);
+                    }
+                }
+                "/slope-map" | "/slope-hazard" | "/slope" => {
+                    let arg_l = arg.trim().to_ascii_lowercase();
+                    if arg_l == "on" {
+                        universal_canvas.live_slope_hazard_enabled = true;
+                    } else if arg_l == "off" {
+                        universal_canvas.live_slope_hazard_enabled = false;
+                    } else {
+                        universal_canvas.live_slope_hazard_enabled =
+                            !universal_canvas.live_slope_hazard_enabled;
+                    }
+                    universal_canvas.terrain_analysis_cache_hash = 0;
+                    if universal_canvas.live_slope_hazard_enabled {
+                        universal_canvas.refresh_live_terrain_analysis_if_needed();
+                        if let Some(ref g) = universal_canvas.cached_slope_hazard {
+                            self.push_trace(
+                                format!(
+                                    "SNI 8460 Slope Map ON · <15° {:.0}% · 15-30° {:.0}% · >30° {:.0}% (Max {:.1}°)",
+                                    g.pct_flat, g.pct_moderate, g.pct_steep, g.max_slope_deg
+                                ),
+                                true,
+                            );
+                        } else {
+                            self.push_trace("SNI 8460 Slope Map ON", true);
+                        }
+                    } else {
+                        self.push_trace("SNI 8460 Slope Map OFF", true);
+                    }
+                }
+                "/terrain-profile" | "/cut-fill-profile" => {
+                    let arg_l = arg.trim().to_ascii_lowercase();
+                    if arg_l == "off" || arg_l == "clear" {
+                        universal_canvas.terrain_profile_enabled = false;
+                        universal_canvas.active_terrain_profile = None;
+                        self.push_trace("Terrain elevation profile cleared", true);
+                    } else if arg_l.is_empty() && universal_canvas.terrain_profile_enabled {
+                        universal_canvas.terrain_profile_enabled = false;
+                        universal_canvas.active_terrain_profile = None;
+                        self.push_trace("Terrain elevation profile OFF", true);
+                    } else {
+                        let explicit_len = arg_l.parse::<f64>().ok().filter(|v| v.is_finite());
+                        let prof = universal_canvas.generate_terrain_profile(explicit_len);
+                        self.push_trace(
+                            format!(
+                                "{} ({:.0}m) · {:.1}..{:.1}m · Max {:.1}° · Cut {:.1} / Fill {:.1} m²",
+                                prof.label,
+                                prof.total_length_m,
+                                prof.min_elev_m,
+                                prof.max_elev_m,
+                                prof.max_slope_deg,
+                                prof.cut_area_m2,
+                                prof.fill_area_m2
+                            ),
+                            true,
+                        );
+                    }
+                }
                 "/dem-3d" | "/terrain-3d" | "/relief" => {
                     let arg_l = arg.trim().to_ascii_lowercase();
                     if arg_l == "on" {
