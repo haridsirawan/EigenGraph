@@ -9,7 +9,7 @@
 - **Companion Research Repos**:
   - EigenGate (Adjusted Redundancy Index & Spectral Kinematic Guard): https://github.com/haridsirawan/EigenGate
   - EigenFlow (Rank-1 Woodbury Post-Yield Redistribution & Pushover): https://github.com/haridsirawan/EigenFlow
-- **Current Version**: v1.0.5
+- **Current Version**: v1.0.6
 - **License**: MIT OR Apache-2.0
 - **Machine-Readable Capabilities**: https://eigengraph.net/api/capabilities.json
 - **Sitemap**: https://eigengraph.net/sitemap.xml

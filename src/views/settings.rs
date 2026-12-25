@@ -502,6 +502,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Delivers a 10-update transformation from stylized globe to production Hybrid Real Earth 3D BIM workstation: WebGPU Texture2DArray tile streaming (Satellite/Hybrid/Map/Topo + PureVectorOffline fallback), AWS Terrarium 33x33 3D DEM relief with anti-crack skirts, Overpass z=15 3D OSM buildings/roads/waterways casting 2048px soft shadows, click-to-trace IfcSite parcels with GSB setback ring & cut/fill pad grading, smooth compass/tilt/terrain-anchored navigation, decoupled pure-vector 2D Floor Plan/Elevation/Section views, SNI 1726:2019 auto-coupled site-fitted RC framing, 1-click end-to-end Solve/Audit & Calculation Trace inspector, pure-vector site-context A3 sheets S-200..S-205 (0% raster, SHA-256 sealed), matching white horizontal README banner logo, icon-led interactive Dynamic Island, and hardened Cloudflare static-asset headers & observability.",
         math_logic: "DEM: (R*256+G+B/256)-32768 m | Tile Atlas: 256x256x96 RGBA LRU | SNI 1726 Tables 6 & 7 (Fa, Fv, Sds, Sd1, SDC) | 0% Raster A3 SVG Deliverables",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v1.0.6 Release",
+        title: "Cached Real Earth, Terrain Analysis, OBB Multi-System Framing, 9-Step Audit, Interactive 2D, Sheet S-123, 42 AI Tools & Equation Cards",
+        modules_and_codes: "core/{math_equation,site_analysis_flow,verification_benchmarks}.rs, core/gis/{terrain_analysis,site_parcel,earth_osm_tiles}.rs, core/vector_dossier/sheets_modern_and_binder.rs, core/agent_tools/*, views/universal_canvas/ortho_2d_view.rs, views/spatial_workspace/{ai_tool_loop,ribbon_ui,island_ui}.rs, views/webgpu_earth/studio_mesh_builders.rs",
+        capabilities: "Delivers 10 sequential production upgrades: persistent IndexedDB LRU Real Earth tile cache with inline /fly search and direct 3D OSM building click-picking; Marching Squares live DEM contours, SNI 8460 slope hazard heatmap, and cut/fill profile transects; OBB parcel-aligned framing across RC Moment Frame, Dual Shear-Wall Core, and Steel WF with 0B-2B basement retaining walls; 9-step site-to-code audit with override forwarding and 1-click Auto-Size to PASS; upgraded WebGPU pre-boot loading page; interactive 2D ortho BIM picking, DCR coloring, member tags, auto dimensions, SectionMark sync & A3 SVG export; removed startup Welcome banner with layered 4-Domain Navigation Hub, middle-toolbox Controls, and above-toolbox Info/Parametric strips; SHA-256 sealed Archival Sheet S-123 & RFC-4180 CSV/JSON site deliverables; 42-tool EigenThink/Gemini parity with modernized typography and pure-Rust equation cards; modularized commands/mesh_builders with expanded Open V&V benchmarks.",
+        math_logic: "S_DS = (2/3)*F_a*S_s | T_a = C_t*h_n^x | q = P_serv/(B*L) <= q_a | Marching Squares + OBB Azimuth (-45°, 45°] | 42 AI Tools | 32 Pure-Vector A3 Sheets (0% Raster)",
+    },
 ];
 
 impl SettingsView {
@@ -3023,7 +3031,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 35);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 36);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -3087,7 +3095,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

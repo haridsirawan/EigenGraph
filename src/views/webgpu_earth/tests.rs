@@ -6440,7 +6440,7 @@ use crate::core::ifcx::IfcxDocument;
         let mut dem = EarthDemTileCache::default();
         let grid_res = 33usize;
         let mut elevs = Vec::with_capacity(grid_res * grid_res);
-        for iy in 0..grid_res {
+        for _iy in 0..grid_res {
             for ix in 0..grid_res {
                 // Smooth linear hill rising 0 -> 60 m across the tile
                 let z = (ix as f32 / (grid_res - 1) as f32) * 60.0;
@@ -6474,7 +6474,7 @@ use crate::core::ifcx::IfcxDocument;
         let parcel =
             build_rectangular_site_parcel("Hill Lot", origin, 40.0, 30.0, 0.0, 3.0).expect("parcel");
         let mut tin = TinSurfaceMesh::generate_from_dem_preset(
-            crate::core::gis::DemTerrainPreset::FlatPlain,
+            crate::core::gis::DemTerrainPreset::CoastalAlluvialBasin,
             240.0,
             240.0,
             13,
@@ -6502,6 +6502,7 @@ use crate::core::ifcx::IfcxDocument;
         assert!(prof.samples.iter().any(|s| s.inside_parcel));
         assert!(prof.cut_area_m2 + prof.fill_area_m2 > 0.0);
         let _ = TinPoint {
+            id: 1,
             x: 0.0,
             y: 0.0,
             z: 0.0,
@@ -6619,7 +6620,7 @@ use crate::core::ifcx::IfcxDocument;
         let mut bim = build_site_fitted_bim_project(&parcel, 4, 6.0, 3.6);
         let world = PlanetaryWorldState::default();
         let site = compute_site_environmental_coupling_with_elevation(
-            origin.0, origin.1, &world, Some(15.0),
+            origin.0, origin.1, Some(15.0), None, &world,
         );
 
         let ov_cat2 = StructuralDesignOverrides {

@@ -28,7 +28,7 @@
       "url": "https://eigengraph.net/",
       "applicationCategory": "EngineeringApplication",
       "operatingSystem": "Web Browser (WebGPU), Windows, macOS, Linux",
-      "softwareVersion": "1.0.5",
+      "softwareVersion": "1.0.6",
       "license": "https://github.com/haridsirawan/EigenGraph/blob/main/LICENSE",
       "codeRepository": "https://github.com/haridsirawan/EigenGraph",
       "offers": {
@@ -2578,7 +2578,7 @@ self.onmessage = async (ev) => {
         const CACHE_STORE_NAME = "entries";
         const CACHE_DB_VERSION = 1;
         const MAX_CACHE_ENTRIES = 1200;
-        const MAX_CACHE_BYTES = 64 * 1024 * 1024;
+        const MAX_CACHE_BYTES = 67108864;
         const IMG_DEM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
         const OSM_TTL_MS = 7 * 24 * 60 * 60 * 1000;
         let cacheDbPromise = null;
@@ -3787,7 +3787,7 @@ self.onmessage = async (ev) => {
             <img src="/assets/favicon-circle.png?v=5" alt="EigenGraph" class="eg-hero-logo-dot" />
           </span>
           <h1 class="eg-title">EigenGraph</h1>
-          <span class="eg-version-pill">v1.0.5</span>
+          <span class="eg-version-pill">v1.0.6</span>
         </div>
         <p class="eg-subtitle">OpenBIM IFCX 5 &bull; Vector Earth WebGPU &bull; Eigen-Fusion</p>
         <div class="eg-hero-pills" aria-hidden="true">
@@ -3834,13 +3834,13 @@ self.onmessage = async (ev) => {
       const FEATURES = [
         { tag: "IFCX 5", title: "Native OpenBIM ECS", desc: "Pure JSON entity graph & lossless cloud diff", accent: "#F48120" },
         { tag: "WEBGPU EARTH", title: "3D Vector Earth Engine", desc: "Hardware 24-bit RTC terrain & OSM building semantics", accent: "#FAAD3F" },
-        { tag: "EIGENTHINK", title: "EigenThink 4B Local AI", desc: "37 deterministic solvers & 3x3 Photo-to-BIM synthesis", accent: "#F48120" },
+        { tag: "EIGENTHINK", title: "EigenThink 4B Local AI", desc: "42 deterministic solvers & 3x3 Photo-to-BIM synthesis", accent: "#F48120" },
         { tag: "EIGEN-FUSION", title: "Woodbury Redundancy", desc: "Iterative N-1 retrofit optimization & EigenGate check", accent: "#FAAD3F" },
         { tag: "LOD 400", title: "3D SNI 2847 Rebar Cages", desc: "Concrete X-Ray shell & volumetric stirrup detailing", accent: "#F7962E" },
         { tag: "6-DOF SEISMIC", title: "Live Earthquake Replay", desc: "Plastic hinge beacons & real-time drift fragility", accent: "#F48120" },
         { tag: "AUTOPILOT", title: "4-Stage Auto Pipeline", desc: "Earth to LOD 400 to Eigen-Fusion to A3 Dossier", accent: "#FAAD3F" },
         { tag: "3D GIZMO", title: "Direct Manipulation", desc: "Snapped XYZ handles & click-on-bottleneck retrofit", accent: "#FFC36B" },
-        { tag: "SHEET S-122", title: "Pure-Vector A3 Dossiers", desc: "Zero-raster engineering proof register S-100 to S-122", accent: "#FAAD3F" }
+        { tag: "SHEET S-123", title: "Pure-Vector A3 Dossiers", desc: "Zero-raster engineering proof register S-100 to S-123", accent: "#FAAD3F" }
       ];
 
       const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -7,7 +7,14 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.6 (9/10)]
+## [v1.0.6] - 2026-12-25
+
+### Update 10/10 (`v1.0.6` Milestone Release — Phase 106) — Cached Real Earth, Terrain Analysis, OBB Multi-System Framing, 9-Step Audit, Interactive 2D, Sheet `S-123`, 42 AI Tools & Equation Cards
+
+- **Release Bump (`v1.0.5` -> `v1.0.6`)**:
+  - Bumped `Cargo.toml`, `index.html`, `sw.js` (`eigengraph-pwa-v1.0.6-cf1`), `api/capabilities.json` (`engineering_milestones: 36`, `ai_tool_count: 42`, `sheet_count: 32`), `llms.txt`, `README.md`, `docs/README.md`, `docs/CHANGELOG.md`, pure-vector SVG title/footer banners (`S-000`, `S-120`), `Settings -> About EigenGraph` (`v1.0.6 Release`, 36 catalog entries), and all version/catalog parity unit tests.
+- **Full Verification & Production Release Gate**:
+  - Verified full native test suite (`cargo test --lib`), WebAssembly target check (`cargo check --lib --target wasm32-unknown-unknown`), Python `ml/eigenthink` 42-tool parity, and responsive Dynamic Island QA (`390×844`, `768×900 <= 270px`, `1280×800`) prior to pushing `origin main` for GitHub Actions CI & Cloudflare Workers deployment (`eigengraph.net` / `www.eigengraph.net`).
 
 ### Update 9/10 (`v1.0.5` -> `v1.0.6`) — Module Decomposition, Dead Row-A UI Pruning & `v1.0.6` Open V&V Expansion
 

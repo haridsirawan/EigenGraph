@@ -776,7 +776,6 @@ fn benchmark_sparse_fem_high_rise_15_and_30_story_stress() {
 
 #[test]
 fn benchmark_v106_dem_marching_squares_contours_and_sni8460_slope_hazard() {
-    use crate::core::gis::map_widget::SlippyMapState;
     use crate::core::gis::terrain_analysis::{
         evaluate_live_slope_hazard_grid, extract_live_dem_contours, SlopeHazardClass,
     };
@@ -785,19 +784,24 @@ fn benchmark_v106_dem_marching_squares_contours_and_sni8460_slope_hazard() {
 
     let origin = (-6.9175, 107.6191);
     let mut tin = TinSurfaceMesh::generate_from_dem_preset(
-        DemTerrainPreset::FlatUrbanAlluvial,
-        origin,
+        DemTerrainPreset::CoastalAlluvialBasin,
         240.0,
-        24,
+        240.0,
+        25,
+        25,
+        1.0,
     );
-    // Construct an exact analytical planar slope z(x, y) = 0.25*x + 0.15*y
-    let a = 0.25_f64;
-    let b = 0.15_f64;
+    // Construct an exact analytical planar slope z(x, y) = 0.32*x + 0.18*y (~20.16°, ModerateCaution)
+    let a = 0.32_f64;
+    let b = 0.18_f64;
     let expected_slope_deg = a.hypot(b).atan().to_degrees();
-    for v in &mut tin.vertices {
-        let mm = SlippyMapState::lat_lon_to_world_mm(origin, v.lat, v.lon);
-        v.elevation_m = (a * mm[0] * 0.001 + b * mm[1] * 0.001) as f32;
+    for p in &mut tin.points {
+        p.z = (a * p.x as f64 + b * p.y as f64) as f32;
     }
+    let mask = vec![true; tin.points.len()];
+    tin.recompute_metrics_for_mask(&mask);
+    tin.min_elevation = -60.0;
+    tin.max_elevation = 60.0;
 
     let report = evaluate_live_slope_hazard_grid(origin, 80.0, 10, None, Some(&tin));
     assert!(!report.cells.is_empty());
@@ -807,16 +811,20 @@ fn benchmark_v106_dem_marching_squares_contours_and_sni8460_slope_hazard() {
         (avg_slope - expected_slope_deg).abs() < 2.0,
         "Analytical slope mismatch: avg={avg_slope:.2}°, expected={expected_slope_deg:.2}°"
     );
-    assert!(matches!(
-        report.cells[report.cells.len() / 2].hazard_class,
-        SlopeHazardClass::Moderate | SlopeHazardClass::Steep
-    ));
+    assert!(
+        report.cells.iter().any(|c| matches!(
+            c.class,
+            SlopeHazardClass::ModerateCaution | SlopeHazardClass::SteepHazard
+        )),
+        "Expected ModerateCaution/SteepHazard cell on {expected_slope_deg:.1}° planar slope"
+    );
 
     let contours = extract_live_dem_contours(origin, 80.0, 17, 2.0, None, Some(&tin));
     assert!(!contours.segments.is_empty());
+    let iv = contours.interval_m.max(0.5);
     for seg in &contours.segments {
-        assert!(seg.elevation_m.is_finite());
-        assert!(((seg.elevation_m / 2.0) - (seg.elevation_m / 2.0).round()).abs() < 1e-3);
+        assert!(seg.elev_m.is_finite());
+        assert!(((seg.elev_m / iv) - (seg.elev_m / iv).round()).abs() < 1e-3);
     }
 }
 

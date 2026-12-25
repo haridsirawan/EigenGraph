@@ -6395,8 +6395,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -6536,8 +6534,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -6710,8 +6706,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -6818,8 +6812,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -6937,8 +6929,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7065,8 +7055,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7201,8 +7189,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7324,8 +7310,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7507,8 +7491,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7660,8 +7642,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -7879,8 +7859,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8013,8 +7991,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8182,8 +8158,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8341,8 +8315,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8396,8 +8368,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8481,8 +8451,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
 
         // 1. Dispatch Tools #18 & #19 through handle_gemini_reply cleanly
@@ -8551,8 +8519,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8769,8 +8735,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -8995,8 +8959,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -9183,8 +9145,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -9338,8 +9298,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = Vec::new();
         let projects = Vec::new();
@@ -9768,8 +9726,6 @@ use crate::theme::MacTheme;
         assert!(!spatial.island_height_expanded);
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members = vec![StructuralMember::default()];
         let projects = Vec::new();
@@ -10931,7 +10887,7 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0910_eigen_fusion_cockpit_ui_and_v091_release_readiness() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -12422,7 +12378,7 @@ use crate::theme::MacTheme;
     fn test_v0920_milestone_release_view_mode_switcher_and_version_bump() {
         use crate::views::universal_canvas::UniversalCanvasState;
 
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -12995,8 +12951,8 @@ use crate::theme::MacTheme;
             "eg-hero-pills",
             "eg-hero-logo-wrap",
             "EigenThink 4B Local AI",
-            "37 deterministic solvers",
-            "S-100 to S-122",
+            "42 deterministic solvers",
+            "S-100 to S-123",
         ] {
             assert!(
                 index_html.contains(req),
@@ -13468,9 +13424,9 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0930_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
-        assert!(include_str!("../../../index.html").contains("v1.0.5"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert!(include_str!("../../../index.html").contains("v1.0.6"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.title.contains("Cook-Torrance") || s.capabilities.contains("Cook-Torrance")));
@@ -14789,12 +14745,12 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0940_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
         let index_html = include_str!("../../../index.html");
-        assert!(index_html.contains("v1.0.5"));
-        assert!(index_html.contains("37 deterministic solvers"));
-        assert!(index_html.contains("S-100 to S-122"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert!(index_html.contains("v1.0.6"));
+        assert!(index_html.contains("42 deterministic solvers"));
+        assert!(index_html.contains("S-100 to S-123"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.4 Release" && s.title.contains("34 Tools")));
@@ -15874,8 +15830,8 @@ use crate::theme::MacTheme;
         for req in [
             "EigenThink",
             "Qwen 3.5 4B",
-            "37",
-            "S-122",
+            "42",
+            "S-123",
             "Unified Multi-Sheet Dossier Binder",
         ] {
             assert!(readme.contains(req), "README.md missing '{req}'");
@@ -15884,20 +15840,20 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0950_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
         let index_html = include_str!("../../../index.html");
-        assert!(index_html.contains("v1.0.5"));
+        assert!(index_html.contains("v1.0.6"));
         assert!(index_html.contains("EigenThink 4B Local AI"));
-        assert!(index_html.contains("37 deterministic solvers"));
-        assert!(index_html.contains("S-100 to S-122"));
+        assert!(index_html.contains("42 deterministic solvers"));
+        assert!(index_html.contains("S-100 to S-123"));
         assert!(!index_html.contains("huggingface.co"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.5 Release" && s.title.contains("37 Tools")));
-        assert_eq!(crate::core::registered_tool_names().len(), 37);
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
-        assert!(include_str!("../../../docs/CHANGELOG.md").contains("v1.0.5"));
+        assert_eq!(crate::core::registered_tool_names().len(), 42);
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
+        assert!(include_str!("../../../docs/CHANGELOG.md").contains("v1.0.6"));
     }
 
     #[test]
@@ -17812,112 +17768,112 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0960_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
         let index_html = include_str!("../../../index.html");
-        assert!(index_html.contains("v1.0.5"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert!(index_html.contains("v1.0.6"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.6 Release" && s.title.contains("25 Engineering Studios")));
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.5"));
+        assert!(ifcx_earth.contains("v1.0.6"));
         assert!(ifcx_earth.contains("Phase 96"));
     }
 
     #[test]
     fn test_v0970_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
-        assert!(include_str!("../../../index.html").contains("v1.0.5"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert!(include_str!("../../../index.html").contains("v1.0.6"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.7 Release"
                 && s.title.contains("Dead-Code Retirement")));
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
         assert!(include_str!("../../../docs/USER_GUIDE.md").contains("EigenGraph User Guide"));
         assert!(include_str!("../../../docs/UI_ARCHITECTURE.md").contains("All 31 Engineering Studio Ribbon Decks"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.5"));
+        assert!(ifcx_earth.contains("v1.0.6"));
         assert!(ifcx_earth.contains("Phase 97"));
     }
 
     #[test]
     fn test_v0980_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
-        assert!(include_str!("../../../index.html").contains("v1.0.5"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert!(include_str!("../../../index.html").contains("v1.0.6"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.8 Release"
                 && s.title.contains("CSR Sparse FEM")));
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/solver-bench"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.5"));
+        assert!(ifcx_earth.contains("v1.0.6"));
         assert!(ifcx_earth.contains("Phase 98"));
     }
 
     #[test]
     fn test_v0990_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
-        assert!(include_str!("../../../index.html").contains("v1.0.5"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert!(include_str!("../../../index.html").contains("v1.0.6"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.9 Release"
                 && s.title.contains("Auto DED 2D")));
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/ded"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/vv-cert"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.5"));
+        assert!(ifcx_earth.contains("v1.0.6"));
         assert!(ifcx_earth.contains("Phase 99"));
     }
 
     #[test]
     fn test_v1000_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
-        assert!(include_str!("../../../index.html").contains("v1.0.5"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert!(include_str!("../../../index.html").contains("v1.0.6"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.0 Release"
                 && s.title.contains("Fluid BIM Stage 1")));
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.5"));
+        assert!(ifcx_earth.contains("v1.0.6"));
         assert!(ifcx_earth.contains("Phase 100"));
         assert!(ifcx_earth.contains("Fluid BIM"));
     }
 
     #[test]
     fn test_v1010_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
-        assert!(include_str!("../../../index.html").contains("v1.0.5"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert!(include_str!("../../../index.html").contains("v1.0.6"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.1 Release"
                 && s.title.contains("Fluid BIM Stage 2")));
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.5"));
+        assert!(ifcx_earth.contains("v1.0.6"));
         assert!(ifcx_earth.contains("Phase 101"));
     }
 
     #[test]
     fn test_v1020_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
-        assert!(include_str!("../../../index.html").contains("v1.0.5"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert!(include_str!("../../../index.html").contains("v1.0.6"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.2 Release"
                 && s.title.contains("Fluid BIM Stage 3")));
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.5"));
+        assert!(ifcx_earth.contains("v1.0.6"));
         assert!(ifcx_earth.contains("Phase 102"));
     }
 
@@ -18269,16 +18225,16 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v1030_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
-        assert!(include_str!("../../../index.html").contains("v1.0.5"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert!(include_str!("../../../index.html").contains("v1.0.6"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.3 Release"
                 && s.title.contains("A3 Previewer")));
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.5"));
+        assert!(ifcx_earth.contains("v1.0.6"));
         assert!(ifcx_earth.contains("Phase 103"));
     }
 
@@ -18592,19 +18548,19 @@ use crate::theme::MacTheme;
         assert_eq!(caps["metrics"]["studio_count"].as_u64(), Some(31));
 
         let sheets = caps["deliverables"]["sheets"].as_array().expect("sheets array");
-        assert_eq!(sheets.len(), 31);
-        assert_eq!(caps["deliverables"]["total_sheets"].as_u64(), Some(31));
+        assert_eq!(sheets.len(), 32);
+        assert_eq!(caps["deliverables"]["total_sheets"].as_u64(), Some(32));
         assert_eq!(caps["deliverables"]["zero_raster"].as_bool(), Some(true));
 
-        // Exact 37 AI tool parity against src/core/agent_tools/schema.rs
+        // Exact 42 AI tool parity against src/core/agent_tools/schema.rs
         let tools: Vec<&str> = caps["ai_agent"]["tools"]
             .as_array()
             .expect("ai_agent.tools array")
             .iter()
             .map(|v| v.as_str().expect("tool string"))
             .collect();
-        assert_eq!(tools.len(), 37);
-        assert_eq!(caps["ai_agent"]["tool_count"].as_u64(), Some(37));
+        assert_eq!(tools.len(), 42);
+        assert_eq!(caps["ai_agent"]["tool_count"].as_u64(), Some(42));
 
         let mut schema_tool_count = 0usize;
         for line in schema_rs.lines() {
@@ -18623,7 +18579,7 @@ use crate::theme::MacTheme;
                 }
             }
         }
-        assert_eq!(schema_tool_count, 37, "Expected 37 tools in schema.rs");
+        assert_eq!(schema_tool_count, 42, "Expected 42 tools in schema.rs");
 
         // llms.txt, robots.txt, sitemap.xml invariants
         for token in [
@@ -19164,8 +19120,6 @@ use crate::theme::MacTheme;
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
-        build.bim_bus =
-            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let mut members = Vec::new();
         let projects = Vec::new();
@@ -19639,16 +19593,16 @@ use crate::theme::MacTheme;
         use crate::views::{AiAssistantView, BuildView};
 
         // 1. Version, discovery, roadmap & Cloudflare metadata parity
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
-        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
+        assert!(include_str!("../../../index.html").contains("v1.0.6"));
         assert!(include_str!("../../../index.html").contains("href=\"_headers\""));
-        assert!(include_str!("../../../README.md").contains("v1.0.5"));
-        assert!(include_str!("../../../llms.txt").contains("v1.0.5"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
+        assert!(include_str!("../../../llms.txt").contains("v1.0.6"));
         let caps: serde_json::Value =
             serde_json::from_str(include_str!("../../../api/capabilities.json"))
                 .expect("valid capabilities.json");
-        assert_eq!(caps["version"].as_str(), Some("1.0.5"));
+        assert_eq!(caps["version"].as_str(), Some("1.0.6"));
         assert_eq!(caps["architecture"]["hybrid_real_earth_tiles"].as_bool(), Some(true));
         assert!(include_str!("../../../docs/CHANGELOG.md").contains("[v1.0.5]"));
         assert!(include_str!("../../../docs/CHANGELOG.md").contains("Phase 105"));
@@ -19958,17 +19912,25 @@ use crate::theme::MacTheme;
         assert!(canvas.active_terrain_profile.is_some());
 
         // Archive persistence roundtrip
+        let ws_cfg = crate::views::settings::SettingsView::default().workspace_settings_snapshot(
+            &MacTheme::default(),
+            &canvas,
+            false,
+        );
         let arch = canvas.build_unified_archive(
             &build.bim_bus.project,
             &members,
             &[],
-            Default::default(),
+            ws_cfg,
         );
         let json = arch.to_pretty_json().expect("archive json");
-        let parsed = crate::views::universal_canvas::UnifiedWorkspaceArchive::from_json(&json)
-            .expect("parse archive");
         let mut restored = UniversalCanvasState::default();
-        let _ = restored.restore_unified_archive(parsed);
+        let mut r_bim = build.bim_bus.project.clone();
+        let mut r_members = members.clone();
+        let mut r_vars = Vec::new();
+        let _ = restored
+            .apply_unified_archive(&json, &mut r_bim, &mut r_members, &mut r_vars)
+            .expect("apply archive");
         assert!(restored.live_dem_contours_enabled);
         assert!((restored.live_dem_contour_interval_m - 5.0).abs() < 1e-4);
         assert!(restored.live_slope_hazard_enabled);
@@ -20107,6 +20069,8 @@ use crate::theme::MacTheme;
         let mut sp = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
         let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
         let mut ai = AiAssistantView::default();
         let members: Vec<StructuralMember> = Vec::new();
         let projects = Vec::new();
@@ -20131,7 +20095,7 @@ use crate::theme::MacTheme;
         // Verify upgraded initial loading page retains all invariants + adds new telemetry/polish
         let html = include_str!("../../../index.html");
         for tok in [
-            "v1.0.5",
+            "v1.0.6",
             "ICON_GRAPH_NODES",
             "ICON_GRAPH_EDGES",
             "artFront",
@@ -20140,8 +20104,8 @@ use crate::theme::MacTheme;
             "#FAAD3F",
             "#404041",
             "EigenThink 4B Local AI",
-            "37 deterministic solvers",
-            "S-100 to S-122",
+            "42 deterministic solvers",
+            "S-100 to S-123",
             "eg-webgpu-diag-card",
             "Copy Diagnostic Report",
             "Safari 26+",
@@ -20198,7 +20162,7 @@ use crate::theme::MacTheme;
         let mut members = Vec::new();
         let projects = Vec::new();
 
-        spatial.execute_slash_command(
+        spatial.execute_spatial_input(
             "/view2d dcr on",
             &mut uc,
             &mut build,
@@ -20208,7 +20172,7 @@ use crate::theme::MacTheme;
             &mut Vec::new(),
         );
         assert!(uc.ortho_2d.show_dcr_colors);
-        spatial.execute_slash_command(
+        spatial.execute_spatial_input(
             "/view2d dims off",
             &mut uc,
             &mut build,
@@ -20218,7 +20182,7 @@ use crate::theme::MacTheme;
             &mut Vec::new(),
         );
         assert!(!uc.ortho_2d.show_auto_dimensions);
-        spatial.execute_slash_command(
+        spatial.execute_spatial_input(
             "/view2d tags off",
             &mut uc,
             &mut build,
@@ -20244,12 +20208,15 @@ use crate::theme::MacTheme;
                 let mut canvas = UniversalCanvasState::default();
                 for _ in 0..2 {
                     let raw = egui::RawInput {
-                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(win_w, win_h))),
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(win_w, win_h),
+                        )),
                         ..Default::default()
                     };
-                    let _ = ctx.run(raw, |ctx| {
+                    let mut out = ctx.run_ui(raw, |ui| {
                         let _ = sp.render_hud_overlays(
-                            ctx,
+                            ui.ctx(),
                             &theme,
                             &mut canvas,
                             &mut build,
@@ -20259,6 +20226,7 @@ use crate::theme::MacTheme;
                             &mut db_components,
                         );
                     });
+                    out.textures_delta.clear();
                 }
                 assert_eq!(sp.hud_rects.len(), 1, "Expected 1 Dynamic Island (mode {mode_idx}, {win_w}x{win_h})");
                 if win_w == 768.0 {
@@ -20362,12 +20330,15 @@ use crate::theme::MacTheme;
                 let mut canvas = UniversalCanvasState::default();
                 for _ in 0..2 {
                     let raw = egui::RawInput {
-                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(win_w, win_h))),
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(win_w, win_h),
+                        )),
                         ..Default::default()
                     };
-                    let _ = ctx.run(raw, |ctx| {
+                    let mut out = ctx.run_ui(raw, |ui| {
                         let _ = sp.render_hud_overlays(
-                            ctx,
+                            ui.ctx(),
                             &theme,
                             &mut canvas,
                             &mut build,
@@ -20377,6 +20348,7 @@ use crate::theme::MacTheme;
                             &mut db_components,
                         );
                     });
+                    out.textures_delta.clear();
                 }
                 assert_eq!(sp.hud_rects.len(), 1);
                 if win_w == 768.0 {
@@ -20412,7 +20384,7 @@ use crate::theme::MacTheme;
         assert!(!job.sections.is_empty());
         let ctx = egui::Context::default();
         theme.apply_to_ctx(&ctx);
-        let style = ctx.style();
+        let style = ctx.style_of(egui::Theme::Dark);
         assert!(style.text_styles[&egui::TextStyle::Body].size >= 13.0);
 
         // 2. 42-tool parity across Rust registry, capabilities.json, llms.txt, and ml/eigenthink
@@ -20474,4 +20446,88 @@ use crate::theme::MacTheme;
         assert!(canvas.ortho_2d.show_dcr_colors);
         assert!(act.export_sheet_s123_site_audit);
         assert!(act.export_site_audit_csv);
+    }
+
+    #[test]
+    fn test_v1060_milestone_release_version_catalog_responsive_and_ci_parity() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        let index_html = include_str!("../../../index.html");
+        assert!(index_html.contains("v1.0.6"));
+        assert!(index_html.contains("\"softwareVersion\": \"1.0.6\""));
+        assert!(index_html.contains("42 deterministic solvers"));
+        assert!(index_html.contains("S-100 to S-123"));
+        for forbidden in ["#ff2414", "#d9143f", "#511260", "#c084fc", "huggingface.co"] {
+            assert!(!index_html.contains(forbidden), "index.html must not contain {forbidden}");
+        }
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
+        assert!(include_str!("../../../README.md").contains("v1.0.6"));
+        assert!(include_str!("../../../llms.txt").contains("v1.0.6"));
+        assert!(include_str!("../../../docs/README.md").contains("v1.0.6"));
+        let changelog = include_str!("../../../docs/CHANGELOG.md");
+        assert!(changelog.contains("[v1.0.6]"));
+        assert!(changelog.contains("Phase 106"));
+
+        let caps: serde_json::Value =
+            serde_json::from_str(include_str!("../../../api/capabilities.json"))
+                .expect("valid api/capabilities.json");
+        assert_eq!(caps["version"].as_str(), Some("1.0.6"));
+        assert_eq!(caps["metrics"]["engineering_milestones"], 36);
+        assert_eq!(caps["metrics"]["ai_tool_count"], 42);
+        assert_eq!(caps["metrics"]["sheet_count"], 32);
+
+        assert_eq!(crate::views::settings::ENGINEERING_MATH_CATALOG.len(), 36);
+        assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
+            .iter()
+            .any(|s| s.category_badge == "v1.0.6 Release"));
+
+        // Full responsive QA across Desktop, Tablet (<= 270px), and Mobile
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        let mut build = crate::views::build::BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let mut sp = SpatialWorkspaceState::default();
+            sp.mobile_deck_pinned = true;
+            let mut canvas = UniversalCanvasState::default();
+            for _ in 0..2 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, win_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = sp.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(sp.hud_rects.len(), 1);
+            let r = sp.hud_rects[0];
+            assert!(
+                r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                "Dynamic Island overflowed {win_w}: {r:?}"
+            );
+            if win_w == 768.0 {
+                assert!(
+                    r.height() <= 270.0,
+                    "Tablet Dynamic Island exceeded 270px: {:.1}",
+                    r.height()
+                );
+            }
+        }
     }
