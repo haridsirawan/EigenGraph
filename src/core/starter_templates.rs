@@ -1,5 +1,5 @@
 //! starter_templates.rs — `v1.0.3` Update `5/10`: 60-Second FTUE Launchpad, 3-Step Quickstart
-//! Micro-Checklist & 5 Curated Parametric Structural Starter Templates (`docs/PRD.md` Section 5.2, FR-1.1).
+//! Micro-Checklist & 5 Curated Parametric Structural Starter Templates.
 //!
 //! Every template compiles deterministically into a structurally connected, native IFCX-compatible
 //! [`BimProject`] that passes `FemSolver::solve_sparse_default` out of the box with zero external

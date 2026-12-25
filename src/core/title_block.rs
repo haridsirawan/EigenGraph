@@ -1,5 +1,4 @@
-//! title_block.rs — `v1.0.3` Update `8/10`: Custom Engineering Firm Title-Block Profile
-//! (`docs/PRD.md` FR-5.1).
+//! title_block.rs — `v1.0.3` Update `8/10`: Custom Engineering Firm Title-Block Profile.
 //!
 //! Stores firm identity, pure-vector SVG logo (strictly sanitized against raster `<image>`,
 //! `<script>`, and event handlers), project number, client, Engineer of Record, PE/SKA/IPTB

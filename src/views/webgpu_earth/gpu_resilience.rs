@@ -1,5 +1,5 @@
 //! gpu_resilience.rs — `v1.0.3` Update `7/10`: WebGPU Hardware Readiness Diagnostics,
-//! Automatic `DeviceLost` Recovery Signaling & Adaptive GPU Quality Tiers (`docs/PRD.md` Section 7.5).
+//! Automatic `DeviceLost` Recovery Signaling & Adaptive GPU Quality Tiers.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;

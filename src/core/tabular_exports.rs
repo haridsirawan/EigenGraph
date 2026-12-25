@@ -1,6 +1,6 @@
 //! tabular_exports.rs — `v1.0.3` Update `9/10`: RFC-4180 Structured CSV & JSON Exports
 //! (5D BOQ/RAB Quantity Take-Off, Member Design Summary, 3D BCF/Clash Issue Register) and
-//! Print-to-PDF A3 Binder toolbar injection (`docs/PRD.md` FR-5.2, FR-5.3).
+//! Print-to-PDF A3 Binder toolbar injection.
 
 use std::fmt::Write as _;
 

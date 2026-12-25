@@ -17849,7 +17849,6 @@ use crate::theme::MacTheme;
             .any(|s| s.category_badge == "v0.9.8 Release"
                 && s.title.contains("CSR Sparse FEM")));
         assert!(include_str!("../../../README.md").contains("v1.0.5"));
-        assert!(include_str!("../../../docs/PRD.md").contains("v1.1.0"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/solver-bench"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.5"));
@@ -17886,7 +17885,7 @@ use crate::theme::MacTheme;
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 100"));
-        assert!(include_str!("../../../docs/PRD.md").contains("Fluid BIM"));
+        assert!(ifcx_earth.contains("Fluid BIM"));
     }
 
     #[test]
@@ -18275,7 +18274,6 @@ use crate::theme::MacTheme;
             .any(|s| s.category_badge == "v1.0.3 Release"
                 && s.title.contains("A3 Previewer")));
         assert!(include_str!("../../../README.md").contains("v1.0.5"));
-        assert!(include_str!("../../../docs/PRD.md").contains("v1.0.5"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
         assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 103"));
@@ -19651,9 +19649,6 @@ use crate::theme::MacTheme;
         assert_eq!(caps["architecture"]["hybrid_real_earth_tiles"].as_bool(), Some(true));
         assert!(include_str!("../../../docs/CHANGELOG.md").contains("[v1.0.5]"));
         assert!(include_str!("../../../docs/CHANGELOG.md").contains("Phase 105"));
-        assert!(include_str!("../../../docs/PRD.md").contains("v1.0.5"));
-        assert!(include_str!("../../../docs/REAL_EARTH_ROADMAP.md").contains("10/10"));
-        assert!(include_str!("../../../docs/REAL_EARTH_ROADMAP.md").contains("*(Done)*"));
         let wrangler = include_str!("../../../wrangler.jsonc");
         assert!(wrangler.contains("\"traces\""));
         assert!(wrangler.contains("\"html_handling\""));
@@ -19669,6 +19664,11 @@ use crate::theme::MacTheme;
             let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
             (w, h)
         }
+        assert!(include_str!("../../../README.md").contains("assets/eigengraph-logo.png"));
+        assert_eq!(
+            png_size(include_bytes!("../../../assets/eigengraph-logo.png")),
+            (1024, 571)
+        );
         assert_eq!(png_size(include_bytes!("../../../assets/logo.png")), (1024, 571));
         assert_eq!(
             png_size(include_bytes!("../../../assets/eigengate-logo.png")),

@@ -79,6 +79,5 @@ Open **IFCX Governance & Collab** to:
 - [System Architecture (Frontend / Core / Edge)](ARCHITECTURE.md)
 - [Security, Privacy & Integrity](SECURITY.md)
 - [Spatial UI Architecture Contract](UI_ARCHITECTURE.md)
-- [Product Requirements Document (PRD)](PRD.md)
 - [Changelog](CHANGELOG.md)
 - [EigenThink 4B ML Training & R2 Hosting Guide](../ml/eigenthink/README.md)

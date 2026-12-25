@@ -13,13 +13,7 @@ Canonical technical, architectural, security, and user documentation for **Eigen
 | [**Security & Privacy (`SECURITY.md`)**](SECURITY.md) | Zero-trust local-first threat model, SHA-256 provenance chains (`EIGEN-IFCX-COLLAB-1.0`, `S-099`, `S-000`–`S-205`), deterministic 37-tool AI boundaries, CSP/key-handling hygiene, and CI supply-chain / 25 MiB WASM gates. |
 | [**Spatial UI Contract (`UI_ARCHITECTURE.md`)**](UI_ARCHITECTURE.md) | Edge-to-edge Living Earth viewport rules, single morphing Liquid Glass Dynamic Island (`Layer 1`–`Layer 5`), 31 Engineering Studio Ribbon Decks, and responsive zero-overflow invariants (`390px` / `768px` / `1280px`). |
 
-### 2. Product Specifications & Roadmaps
-| Document | Scope |
-| :--- | :--- |
-| [**Product Requirements Document (`PRD.md`)**](PRD.md) | Master product specification (`v1.0.5` baseline → `v1.1.0+`), user personas, MoSCoW functional requirements, WASM/performance SLOs, and quality gates. |
-| [**Real Earth Roadmap (`REAL_EARTH_ROADMAP.md`)**](REAL_EARTH_ROADMAP.md) | Complete 10-update Hybrid Real Earth 3D BIM & end-to-end engineering progression (`v1.0.4` → `v1.0.5`). |
-
-### 3. Workflows, Verification & AI Training
+### 2. Workflows, Verification & AI Training
 | Document | Scope |
 | :--- | :--- |
 | [**User Guide (`USER_GUIDE.md`)**](USER_GUIDE.md) | End-to-end engineering workflows: Living Earth, Fluid BIM authoring, Sparse FEM & EigenGate/EigenFlow audits, DED `S-200`–`S-205`, Open V&V `S-099`, `EigenThink 4B`, and IFCX collaboration. |

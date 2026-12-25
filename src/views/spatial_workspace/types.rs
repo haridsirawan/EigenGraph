@@ -1731,7 +1731,7 @@ impl RibbonCategoryTab {
 }
 
 /// Workspace experience profile controlling which lifecycle ribbon category tabs appear by default
-/// inside the Dynamic Island Row A (`docs/PRD.md` Section 5.1 & FR-1.2).
+/// inside the Dynamic Island Row A.
 ///
 /// Slash commands (`/`) and direct `active_ribbon_tab` routing remain universally accessible across
 /// all profiles so no engineering capability is ever locked out.

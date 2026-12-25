@@ -107,7 +107,7 @@ Abstracts host capabilities behind `#[cfg(target_arch = "wasm32")]` / `#[cfg(not
 EigenGraph/
 ├── .github/workflows/      # CI/CD verification & Cloudflare Workers deploy pipeline
 ├── assets/                 # Static brand logos, favicons, and PWA icons
-├── docs/                   # Architecture, Security, PRD, Roadmaps, User Guide & Changelog
+├── docs/                   # Architecture, Security, User Guide & Changelog
 ├── ml/eigenthink/          # Out-of-app QLoRA training, 37-tool eval & MLC WebGPU scripts
 ├── src/
 │   ├── app.rs              # Top-level eframe::App orchestration & viewport/export wiring

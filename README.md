@@ -1,7 +1,7 @@
 <div align="center">
 
 <p>
-  <a href="https://eigengraph.net/"><img src="assets/logo.png" width="265" alt="EigenGraph Logo" /></a>
+  <a href="https://eigengraph.net/"><img src="assets/eigengraph-logo.png" width="265" alt="EigenGraph Logo" /></a>
   &nbsp;
   <a href="https://github.com/haridsirawan/EigenGate"><img src="assets/eigengate-logo.png" width="265" alt="EigenGate Logo" /></a>
   &nbsp;
@@ -85,7 +85,7 @@ EigenGraph/
 │   ├── app.rs, theme.rs, ui_kit.rs, icons.rs # Unified eframe app shell & Liquid Glass design tokens
 │   ├── views/                                # Frontend: Dynamic Island HUD, WebGPU Earth & Canvas
 │   └── core/                                 # Local Core Engine: Sparse FEM, EigenGate/Flow, IFCX, DED, V&V, AI Tools
-├── docs/                                     # Structured documentation hub (Architecture, Security, PRD, Roadmaps)
+├── docs/                                     # Structured documentation hub (Architecture, Security, User Guide, Changelog)
 ├── verification/opensees_ref/                # Independent OpenSeesPy V&V scripts & golden JSON fixtures
 ├── ml/eigenthink/                            # Qwen 3.5 4B QLoRA training, 37-tool eval & MLC WebGPU scripts
 └── wrangler.jsonc                            # Stateless Cloudflare Workers SPA static asset deployment
@@ -119,8 +119,6 @@ trunk build --release --public-url /
 - [System Architecture (Frontend / Core / Edge)](docs/ARCHITECTURE.md)
 - [Security, Privacy & Integrity](docs/SECURITY.md)
 - [Spatial UI Architecture Contract](docs/UI_ARCHITECTURE.md)
-- [Product Requirements Document (PRD)](docs/PRD.md)
-- [Real Earth & Engineering Roadmap (`v1.0.5`)](docs/REAL_EARTH_ROADMAP.md)
 - [User Guide (End-to-End Workflows)](docs/USER_GUIDE.md)
 - [Changelog (`v0.0.1` – `v1.0.5`)](docs/CHANGELOG.md)
 - [Repository & Release Guidelines](AGENTS.md)

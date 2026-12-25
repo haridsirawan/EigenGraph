@@ -1,6 +1,5 @@
 //! vault_recovery.rs — `v1.0.3` Update `6/10`: Crash-Safe OPFS/IndexedDB Vault Recovery,
-//! 10 Rolling Checkpoints, SHA-256 Integrity Verification, Storage Quota Telemetry & Direct Disk Sync
-//! (`docs/PRD.md` FR-1.3, FR-1.4, FR-1.5).
+//! 10 Rolling Checkpoints, SHA-256 Integrity Verification, Storage Quota Telemetry & Direct Disk Sync.
 
 use serde::{Deserialize, Serialize};
 

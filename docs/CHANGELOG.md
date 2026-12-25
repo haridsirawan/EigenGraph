@@ -7,6 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v1.0.6 (1/10)]
+
+### Update 1/10 (`v1.0.5` -> `v1.0.6`) — Unblock `v1.0.5` CI Deployment, Retire `docs/PRD.md` & `docs/REAL_EARTH_ROADMAP.md`, & Cache-Bust README White Banner
+
+- **Fix `v1.0.5` CI Unit Test Gate (`src/views/settings.rs`, `src/views/spatial_workspace/tests.rs`)**:
+  - Updated `ENGINEERING_MATH_CATALOG.len()` assertion in `test_v0863_about_feature_catalog_and_math_logic_filters` from `34` to `35` to match the `v1.0.5` catalog and unblock Cloudflare Workers deployment of `v1.0.5`.
+- **Retire `docs/PRD.md` & `docs/REAL_EARTH_ROADMAP.md` (`README.md`, `docs/{README.md, ARCHITECTURE.md, USER_GUIDE.md}`, `src/views/spatial_workspace/tests.rs`, `src/core/*.rs`)**:
+  - Cleaned up all links, Rust doc-comment citations, and `include_str!` milestone assertions referencing the retired `docs/PRD.md` and `docs/REAL_EARTH_ROADMAP.md` files.
+- **GitHub README White Banner Parity (`assets/eigengraph-logo.png`, `README.md`, `src/views/spatial_workspace/tests.rs`)**:
+  - Added `assets/eigengraph-logo.png` (`1024×571` RGBA white rounded-rectangle horizontal banner matching `assets/eigengate-logo.png` and `assets/eigenflow-logo.png`) and switched `README.md` to reference it directly so GitHub CDN/image caches immediately display the white card instead of stale cached `assets/logo.png` artwork.
+
+---
+
 ## [v1.0.5] - 2026-12-25
 
 ### Update 10/10 (`v1.0.5` Milestone Release — Phase 105) — White Banner Logo, Interactive Dynamic Island Polish, Cloudflare Tidying & Production Release

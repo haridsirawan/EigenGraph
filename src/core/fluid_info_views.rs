@@ -54,7 +54,7 @@ impl DirtyRegionTracker {
     }
 }
 
-/// Dual-speed live physics scheduler (`v1.0.3` Update `4/10`, PRD FR-2.2).
+/// Dual-speed live physics scheduler (`v1.0.3` Update `4/10`).
 ///
 /// Serves instant O(N) local Info View estimates during active drags while debouncing exact
 /// CSR Sparse PCG reconciliation until edits settle for `debounce_delay_s` (default `250 ms`).
