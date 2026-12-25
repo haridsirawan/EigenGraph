@@ -693,8 +693,10 @@ fn test_v106_update07_sheet_s123_site_to_code_trace_and_s000_binder() {
         (-6.2088, 106.8456),
         24.0,
         18.0,
+        0.0,
         3.0,
-    );
+    )
+    .expect("valid parcel");
 
     let s123_a = build_site_to_code_audit_dossier_svg(&proj, &rep, Some(&parcel), Some("cp106"));
     let s123_b = build_site_to_code_audit_dossier_svg(&proj, &rep, Some(&parcel), Some("cp106"));

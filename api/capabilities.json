@@ -61,8 +61,8 @@
   "metrics": {
     "engineering_milestones": 35,
     "studio_count": 31,
-    "ai_tool_count": 37,
-    "sheet_count": 31,
+    "ai_tool_count": 42,
+    "sheet_count": 32,
     "navigation_pillars": 15
   },
   "studios": [
@@ -102,7 +102,7 @@
     "name": "EigenThink",
     "default_model": "Qwen/Qwen3.5-4B",
     "execution": "Local on-device WebGPU (WebLLM, IndexedDB cached) with optional user-supplied Gemini API",
-    "tool_count": 37,
+    "tool_count": 42,
     "tools": [
       "inspect_model",
       "run_structural_audit",
@@ -140,20 +140,26 @@
       "manage_3d_measurements",
       "query_story_drift_irregularity",
       "manage_loads_and_grids",
-      "control_camera_and_sun"
+      "control_camera_and_sun",
+      "control_real_earth",
+      "manage_site_parcel_and_frame",
+      "control_ortho_2d_view",
+      "run_site_code_audit",
+      "export_site_deliverables"
     ]
   },
   "deliverables": {
     "format": "A3 Landscape Pure-Vector SVG + HTML5 Print Binder (SHA-256 Sealed)",
     "zero_raster": true,
-    "total_sheets": 31,
+    "total_sheets": 32,
     "exports": [
       "Native IFCX (.ifcx)",
       "Workspace Archive (.eigen.json)",
       "Unified A3 Print Binder (/binder)",
       "5D BOQ / RAB (RFC-4180 CSV & JSON)",
       "Member Design Summary (RFC-4180 CSV & JSON)",
-      "3D Clash / BCF Register (RFC-4180 CSV & JSON)"
+      "3D Clash / BCF Register (RFC-4180 CSV & JSON)",
+      "Site-to-Code Audit & Earthwork (RFC-4180 CSV & JSON)"
     ],
     "sheets": [
       { "code": "S-000", "category": "index", "title": "Master Engineering Dossier Index" },
@@ -181,6 +187,7 @@
       { "code": "S-120", "category": "annex", "title": "SNI 2847 Rebar BBS & Cut-List" },
       { "code": "S-121", "category": "annex", "title": "3D Force Diagrams (BMD/SFD/AFD)" },
       { "code": "S-122", "category": "annex", "title": "Story Drift & Slab Punching Audit" },
+      { "code": "S-123", "category": "annex", "title": "Site-to-Code 9-Step Structural Audit & Earthwork Trace" },
       { "code": "S-200", "category": "ded", "title": "Architectural & Structural Floor Plan" },
       { "code": "S-201", "category": "ded", "title": "Structural Framing Plan" },
       { "code": "S-202", "category": "ded", "title": "Column Schedule & Details" },

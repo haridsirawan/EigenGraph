@@ -7,7 +7,7 @@
 //! - Attach `@Context`, Conversation History, and Gemini API Key (`Layer 2 -> Layer 3`)
 
 use super::*;
-use egui::{CornerRadius, DragValue, Frame, Margin, RichText, ScrollArea, Stroke, TextEdit, Ui, Vec2};
+use egui::{DragValue, RichText, ScrollArea, TextEdit, Ui, Vec2};
 
 use crate::core::{
     compute_site_environmental_coupling, BimCommand, BimElementKind, ExperimentSweepParameter,
@@ -4848,16 +4848,14 @@ impl SpatialWorkspaceState {
             };
             ui.label(
                 RichText::new(&rep.summary_verdict)
-                    .size(9.6)
-                    .monospace()
+                    .size(10.6)
                     .strong()
                     .color(vcol),
             );
             if let Some(ref as_rep) = universal_canvas.last_auto_size_report {
                 ui.label(
                     RichText::new(&as_rep.summary)
-                        .size(8.6)
-                        .monospace()
+                        .size(9.6)
                         .color(if as_rep.converged_pass {
                             theme.accent_green
                         } else {
@@ -4868,7 +4866,7 @@ impl SpatialWorkspaceState {
 
             ScrollArea::vertical()
                 .id_salt("eg_calc_trace_scroll")
-                .max_height(210.0)
+                .max_height(240.0)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     ui.set_max_width((max_w - 8.0).max(180.0));
@@ -4878,56 +4876,26 @@ impl SpatialWorkspaceState {
                             crate::core::CalcTraceStatus::Warn => theme.accent_orange,
                             crate::core::CalcTraceStatus::Fail => theme.accent_red,
                         };
-                        Frame::new()
-                            .fill(theme.bg_card.gamma_multiply(0.55))
-                            .corner_radius(CornerRadius::same(6))
-                            .inner_margin(Margin::symmetric(8, 5))
-                            .stroke(Stroke::new(0.8, theme.border_subtle))
-                            .show(ui, |ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{}. {} [{}]",
-                                            step.step_index, step.title, step.code_clause
-                                        ))
-                                        .size(9.2)
-                                        .strong()
-                                        .color(theme.text_primary),
-                                    );
-                                    crate::icons::pill_badge(
-                                        ui,
-                                        AppIcon::CheckCircle,
-                                        step.status.label(),
-                                        scol,
-                                    );
-                                });
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{}  |  {}",
-                                        step.formula, step.substitution
-                                    ))
-                                    .size(8.6)
-                                    .monospace()
-                                    .color(theme.text_muted),
-                                );
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Result: {}  (Limit: {})",
-                                        step.result_value, step.limit_value
-                                    ))
-                                    .size(8.8)
-                                    .monospace()
-                                    .color(scol),
-                                );
-                            });
-                        ui.add_space(3.0);
+                        theme.render_equation_card(
+                            ui,
+                            step.step_index,
+                            &step.title,
+                            &step.code_clause,
+                            &step.formula,
+                            &step.substitution,
+                            &step.result_value,
+                            &step.limit_value,
+                            step.status.label(),
+                            scol,
+                        );
+                        ui.add_space(4.0);
                     }
 
                     if !rep.top_critical_members.is_empty() {
-                        ui.add_space(4.0);
+                        ui.add_space(5.0);
                         ui.label(
                             RichText::new("Top Critical Members (Governing LRFD Envelope)")
-                                .size(9.2)
+                                .size(10.2)
                                 .strong()
                                 .color(theme.text_secondary),
                         );

@@ -1,4 +1,4 @@
-//! JSON `functionDeclarations` schema registry for all 37 deterministic engineering tools.
+//! JSON `functionDeclarations` schema registry for all 42 deterministic engineering tools.
 
 use super::*;
 
@@ -931,6 +931,95 @@ pub fn gemini_function_declarations() -> Value {
                                 "description": "Flythrough tour duration per camera leg in seconds (1.0..15.0)."
                             }
                         }
+                    }
+                }),
+                json!({
+                    "name": "control_real_earth",
+                    "description": "Configure Real Earth basemap layer, 3D Terrarium DEM terrain, 3D OSM buildings, live DEM contour lines, slope hazard overlay, and IndexedDB tile cache.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "basemap": { "type": "STRING", "description": "Basemap mode: 'satellite', 'hybrid', 'osm', 'topo', or 'vector'." },
+                            "dem_enabled": { "type": "BOOLEAN", "description": "Enable/disable 3D Terrarium DEM terrain mesh." },
+                            "osm_enabled": { "type": "BOOLEAN", "description": "Enable/disable live 3D OpenStreetMap building tiles." },
+                            "contours_enabled": { "type": "BOOLEAN", "description": "Toggle live Marching-Squares DEM elevation contours." },
+                            "contour_interval_m": { "type": "NUMBER", "description": "DEM contour spacing interval in meters (0.5..25.0)." },
+                            "slope_hazard_enabled": { "type": "BOOLEAN", "description": "Toggle SNI 8460 slope hazard heatmap overlay." },
+                            "cache_action": { "type": "STRING", "description": "Optional cache control: 'status' or 'clear'." }
+                        }
+                    }
+                }),
+                json!({
+                    "name": "manage_site_parcel_and_frame",
+                    "description": "Create and anchor a rectangular geodetic site parcel, optionally grade the local pad, and synthesize a parcel-aligned structural BIM frame (RC SRPMK, Dual Shear-Wall Core, or Steel WF, with 0-2 basement levels).",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "name": { "type": "STRING", "description": "Parcel name." },
+                            "lat": { "type": "NUMBER", "description": "Anchor latitude in degrees." },
+                            "lon": { "type": "NUMBER", "description": "Anchor longitude in degrees." },
+                            "width_m": { "type": "NUMBER", "description": "Parcel width in meters (8..200)." },
+                            "depth_m": { "type": "NUMBER", "description": "Parcel depth in meters (8..200)." },
+                            "setback_m": { "type": "NUMBER", "description": "GSB buildable setback in meters (0..20)." },
+                            "grade_pad": { "type": "BOOLEAN", "description": "Grade local terrain pad." },
+                            "generate_frame": { "type": "BOOLEAN", "description": "Generate parcel-aligned BIM structural frame." },
+                            "stories": { "type": "INTEGER", "description": "Superstructure story count (1..40)." },
+                            "basement_levels": { "type": "INTEGER", "description": "Basement levels with retaining walls (0..2)." },
+                            "bay_span_m": { "type": "NUMBER", "description": "Target bay span in meters (3.5..12.0)." },
+                            "story_height_m": { "type": "NUMBER", "description": "Floor-to-floor height in meters (2.8..6.0)." },
+                            "system": { "type": "STRING", "description": "Structural system: 'rc', 'dual', or 'steel'." }
+                        },
+                        "required": ["width_m", "depth_m"]
+                    }
+                }),
+                json!({
+                    "name": "control_ortho_2d_view",
+                    "description": "Switch to and configure dedicated pure-vector 2D orthographic Plan, Elevation, or Section sheets including DCR coloring, member tags, automatic exterior dimensions, SectionMark sync, and A3 SVG export.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "mode": { "type": "STRING", "description": "View mode: 'earth', 'plan', 'elev_s', 'elev_n', 'elev_e', 'elev_w', 'sec_x', or 'sec_y'." },
+                            "level_idx": { "type": "INTEGER", "description": "Floor plan level index (0-based)." },
+                            "cut_offset_m": { "type": "NUMBER", "description": "Section plane offset in meters." },
+                            "show_dcr_colors": { "type": "BOOLEAN", "description": "Color members by LRFD DCR utilization." },
+                            "show_member_tags": { "type": "BOOLEAN", "description": "Display member profile tags." },
+                            "show_auto_dimensions": { "type": "BOOLEAN", "description": "Display automatic bay and overall dimensions." },
+                            "fit_view": { "type": "BOOLEAN", "description": "Fit 2D camera to BIM extents." },
+                            "sync_section_mark": { "type": "BOOLEAN", "description": "Sync section cut offset to last SectionMark line." },
+                            "export_svg": { "type": "BOOLEAN", "description": "Export pure-vector A3 landscape SVG sheet." }
+                        }
+                    }
+                }),
+                json!({
+                    "name": "run_site_code_audit",
+                    "description": "Execute the 9-step site-to-code structural audit (SNI 1726/1727/2847/8460 & EN 15978) with optional load/material overrides, 1-click Auto-Size to PASS optimization, Calc Trace drawer open, and Archival Sheet S-123 export.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "floor_sdl_kpa": { "type": "NUMBER", "description": "Superimposed dead load (kPa)." },
+                            "floor_ll_kpa": { "type": "NUMBER", "description": "Floor live load (kPa)." },
+                            "seismic_r_factor": { "type": "NUMBER", "description": "Seismic response modification R factor." },
+                            "seismic_ie_factor": { "type": "NUMBER", "description": "Seismic importance factor Ie (1.0..1.5)." },
+                            "fc_mpa": { "type": "NUMBER", "description": "Concrete compressive strength f'c (MPa)." },
+                            "fy_mpa": { "type": "NUMBER", "description": "Reinforcement yield strength fy (MPa)." },
+                            "auto_size_to_pass": { "type": "BOOLEAN", "description": "Iteratively upsize failing elements to PASS." },
+                            "open_calc_trace": { "type": "BOOLEAN", "description": "Open Calc Trace equation drawer." },
+                            "export_sheet_s123": { "type": "BOOLEAN", "description": "Queue pure-vector A3 Sheet S-123 SVG export." }
+                        }
+                    }
+                }),
+                json!({
+                    "name": "export_site_deliverables",
+                    "description": "Export SHA-256 sealed pure-vector sheets or RFC-4180 CSV/JSON site-to-code audit and earthwork deliverables.",
+                    "parameters": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "kind": {
+                                "type": "STRING",
+                                "description": "Deliverable kind: 's123', 'binder', 'audit_csv', 'audit_json', 'earthwork_csv', 'earthwork_json', or 'ortho_svg'."
+                            }
+                        },
+                        "required": ["kind"]
                     }
                 })
     ]);

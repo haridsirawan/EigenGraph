@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""4-bit QLoRA fine-tuning script for EigenThink (Qwen/Qwen3.5-4B) on GeoBIM/IFCX 37-tool data."""
+"""4-bit QLoRA fine-tuning script for EigenThink (Qwen/Qwen3.5-4B) on GeoBIM/IFCX 42-tool data."""
 
 from __future__ import annotations
 

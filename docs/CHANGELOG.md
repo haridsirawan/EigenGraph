@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.6 (7/10)]
+## [Unreleased — Next: v1.0.6 (8/10)]
+
+### Update 8/10 (`v1.0.5` -> `v1.0.6`) — 42-Tool `EigenThink`/Gemini AI Parity, Modernized Typography & Rich Mathematical Equation Cards
+
+- **Deterministic AI Tool Parity (`37 -> 42` Tools) (`src/core/agent_tools/{mod.rs, schema.rs, dispatch.rs}`, `src/views/spatial_workspace/commands.rs`)**:
+  - Added 5 new typed deterministic tools wired end-to-end across Gemini Function Calling and local WebGPU `EigenThink 4B`: `control_real_earth`, `manage_site_parcel_and_frame`, `control_ortho_2d_view`, `run_site_code_audit`, and `export_site_deliverables`.
+  - Synced `api/capabilities.json` (`42` tools, `32` sheets including `S-123`), `llms.txt`, and `ml/eigenthink/` (`generate_dataset.py`, `eval_eigenthink.py`, `train_eigenthink_4b_qlora.py`, `README.md`) with bilingual EN/ID training scenarios.
+- **Pure-Rust Mathematical Equation Formatter (`src/core/math_equation.rs`, `src/core/mod.rs`, `src/core/site_analysis_flow.rs`, `src/core/vector_dossier/sheets_modern_and_binder.rs`)**:
+  - Added zero-dependency `math_equation` parsing subscripts (`S_DS`, `h_n`, `b_0`), superscripts (`h_n^x`), Greek symbols (`φ`, `Δ`, `δ`, `η`, `θ`, `λ`, `σ`), and math operators (`≤`, `≥`, `≈`, `·`, `√`) into typed runs, Unicode text, and `0%`-raster SVG `<tspan>` fragments.
+  - Polished Steps 1–9 audit formulas and enabled true `<tspan baseline-shift="sub|super">` equation formatting inside Archival Sheet `S-123`.
+- **Modernized Typography & Equation Cards (`src/theme.rs`, `src/views/spatial_workspace/{ribbon_decks.rs, ribbon_ui.rs, island_ui.rs}`)**:
+  - Upgraded `MacTheme::apply_to_ctx` global typography scale (`Heading 18`, `Body 13`, `Button 12.2`, `Small 10.5`, `Monospace 11.8`), refined spacing/radii, and improved compact ribbon/pill font sizes while preserving exact Cloudflare palette invariants.
+  - Added `MacTheme::build_equation_layout_job` and `MacTheme::render_equation_card` to display crisp, readable engineering calculation cards inside the Calc Trace drawer.
 
 ### Update 7/10 (`v1.0.5` -> `v1.0.6`) — Archival Sheet `S-123` Site-to-Code Trace, CSV/JSON Deliverables, Middle-Toolbox Controls & Top-Docked Info/Parametric Strips
 

@@ -33,13 +33,13 @@ impl SpatialWorkspaceState {
         accent: Color32,
         tooltip: &str,
     ) -> Response {
-        let font = FontId::proportional(9.8);
+        let font = FontId::proportional(10.4);
         let text_w = ui.fonts_mut(|f| {
             f.layout_no_wrap(label.to_string(), font.clone(), Color32::WHITE)
                 .size()
                 .x
         });
-        let w = (text_w + 16.0).clamp(52.0, 96.0);
+        let w = (text_w + 16.0).clamp(54.0, 100.0);
         let size = Vec2::new(w, 50.0);
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
 
@@ -105,7 +105,7 @@ impl SpatialWorkspaceState {
                 ui.spacing_mut().item_spacing.x = 3.0;
                 add_tiles(ui);
             });
-            let footer_font = FontId::proportional(8.8);
+            let footer_font = FontId::proportional(9.4);
             let label_w = ui.fonts_mut(|f| {
                 f.layout_no_wrap(group_label.to_string(), footer_font.clone(), Color32::WHITE)
                     .size()

@@ -408,6 +408,166 @@ impl MacTheme {
         visuals.widgets.open.corner_radius = CornerRadius::same(8);
 
         ctx.set_visuals(visuals);
+        let egui_theme = if is_dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        };
+        ctx.style_mut_of(egui_theme, |style| {
+            style.text_styles.insert(
+                egui::TextStyle::Heading,
+                egui::FontId::proportional(18.0),
+            );
+            style.text_styles.insert(
+                egui::TextStyle::Body,
+                egui::FontId::proportional(13.0),
+            );
+            style.text_styles.insert(
+                egui::TextStyle::Button,
+                egui::FontId::proportional(12.2),
+            );
+            style.text_styles.insert(
+                egui::TextStyle::Small,
+                egui::FontId::proportional(10.5),
+            );
+            style.text_styles.insert(
+                egui::TextStyle::Monospace,
+                egui::FontId::monospace(11.8),
+            );
+            style.spacing.item_spacing = Vec2::new(8.0, 6.0);
+            style.spacing.button_padding = Vec2::new(9.0, 4.5);
+            style.spacing.window_margin = Margin::same(14);
+            style.spacing.indent = 16.0;
+            style.visuals.window_corner_radius = CornerRadius::same(14);
+            style.visuals.menu_corner_radius = CornerRadius::same(10);
+        });
+    }
+
+    /// Builds a rich `egui::text::LayoutJob` rendering mathematical equations with true subscripts,
+    /// superscripts, and color-coded Greek symbols and operators.
+    pub fn build_equation_layout_job(&self, expr: &str, base_size: f32) -> egui::text::LayoutJob {
+        use crate::core::EquationRunKind;
+        use egui::text::{LayoutJob, TextFormat};
+
+        let mut job = LayoutJob::default();
+        let sub_size = (base_size * 0.72).max(8.0);
+        for run in crate::core::parse_equation_runs(expr) {
+            let format = match run.kind {
+                EquationRunKind::Normal => TextFormat {
+                    font_id: egui::FontId::proportional(base_size),
+                    color: self.text_primary,
+                    ..Default::default()
+                },
+                EquationRunKind::Symbol => TextFormat {
+                    font_id: egui::FontId::proportional(base_size * 1.04),
+                    color: self.accent_orange,
+                    ..Default::default()
+                },
+                EquationRunKind::Operator => TextFormat {
+                    font_id: egui::FontId::proportional(base_size),
+                    color: self.accent_blue,
+                    ..Default::default()
+                },
+                EquationRunKind::Subscript => TextFormat {
+                    font_id: egui::FontId::proportional(sub_size),
+                    color: self.text_secondary,
+                    valign: egui::Align::BOTTOM,
+                    ..Default::default()
+                },
+                EquationRunKind::Superscript => TextFormat {
+                    font_id: egui::FontId::proportional(sub_size),
+                    color: self.text_secondary,
+                    valign: egui::Align::TOP,
+                    ..Default::default()
+                },
+            };
+            job.append(&run.text, 0.0, format);
+        }
+        job
+    }
+
+    /// Renders a modern engineering calculation step card with formatted equation display strip,
+    /// substitution line, code clause badge, and status pill.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_equation_card(
+        &self,
+        ui: &mut egui::Ui,
+        step_index: usize,
+        title: &str,
+        code_clause: &str,
+        formula: &str,
+        substitution: &str,
+        result_value: &str,
+        limit_value: &str,
+        status_label: &str,
+        status_col: Color32,
+    ) {
+        let eq_bg = if self.is_dark() {
+            self.bg_canvas
+        } else {
+            Color32::from_rgb(248, 250, 252)
+        };
+        Frame::new()
+            .fill(self.bg_card.gamma_multiply(0.72))
+            .corner_radius(CornerRadius::same(9))
+            .inner_margin(Margin::symmetric(10, 7))
+            .stroke(Stroke::new(0.9, self.border_subtle))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 3.0);
+                    ui.label(
+                        egui::RichText::new(format!("{step_index}. {title}"))
+                            .size(11.0)
+                            .strong()
+                            .color(self.text_primary),
+                    );
+                    Frame::new()
+                        .fill(self.bg_sidebar)
+                        .corner_radius(CornerRadius::same(5))
+                        .inner_margin(Margin::symmetric(5, 1))
+                        .stroke(Stroke::new(0.7, self.border_subtle))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new(code_clause)
+                                    .size(9.2)
+                                    .monospace()
+                                    .color(self.text_secondary),
+                            );
+                        });
+                    crate::icons::pill_badge(
+                        ui,
+                        crate::icons::AppIcon::CheckCircle,
+                        status_label,
+                        status_col,
+                    );
+                });
+                ui.add_space(3.0);
+                Frame::new()
+                    .fill(eq_bg)
+                    .corner_radius(CornerRadius::same(6))
+                    .inner_margin(Margin::symmetric(9, 5))
+                    .stroke(Stroke::new(0.8, self.accent_blue.gamma_multiply(0.32)))
+                    .show(ui, |ui| {
+                        ui.label(self.build_equation_layout_job(formula, 12.6));
+                    });
+                ui.add_space(2.5);
+                ui.label(self.build_equation_layout_job(substitution, 10.2));
+                ui.add_space(1.5);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(10.0, 2.0);
+                    ui.label(
+                        egui::RichText::new(format!("Result: {result_value}"))
+                            .size(10.4)
+                            .strong()
+                            .color(status_col),
+                    );
+                    ui.label(
+                        egui::RichText::new(format!("Limit: {limit_value}"))
+                            .size(10.0)
+                            .color(self.text_secondary),
+                    );
+                });
+            });
     }
 
     /// Viewport width threshold below which phone-first compact stacking applies.

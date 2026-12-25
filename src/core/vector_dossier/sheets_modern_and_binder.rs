@@ -1618,7 +1618,7 @@ pub fn build_site_to_code_audit_dossier_svg(
             ry + 25.0,
             escape_xml(&truncate_clean(&step.code_clause, 24)),
             ry + 18.0,
-            escape_xml(&truncate_clean(&step.formula, 64)),
+            crate::core::format_equation_svg_tspans(&truncate_clean(&step.formula, 64)),
             ry + 33.5,
             escape_xml(&truncate_clean(&step.substitution, 68)),
             ry + 25.0,

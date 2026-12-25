@@ -36,7 +36,7 @@ impl SpatialWorkspaceState {
                 ui,
                 ic,
                 text,
-                9.6,
+                10.2,
                 fg,
                 bg,
                 stroke,
@@ -45,7 +45,7 @@ impl SpatialWorkspaceState {
             )
         } else {
             ui.add(
-                egui::Button::new(RichText::new(text).size(9.6).color(fg))
+                egui::Button::new(RichText::new(text).size(10.2).color(fg))
                     .min_size(Vec2::new(0.0, 20.0))
                     .fill(bg)
                     .stroke(stroke)

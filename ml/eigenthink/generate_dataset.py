@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 4B).
 
-Covers all 37 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
+Covers all 42 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
 matching `src/core/agent_tools.rs` and `parse_webllm_geobim_tool_calls()` in `src/core/web_bridge.rs`.
 """
 
@@ -52,6 +52,11 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "query_story_drift_irregularity",
     "manage_loads_and_grids",
     "control_camera_and_sun",
+    "control_real_earth",
+    "manage_site_parcel_and_frame",
+    "control_ortho_2d_view",
+    "run_site_code_audit",
+    "export_site_deliverables",
 )
 
 SYSTEM_PROMPT = (
@@ -73,7 +78,7 @@ def make_tool_call_text(name: str, arguments: dict[str, Any]) -> str:
 
 
 def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
-    """Returns canonical bilingual scenarios across all 37 tools plus no-tool Q&A."""
+    """Returns canonical bilingual scenarios across all 42 tools plus no-tool Q&A."""
     col_id = rng.choice([1, 2, 3, 4])
     col_dim = rng.choice([450, 500, 550, 600])
     beam_id = rng.choice([1, 2, 5, 8])
@@ -579,6 +584,41 @@ def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
                 "composition, sparse deltas, variant sets, and deterministic graph queries (IFCXQL) directly "
                 "inside WebAssembly without heavy STEP parsing overhead."
             ),
+        },
+        {
+            "tool": "control_real_earth",
+            "user": "Switch Real Earth to hybrid basemap with live DEM contours and slope hazard overlay.",
+            "args": {"basemap": "hybrid", "contours_enabled": True, "contour_interval_m": 2.0, "slope_hazard_enabled": True},
+            "obs": {"ok": True, "basemap": "hybrid", "contours_enabled": True, "slope_hazard_enabled": True},
+            "final": "Updated Real Earth to hybrid basemap with 2.0 m DEM contours and SNI 8460 slope hazard overlay.",
+        },
+        {
+            "tool": "manage_site_parcel_and_frame",
+            "user": "Buat parsel 24x18m dan rancang struktur dual core 5 lantai dengan 1 basement.",
+            "args": {"name": "Main Lot", "width_m": 24.0, "depth_m": 18.0, "setback_m": 3.0, "stories": 5, "basement_levels": 1, "system": "dual"},
+            "obs": {"ok": True, "area_m2": 432.0, "frame": {"system": "Dual Core", "column_count": 20}},
+            "final": "Parsel 24x18 m (432 m²) dibuat dan rangka Dual Core 5 lantai + 1 basement telah disintesis.",
+        },
+        {
+            "tool": "control_ortho_2d_view",
+            "user": "Open 2D Floor Plan with DCR coloring, automatic dimensions, and export A3 SVG.",
+            "args": {"mode": "plan", "level_idx": 0, "show_dcr_colors": True, "show_auto_dimensions": True, "export_svg": True},
+            "obs": {"ok": True, "mode": "plan", "show_dcr_colors": True, "export_svg": True},
+            "final": "Opened 2D Floor Plan with live DCR coloring, exterior dimensions, and exported pure-vector A3 SVG.",
+        },
+        {
+            "tool": "run_site_code_audit",
+            "user": "Jalankan audit 9 langkah SNI, auto-size sampai PASS, dan ekspor Sheet S-123.",
+            "args": {"auto_size_to_pass": True, "open_calc_trace": True, "export_sheet_s123": True},
+            "obs": {"ok": True, "overall_passed": True, "max_dcr": 0.78, "calc_trace_count": 9},
+            "final": "Audit 9 langkah selesai PASS (Max DCR 78%) dan Sheet S-123 A3 SVG telah diantrekan.",
+        },
+        {
+            "tool": "export_site_deliverables",
+            "user": "Export the site-to-code audit report as RFC-4180 CSV.",
+            "args": {"kind": "audit_csv"},
+            "obs": {"ok": True, "kind": "audit_csv"},
+            "final": "Queued site-to-code audit trace CSV export.",
         },
     ]
     return scenarios

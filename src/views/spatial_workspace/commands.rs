@@ -1713,6 +1713,141 @@ impl SpatialWorkspaceState {
                 }
             }
         }
+        if let Some(re_cmd) = outcome.real_earth_command.clone() {
+            use crate::core::gis::RealEarthBasemapMode;
+            if let Some(ref bm) = re_cmd.basemap {
+                universal_canvas.real_earth_basemap = match bm.as_str() {
+                    "hybrid" => RealEarthBasemapMode::Hybrid,
+                    "osm" | "street" | "streetmap" => RealEarthBasemapMode::StreetMap,
+                    "topo" | "topographic" => RealEarthBasemapMode::Topographic,
+                    "vector" | "offline" => RealEarthBasemapMode::PureVectorOffline,
+                    _ => RealEarthBasemapMode::Satellite,
+                };
+            }
+            if let Some(d) = re_cmd.dem_enabled {
+                universal_canvas.earth_dem_cache.enabled = d;
+            }
+            if let Some(o) = re_cmd.osm_enabled {
+                universal_canvas.earth_osm_cache.enabled = o;
+            }
+            if let Some(c) = re_cmd.contours_enabled {
+                universal_canvas.live_dem_contours_enabled = c;
+            }
+            if let Some(ci) = re_cmd.contour_interval_m {
+                universal_canvas.live_dem_contour_interval_m = (ci.clamp(0.5, 25.0)) as f32;
+            }
+            if let Some(sh) = re_cmd.slope_hazard_enabled {
+                universal_canvas.live_slope_hazard_enabled = sh;
+            }
+            if re_cmd.cache_action.as_deref() == Some("clear") {
+                let _ = universal_canvas.clear_all_earth_tile_caches();
+            }
+        }
+        if let Some(sp_cmd) = outcome.site_parcel_command.clone() {
+            if let Some(parcel) = crate::core::gis::build_rectangular_site_parcel(
+                &sp_cmd.name,
+                sp_cmd.lat_lon,
+                sp_cmd.width_m,
+                sp_cmd.depth_m,
+                0.0,
+                sp_cmd.setback_m,
+            ) {
+                universal_canvas.site_frame_config = sp_cmd.frame_config;
+                let _ = universal_canvas.commit_site_parcel(parcel);
+            }
+        }
+        if let Some(o2_cmd) = outcome.ortho_2d_command.clone() {
+            use crate::views::universal_canvas::Ortho2DViewMode;
+            if let Some(idx) = o2_cmd.level_idx {
+                let max_lvl = build_view.bim_bus.project.levels.len().saturating_sub(1);
+                universal_canvas.ortho_2d.active_level_idx = idx.min(max_lvl);
+            }
+            if let Some(off_m) = o2_cmd.cut_offset_m {
+                universal_canvas.ortho_2d.section_cut_offset_mm = off_m * 1000.0;
+            }
+            if let Some(dcr) = o2_cmd.show_dcr_colors {
+                universal_canvas.ortho_2d.show_dcr_colors = dcr;
+            }
+            if let Some(tags) = o2_cmd.show_member_tags {
+                universal_canvas.ortho_2d.show_member_tags = tags;
+            }
+            if let Some(dims) = o2_cmd.show_auto_dimensions {
+                universal_canvas.ortho_2d.show_auto_dimensions = dims;
+            }
+            if let Some(ref m) = o2_cmd.mode {
+                let mode = match m.as_str() {
+                    "earth" | "3d" => Ortho2DViewMode::Earth3D,
+                    "elev_n" | "north" => Ortho2DViewMode::ElevationNorth,
+                    "elev_e" | "east" => Ortho2DViewMode::ElevationEast,
+                    "elev_w" | "west" => Ortho2DViewMode::ElevationWest,
+                    "elev_s" | "south" | "elev" => Ortho2DViewMode::ElevationSouth,
+                    "sec_x" => Ortho2DViewMode::SectionX,
+                    "sec_y" => Ortho2DViewMode::SectionY,
+                    _ => Ortho2DViewMode::FloorPlan,
+                };
+                universal_canvas.set_ortho_2d_view(mode, &build_view.bim_bus.project);
+            }
+            if o2_cmd.sync_section_mark {
+                let _ = universal_canvas.sync_section_cut_from_last_section_mark();
+            }
+            if o2_cmd.fit_view {
+                universal_canvas.fit_active_ortho_2d_view(&build_view.bim_bus.project);
+            }
+            if o2_cmd.export_svg {
+                let svg = crate::views::universal_canvas::render_ortho_2d_sheet_svg(
+                    &build_view.bim_bus.project,
+                    &universal_canvas.ortho_2d,
+                    &[],
+                    universal_canvas.active_site_parcel.as_ref(),
+                    &universal_canvas.entities,
+                );
+                let slug = universal_canvas
+                    .ortho_2d
+                    .mode
+                    .short_label()
+                    .to_ascii_lowercase()
+                    .replace(' ', "_");
+                let fname = format!("eigengraph_{slug}_a3.svg");
+                let _ = crate::core::web_bridge::save_text_file(&fname, &svg, "image/svg+xml");
+            }
+        }
+        if let Some(sa_cmd) = outcome.site_audit_command.clone() {
+            if let Some(ov) = sa_cmd.overrides {
+                universal_canvas.design_overrides = ov;
+            }
+            let _ = universal_canvas.run_end_to_end_audit(&build_view.bim_bus.project);
+            if sa_cmd.open_calc_trace {
+                self.toggle_exclusive_drawer("calc_trace");
+            }
+            if sa_cmd.export_sheet_s123 {
+                out.export_sheet_s123_site_audit = true;
+            }
+        }
+        if let Some(ex_cmd) = outcome.deliverable_export_command.clone() {
+            match ex_cmd.kind.as_str() {
+                "s123" => out.export_sheet_s123_site_audit = true,
+                "binder" => out.export_unified_dossier_binder = true,
+                "audit_csv" => out.export_site_audit_csv = true,
+                "audit_json" => out.export_site_audit_json = true,
+                "earthwork_csv" => out.export_earthwork_csv = true,
+                "earthwork_json" => out.export_earthwork_json = true,
+                "ortho_svg" => {
+                    let svg = crate::views::universal_canvas::render_ortho_2d_sheet_svg(
+                        &build_view.bim_bus.project,
+                        &universal_canvas.ortho_2d,
+                        &[],
+                        universal_canvas.active_site_parcel.as_ref(),
+                        &universal_canvas.entities,
+                    );
+                    let _ = crate::core::web_bridge::save_text_file(
+                        "eigengraph_ortho_2d_a3.svg",
+                        &svg,
+                        "image/svg+xml",
+                    );
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Processes a single Gemini REST reply: executes native `functionCall` parts in a closed
@@ -11005,6 +11140,11 @@ impl SpatialWorkspaceState {
                  • Story drift, irregularity, slab punching & Sheet S-122: <tool_call>{{\"name\":\"query_story_drift_irregularity\",\"arguments\":{{\"risk_category\":\"cat2\",\"include_slab_audit\":true,\"export_sheet_s122\":true}}}}</tool_call>.\n\
                  • Custom loads, parametric grids, bracing & BCF pins: <tool_call>{{\"name\":\"manage_loads_and_grids\",\"arguments\":{{\"action\":\"add_grid_x\",\"coord_m\":12.0,\"grid_label\":\"4\"}}}}</tool_call>.\n\
                  • Sun lighting, timelapse, edge outlines & camera tour: <tool_call>{{\"name\":\"control_camera_and_sun\",\"arguments\":{{\"sun_preset\":\"dusk\",\"edge_outline_strength\":0.6,\"timelapse\":true}}}}</tool_call>.\n\
+                 • Real Earth tiles, DEM contours & slope map: <tool_call>{{\"name\":\"control_real_earth\",\"arguments\":{{\"basemap\":\"hybrid\",\"contours_enabled\":true,\"slope_hazard_enabled\":true}}}}</tool_call>.\n\
+                 • Site parcel & aligned BIM framing: <tool_call>{{\"name\":\"manage_site_parcel_and_frame\",\"arguments\":{{\"name\":\"Main Lot\",\"width_m\":24,\"depth_m\":18,\"stories\":5,\"system\":\"dual\",\"basement_levels\":1}}}}</tool_call>.\n\
+                 • Interactive 2D Ortho sheet & SVG: <tool_call>{{\"name\":\"control_ortho_2d_view\",\"arguments\":{{\"mode\":\"plan\",\"show_dcr_colors\":true,\"show_auto_dimensions\":true,\"export_svg\":true}}}}</tool_call>.\n\
+                 • 9-step site-to-code audit & Auto-Size: <tool_call>{{\"name\":\"run_site_code_audit\",\"arguments\":{{\"auto_size_to_pass\":true,\"open_calc_trace\":true,\"export_sheet_s123\":true}}}}</tool_call>.\n\
+                 • Export S-123 / binder / CSV / JSON: <tool_call>{{\"name\":\"export_site_deliverables\",\"arguments\":{{\"kind\":\"audit_csv\"}}}}</tool_call>.\n\
                  Registered tools: {tool_list}.",
                 Self::WEBLLM_MAX_TOOL_LOOP_DEPTH
             )

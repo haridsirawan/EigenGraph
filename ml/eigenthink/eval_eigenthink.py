@@ -64,7 +64,12 @@ def evaluate_self_test(eval_path: Path) -> None:
                     f"Expected tool {expected_tool!r}, got {calls!r}"
                 )
 
-    assert len(REGISTERED_TOOLS) == 37, f"Expected 37 registered tools, got {len(REGISTERED_TOOLS)}"
+    assert len(REGISTERED_TOOLS) == 42, f"Expected 42 registered tools, got {len(REGISTERED_TOOLS)}"
+    assert "control_real_earth" in ALLOWED_TOOLS
+    assert "manage_site_parcel_and_frame" in ALLOWED_TOOLS
+    assert "control_ortho_2d_view" in ALLOWED_TOOLS
+    assert "run_site_code_audit" in ALLOWED_TOOLS
+    assert "export_site_deliverables" in ALLOWED_TOOLS
     assert "batch_bim_commands" in ALLOWED_TOOLS
     assert "run_what_if_branch" in ALLOWED_TOOLS
     assert "query_force_diagrams" in ALLOWED_TOOLS

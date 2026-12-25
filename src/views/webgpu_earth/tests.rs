@@ -6738,8 +6738,10 @@ use crate::core::ifcx::IfcxDocument;
             (-6.2088, 106.8456),
             20.0,
             15.0,
+            0.0,
             2.5,
-        );
+        )
+        .expect("valid parcel");
 
         let audit_csv = export_audit_report_csv(&rep);
         assert!(audit_csv.starts_with("RecordType,IndexOrId,TitleOrName"));

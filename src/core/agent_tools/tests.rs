@@ -1,4 +1,4 @@
-//! Unit tests for the 37-tool deterministic engineering registry.
+//! Unit tests for the 42-tool deterministic engineering registry.
 
 use super::*;
 use crate::core::bim::BimProject;
@@ -9,7 +9,7 @@ fn test_v0874_headless_tool_registry_and_execution() {
     let fn_decls = decls[0]["functionDeclarations"]
         .as_array()
         .expect("functionDeclarations array");
-    assert_eq!(fn_decls.len(), 37);
+    assert_eq!(fn_decls.len(), 42);
     for expected in registered_tool_names() {
         assert!(
             fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),
@@ -291,4 +291,101 @@ fn test_v0874_headless_tool_registry_and_execution() {
     );
     assert!(!bad.ok);
     assert!(bad.result_json["error"].as_str().is_some());
+}
+
+#[test]
+fn test_v106_update08_five_new_site_ortho_audit_deliverable_tools_42_total() {
+    let names = registered_tool_names();
+    assert_eq!(names.len(), 42);
+    for t in [
+        "control_real_earth",
+        "manage_site_parcel_and_frame",
+        "control_ortho_2d_view",
+        "run_site_code_audit",
+        "export_site_deliverables",
+    ] {
+        assert!(names.contains(&t), "missing tool {t}");
+    }
+
+    let mut bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+    let site = SiteEnvironmentalCoupling::default();
+
+    let re = execute_headless_tool(
+        &GeminiToolCall {
+            name: "control_real_earth".to_string(),
+            args: json!({"basemap": "hybrid", "contours_enabled": true, "slope_hazard_enabled": true}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(re.ok && re.real_earth_command.is_some());
+
+    let sp = execute_headless_tool(
+        &GeminiToolCall {
+            name: "manage_site_parcel_and_frame".to_string(),
+            args: json!({"name": "Lot 8", "width_m": 24.0, "depth_m": 18.0, "stories": 4, "system": "dual", "basement_levels": 1}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(sp.ok && sp.mutated_bim && sp.site_parcel_command.is_some());
+
+    let o2 = execute_headless_tool(
+        &GeminiToolCall {
+            name: "control_ortho_2d_view".to_string(),
+            args: json!({"mode": "plan", "show_dcr_colors": true, "show_auto_dimensions": true, "export_svg": true}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(o2.ok && o2.ortho_2d_command.is_some());
+
+    let sa = execute_headless_tool(
+        &GeminiToolCall {
+            name: "run_site_code_audit".to_string(),
+            args: json!({"auto_size_to_pass": false, "open_calc_trace": true, "export_sheet_s123": true}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(sa.ok && sa.site_audit_command.is_some());
+    assert_eq!(sa.result_json["calc_trace_count"], 9);
+
+    let ex = execute_headless_tool(
+        &GeminiToolCall {
+            name: "export_site_deliverables".to_string(),
+            args: json!({"kind": "audit_csv"}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(ex.ok && ex.deliverable_export_command.is_some());
+
+    let bad_ex = execute_headless_tool(
+        &GeminiToolCall {
+            name: "export_site_deliverables".to_string(),
+            args: json!({"kind": "dxf"}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(!bad_ex.ok);
 }

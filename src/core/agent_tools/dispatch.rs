@@ -1,4 +1,4 @@
-//! Deterministic execution dispatcher for all 37 registered GeoBIM & structural engineering tools.
+//! Deterministic execution dispatcher for all 42 registered GeoBIM & structural engineering tools.
 
 use super::*;
 
@@ -213,6 +213,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "run_structural_audit" => {
@@ -285,6 +290,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -353,6 +363,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "run_daylight_analysis" => {
@@ -412,6 +427,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "run_mep_systems" => {
@@ -474,6 +494,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "run_clash_detection" => {
@@ -547,6 +572,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "run_urban_utilities" => {
@@ -612,6 +642,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "evaluate_road_intersections" => {
@@ -675,6 +710,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "promote_city_building_to_bim" => {
@@ -746,6 +786,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "resize_column" => {
@@ -801,6 +846,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -850,6 +900,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -894,6 +949,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -928,6 +988,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             },
             Err(err) => ToolExecutionOutcome::err(name, err),
         },
@@ -1006,6 +1071,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "fly_to_location" => {
@@ -1044,6 +1114,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "set_visibility_graphics" => {
@@ -1151,6 +1226,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "manage_cad_layers" => {
@@ -1329,6 +1409,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "run_eigengate_n2_sensitivity" => {
@@ -1395,6 +1480,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -1469,6 +1559,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "query_ifcx_graph" => {
@@ -1540,6 +1635,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "manage_ifcx_stack" => {
@@ -1597,6 +1697,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "manage_ifcx_variants" => {
@@ -1670,6 +1775,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "run_parametric_sweep" => {
@@ -1772,6 +1882,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "create_building" => {
@@ -1897,6 +2012,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2203,6 +2323,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -2474,6 +2599,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2588,6 +2718,11 @@ pub fn execute_headless_tool_with_city(
                     drift_slab_command: None,
                     loads_grids_command: None,
                     camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2699,6 +2834,11 @@ pub fn execute_headless_tool_with_city(
                         drift_slab_command: None,
                         loads_grids_command: None,
                         camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -2828,6 +2968,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2984,6 +3129,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -3137,6 +3287,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "run_what_if_branch" => {
@@ -3287,6 +3442,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "query_force_diagrams" => {
@@ -3401,6 +3561,11 @@ pub fn execute_headless_tool_with_city(
                         drift_slab_command: None,
                         loads_grids_command: None,
                         camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -3632,6 +3797,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "query_story_drift_irregularity" => {
@@ -3814,6 +3984,11 @@ pub fn execute_headless_tool_with_city(
                 }),
                 loads_grids_command: None,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "manage_loads_and_grids" => {
@@ -4291,6 +4466,11 @@ pub fn execute_headless_tool_with_city(
                 drift_slab_command: None,
                 loads_grids_command: cmd_out,
                 camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
             }
         }
         "control_camera_and_sun" => {
@@ -4450,6 +4630,537 @@ pub fn execute_headless_tool_with_city(
                     preset_name,
                     tour_leg_secs,
                 }),
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
+            }
+        }
+        "control_real_earth" => {
+            let basemap = call
+                .args
+                .get("basemap")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty());
+            let dem_enabled = call.args.get("dem_enabled").and_then(|v| v.as_bool());
+            let osm_enabled = call.args.get("osm_enabled").and_then(|v| v.as_bool());
+            let contours_enabled = call.args.get("contours_enabled").and_then(|v| v.as_bool());
+            let contour_interval_m = call
+                .args
+                .get("contour_interval_m")
+                .and_then(|v| v.as_f64())
+                .map(|v| v.clamp(0.5, 25.0));
+            let slope_hazard_enabled = call
+                .args
+                .get("slope_hazard_enabled")
+                .and_then(|v| v.as_bool());
+            let cache_action = call
+                .args
+                .get("cache_action")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty());
+
+            let mut parts = Vec::new();
+            if let Some(ref b) = basemap {
+                parts.push(format!("basemap={b}"));
+            }
+            if let Some(d) = dem_enabled {
+                parts.push(format!("DEM={}", if d { "on" } else { "off" }));
+            }
+            if let Some(o) = osm_enabled {
+                parts.push(format!("OSM={}", if o { "on" } else { "off" }));
+            }
+            if let Some(c) = contours_enabled {
+                parts.push(format!("contours={}", if c { "on" } else { "off" }));
+            }
+            if let Some(ci) = contour_interval_m {
+                parts.push(format!("interval={ci:.1}m"));
+            }
+            if let Some(sh) = slope_hazard_enabled {
+                parts.push(format!("slope={}", if sh { "on" } else { "off" }));
+            }
+            if let Some(ref ca) = cache_action {
+                parts.push(format!("cache={ca}"));
+            }
+            let summary = if parts.is_empty() {
+                "Real Earth state queried".to_string()
+            } else {
+                format!("Updated Real Earth: {}", parts.join(" · "))
+            };
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json: json!({
+                    "ok": true,
+                    "basemap": basemap,
+                    "dem_enabled": dem_enabled,
+                    "osm_enabled": osm_enabled,
+                    "contours_enabled": contours_enabled,
+                    "contour_interval_m": contour_interval_m,
+                    "slope_hazard_enabled": slope_hazard_enabled,
+                    "cache_action": cache_action,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+                real_earth_command: Some(ToolRealEarthCommand {
+                    basemap,
+                    dem_enabled,
+                    osm_enabled,
+                    contours_enabled,
+                    contour_interval_m,
+                    slope_hazard_enabled,
+                    cache_action,
+                }),
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
+            }
+        }
+        "manage_site_parcel_and_frame" => {
+            let p_name = call
+                .args
+                .get("name")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or("AI Site Parcel")
+                .trim()
+                .to_string();
+            let lat = call
+                .args
+                .get("lat")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(site_lat_lon.0)
+                .clamp(-85.0, 85.0);
+            let lon = call
+                .args
+                .get("lon")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(site_lat_lon.1)
+                .clamp(-180.0, 180.0);
+            let width_m = call
+                .args
+                .get("width_m")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(24.0)
+                .clamp(8.0, 200.0);
+            let depth_m = call
+                .args
+                .get("depth_m")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(18.0)
+                .clamp(8.0, 200.0);
+            let setback_m = call
+                .args
+                .get("setback_m")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(3.0)
+                .clamp(0.0, 20.0);
+            let grade_pad = call
+                .args
+                .get("grade_pad")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let generate_frame = call
+                .args
+                .get("generate_frame")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            let system = match call
+                .args
+                .get("system")
+                .and_then(|v| v.as_str())
+                .unwrap_or("rc")
+                .trim()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "dual" | "shear" | "core" => crate::core::gis::SiteFrameSystem::DualShearWallCore,
+                "steel" | "wf" => crate::core::gis::SiteFrameSystem::SteelWfFrame,
+                _ => crate::core::gis::SiteFrameSystem::RcMomentFrame,
+            };
+            let frame_config = crate::core::gis::SiteFrameConfig {
+                stories: call
+                    .args
+                    .get("stories")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(4)
+                    .clamp(1, 40) as usize,
+                basement_levels: call
+                    .args
+                    .get("basement_levels")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or(0)
+                    .clamp(0, 2) as usize,
+                bay_span_m: call
+                    .args
+                    .get("bay_span_m")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(6.0)
+                    .clamp(3.5, 12.0),
+                story_height_m: call
+                    .args
+                    .get("story_height_m")
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(3.6)
+                    .clamp(2.8, 6.0),
+                system,
+                align_to_parcel_edge: true,
+                auto_size_sections: true,
+            };
+
+            let Some(parcel) = crate::core::gis::build_rectangular_site_parcel(
+                &p_name,
+                (lat, lon),
+                width_m,
+                depth_m,
+                0.0,
+                setback_m,
+            ) else {
+                return ToolExecutionOutcome::err(name, "Failed to build rectangular site parcel.");
+            };
+            let mut mutated_bim = false;
+            let mut frame_json = json!(null);
+            let mut summary = format!(
+                "Site parcel '{p_name}' ({width_m:.1}×{depth_m:.1} m, {:.0} m², GSB {setback_m:.1} m)",
+                parcel.area_m2
+            );
+            if generate_frame {
+                let (proj, rep) = crate::core::gis::build_site_fitted_bim_project_with_config(
+                    &parcel,
+                    &frame_config,
+                );
+                *bim_bus = BimCommandBus::from_project(proj);
+                mutated_bim = true;
+                summary = format!(
+                    "{summary} · Generated {} ({}F/{}B, {} cols, {} beams, {} walls)",
+                    rep.system.short_label(),
+                    frame_config.stories,
+                    frame_config.basement_levels,
+                    rep.column_count,
+                    rep.beam_count,
+                    rep.shear_wall_count
+                );
+                frame_json = json!({
+                    "system": rep.system.short_label(),
+                    "orientation_deg": rep.orientation_deg,
+                    "active_bay_count": rep.active_bay_count,
+                    "column_count": rep.column_count,
+                    "beam_count": rep.beam_count,
+                    "shear_wall_count": rep.shear_wall_count,
+                });
+            }
+
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json: json!({
+                    "ok": true,
+                    "parcel_name": p_name,
+                    "lat": lat,
+                    "lon": lon,
+                    "area_m2": parcel.area_m2,
+                    "setback_m": setback_m,
+                    "grade_pad": grade_pad,
+                    "frame": frame_json,
+                }),
+                mutated_bim,
+                sync_fem_and_earth: mutated_bim,
+                fit_camera: mutated_bim,
+                section_box_update: None,
+                fly_target: Some((lat, lon, 17.5)),
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: Some(ToolSiteParcelCommand {
+                    name: p_name,
+                    lat_lon: (lat, lon),
+                    width_m,
+                    depth_m,
+                    setback_m,
+                    grade_pad,
+                    generate_frame,
+                    frame_config,
+                }),
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
+            }
+        }
+        "control_ortho_2d_view" => {
+            let mode = call
+                .args
+                .get("mode")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty());
+            let level_idx = call
+                .args
+                .get("level_idx")
+                .and_then(|v| v.as_u64())
+                .map(|v| v as usize);
+            let cut_offset_m = call.args.get("cut_offset_m").and_then(|v| v.as_f64());
+            let show_dcr_colors = call.args.get("show_dcr_colors").and_then(|v| v.as_bool());
+            let show_member_tags = call.args.get("show_member_tags").and_then(|v| v.as_bool());
+            let show_auto_dimensions = call
+                .args
+                .get("show_auto_dimensions")
+                .and_then(|v| v.as_bool());
+            let fit_view = call
+                .args
+                .get("fit_view")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let sync_section_mark = call
+                .args
+                .get("sync_section_mark")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let export_svg = call
+                .args
+                .get("export_svg")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary: format!(
+                    "2D Ortho updated (mode={}, dcr={:?}, dims={:?}, svg={})",
+                    mode.as_deref().unwrap_or("keep"),
+                    show_dcr_colors,
+                    show_auto_dimensions,
+                    export_svg
+                ),
+                result_json: json!({
+                    "ok": true,
+                    "mode": mode,
+                    "level_idx": level_idx,
+                    "cut_offset_m": cut_offset_m,
+                    "show_dcr_colors": show_dcr_colors,
+                    "show_member_tags": show_member_tags,
+                    "show_auto_dimensions": show_auto_dimensions,
+                    "fit_view": fit_view,
+                    "sync_section_mark": sync_section_mark,
+                    "export_svg": export_svg,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: Some(ToolOrtho2DCommand {
+                    mode,
+                    level_idx,
+                    cut_offset_m,
+                    show_dcr_colors,
+                    show_member_tags,
+                    show_auto_dimensions,
+                    fit_view,
+                    sync_section_mark,
+                    export_svg,
+                }),
+                site_audit_command: None,
+                deliverable_export_command: None,
+            }
+        }
+        "run_site_code_audit" => {
+            let mut ov = crate::core::StructuralDesignOverrides::default();
+            let mut has_ov = false;
+            if let Some(v) = call.args.get("floor_sdl_kpa").and_then(|v| v.as_f64()) {
+                ov.floor_sdl_kpa = v;
+                has_ov = true;
+            }
+            if let Some(v) = call.args.get("floor_ll_kpa").and_then(|v| v.as_f64()) {
+                ov.floor_ll_kpa = v;
+                has_ov = true;
+            }
+            if let Some(v) = call.args.get("seismic_r_factor").and_then(|v| v.as_f64()) {
+                ov.seismic_r_factor = v;
+                has_ov = true;
+            }
+            if let Some(v) = call.args.get("seismic_ie_factor").and_then(|v| v.as_f64()) {
+                ov.seismic_ie_factor = v;
+                has_ov = true;
+            }
+            if let Some(v) = call.args.get("fc_mpa").and_then(|v| v.as_f64()) {
+                ov.fc_mpa = v;
+                has_ov = true;
+            }
+            if let Some(v) = call.args.get("fy_mpa").and_then(|v| v.as_f64()) {
+                ov.fy_mpa = v;
+                has_ov = true;
+            }
+            let auto_size_to_pass = call
+                .args
+                .get("auto_size_to_pass")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let open_calc_trace = call
+                .args
+                .get("open_calc_trace")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let export_sheet_s123 = call
+                .args
+                .get("export_sheet_s123")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+
+            let (rep, mutated_bim, summary) = if auto_size_to_pass {
+                let as_rep = crate::core::auto_size_bim_to_pass(
+                    &mut bim_bus.project,
+                    site,
+                    true,
+                    None,
+                    &ov,
+                    5,
+                );
+                (as_rep.final_audit, true, as_rep.summary)
+            } else {
+                let r = crate::core::run_end_to_end_structural_audit(
+                    &bim_bus.project,
+                    site,
+                    true,
+                    None,
+                    &ov,
+                );
+                let s = r.summary_verdict.clone();
+                (r, false, s)
+            };
+
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: rep.solver_converged,
+                summary,
+                result_json: json!({
+                    "ok": rep.solver_converged,
+                    "overall_passed": rep.overall_passed,
+                    "max_dcr": rep.max_dcr,
+                    "governing_member": rep.governing_member_name,
+                    "fundamental_period_t1_s": rep.fundamental_period_t1_s,
+                    "min_eigengate_ari": rep.min_eigengate_ari,
+                    "foundation_max_bearing_dcr": rep.foundation_max_bearing_dcr,
+                    "total_cost_idr": rep.total_cost_idr,
+                    "total_carbon_kgco2e": rep.total_carbon_kgco2e,
+                    "calc_trace_count": rep.calc_trace.len(),
+                    "auto_size_applied": mutated_bim,
+                    "export_sheet_s123": export_sheet_s123,
+                }),
+                mutated_bim,
+                sync_fem_and_earth: mutated_bim,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: Some(ToolSiteAuditCommand {
+                    overrides: if has_ov { Some(ov) } else { None },
+                    auto_size_to_pass,
+                    open_calc_trace,
+                    export_sheet_s123,
+                }),
+                deliverable_export_command: None,
+            }
+        }
+        "export_site_deliverables" => {
+            let kind = call
+                .args
+                .get("kind")
+                .and_then(|v| v.as_str())
+                .unwrap_or("s123")
+                .trim()
+                .to_ascii_lowercase();
+            let valid = matches!(
+                kind.as_str(),
+                "s123"
+                    | "binder"
+                    | "audit_csv"
+                    | "audit_json"
+                    | "earthwork_csv"
+                    | "earthwork_json"
+                    | "ortho_svg"
+            );
+            if !valid {
+                return ToolExecutionOutcome::err(
+                    name,
+                    format!(
+                        "Unsupported deliverable kind '{kind}'. Expected one of s123, binder, audit_csv, audit_json, earthwork_csv, earthwork_json, ortho_svg."
+                    ),
+                );
+            }
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary: format!("Queued site deliverable export: {kind}"),
+                result_json: json!({
+                    "ok": true,
+                    "kind": kind,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: Some(ToolDeliverableExportCommand { kind }),
             }
         }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),

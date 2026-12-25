@@ -327,7 +327,7 @@ pub fn run_end_to_end_structural_audit(
         step_index: 1,
         title: "SNI 1726 Site Spectrum".to_string(),
         code_clause: "SNI 1726:2019 Tables 6 & 7".to_string(),
-        formula: "Sds = (2/3) * Fa * Ss ; Sd1 = (2/3) * Fv * S1".to_string(),
+        formula: "S_DS = (2/3)*F_a*S_s ; S_D1 = (2/3)*F_v*S_1".to_string(),
         substitution: format!(
             "Site {} (Class {}): Fa={:.2}, Ss={:.2}g | Fv={:.2}, S1={:.2}g",
             site.site_label,
@@ -353,7 +353,7 @@ pub fn run_end_to_end_structural_audit(
         step_index: 2,
         title: "Materials & Effective Stiffness".to_string(),
         code_clause: "SNI 2847:2019 §6.6.3.1.1".to_string(),
-        formula: "Ec = 4700 * sqrt(fc') MPa ; I_eff = k * Ig".to_string(),
+        formula: "E_c = 4700*sqrt(f'_c) MPa ; I_eff = k*I_g".to_string(),
         substitution: format!(
             "fc'={:.0} MPa, fy={:.0} MPa, Ig_col={:.2}, Ig_beam={:.2}{}",
             ov.fc_mpa,
@@ -375,7 +375,7 @@ pub fn run_end_to_end_structural_audit(
         step_index: 3,
         title: "Gravity & ELF Base Shear".to_string(),
         code_clause: "SNI 1726:2019 §7.8.1".to_string(),
-        formula: "V = Cs * W ; Cs ≈ Sds / (R / Ie)".to_string(),
+        formula: "V = C_s*W ; C_s ~= S_DS / (R / I_e)".to_string(),
         substitution: format!(
             "SDL={:.2} kPa, LL={:.2} kPa, W={:.0} kN, R={:.1}, Ie={:.2}",
             ov.floor_sdl_kpa, ov.floor_ll_kpa, total_gravity_kn, ov.seismic_r_factor, ov.seismic_ie_factor
@@ -506,7 +506,7 @@ pub fn run_end_to_end_structural_audit(
         step_index: 4,
         title: "LRFD Envelope Strength DCR".to_string(),
         code_clause: "SNI 1727:2020 §2.3 / SNI 2847".to_string(),
-        formula: "DCR = max(Pu/φPn, Mu/φMn, Vu/φVn)".to_string(),
+        formula: "DCR = max(P_u/(phi*P_n), M_u/(phi*M_n), V_u/(phi*V_n))".to_string(),
         substitution: format!(
             "{} combos across {} members | Gov: {}",
             env.combinations_evaluated,
@@ -542,7 +542,7 @@ pub fn run_end_to_end_structural_audit(
                     step_index: 5,
                     title: "Inelastic Story Drift".to_string(),
                     code_clause: "SNI 1726:2019 §7.12".to_string(),
-                    formula: "Δ = Cd * δe / Ie <= Δ_a".to_string(),
+                    formula: "Delta = C_d*delta_e / I_e <= Delta_a".to_string(),
                     substitution: format!(
                         "{} (Cd={:.2}, Ie={:.2}) | Max disp={:.1} mm | {} stories",
                         risk_category.short_label(),
@@ -578,7 +578,7 @@ pub fn run_end_to_end_structural_audit(
         step_index: 6,
         title: "Slab Deflection & Punching".to_string(),
         code_clause: "SNI 2847:2019 §8.4 / §22.6".to_string(),
-        formula: "δ_lt <= L/240 ; vu <= φvc".to_string(),
+        formula: "delta_lt <= L/240 ; v_u <= phi*v_c".to_string(),
         substitution: format!(
             "fc'={:.0} MPa, DL={:.1}, LL={:.1} kPa | {} panel(s)",
             ov.fc_mpa,
@@ -634,7 +634,7 @@ pub fn run_end_to_end_structural_audit(
         step_index: 7,
         title: "Foundation Bearing & Punching".to_string(),
         code_clause: "SNI 8460:2017 §9.2 / SNI 2847 §22.6".to_string(),
-        formula: "q = P_serv / (B*L) <= qa ; Vu <= φvc*b0*d".to_string(),
+        formula: "q = P_serv/(B*L) <= q_a ; V_u <= phi*v_c*b_0*d".to_string(),
         substitution: format!(
             "{} ({:.1}×{:.1}×{:.2}m) | P={:.0} kN | qa={:.0} kPa",
             site_spectrum.site_class_code, ftg_w_m, ftg_l_m, ftg_h_m, p_serv_kn, qa_kpa
@@ -690,7 +690,7 @@ pub fn run_end_to_end_structural_audit(
         step_index: 8,
         title: "Fundamental Period T1".to_string(),
         code_clause: "SNI 1726:2019 §7.8.2.1".to_string(),
-        formula: "Ta = Ct * hn^x ; T <= Cu * Ta".to_string(),
+        formula: "T_a = C_t*h_n^x ; T_1 <= C_u*T_a".to_string(),
         substitution: format!(
             "{sys_label} | hn={hn_m:.1}m, Ct={ct:.4}, x={exp_x:.2}, Cu={cu:.1}"
         ),
@@ -714,7 +714,7 @@ pub fn run_end_to_end_structural_audit(
         step_index: 9,
         title: "EigenGate ARI & 5D BOQ/Carbon".to_string(),
         code_clause: "EigenGate / EN 15978".to_string(),
-        formula: "ARI = min(Stiffness, Capacity, Deform) ; RAB & A1-A3".to_string(),
+        formula: "ARI = min(K_kin, C_cap, D_def) >= 0.40".to_string(),
         substitution: format!(
             "{} BOQ items | Cost IDR {:.1}M",
             boq.items.len(),

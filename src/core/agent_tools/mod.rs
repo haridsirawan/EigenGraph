@@ -208,6 +208,60 @@ pub struct ToolCameraSunCommand {
     pub tour_leg_secs: Option<f32>,
 }
 
+/// Real Earth basemap, DEM terrain, OSM buildings, live contours/slope hazard & tile cache command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolRealEarthCommand {
+    pub basemap: Option<String>,
+    pub dem_enabled: Option<bool>,
+    pub osm_enabled: Option<bool>,
+    pub contours_enabled: Option<bool>,
+    pub contour_interval_m: Option<f64>,
+    pub slope_hazard_enabled: Option<bool>,
+    pub cache_action: Option<String>,
+}
+
+/// Geodetic site parcel creation, grading & parcel-aligned BIM framing command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolSiteParcelCommand {
+    pub name: String,
+    pub lat_lon: (f64, f64),
+    pub width_m: f64,
+    pub depth_m: f64,
+    pub setback_m: f64,
+    pub grade_pad: bool,
+    pub generate_frame: bool,
+    pub frame_config: crate::core::gis::SiteFrameConfig,
+}
+
+/// Interactive pure-vector 2D orthographic Plan/Elevation/Section sheet command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolOrtho2DCommand {
+    pub mode: Option<String>,
+    pub level_idx: Option<usize>,
+    pub cut_offset_m: Option<f64>,
+    pub show_dcr_colors: Option<bool>,
+    pub show_member_tags: Option<bool>,
+    pub show_auto_dimensions: Option<bool>,
+    pub fit_view: bool,
+    pub sync_section_mark: bool,
+    pub export_svg: bool,
+}
+
+/// Site-to-code 9-step structural audit, overrides & Auto-Size to PASS command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolSiteAuditCommand {
+    pub overrides: Option<crate::core::StructuralDesignOverrides>,
+    pub auto_size_to_pass: bool,
+    pub open_calc_trace: bool,
+    pub export_sheet_s123: bool,
+}
+
+/// Site deliverable export command (`s123|binder|audit_csv|audit_json|earthwork_csv|earthwork_json|ortho_svg`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ToolDeliverableExportCommand {
+    pub kind: String,
+}
+
 /// Deterministic outcome returned by [`execute_headless_tool`] and fed back to Gemini via `functionResponse`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolExecutionOutcome {
@@ -229,6 +283,11 @@ pub struct ToolExecutionOutcome {
     pub drift_slab_command: Option<ToolDriftSlabCommand>,
     pub loads_grids_command: Option<ToolLoadsGridsCommand>,
     pub camera_sun_command: Option<ToolCameraSunCommand>,
+    pub real_earth_command: Option<ToolRealEarthCommand>,
+    pub site_parcel_command: Option<ToolSiteParcelCommand>,
+    pub ortho_2d_command: Option<ToolOrtho2DCommand>,
+    pub site_audit_command: Option<ToolSiteAuditCommand>,
+    pub deliverable_export_command: Option<ToolDeliverableExportCommand>,
 }
 
 impl ToolExecutionOutcome {
@@ -253,11 +312,16 @@ impl ToolExecutionOutcome {
             drift_slab_command: None,
             loads_grids_command: None,
             camera_sun_command: None,
+            real_earth_command: None,
+            site_parcel_command: None,
+            ortho_2d_command: None,
+            site_audit_command: None,
+            deliverable_export_command: None,
         }
     }
 }
 
-const TOOL_NAMES: [&str; 37] = [
+const TOOL_NAMES: [&str; 42] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -295,6 +359,11 @@ const TOOL_NAMES: [&str; 37] = [
     "query_story_drift_irregularity",
     "manage_loads_and_grids",
     "control_camera_and_sun",
+    "control_real_earth",
+    "manage_site_parcel_and_frame",
+    "control_ortho_2d_view",
+    "run_site_code_audit",
+    "export_site_deliverables",
 ];
 
 /// Returns all registered headless engineering tool names.

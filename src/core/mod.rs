@@ -87,6 +87,7 @@ pub mod starter_templates;
 pub mod tabular_exports;
 pub mod title_block;
 pub mod vault_recovery;
+pub mod math_equation;
 pub mod site_analysis_flow;
 #[cfg(test)]
 mod verification_benchmarks;
@@ -511,6 +512,10 @@ pub use gis::earth_osm_tiles::{
     OSM_TILE_CACHE_CAPACITY, OSM_TILE_ZOOM,
 };
 pub use gis::earth_globe::nice_metric_scale_bar;
+pub use math_equation::{
+    format_equation_svg_tspans, format_equation_unicode, normalize_equation_symbols,
+    parse_equation_runs, EquationRun, EquationRunKind,
+};
 pub use site_analysis_flow::{
     apply_design_overrides_to_model, auto_size_bim_to_pass, check_analysis_prerequisites,
     export_audit_report_csv, export_audit_report_json, export_parcel_earthwork_csv,
