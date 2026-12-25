@@ -6450,6 +6450,42 @@ impl SpatialWorkspaceState {
                         self.push_trace("Sheet S-122 Drift & Slab Audit export queued", true);
                     }
                 }
+                "/s123" | "/site-audit-s123" => {
+                    actions.export_sheet_s123_site_audit = true;
+                    let rep = universal_canvas.run_end_to_end_audit(&build_view.bim_bus.project);
+                    self.push_trace(
+                        format!(
+                            "Sheet S-123 ready (DCR={:.1}%, T1={:.2}s, {}/{} steps)",
+                            rep.max_dcr * 100.0,
+                            rep.fundamental_period_t1_s,
+                            rep.calc_trace.len(),
+                            9
+                        ),
+                        true,
+                    );
+                }
+                "/export-audit" | "/audit-export" => {
+                    let fmt = arg.trim().to_ascii_lowercase();
+                    if fmt == "json" {
+                        actions.export_site_audit_json = true;
+                        self.push_trace("Site-to-Code audit JSON export queued", true);
+                    } else {
+                        actions.export_site_audit_csv = true;
+                        self.push_trace("Site-to-Code audit CSV export queued", true);
+                    }
+                }
+                "/export-earthwork" | "/earthwork-export" => {
+                    let fmt = arg.trim().to_ascii_lowercase();
+                    if universal_canvas.active_site_parcel.is_none() {
+                        self.push_trace("No active site parcel — pick a parcel first (/parcel)", false);
+                    } else if fmt == "json" {
+                        actions.export_earthwork_json = true;
+                        self.push_trace("Earthwork balance JSON export queued", true);
+                    } else {
+                        actions.export_earthwork_csv = true;
+                        self.push_trace("Earthwork balance CSV export queued", true);
+                    }
+                }
                 "/binder" | "/dossier-binder" | "/export-binder" => {
                     actions.export_unified_dossier_binder = true;
                     self.push_trace(

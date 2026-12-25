@@ -4987,6 +4987,119 @@ impl EigenGraphApp {
                 Err(err) => self.spatial_workspace.push_trace(err, false),
             }
         }
+        if hud_actions.export_sheet_s123_site_audit {
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let rep = match self.universal_canvas.last_e2e_audit.clone() {
+                Some(r) => r,
+                None => self
+                    .universal_canvas
+                    .run_end_to_end_audit(&self.build_view.bim_bus.project),
+            };
+            let cp_hash: Option<String> = self
+                .universal_canvas
+                .collab_state
+                .active_checkpoint()
+                .map(|c| c.short_sha256().to_string());
+            let s123 = crate::core::build_site_to_code_audit_dossier_svg(
+                &self.build_view.bim_bus.project,
+                &rep,
+                self.universal_canvas.active_site_parcel.as_ref(),
+                cp_hash.as_deref(),
+            );
+            let fname = format!("{raw_name}_sheet_S123_site_audit_trace.svg");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &s123.svg_content,
+                "image/svg+xml;charset=utf-8",
+            ) {
+                Ok(_) => {
+                    self.universal_canvas.last_vector_dossier_seal = Some(s123.sha256_seal);
+                    self.spatial_workspace.push_trace(s123.summary, true);
+                }
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_site_audit_csv || hud_actions.export_site_audit_json {
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let rep = match self.universal_canvas.last_e2e_audit.clone() {
+                Some(r) => r,
+                None => self
+                    .universal_canvas
+                    .run_end_to_end_audit(&self.build_view.bim_bus.project),
+            };
+            if hud_actions.export_site_audit_csv {
+                let csv = crate::core::export_audit_report_csv(&rep);
+                let fname = format!("{raw_name}_site_audit_trace.csv");
+                match crate::core::web_bridge::save_text_file(
+                    &fname,
+                    &csv,
+                    "text/csv;charset=utf-8",
+                ) {
+                    Ok(_) => self
+                        .spatial_workspace
+                        .push_trace(format!("Exported {fname}"), true),
+                    Err(err) => self.spatial_workspace.push_trace(err, false),
+                }
+            }
+            if hud_actions.export_site_audit_json {
+                let json = crate::core::export_audit_report_json(
+                    &rep,
+                    self.universal_canvas.active_site_parcel.as_ref(),
+                );
+                let fname = format!("{raw_name}_site_audit_trace.json");
+                match crate::core::web_bridge::save_text_file(
+                    &fname,
+                    &json,
+                    "application/json;charset=utf-8",
+                ) {
+                    Ok(_) => self
+                        .spatial_workspace
+                        .push_trace(format!("Exported {fname}"), true),
+                    Err(err) => self.spatial_workspace.push_trace(err, false),
+                }
+            }
+        }
+        if hud_actions.export_earthwork_csv || hud_actions.export_earthwork_json {
+            if let Some(ref parcel) = self.universal_canvas.active_site_parcel {
+                let raw_name =
+                    Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+                if hud_actions.export_earthwork_csv {
+                    let csv = crate::core::export_parcel_earthwork_csv(parcel);
+                    let fname = format!("{raw_name}_earthwork_balance.csv");
+                    match crate::core::web_bridge::save_text_file(
+                        &fname,
+                        &csv,
+                        "text/csv;charset=utf-8",
+                    ) {
+                        Ok(_) => self
+                            .spatial_workspace
+                            .push_trace(format!("Exported {fname}"), true),
+                        Err(err) => self.spatial_workspace.push_trace(err, false),
+                    }
+                }
+                if hud_actions.export_earthwork_json {
+                    let json = crate::core::export_parcel_earthwork_json(parcel);
+                    let fname = format!("{raw_name}_earthwork_balance.json");
+                    match crate::core::web_bridge::save_text_file(
+                        &fname,
+                        &json,
+                        "application/json;charset=utf-8",
+                    ) {
+                        Ok(_) => self
+                            .spatial_workspace
+                            .push_trace(format!("Exported {fname}"), true),
+                        Err(err) => self.spatial_workspace.push_trace(err, false),
+                    }
+                }
+            } else {
+                self.spatial_workspace.push_trace(
+                    "No active site parcel — pick a parcel first (/parcel)",
+                    false,
+                );
+            }
+        }
         if hud_actions.export_unified_dossier_binder {
             use crate::core::DossierBinderSheet;
 
@@ -5187,6 +5300,25 @@ impl EigenGraphApp {
                 "Story Drift, Irregularity & Slab Punching Audit",
                 "Seismic & Serviceability",
                 s122,
+            ));
+
+            let e2e_rep = match self.universal_canvas.last_e2e_audit.clone() {
+                Some(r) => r,
+                None => self
+                    .universal_canvas
+                    .run_end_to_end_audit(&self.build_view.bim_bus.project),
+            };
+            let s123 = crate::core::build_site_to_code_audit_dossier_svg(
+                &self.build_view.bim_bus.project,
+                &e2e_rep,
+                self.universal_canvas.active_site_parcel.as_ref(),
+                cp_hash.as_deref(),
+            );
+            sheets.push(DossierBinderSheet::from_export(
+                "S-123",
+                "Site-to-Code 9-Step Structural Audit & Earthwork Trace",
+                "Site-to-Code Audit",
+                s123,
             ));
 
             let mut binder_ded_cfg = crate::core::DedPlanConfig::default();

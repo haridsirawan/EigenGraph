@@ -4305,6 +4305,24 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Document,
     },
     SlashCommandSpec {
+        cmd: "/s123",
+        category: "Report",
+        description: "Export Archival A3 Sheet S-123 Site-to-Code 9-Step Audit Trace (.svg)",
+        icon: AppIcon::Document,
+    },
+    SlashCommandSpec {
+        cmd: "/export-audit",
+        category: "Report",
+        description: "Export Site-to-Code 9-step structural audit trace [csv|json]",
+        icon: AppIcon::SaveDisk,
+    },
+    SlashCommandSpec {
+        cmd: "/export-earthwork",
+        category: "Report",
+        description: "Export active site parcel & cut/fill earthwork balance [csv|json]",
+        icon: AppIcon::SaveDisk,
+    },
+    SlashCommandSpec {
         cmd: "/pin",
         category: "Collaborate",
         description: "Add, list, resolve, or export 3D BCF Review Pins [add <title>|critical <title>|list|resolve <id>|clear|ifcx]",
@@ -6354,6 +6372,12 @@ pub struct SpatialHudActions {
     pub export_measurements_3d_ifcx: bool,
     // Update v0.9.5 (7/10): Sheet S-122 Drift & Slab Audit + 3D BCF Review Pins IFCX Overlay
     pub export_sheet_s122_drift_slab: bool,
+    // Update v1.0.6 (7/10): Sheet S-123 Site-to-Code Audit Trace & CSV/JSON Site Deliverables
+    pub export_sheet_s123_site_audit: bool,
+    pub export_site_audit_csv: bool,
+    pub export_site_audit_json: bool,
+    pub export_earthwork_csv: bool,
+    pub export_earthwork_json: bool,
     pub export_review_pins_ifcx: bool,
     // Update v0.9.5 (9/10): Unified Multi-Sheet Dossier Binder (S-000 + active sheets A3 HTML/SVG)
     pub export_unified_dossier_binder: bool,
@@ -6898,6 +6922,11 @@ impl SpatialHudActions {
         self.export_force_diagrams_s121 |= other.export_force_diagrams_s121;
         self.export_measurements_3d_ifcx |= other.export_measurements_3d_ifcx;
         self.export_sheet_s122_drift_slab |= other.export_sheet_s122_drift_slab;
+        self.export_sheet_s123_site_audit |= other.export_sheet_s123_site_audit;
+        self.export_site_audit_csv |= other.export_site_audit_csv;
+        self.export_site_audit_json |= other.export_site_audit_json;
+        self.export_earthwork_csv |= other.export_earthwork_csv;
+        self.export_earthwork_json |= other.export_earthwork_json;
         self.export_review_pins_ifcx |= other.export_review_pins_ifcx;
         self.export_unified_dossier_binder |= other.export_unified_dossier_binder;
         self.export_ded_drawing_set |= other.export_ded_drawing_set;

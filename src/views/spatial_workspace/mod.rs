@@ -203,6 +203,8 @@ pub struct SpatialWorkspaceState {
     pub active_ribbon_tab: RibbonCategoryTab,
     // Update v1.0.6 (6/10 -> v1.0.6): Layered 4-Domain Navigation Hub (`Hub` -> Domain -> Tab)
     pub active_domain_layer: WorkspaceDomainLayer,
+    // Update v1.0.6 (7/10 -> v1.0.6): Compact Parametric Edit strip docked directly above the middle toolbox
+    pub parametric_edit_strip_open: bool,
     // Update v1.0.3 (1/10): Focused Workspace Profile switcher reducing default Row A & Row B clutter
     pub workspace_profile: WorkspaceProfile,
     pub workspace_profile_picker_open: bool,
@@ -472,6 +474,7 @@ impl Default for SpatialWorkspaceState {
             daylight_drawer_tab: 0,
             active_ribbon_tab: RibbonCategoryTab::Modeling,
             active_domain_layer: WorkspaceDomainLayer::Hub,
+            parametric_edit_strip_open: false,
             workspace_profile: WorkspaceProfile::CoreStructural,
             workspace_profile_picker_open: false,
             launchpad: crate::core::LaunchpadState::default(),
@@ -698,6 +701,7 @@ impl SpatialWorkspaceState {
     /// Collapses any pinned Dynamic Island drawers/popovers so moving cursor to Earth folds it back.
     pub fn collapse_dynamic_island(&mut self) {
         self.active_domain_layer = WorkspaceDomainLayer::Hub;
+        self.parametric_edit_strip_open = false;
         self.command_bar_expanded = false;
         self.view_mode_menu_open = false;
         self.context_picker_open = false;

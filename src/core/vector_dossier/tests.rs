@@ -485,7 +485,7 @@ fn test_phase72_pure_vector_engineering_dossier_svg_and_sha256_seal() {
         None,
         None,
     );
-    assert_eq!(master_entries.len(), 23);
+    assert_eq!(master_entries.len(), 24);
     let s000 = build_master_dossier_index_svg(
         &field_proj.project_name,
         &master_entries,
@@ -504,6 +504,7 @@ fn test_phase72_pure_vector_engineering_dossier_svg_and_sha256_seal() {
     assert!(s000.svg_content.contains("S-120"));
     assert!(s000.svg_content.contains("S-121"));
     assert!(s000.svg_content.contains("S-122"));
+    assert!(s000.svg_content.contains("S-123"));
     assert!(!s000.svg_content.contains("<image"));
     assert!(!s000.svg_content.contains("ARI"));
     assert_eq!(s000.sha256_seal.len(), 64);
@@ -673,4 +674,57 @@ fn test_v0949_unified_multi_sheet_dossier_binder_pure_vector_and_sha256() {
     for code in ["sheet-S-000", "sheet-S-120", "sheet-S-121", "sheet-S-122"] {
         assert!(binder.html_content.contains(code), "Missing {code}");
     }
+}
+
+#[test]
+fn test_v106_update07_sheet_s123_site_to_code_trace_and_s000_binder() {
+    let proj = crate::core::BimProject::sample_bimcraft_building();
+    let site = SiteEnvironmentalCoupling::default();
+    let ov = crate::core::site_analysis_flow::StructuralDesignOverrides::default();
+    let rep = crate::core::site_analysis_flow::run_end_to_end_structural_audit(
+        &proj,
+        &site,
+        true,
+        None,
+        &ov,
+    );
+    let parcel = crate::core::gis::build_rectangular_site_parcel(
+        "Demo Urban Lot",
+        (-6.2088, 106.8456),
+        24.0,
+        18.0,
+        3.0,
+    );
+
+    let s123_a = build_site_to_code_audit_dossier_svg(&proj, &rep, Some(&parcel), Some("cp106"));
+    let s123_b = build_site_to_code_audit_dossier_svg(&proj, &rep, Some(&parcel), Some("cp106"));
+    assert_eq!(s123_a.sha256_seal, s123_b.sha256_seal, "S-123 seal must be deterministic");
+    assert_eq!(s123_a.sha256_seal.len(), 64);
+    assert!(s123_a.svg_content.contains("viewBox=\"0 0 1600 1131\""));
+    assert!(s123_a.svg_content.contains("SHEET S-123"));
+    assert!(!s123_a.svg_content.contains("<image"));
+    assert!(!s123_a.svg_content.contains("data:image"));
+    assert!(s123_a.svg_content.contains("Demo Urban Lot"));
+
+    let entries = evaluate_master_dossier_entries(
+        &proj, Some(&site), None, None, None, None, None, None, None, None, None, None, None,
+        None, None, None, None, None,
+    );
+    assert_eq!(entries.len(), 24);
+    let s000 = build_master_dossier_index_svg(&proj.project_name, &entries, Some("cp106"));
+    assert!(s000.svg_content.contains("S-123"));
+    assert!(s000.svg_content.contains("S-100 TO S-123"));
+    assert!(!s000.svg_content.contains("ARI"));
+
+    let binder = build_unified_dossier_binder_html(
+        &proj.project_name,
+        &[
+            DossierBinderSheet::from_export("S-000", "Master Index", "Index", s000),
+            DossierBinderSheet::from_export("S-123", "Site-to-Code Audit", "Audit", s123_a),
+        ],
+        Some("cp106"),
+    );
+    assert_eq!(binder.sheet_count, 2);
+    assert!(binder.html_content.contains("sheet-S-123"));
+    assert!(!binder.html_content.contains("<image"));
 }

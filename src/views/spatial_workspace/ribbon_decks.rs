@@ -4804,6 +4804,32 @@ impl SpatialWorkspaceState {
                 actions.sync_fem_and_earth = true;
                 self.push_trace(as_rep.summary, as_rep.converged_pass);
             }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Printer),
+                "S-123 SVG",
+                false,
+                theme.accent_blue,
+                "Export pure-vector A3 Archival Sheet S-123 Site-to-Code 9-Step Audit Trace (.svg)",
+            )
+            .clicked()
+            {
+                actions.export_sheet_s123_site_audit = true;
+            }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::SaveDisk),
+                "CSV",
+                false,
+                theme.accent_green,
+                "Export 9-step site-to-code audit trace (.csv)",
+            )
+            .clicked()
+            {
+                actions.export_site_audit_csv = true;
+            }
         });
         if trigger_resolve {
             let rep = universal_canvas.run_end_to_end_audit(&build_view.bim_bus.project);

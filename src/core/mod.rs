@@ -297,7 +297,8 @@ pub use vector_dossier::{
     build_permit_compliance_annex_svg, build_prestress_tendon_annex_svg,
     build_pure_vector_engineering_dossier_svg, build_rebar_bbs_dossier_svg,
     build_reliability_form_annex_svg, build_seismic_isolation_annex_svg,
-    build_shear_wall_annex_svg, build_steel_connection_annex_svg, build_eigen_fusion_proof_svg,
+    build_shear_wall_annex_svg, build_site_to_code_audit_dossier_svg,
+    build_steel_connection_annex_svg, build_eigen_fusion_proof_svg,
     build_unified_dossier_binder_html, build_urban_utilities_intersections_annex_svg,
     build_wind_aero_annex_svg, evaluate_master_dossier_entries, DossierBinderSheet,
     MasterDossierSheetEntry, UnifiedDossierBinderExport, VectorDossierExport, VectorDossierInput,
@@ -512,9 +513,10 @@ pub use gis::earth_osm_tiles::{
 pub use gis::earth_globe::nice_metric_scale_bar;
 pub use site_analysis_flow::{
     apply_design_overrides_to_model, auto_size_bim_to_pass, check_analysis_prerequisites,
-    run_end_to_end_structural_audit, AnalysisPrerequisiteCheck, AutoSizeToPassReport,
-    CalcTraceStatus, CalcTraceStep, CriticalMemberTraceRow, EndToEndStructuralAuditReport,
-    StructuralDesignOverrides,
+    export_audit_report_csv, export_audit_report_json, export_parcel_earthwork_csv,
+    export_parcel_earthwork_json, run_end_to_end_structural_audit, AnalysisPrerequisiteCheck,
+    AutoSizeToPassReport, CalcTraceStatus, CalcTraceStep, CriticalMemberTraceRow,
+    EndToEndStructuralAuditReport, StructuralDesignOverrides,
 };
 pub use gis::site_parcel::{
     build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_fitted_bim_project,

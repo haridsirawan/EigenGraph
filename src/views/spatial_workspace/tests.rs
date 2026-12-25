@@ -11661,13 +11661,14 @@ use crate::theme::MacTheme;
             None,
             None,
         );
-        assert_eq!(master_entries.len(), 23);
+        assert_eq!(master_entries.len(), 24);
         let s000 =
             build_master_dossier_index_svg(&bus.project.project_name, &master_entries, Some("seal"));
         assert!(s000.svg_content.contains("S-119"));
         assert!(s000.svg_content.contains("S-120"));
         assert!(s000.svg_content.contains("S-121"));
         assert!(s000.svg_content.contains("S-122"));
+        assert!(s000.svg_content.contains("S-123"));
 
         // 4. Slash commands /fusion-3d and /fusion-svg dispatch cleanly
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/fusion-3d"));
@@ -12315,7 +12316,7 @@ use crate::theme::MacTheme;
             None,
             None,
         );
-        assert_eq!(master.len(), 23);
+        assert_eq!(master.len(), 24);
         let s000 = build_master_dossier_index_svg(
             &build.bim_bus.project.project_name,
             &master,
@@ -12324,7 +12325,8 @@ use crate::theme::MacTheme;
         assert!(s000.svg_content.contains("S-120"));
         assert!(s000.svg_content.contains("S-121"));
         assert!(s000.svg_content.contains("S-122"));
-        assert!(s000.svg_content.contains("S-100 TO S-122"));
+        assert!(s000.svg_content.contains("S-123"));
+        assert!(s000.svg_content.contains("S-100 TO S-123"));
 
         // Ensure ReinforceAllConcrete can also be invoked repeatedly without panic
         let _ = build.bim_bus.execute(BimCommand::ReinforceAllConcrete {
@@ -14386,12 +14388,13 @@ use crate::theme::MacTheme;
             &proj, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None,
         );
-        assert_eq!(master.len(), 23);
+        assert_eq!(master.len(), 24);
         assert!(master.iter().any(|e| e.sheet_code == "S-121"));
         let s000 = build_master_dossier_index_svg(&proj.project_name, &master, Some("v0937idx"));
         assert!(s000.svg_content.contains("S-121"));
         assert!(s000.svg_content.contains("S-122"));
-        assert!(s000.svg_content.contains("S-100 TO S-122"));
+        assert!(s000.svg_content.contains("S-123"));
+        assert!(s000.svg_content.contains("S-100 TO S-123"));
 
         // 3. Slash commands /forces-s121, /s121, /measure-ifcx, and /measure export
         let mut spatial = SpatialWorkspaceState::default();
@@ -20262,6 +20265,123 @@ use crate::theme::MacTheme;
                     assert!(
                         sp.hud_rects[0].height() <= 270.0,
                         "Tablet Dynamic Island exceeded 270px: {:.1} (dom={dom:?})",
+                        sp.hud_rects[0].height()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_v106_update07_top_icons_in_middle_toolbox_info_parametric_above_and_s123_commands() {
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut uc = UniversalCanvasState::default();
+        let mut build = crate::views::build::BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let mut members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // 1. Slash commands /s123, /export-audit, /export-earthwork
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/s123"));
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/export-audit"));
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/export-earthwork"));
+
+        let a_s123 = spatial.execute_spatial_input(
+            "/s123",
+            &mut uc,
+            &mut build,
+            &mut ai,
+            &mut members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(a_s123.export_sheet_s123_site_audit);
+
+        let a_acsv = spatial.execute_spatial_input(
+            "/export-audit csv",
+            &mut uc,
+            &mut build,
+            &mut ai,
+            &mut members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(a_acsv.export_site_audit_csv);
+
+        let a_ajson = spatial.execute_spatial_input(
+            "/export-audit json",
+            &mut uc,
+            &mut build,
+            &mut ai,
+            &mut members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(a_ajson.export_site_audit_json);
+
+        uc.active_site_parcel = Some(crate::core::gis::build_rectangular_site_parcel(
+            "Lot 7",
+            (-6.2088, 106.8456),
+            20.0,
+            16.0,
+            2.5,
+        ));
+        let a_ew = spatial.execute_spatial_input(
+            "/export-earthwork json",
+            &mut uc,
+            &mut build,
+            &mut ai,
+            &mut members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(a_ew.export_earthwork_json);
+
+        // 2. Parametric edit strip collapses cleanly with Dynamic Island
+        spatial.parametric_edit_strip_open = true;
+        spatial.collapse_dynamic_island();
+        assert!(!spatial.parametric_edit_strip_open);
+
+        // 3. Single Dynamic Island & Tablet <= 270px across Hub, Domain, and Parametric-open modes
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        for (dom, param_open) in [
+            (WorkspaceDomainLayer::Hub, false),
+            (WorkspaceDomainLayer::SiteAndEarth, false),
+            (WorkspaceDomainLayer::Hub, true),
+        ] {
+            for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let ctx = egui::Context::default();
+                let mut sp = SpatialWorkspaceState::default();
+                sp.mobile_deck_pinned = true;
+                sp.parametric_edit_strip_open = param_open;
+                sp.enter_domain_layer(dom);
+                let mut canvas = UniversalCanvasState::default();
+                for _ in 0..2 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(win_w, win_h))),
+                        ..Default::default()
+                    };
+                    let _ = ctx.run(raw, |ctx| {
+                        let _ = sp.render_hud_overlays(
+                            ctx,
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                }
+                assert_eq!(sp.hud_rects.len(), 1);
+                if win_w == 768.0 {
+                    assert!(
+                        sp.hud_rects[0].height() <= 270.0,
+                        "Tablet Dynamic Island exceeded 270px: {:.1} (dom={dom:?}, param={param_open})",
                         sp.hud_rects[0].height()
                     );
                 }

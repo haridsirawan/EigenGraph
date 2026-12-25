@@ -6714,3 +6714,51 @@ use crate::core::ifcx::IfcxDocument;
         assert!(svg_sec.contains("SECTION X-X"));
         assert!(!svg_sec.contains("<image"));
     }
+
+    #[test]
+    fn test_v106_update07_audit_and_earthwork_csv_json_exports() {
+        use crate::core::gis::build_rectangular_site_parcel;
+        use crate::core::site_analysis_flow::{
+            export_audit_report_csv, export_audit_report_json, export_parcel_earthwork_csv,
+            export_parcel_earthwork_json, run_end_to_end_structural_audit,
+            StructuralDesignOverrides,
+        };
+
+        let bim = BimProject::sample_bimcraft_building();
+        let site = crate::core::SiteEnvironmentalCoupling::default();
+        let rep = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides::default(),
+        );
+        let parcel = build_rectangular_site_parcel(
+            "Test, \"Lot\"",
+            (-6.2088, 106.8456),
+            20.0,
+            15.0,
+            2.5,
+        );
+
+        let audit_csv = export_audit_report_csv(&rep);
+        assert!(audit_csv.starts_with("RecordType,IndexOrId,TitleOrName"));
+        assert!(audit_csv.contains("TRACE,1,"));
+        assert!(audit_csv.contains("TRACE,9,"));
+
+        let audit_json = export_audit_report_json(&rep, Some(&parcel));
+        let parsed_a: serde_json::Value =
+            serde_json::from_str(&audit_json).expect("audit json must parse");
+        assert_eq!(parsed_a["schema"], "eigengraph.site_audit.v1");
+        assert_eq!(parsed_a["report"]["calc_trace"].as_array().unwrap().len(), 9);
+
+        let ew_csv = export_parcel_earthwork_csv(&parcel);
+        assert!(ew_csv.starts_with("RecordType,NameOrIndex,LatDeg,LonDeg"));
+        assert!(ew_csv.contains("\"Test, \"\"Lot\"\"\""));
+        assert!(ew_csv.contains("VERTEX,0,"));
+
+        let ew_json = export_parcel_earthwork_json(&parcel);
+        let parsed_e: serde_json::Value =
+            serde_json::from_str(&ew_json).expect("earthwork json must parse");
+        assert_eq!(parsed_e["schema"], "eigengraph.earthwork.v1");
+    }

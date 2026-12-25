@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.6 (6/10)]
+## [Unreleased — Next: v1.0.6 (7/10)]
+
+### Update 7/10 (`v1.0.5` -> `v1.0.6`) — Archival Sheet `S-123` Site-to-Code Trace, CSV/JSON Deliverables, Middle-Toolbox Controls & Top-Docked Info/Parametric Strips
+
+- **Archival Sheet `S-123` & Master Register `S-000` (`src/core/vector_dossier/{sheets_modern_and_binder.rs, mod.rs}`, `src/core/mod.rs`, `src/app.rs`)**:
+  - Added [`build_site_to_code_audit_dossier_svg`](../src/core/vector_dossier/sheets_modern_and_binder.rs) (`1600×1131` A3 landscape, `0%` raster, zero `<image>`, deterministic SHA-256 seal) presenting the 5-box KPI ribbon, full 9-step site-to-code calculation trace, top critical structural members, applied overrides, and geodetic parcel/earthwork balance.
+  - Registered `S-123` as the 24th entry in `evaluate_master_dossier_entries`, updated `S-000` (`S-100 TO S-123`, 24 rows fitting cleanly above the seal box), and appended `S-123` into the Unified Multi-Sheet Dossier Binder (`/binder`).
+- **CSV & JSON Site Audit and Earthwork Exporters (`src/core/site_analysis_flow.rs`, `src/views/spatial_workspace/{types.rs, commands.rs, ribbon_ui.rs, ribbon_decks.rs}`)**:
+  - Added RFC-4180 CSV & pretty JSON exporters: `export_audit_report_csv`, `export_audit_report_json`, `export_parcel_earthwork_csv`, and `export_parcel_earthwork_json`.
+  - Wired `/s123`, `/export-audit [csv|json]`, and `/export-earthwork [csv|json]`, added `Audit S-123`, `Audit CSV`, `Audit JSON`, `Earthwk CSV`, and `Earthwk JSON` tiles in the `Export` ribbon, and added `S-123 SVG` + `CSV` buttons inside the Calc Trace drawer.
+- **Streamlined Middle-Toolbox Controls & Above-Toolbox Info/Parametric Strips (`src/views/spatial_workspace/{mod.rs, island_ui.rs, ribbon_ui.rs}`)**:
+  - Removed the separate top Row A icon bar and relocated all utility controls (`Vault`, `Undo`, `Redo`, `Save`, `History`, `Settings`, `Hide`) directly into the main/middle toolbox `"Controls"` group (alongside the new `Parametric` tile in `"Workspace"` and the leftmost `"Domain"` switcher inside Domain mode).
+  - Moved the **Info context strip** (`render_active_lens_and_manual_tool_strip`) and added a toggleable **Parametric Edit & Section Box strip** (`render_parametric_edit_strip_above_toolbox`, with `F`, `Bay`, `f'c`, `fy`, `SDL`, `LL`, `Frame`, `Solve`, and relocated `Section Box` / `Level Cut` controls) directly **above** the main/middle toolbox.
 
 ### Update 6/10 (`v1.0.5` -> `v1.0.6`) — Interactive 2D Ortho Views (`Pick`/`DCR`/`Dims`/`SVG`), Welcome Banner Removal & Layered 4-Domain Navigation Hub
 

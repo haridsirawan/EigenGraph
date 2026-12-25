@@ -905,3 +905,117 @@ pub fn auto_size_bim_to_pass(
         summary,
     }
 }
+
+fn csv_escape(raw: &str) -> String {
+    if raw.contains(',') || raw.contains('"') || raw.contains('\n') || raw.contains('\r') {
+        format!("\"{}\"", raw.replace('"', "\"\""))
+    } else {
+        raw.to_string()
+    }
+}
+
+/// Exports the 9-step site-to-code structural audit trace & critical members as RFC-4180 CSV.
+pub fn export_audit_report_csv(report: &EndToEndStructuralAuditReport) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(2048);
+    let _ = writeln!(
+        out,
+        "RecordType,IndexOrId,TitleOrName,CodeClauseOrCombo,FormulaOrPu_kN,SubstitutionOrVu_kN,ResultOrMu_kNm,LimitOrDCR,Status"
+    );
+    for s in &report.calc_trace {
+        let _ = writeln!(
+            out,
+            "TRACE,{},{},{},{},{},{},{},{}",
+            s.step_index,
+            csv_escape(&s.title),
+            csv_escape(&s.code_clause),
+            csv_escape(&s.formula),
+            csv_escape(&s.substitution),
+            csv_escape(&s.result_value),
+            csv_escape(&s.limit_value),
+            s.status.label(),
+        );
+    }
+    for m in &report.top_critical_members {
+        let _ = writeln!(
+            out,
+            "MEMBER,{},{},{},{:.2},{:.2},{:.2},{:.4},{}",
+            m.member_id,
+            csv_escape(&m.member_name),
+            csv_escape(&m.governing_combo),
+            m.pu_kn,
+            m.vu_kn,
+            m.mu_knm,
+            m.dcr,
+            if m.passed { "PASS" } else { "FAIL" },
+        );
+    }
+    out
+}
+
+/// Exports the complete site-to-code structural audit report & optional parcel metadata as JSON.
+pub fn export_audit_report_json(
+    report: &EndToEndStructuralAuditReport,
+    parcel: Option<&crate::core::gis::SiteParcelBoundary>,
+) -> String {
+    let payload = serde_json::json!({
+        "schema": "eigengraph.site_audit.v1",
+        "report": report,
+        "parcel": parcel,
+    });
+    serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
+}
+
+/// Exports the active geodetic site parcel summary, earthwork cut/fill ledger & boundary vertices as CSV.
+pub fn export_parcel_earthwork_csv(parcel: &crate::core::gis::SiteParcelBoundary) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(1024);
+    let _ = writeln!(
+        out,
+        "RecordType,NameOrIndex,LatDeg,LonDeg,Area_m2,Perimeter_m,Setback_m,PadElev_m,Cut_m3,Fill_m3,Net_m3,PreMinElev_m,PreMaxElev_m"
+    );
+    let (pad, cut, fill, net, pmin, pmax) = if let Some(ref g) = parcel.grading_report {
+        (
+            g.pad_elevation_m as f64,
+            g.cut_volume_m3,
+            g.fill_volume_m3,
+            g.net_earthwork_m3,
+            g.pre_min_elev_m as f64,
+            g.pre_max_elev_m as f64,
+        )
+    } else {
+        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    };
+    let _ = writeln!(
+        out,
+        "SUMMARY,{},{:.6},{:.6},{:.2},{:.2},{:.2},{:.3},{:.2},{:.2},{:.2},{:.3},{:.3}",
+        csv_escape(&parcel.name),
+        parcel.anchor_lat_lon.0,
+        parcel.anchor_lat_lon.1,
+        parcel.area_m2,
+        parcel.perimeter_m,
+        parcel.setback_m,
+        pad,
+        cut,
+        fill,
+        net,
+        pmin,
+        pmax,
+    );
+    for (idx, &(lat, lon)) in parcel.polygon_lat_lon.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "VERTEX,{idx},{lat:.6},{lon:.6},,,,,,,,,"
+        );
+    }
+    out
+}
+
+/// Exports the active geodetic site parcel & earthwork grading ledger as structured JSON.
+pub fn export_parcel_earthwork_json(parcel: &crate::core::gis::SiteParcelBoundary) -> String {
+    let payload = serde_json::json!({
+        "schema": "eigengraph.earthwork.v1",
+        "parcel": parcel,
+    });
+    serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
+}

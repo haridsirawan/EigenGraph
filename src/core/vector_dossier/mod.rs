@@ -139,9 +139,9 @@ pub use sheets_core_structural::{
 pub use sheets_modern_and_binder::{
     build_drift_and_slab_audit_dossier_svg, build_eigen_fusion_proof_svg,
     build_force_diagrams_dossier_svg, build_master_dossier_index_svg,
-    build_rebar_bbs_dossier_svg, build_unified_dossier_binder_html,
-    evaluate_master_dossier_entries, DossierBinderSheet, MasterDossierSheetEntry,
-    UnifiedDossierBinderExport,
+    build_rebar_bbs_dossier_svg, build_site_to_code_audit_dossier_svg,
+    build_unified_dossier_binder_html, evaluate_master_dossier_entries, DossierBinderSheet,
+    MasterDossierSheetEntry, UnifiedDossierBinderExport,
 };
 
 #[cfg(test)]

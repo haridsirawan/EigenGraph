@@ -646,6 +646,35 @@ pub fn evaluate_master_dossier_entries(
                 is_compliant: drift_ok && slab.fail_count == 0 && slab.max_punching_dcr <= 1.0,
             }
         },
+        {
+            let site_ref = site.cloned().unwrap_or_default();
+            let e2e = crate::core::site_analysis_flow::run_end_to_end_structural_audit(
+                bim,
+                &site_ref,
+                site.is_some(),
+                None,
+                &crate::core::site_analysis_flow::StructuralDesignOverrides::default(),
+            );
+            let pass_steps = e2e
+                .calc_trace
+                .iter()
+                .filter(|s| s.status == crate::core::site_analysis_flow::CalcTraceStatus::Pass)
+                .count();
+            MasterDossierSheetEntry {
+                sheet_code: "S-123".to_string(),
+                title: "Site-to-Code 9-Step Structural Audit & Earthwork Trace".to_string(),
+                standard: "SNI 1726/1727/2847/8460 & EN 15978".to_string(),
+                key_metric: format!(
+                    "DCR {:.0}% | T1 {:.2}s | EigenGate {:.2} | {}/{} PASS",
+                    e2e.max_dcr * 100.0,
+                    e2e.fundamental_period_t1_s,
+                    e2e.min_eigengate_ari,
+                    pass_steps,
+                    e2e.calc_trace.len()
+                ),
+                is_compliant: e2e.overall_passed,
+            }
+        },
     ]
 }
 
@@ -1489,7 +1518,263 @@ pub fn build_drift_and_slab_audit_dossier_svg(
     }
 }
 
-/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-122`).
+/// Generates Archival A3 Landscape Sheet `S-123` — Site-to-Code 9-Step Structural Audit,
+/// Critical Member Summary & Geodetic Earthwork Balance (`0%` raster, zero `<image>`).
+pub fn build_site_to_code_audit_dossier_svg(
+    project: &crate::core::bim::BimProject,
+    report: &crate::core::site_analysis_flow::EndToEndStructuralAuditReport,
+    parcel: Option<&crate::core::gis::SiteParcelBoundary>,
+    checkpoint_hash: Option<&str>,
+) -> VectorDossierExport {
+    use crate::core::site_analysis_flow::CalcTraceStatus;
+
+    let seal_token = "__EIGENGRAPH_SITE_AUDIT_S123_SHA256__";
+    let mut svg = String::with_capacity(32_000);
+    let _ = writeln!(
+        svg,
+        r###"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131" style="background:#ffffff;font-family:'Segoe UI',Arial,sans-serif;">
+<rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
+<rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#f48120" stroke-width="1.1"/>
+<text x="32" y="42" font-size="15.2" font-weight="bold" fill="#0b1427">EIGENGRAPH ARCHIVAL SHEET S-123 — SITE-TO-CODE 9-STEP STRUCTURAL AUDIT TRACE ({})</text>
+<text x="1568" y="42" font-size="10.8" font-weight="bold" text-anchor="end" fill="#c2410c">SHEET S-123 • SNI 1726/1727/2847/8460 • 100% PURE VECTOR</text>"###,
+        escape_xml(&project.project_name),
+    );
+
+    // 5-box KPI ribbon (y = 58..126)
+    let verdict_col = if report.overall_passed { "#059669" } else { "#dc2626" };
+    let drift_pct = report.max_story_drift_ratio.unwrap_or(0.0) * 100.0;
+    let kpis = [
+        (
+            "AUDIT VERDICT",
+            if report.overall_passed { "PASS" } else { "FAIL" }.to_string(),
+            verdict_col,
+        ),
+        (
+            "SEISMIC SPECTRUM",
+            format!("Sds {:.2}g / Sd1 {:.2}g / SDC {}", report.site_spectrum.sds_g, report.site_spectrum.sd1_g, report.site_spectrum.sdc),
+            "#0284c7",
+        ),
+        (
+            "GOVERNING DCR",
+            format!("{:.1}% ({})", report.max_dcr * 100.0, truncate_clean(&report.governing_member_name, 14)),
+            if report.max_dcr <= 1.0 { "#0f766e" } else { "#dc2626" },
+        ),
+        (
+            "DRIFT & PERIOD T1",
+            format!("Δ/h {:.2}% | T1 {:.2} s", drift_pct, report.fundamental_period_t1_s),
+            "#c2410c",
+        ),
+        (
+            "5D COST & CARBON",
+            format!("IDR {:.1}M | {:.1} tCO2e", report.total_cost_idr * 1e-6, report.total_carbon_kgco2e * 1e-3),
+            "#334155",
+        ),
+    ];
+    for (idx, (lbl, val, col)) in kpis.iter().enumerate() {
+        let kx = 32.0 + idx as f64 * 309.6;
+        let _ = writeln!(
+            svg,
+            r###"<rect x="{kx:.1}" y="58" width="297.6" height="68" rx="6" fill="#f8fafc" stroke="{col}" stroke-width="1.4"/>
+<text x="{:.1}" y="80" font-size="9.2" font-weight="bold" font-family="monospace" fill="#475569">{}</text>
+<text x="{:.1}" y="108" font-size="13.2" font-weight="bold" fill="{col}">{}</text>"###,
+            kx + 12.0,
+            escape_xml(lbl),
+            kx + 12.0,
+            escape_xml(&truncate_clean(val, 26)),
+        );
+    }
+
+    // Main panel: 9-step calculation trace table (y = 138..680)
+    let _ = writeln!(
+        svg,
+        r###"<rect x="32" y="138" width="1536" height="542" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+<rect x="32" y="138" width="1536" height="36" rx="6" fill="#0f172a"/>
+<text x="48" y="161" font-size="10.2" font-weight="bold" font-family="monospace" fill="#ffffff">#   STAGE                               GOVERNING CLAUSE          FORMULA / SUBSTITUTION                                             RESULT                 LIMIT                  STATUS</text>"###,
+    );
+    for (idx, step) in report.calc_trace.iter().take(10).enumerate() {
+        let ry = 180.0 + idx as f64 * 50.0;
+        let bg = if idx % 2 == 0 { "#ffffff" } else { "#f8fafc" };
+        let (scol, slbl) = match step.status {
+            CalcTraceStatus::Pass => ("#059669", "PASS"),
+            CalcTraceStatus::Warn => ("#d97706", "WARN"),
+            CalcTraceStatus::Fail => ("#dc2626", "FAIL"),
+        };
+        let _ = writeln!(
+            svg,
+            r###"<rect x="40" y="{ry:.1}" width="1520" height="44" rx="4" fill="{bg}" stroke="#e2e8f0" stroke-width="0.9"/>
+<text x="52" y="{:.1}" font-size="10.0" font-weight="bold" font-family="monospace" fill="#0369a1">{}</text>
+<text x="78" y="{:.1}" font-size="10.0" font-weight="bold" fill="#0f172a">{}</text>
+<text x="364" y="{:.1}" font-size="8.6" font-family="monospace" fill="#475569">{}</text>
+<text x="572" y="{:.1}" font-size="8.2" font-family="monospace" fill="#334155">{}</text>
+<text x="572" y="{:.1}" font-size="7.8" font-family="monospace" fill="#64748b">{}</text>
+<text x="1084" y="{:.1}" font-size="8.8" font-weight="bold" font-family="monospace" fill="#0f172a">{}</text>
+<text x="1264" y="{:.1}" font-size="8.5" font-family="monospace" fill="#475569">{}</text>
+<rect x="1474" y="{:.1}" width="72" height="22" rx="4" fill="{scol}"/>
+<text x="1510" y="{:.1}" font-size="8.6" font-weight="bold" text-anchor="middle" fill="#ffffff">{slbl}</text>"###,
+            ry + 25.0,
+            step.step_index,
+            ry + 25.0,
+            escape_xml(&truncate_clean(&step.title, 34)),
+            ry + 25.0,
+            escape_xml(&truncate_clean(&step.code_clause, 24)),
+            ry + 18.0,
+            escape_xml(&truncate_clean(&step.formula, 64)),
+            ry + 33.5,
+            escape_xml(&truncate_clean(&step.substitution, 68)),
+            ry + 25.0,
+            escape_xml(&truncate_clean(&step.result_value, 22)),
+            ry + 25.0,
+            escape_xml(&truncate_clean(&step.limit_value, 24)),
+            ry + 11.0,
+            ry + 25.5,
+        );
+    }
+
+    // Lower-left panel: Top Critical Members + Applied Overrides (x=32, y=692, w=940, h=262)
+    let _ = writeln!(
+        svg,
+        r###"<rect x="32" y="692" width="940" height="262" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="48" y="716" font-size="11.0" font-weight="bold" fill="#0f172a">TOP CRITICAL STRUCTURAL MEMBERS &amp; APPLIED DESIGN OVERRIDES</text>
+<rect x="44" y="726" width="916" height="24" rx="3" fill="#1e293b"/>
+<text x="54" y="742" font-size="8.8" font-weight="bold" font-family="monospace" fill="#ffffff">MEMBER            COMBO                Pu (kN)    Vu (kN)    Mu (kNm)   DCR      STATUS</text>"###,
+    );
+    for (idx, m) in report.top_critical_members.iter().take(6).enumerate() {
+        let ry = 754.0 + idx as f64 * 26.5;
+        let bg = if idx % 2 == 0 { "#ffffff" } else { "#f1f5f9" };
+        let (scol, slbl) = if m.passed { ("#059669", "PASS") } else { ("#dc2626", "FAIL") };
+        let _ = writeln!(
+            svg,
+            r###"<rect x="44" y="{ry:.1}" width="916" height="24" rx="2" fill="{bg}" stroke="#e2e8f0" stroke-width="0.7"/>
+<text x="54" y="{:.1}" font-size="8.6" font-family="monospace" fill="#0f172a">{}</text>
+<text x="202" y="{:.1}" font-size="8.3" font-family="monospace" fill="#475569">{}</text>
+<text x="382" y="{:.1}" font-size="8.5" font-family="monospace" fill="#0f172a">{:.1}</text>
+<text x="478" y="{:.1}" font-size="8.5" font-family="monospace" fill="#0f172a">{:.1}</text>
+<text x="574" y="{:.1}" font-size="8.5" font-family="monospace" fill="#0f172a">{:.1}</text>
+<text x="676" y="{:.1}" font-size="8.6" font-weight="bold" font-family="monospace" fill="{scol}">{:.1}%</text>
+<text x="774" y="{:.1}" font-size="8.6" font-weight="bold" font-family="monospace" fill="{scol}">{slbl}</text>"###,
+            ry + 15.5,
+            escape_xml(&truncate_clean(&m.member_name, 16)),
+            ry + 15.5,
+            escape_xml(&truncate_clean(&m.governing_combo, 20)),
+            ry + 15.5,
+            m.pu_kn,
+            ry + 15.5,
+            m.vu_kn,
+            ry + 15.5,
+            m.mu_knm,
+            ry + 15.5,
+            m.dcr * 100.0,
+            ry + 15.5,
+        );
+    }
+    let ov = &report.applied_overrides;
+    let _ = writeln!(
+        svg,
+        r###"<text x="48" y="934" font-size="8.8" font-family="monospace" fill="#334155">OVERRIDES: SDL={:.1} kPa • LL={:.1} kPa • R={:.1} • Ie={:.2} • f'c={:.0} MPa • fy={:.0} MPa • Ig(col)={:.2} • Ig(bm)={:.2}</text>"###,
+        ov.floor_sdl_kpa,
+        ov.floor_ll_kpa,
+        ov.seismic_r_factor,
+        ov.seismic_ie_factor,
+        ov.fc_mpa,
+        ov.fy_mpa,
+        ov.col_ig_modifier,
+        ov.beam_ig_modifier,
+    );
+
+    // Lower-right panel: Geodetic Site Parcel & Earthwork Balance (x=988, y=692, w=580, h=262)
+    let _ = writeln!(
+        svg,
+        r###"<rect x="988" y="692" width="580" height="262" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.2"/>
+<text x="1004" y="716" font-size="11.0" font-weight="bold" fill="#0f172a">GEODETIC SITE PARCEL &amp; EARTHWORK BALANCE</text>"###,
+    );
+    if let Some(p) = parcel {
+        let mut rows: Vec<(&str, String)> = vec![
+            ("Parcel Name", truncate_clean(&p.name, 30)),
+            ("Anchor (Lat, Lon)", format!("{:.5}, {:.5}", p.anchor_lat_lon.0, p.anchor_lat_lon.1)),
+            ("Lot Area / Perim.", format!("{:.1} m2 / {:.1} m", p.area_m2, p.perimeter_m)),
+            ("Setback (GSB)", format!("{:.2} m", p.setback_m)),
+        ];
+        if let Some(ref g) = p.grading_report {
+            rows.push(("Pad Elevation", format!("{:+.2} m", g.pad_elevation_m)));
+            rows.push(("Cut / Fill Volume", format!("{:.1} / {:.1} m3", g.cut_volume_m3, g.fill_volume_m3)));
+            rows.push(("Net Earthwork", format!("{:+.1} m3", g.net_earthwork_m3)));
+        } else {
+            rows.push(("Grading Status", "Ungraded natural DEM".to_string()));
+        }
+        rows.push(("Foundation DCR", format!("{:.2}", report.foundation_max_bearing_dcr)));
+        for (idx, (k, v)) in rows.iter().enumerate() {
+            let ry = 744.0 + idx as f64 * 25.0;
+            let _ = writeln!(
+                svg,
+                r###"<text x="1004" y="{ry:.1}" font-size="9.2" font-family="monospace" fill="#475569">{k}</text>
+<text x="1550" y="{ry:.1}" font-size="9.4" font-weight="bold" font-family="monospace" text-anchor="end" fill="#0f172a">{}</text>
+<line x1="1004" y1="{:.1}" x2="1550" y2="{:.1}" stroke="#e2e8f0" stroke-width="0.8"/>"###,
+                escape_xml(v),
+                ry + 6.0,
+                ry + 6.0,
+            );
+        }
+    } else {
+        let rows = [
+            ("Site Label", truncate_clean(&report.site_label, 30)),
+            ("Gravity Load", format!("{:.0} kN", report.total_gravity_kn)),
+            ("Seismic Base Shear", format!("{:.0} kN", report.seismic_base_shear_kn)),
+            ("Wind Base Shear", format!("{:.0} kN", report.wind_base_shear_kn)),
+            ("Max Displacement", format!("{:.2} mm", report.max_displacement_mm)),
+            ("Foundation Max DCR", format!("{:.2}", report.foundation_max_bearing_dcr)),
+            ("Min EigenGate Index", format!("{:.2}", report.min_eigengate_ari)),
+        ];
+        for (idx, (k, v)) in rows.iter().enumerate() {
+            let ry = 748.0 + idx as f64 * 27.5;
+            let _ = writeln!(
+                svg,
+                r###"<text x="1004" y="{ry:.1}" font-size="9.2" font-family="monospace" fill="#475569">{k}</text>
+<text x="1550" y="{ry:.1}" font-size="9.4" font-weight="bold" font-family="monospace" text-anchor="end" fill="#0f172a">{}</text>
+<line x1="1004" y1="{:.1}" x2="1550" y2="{:.1}" stroke="#e2e8f0" stroke-width="0.8"/>"###,
+                escape_xml(&v),
+                ry + 6.5,
+                ry + 6.5,
+            );
+        }
+    }
+
+    // Footer & SHA-256 verification seal (y = 966..1096)
+    let status_lbl = if report.overall_passed { "COMPLIANT" } else { "REVIEW REQUIRED" };
+    let _ = writeln!(
+        svg,
+        r###"<rect x="32" y="966" width="1536" height="130" rx="6" fill="#fff7ed" stroke="#f48120" stroke-width="1.3"/>
+<text x="48" y="998" font-size="12.5" font-weight="bold" fill="#9a3412">EIGENGRAPH SITE-TO-CODE AUDIT DOSSIER — SHEET S-123 ({status_lbl})</text>
+<text x="48" y="1026" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
+<text x="48" y="1052" font-size="9.2" font-family="monospace" fill="#475569">{}</text>
+<text x="48" y="1078" font-size="8.8" font-family="monospace" fill="#9a3412">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Raster Pixels • Deterministic Code Audit Trace</text>
+</svg>"###,
+        escape_xml(
+            &checkpoint_hash
+                .map(|h| format!("IFCX CHECKPOINT SEAL: {h} | {}", report.summary_verdict))
+                .unwrap_or_else(|| report.summary_verdict.clone()),
+        ),
+    );
+
+    let canonical_bytes = svg.replace(seal_token, "EIGENGRAPH_SITE_AUDIT_S123");
+    let digest = Sha256Hasher::digest(canonical_bytes.as_bytes());
+    let sha256_seal: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let final_svg = svg.replace(seal_token, &sha256_seal);
+
+    VectorDossierExport {
+        svg_content: final_svg,
+        sha256_seal: sha256_seal.clone(),
+        panel_count: 3,
+        element_count: report.calc_trace.len() + report.top_critical_members.len(),
+        summary: format!(
+            "Exported Sheet S-123 Site-to-Code Audit (DCR={:.1}%, T1={:.2}s, SHA-256 {})",
+            report.max_dcr * 100.0,
+            report.fundamental_period_t1_s,
+            &sha256_seal[..12.min(sha256_seal.len())]
+        ),
+    }
+}
+
+/// Generates Archival A3 Landscape Sheet `S-000` — Master Engineering Dossier Drawing Index (`S-100`–`S-123`).
 pub fn build_master_dossier_index_svg(
     project_name: &str,
     entries: &[MasterDossierSheetEntry],
@@ -1505,14 +1790,14 @@ pub fn build_master_dossier_index_svg(
 <rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
 <rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#0284c7" stroke-width="1.0"/>
 <text x="32" y="42" font-size="16" font-weight="bold" fill="#0b1427">EIGENGRAPH v1.0.5 MASTER ENGINEERING DOSSIER DRAWING INDEX (SHEET S-000) — {}</text>
-<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-122 REGISTER • 100% PURE VECTOR</text>
+<text x="1568" y="42" font-size="11" font-weight="bold" text-anchor="end" fill="#0369a1">SHEET S-000 • S-100 TO S-123 REGISTER • 100% PURE VECTOR</text>
 <rect x="32" y="56" width="1536" height="36" rx="4" fill="#0f172a"/>
 <text x="48" y="79" font-size="10.2" font-weight="bold" font-family="monospace" fill="#ffffff">SHEET    ENGINEERING DELIVERABLE / STUDIO                     GOVERNING CODE                KEY TELEMETRY                              STATUS</text>"##,
         escape_xml(project_name),
     );
 
-    for (idx, row) in entries.iter().take(23).enumerate() {
-        let ry = 95.0 + (idx as f64) * 37.8;
+    for (idx, row) in entries.iter().take(24).enumerate() {
+        let ry = 95.0 + (idx as f64) * 36.2;
         let bg = if idx % 2 == 0 { "#ffffff" } else { "#f8fafc" };
         let (st_col, st_lbl) = if row.is_compliant {
             ("#059669", "PASS")
@@ -1521,30 +1806,30 @@ pub fn build_master_dossier_index_svg(
         };
         let _ = writeln!(
             svg,
-            r##"<rect x="32" y="{ry:.1}" width="1536" height="32.5" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
+            r##"<rect x="32" y="{ry:.1}" width="1536" height="31.2" rx="4" fill="{bg}" stroke="#cbd5e1" stroke-width="0.9"/>
 <text x="48" y="{:.1}" font-size="9.5" font-weight="bold" font-family="monospace" fill="#0369a1">{:<8} </text>
 <text x="128" y="{:.1}" font-size="9.5" font-weight="bold" fill="#0f172a">{}</text>
 <text x="640" y="{:.1}" font-size="8.8" font-family="monospace" fill="#334155">{}</text>
 <text x="950" y="{:.1}" font-size="8.6" font-family="monospace" fill="#0f172a">{}</text>
 <rect x="1474" y="{:.1}" width="76" height="21" rx="4" fill="{st_col}"/>
 <text x="1512" y="{:.1}" font-size="8.6" font-weight="bold" text-anchor="middle" fill="#ffffff">{st_lbl}</text>"##,
-            ry + 20.0,
-            escape_xml(&row.sheet_code),
-            ry + 20.0,
-            escape_xml(&truncate_clean(&row.title, 52)),
-            ry + 20.0,
-            escape_xml(&truncate_clean(&row.standard, 30)),
-            ry + 20.0,
-            escape_xml(&truncate_clean(&row.key_metric, 50)),
-            ry + 5.5,
             ry + 19.5,
+            escape_xml(&row.sheet_code),
+            ry + 19.5,
+            escape_xml(&truncate_clean(&row.title, 52)),
+            ry + 19.5,
+            escape_xml(&truncate_clean(&row.standard, 30)),
+            ry + 19.5,
+            escape_xml(&truncate_clean(&row.key_metric, 50)),
+            ry + 5.0,
+            ry + 19.0,
         );
     }
 
     let _ = writeln!(
         svg,
         r##"<rect x="32" y="974" width="1536" height="122" rx="6" fill="#f0f9ff" stroke="#38bdf8" stroke-width="1.2"/>
-<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v1.0.5 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-122)</text>
+<text x="48" y="1004" font-size="12" font-weight="bold" fill="#0c4a6e">EIGENGRAPH v1.0.5 UNIFIED DELIVERABLE COMPLIANCE: {passed}/{total} SHEETS COMPLIANT (S-100 THROUGH S-123)</text>
 <text x="48" y="1032" font-size="9.6" font-family="monospace" fill="#334155">SHA-256 SEAL: {seal_token}</text>
 <text x="48" y="1058" font-size="9.4" font-family="monospace" fill="#475569">{}</text>
 <text x="48" y="1082" font-size="9.0" font-family="monospace" fill="#0369a1">100% Pure Rust • Pure WebGPU WGSL • OpenBIM IFCX (IFC 5) • Zero Legacy STEP IFC • Zero Raster Pixels</text>

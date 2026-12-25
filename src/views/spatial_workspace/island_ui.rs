@@ -2236,6 +2236,19 @@ impl SpatialWorkspaceState {
                     actions.run_portfolio_retrofit = true;
                 }
             }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::SlidersPanel),
+                "Param",
+                self.parametric_edit_strip_open || universal_canvas.section_box.enabled,
+                theme.accent_blue,
+                "Toggle Parametric Edit box above the toolbox",
+            )
+            .clicked()
+            {
+                self.parametric_edit_strip_open = !self.parametric_edit_strip_open;
+            }
             if has_lens_or_tool {
                 let (rst_fg, rst_bg, rst_st) = theme.glass_chip_style(false, theme.accent_red);
                 if icons::icon_only_button(
@@ -2284,6 +2297,274 @@ impl SpatialWorkspaceState {
                         });
                     });
             });
+    }
+
+    /// Renders the compact Parametric Edit & Section Box strip directly **above** the main/middle toolbox.
+    fn render_parametric_edit_strip_above_toolbox(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+        cap_w: f32,
+    ) {
+        let show_sec = universal_canvas.section_box.enabled;
+        let show_param = self.parametric_edit_strip_open;
+        if !show_sec && !show_param {
+            return;
+        }
+        let clamped_w = cap_w.min(ui.available_width().max(130.0));
+        theme
+            .glass_subpill_frame(10, Margin::symmetric(6, 3))
+            .show(ui, |ui| {
+                let inner_w = (clamped_w - 14.0).max(120.0);
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
+                let mut scroll_style = egui::style::ScrollStyle::floating();
+                scroll_style.bar_width = 3.5;
+                scroll_style.bar_inner_margin = 2.0;
+                scroll_style.bar_outer_margin = 1.0;
+                ui.style_mut().spacing.scroll = scroll_style;
+                ScrollArea::horizontal()
+                    .id_salt("island_parametric_edit_strip")
+                    .max_width(inner_w)
+                    .max_height(28.0)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    )
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            if show_param {
+                                icons::icon_label(
+                                    ui,
+                                    AppIcon::SlidersPanel,
+                                    11.5,
+                                    theme.accent_blue,
+                                    "Parametric",
+                                    10.0,
+                                    theme.text_primary,
+                                    true,
+                                );
+                                ui.label(RichText::new("F").size(9.2).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut universal_canvas.site_frame_config.stories)
+                                        .range(1..=40)
+                                        .speed(0.2),
+                                );
+                                ui.label(RichText::new("Bay").size(9.2).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut universal_canvas.site_frame_config.bay_span_m)
+                                        .range(3.0..=12.0)
+                                        .speed(0.2)
+                                        .max_decimals(1)
+                                        .suffix("m"),
+                                );
+                                ui.label(RichText::new("f'c").size(9.2).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut universal_canvas.design_overrides.fc_mpa)
+                                        .range(20.0..=60.0)
+                                        .speed(1.0)
+                                        .max_decimals(0),
+                                );
+                                ui.label(RichText::new("fy").size(9.2).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut universal_canvas.design_overrides.fy_mpa)
+                                        .range(280.0..=550.0)
+                                        .speed(10.0)
+                                        .max_decimals(0),
+                                );
+                                ui.label(RichText::new("SDL").size(9.2).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut universal_canvas.design_overrides.floor_sdl_kpa)
+                                        .range(0.0..=10.0)
+                                        .speed(0.1)
+                                        .max_decimals(1),
+                                );
+                                ui.label(RichText::new("LL").size(9.2).color(theme.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut universal_canvas.design_overrides.floor_ll_kpa)
+                                        .range(0.5..=12.0)
+                                        .speed(0.1)
+                                        .max_decimals(1),
+                                );
+                                if let Some(parcel) = universal_canvas.active_site_parcel.clone() {
+                                    if Self::glass_pill_button(
+                                        ui,
+                                        theme,
+                                        Some(AppIcon::Building),
+                                        "Frame",
+                                        false,
+                                        theme.accent_green,
+                                        "Regenerate site-fitted BIM frame from current parameters",
+                                    )
+                                    .clicked()
+                                    {
+                                        let (proj, rep) =
+                                            crate::core::gis::build_site_fitted_bim_project_with_config(
+                                                &parcel,
+                                                &universal_canvas.site_frame_config,
+                                            );
+                                        build_view.bim_bus = crate::core::BimCommandBus::from_project(proj);
+                                        universal_canvas.last_site_frame_report = Some(rep);
+                                        actions.sync_fem_and_earth = true;
+                                        self.push_trace("Regenerated parametric site frame", true);
+                                    }
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Bolt),
+                                    "Solve",
+                                    false,
+                                    theme.accent_orange,
+                                    "Run 9-step site-to-code audit with updated parameters",
+                                )
+                                .clicked()
+                                {
+                                    let rep = universal_canvas.run_end_to_end_audit(&build_view.bim_bus.project);
+                                    self.toggle_exclusive_drawer("calc_trace");
+                                    actions.sync_fem_and_earth = true;
+                                    self.push_trace(rep.summary_verdict, rep.overall_passed);
+                                }
+                                if Self::glass_icon_button(
+                                    ui,
+                                    theme,
+                                    AppIcon::Close,
+                                    false,
+                                    theme.text_secondary,
+                                    "Hide Parametric Edit strip",
+                                )
+                                .clicked()
+                                {
+                                    self.parametric_edit_strip_open = false;
+                                }
+                            }
+                            if show_param && show_sec {
+                                ui.separator();
+                            }
+                            if show_sec {
+                                let lvl_cut = universal_canvas.section_box.level_cut_mode;
+                                icons::icon_label(
+                                    ui,
+                                    if lvl_cut {
+                                        AppIcon::Layers
+                                    } else {
+                                        AppIcon::SectionCut
+                                    },
+                                    11.5,
+                                    theme.accent_blue,
+                                    if lvl_cut { "Level Cut" } else { "Section Box" },
+                                    10.0,
+                                    theme.text_primary,
+                                    true,
+                                );
+                                let mut axis_drag = |lbl: &str, val: &mut f32, range: std::ops::RangeInclusive<f32>| {
+                                    ui.label(RichText::new(lbl).size(9.2).color(theme.text_secondary));
+                                    ui.add(
+                                        egui::DragValue::new(val)
+                                            .range(range)
+                                            .speed(0.25)
+                                            .max_decimals(1)
+                                            .suffix("m"),
+                                    );
+                                };
+                                axis_drag("X0", &mut universal_canvas.section_box.min_enu_m[0], -200.0..=200.0);
+                                axis_drag("X1", &mut universal_canvas.section_box.max_enu_m[0], -200.0..=200.0);
+                                axis_drag("Y0", &mut universal_canvas.section_box.min_enu_m[1], -200.0..=200.0);
+                                axis_drag("Y1", &mut universal_canvas.section_box.max_enu_m[1], -200.0..=200.0);
+                                axis_drag("Z0", &mut universal_canvas.section_box.min_enu_m[2], -50.0..=250.0);
+                                axis_drag("Z1", &mut universal_canvas.section_box.max_enu_m[2], -50.0..=250.0);
+                                for i in 0..3 {
+                                    if universal_canvas.section_box.max_enu_m[i]
+                                        < universal_canvas.section_box.min_enu_m[i] + 0.5
+                                    {
+                                        universal_canvas.section_box.max_enu_m[i] =
+                                            universal_canvas.section_box.min_enu_m[i] + 0.5;
+                                    }
+                                }
+                                if lvl_cut {
+                                    ui.label(RichText::new("Off").size(9.2).color(theme.text_secondary));
+                                    if ui
+                                        .add(
+                                            egui::DragValue::new(&mut universal_canvas.section_box.cut_plane_offset_m)
+                                                .range(0.2..=4.0)
+                                                .speed(0.1)
+                                                .max_decimals(1)
+                                                .suffix("m"),
+                                        )
+                                        .changed()
+                                    {
+                                        universal_canvas
+                                            .section_box
+                                            .apply_level_cut(&build_view.bim_bus.project, self.active_story_idx);
+                                    }
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    None,
+                                    "Wire",
+                                    universal_canvas.section_box.show_wireframe,
+                                    theme.accent_blue,
+                                    "Toggle 3D Section Box wireframe cage overlay",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.section_box.show_wireframe =
+                                        !universal_canvas.section_box.show_wireframe;
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    None,
+                                    "Site",
+                                    universal_canvas.section_box.clip_terrain_and_city,
+                                    theme.accent_orange,
+                                    "Also clip IfcSite terrain, water, and city buildings outside Section Box",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.section_box.clip_terrain_and_city =
+                                        !universal_canvas.section_box.clip_terrain_and_city;
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::ZoomFit),
+                                    "Fit",
+                                    false,
+                                    theme.accent_green,
+                                    "Fit Section Box to active BIM structure extents",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas
+                                        .section_box
+                                        .fit_to_bim_project(&build_view.bim_bus.project, 2.5);
+                                    universal_canvas.section_box.level_cut_mode = false;
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
+                                    Some(AppIcon::Close),
+                                    "Off",
+                                    false,
+                                    theme.text_secondary,
+                                    "Disable 3D Section Box / Level Cut Plane",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.section_box.enabled = false;
+                                    universal_canvas.section_box.level_cut_mode = false;
+                                }
+                            }
+                        });
+                    });
+            });
+        ui.add_space(3.0);
     }
 
     /// Renders the single unified Morphing Liquid Glass Dynamic Island at bottom-center:
@@ -2954,6 +3235,26 @@ impl SpatialWorkspaceState {
 
                         });
                         } else if should_expand || active_ctx_tool.is_some() {
+                            // 1. Box Info directly ABOVE the main/middle toolbox
+                            self.render_active_lens_and_manual_tool_strip(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                build_view,
+                                members,
+                                &mut actions,
+                                cap_w,
+                            );
+                            // 2. Parametric Edit & Section Box directly ABOVE the main/middle toolbox
+                            self.render_parametric_edit_strip_above_toolbox(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                build_view,
+                                &mut actions,
+                                cap_w,
+                            );
+                            // 3. Main / Middle Toolbox (with top-bar icons relocated inside)
                             if let Some((tool_title, tool_icon)) = active_ctx_tool {
                                 self.render_contextual_tool_layer2_deck(
                                     ui,
@@ -2977,15 +3278,6 @@ impl SpatialWorkspaceState {
                                     &mut actions,
                                     cap_w,
                                     is_mobile,
-                                );
-                                self.render_active_lens_and_manual_tool_strip(
-                                    ui,
-                                    theme,
-                                    universal_canvas,
-                                    build_view,
-                                    members,
-                                    &mut actions,
-                                    cap_w,
                                 );
                             }
                         } else {
