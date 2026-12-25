@@ -404,6 +404,8 @@ pub struct UniversalCanvasState {
     // Update v1.0.6 (4/10): Parcel-aligned rotated & irregular-lot framing config + report
     pub site_frame_config: crate::core::gis::SiteFrameConfig,
     pub last_site_frame_report: Option<crate::core::gis::SiteFrameGenerationReport>,
+    // Update v1.0.6 (5/10): Closed-loop Auto-Size to PASS before/after summary
+    pub last_auto_size_report: Option<crate::core::AutoSizeToPassReport>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -722,6 +724,7 @@ impl Default for UniversalCanvasState {
             terrain_analysis_cache_hash: 0,
             site_frame_config: crate::core::gis::SiteFrameConfig::default(),
             last_site_frame_report: None,
+            last_auto_size_report: None,
         }
     }
 }
@@ -1059,6 +1062,26 @@ impl UniversalCanvasState {
                 self.active_site_parcel.as_ref(),
             ));
         }
+    }
+
+    /// Runs closed-loop Auto-Size to PASS across columns, beams, slabs & footings.
+    pub fn run_auto_size_to_pass(
+        &mut self,
+        project: &mut BimProject,
+    ) -> crate::core::AutoSizeToPassReport {
+        let site = self.active_site_coupling();
+        let rep = crate::core::auto_size_bim_to_pass(
+            project,
+            &site,
+            self.ground_origin_anchored,
+            Some(&self.subsurface_ssi),
+            &self.design_overrides,
+            4,
+        );
+        self.last_e2e_audit = Some(rep.final_audit.clone());
+        self.last_auto_size_report = Some(rep.clone());
+        self.status_message = Some(rep.summary.clone());
+        rep
     }
 
     /// Generates (or updates) the active cut/fill terrain elevation section profile.

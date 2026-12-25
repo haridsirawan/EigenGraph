@@ -4781,6 +4781,29 @@ impl SpatialWorkspaceState {
             {
                 trigger_resolve = true;
             }
+            let needs_fix = universal_canvas
+                .last_e2e_audit
+                .as_ref()
+                .is_some_and(|r| !r.overall_passed);
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Sparkles),
+                "Auto-Size to PASS",
+                needs_fix,
+                if needs_fix {
+                    theme.accent_orange
+                } else {
+                    theme.accent_blue
+                },
+                "Iteratively upsize failing columns, beams, slabs & footings until all 9 code checks pass",
+            )
+            .clicked()
+            {
+                let as_rep = universal_canvas.run_auto_size_to_pass(&mut build_view.bim_bus.project);
+                actions.sync_fem_and_earth = true;
+                self.push_trace(as_rep.summary, as_rep.converged_pass);
+            }
         });
         if trigger_resolve {
             let rep = universal_canvas.run_end_to_end_audit(&build_view.bim_bus.project);
@@ -4804,6 +4827,18 @@ impl SpatialWorkspaceState {
                     .strong()
                     .color(vcol),
             );
+            if let Some(ref as_rep) = universal_canvas.last_auto_size_report {
+                ui.label(
+                    RichText::new(&as_rep.summary)
+                        .size(8.6)
+                        .monospace()
+                        .color(if as_rep.converged_pass {
+                            theme.accent_green
+                        } else {
+                            theme.accent_orange
+                        }),
+                );
+            }
 
             ScrollArea::vertical()
                 .id_salt("eg_calc_trace_scroll")

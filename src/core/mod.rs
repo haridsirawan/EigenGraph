@@ -511,9 +511,10 @@ pub use gis::earth_osm_tiles::{
 };
 pub use gis::earth_globe::nice_metric_scale_bar;
 pub use site_analysis_flow::{
-    apply_design_overrides_to_model, check_analysis_prerequisites, run_end_to_end_structural_audit,
-    AnalysisPrerequisiteCheck, CalcTraceStatus, CalcTraceStep, CriticalMemberTraceRow,
-    EndToEndStructuralAuditReport, StructuralDesignOverrides,
+    apply_design_overrides_to_model, auto_size_bim_to_pass, check_analysis_prerequisites,
+    run_end_to_end_structural_audit, AnalysisPrerequisiteCheck, AutoSizeToPassReport,
+    CalcTraceStatus, CalcTraceStep, CriticalMemberTraceRow, EndToEndStructuralAuditReport,
+    StructuralDesignOverrides,
 };
 pub use gis::site_parcel::{
     build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_fitted_bim_project,

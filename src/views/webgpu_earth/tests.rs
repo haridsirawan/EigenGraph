@@ -6602,3 +6602,64 @@ use crate::core::ifcx::IfcxDocument;
         assert!(st_bim.levels.iter().any(|l| l.elevation_mm < 0.0));
         assert!(!st_bim.walls.is_empty()); // perimeter basement retaining walls
     }
+
+    #[test]
+    fn test_v106_update05_9step_audit_override_forwarding_and_auto_size_to_pass() {
+        use crate::core::gis::{
+            build_rectangular_site_parcel, build_site_fitted_bim_project, PlanetaryWorldState,
+        };
+        use crate::core::{
+            auto_size_bim_to_pass, compute_site_environmental_coupling_with_elevation,
+            run_end_to_end_structural_audit, StructuralDesignOverrides,
+        };
+
+        let origin = (-6.2088, 106.8456);
+        let parcel = build_rectangular_site_parcel("Audit Lot", origin, 24.0, 18.0, 0.0, 3.0)
+            .expect("parcel");
+        let mut bim = build_site_fitted_bim_project(&parcel, 4, 6.0, 3.6);
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            origin.0, origin.1, &world, Some(15.0),
+        );
+
+        let ov_cat2 = StructuralDesignOverrides {
+            fc_mpa: 35.0,
+            seismic_ie_factor: 1.0,
+            floor_ll_kpa: 3.5,
+            ..Default::default()
+        };
+        let ov_cat4 = StructuralDesignOverrides {
+            seismic_ie_factor: 1.5,
+            ..ov_cat2.clone()
+        };
+        let rep2 = run_end_to_end_structural_audit(&bim, &site, true, None, &ov_cat2);
+        let rep4 = run_end_to_end_structural_audit(&bim, &site, true, None, &ov_cat4);
+        assert_eq!(rep2.calc_trace.len(), 9);
+        assert_eq!(rep4.calc_trace.len(), 9);
+        assert!(rep2.fundamental_period_t1_s > 0.0);
+        assert!(rep2.total_cost_idr > 0.0);
+        assert!(rep2.total_carbon_kgco2e > 0.0);
+        // Forwarding Ie=1.5 -> Risk Cat IV tightens allowable drift limit from 0.020 to 0.010
+        assert!(rep4.calc_trace[4].limit_value.contains("0.0100"));
+        assert!(rep2.calc_trace[4].limit_value.contains("0.0200"));
+
+        // Intentionally undersize columns & footings to force Auto-Size to PASS loop
+        for c in &mut bim.columns {
+            c.width_mm = 200.0;
+            c.depth_mm = 200.0;
+        }
+        for f in &mut bim.footings {
+            f.width_mm = 700.0;
+            f.length_mm = 700.0;
+            f.thickness_mm = 280.0;
+        }
+        let heavy_ov = StructuralDesignOverrides {
+            floor_ll_kpa: 6.0,
+            seismic_r_factor: 3.0,
+            ..Default::default()
+        };
+        let as_rep = auto_size_bim_to_pass(&mut bim, &site, true, None, &heavy_ov, 4);
+        assert!(as_rep.iterations >= 1);
+        assert!(as_rep.after_max_dcr <= as_rep.before_max_dcr);
+        assert!(as_rep.columns_upsized > 0 || as_rep.footings_upsized > 0);
+    }

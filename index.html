@@ -76,6 +76,44 @@
       let currentPct = 4;
       let currentStage = "Downloading WebAssembly engine...";
       let currentBytes = "Connecting...";
+      const bootStartMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+      let gpuAdapterChecked = false;
+      let gpuAdapterLabel = "WebGPU Ready";
+      let stallHintTimer = null;
+
+      function probeGpuAdapterAsync() {
+        if (gpuAdapterChecked) return;
+        gpuAdapterChecked = true;
+        if (typeof navigator === "undefined" || !navigator.gpu || typeof navigator.gpu.requestAdapter !== "function") {
+          gpuAdapterLabel = "WebGPU Required";
+          return;
+        }
+        navigator.gpu.requestAdapter().then((adapter) => {
+          if (!adapter) {
+            gpuAdapterLabel = "No GPU Adapter";
+          } else {
+            const hasF16 = Boolean(adapter.features && adapter.features.has && adapter.features.has("shader-f16"));
+            gpuAdapterLabel = hasF16 ? "WebGPU · shader-f16" : "WebGPU Ready";
+          }
+          const gpuPill = document.getElementById("eg_gpu_pill");
+          if (gpuPill) {
+            gpuPill.textContent = gpuAdapterLabel;
+            gpuPill.className = adapter ? "eg-gpu-pill is-ok" : "eg-gpu-pill is-warn";
+          }
+        }).catch(() => {});
+      }
+
+      function showRecoveryCard(title, detail) {
+        const dock = document.querySelector(".eg-boot-dock") || document.getElementById("loading_overlay");
+        if (!dock || document.getElementById("eg-boot-recovery-hint")) return;
+        const note = document.createElement("div");
+        note.id = "eg-boot-recovery-hint";
+        note.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-radius:10px;background:rgba(64,64,65,0.52);border:1px solid rgba(250,173,63,0.34);font-size:11px;color:#E4E4E7;";
+        note.innerHTML =
+          `<span><strong style="color:#FAAD3F;">${title}</strong> ${detail}</span>` +
+          `<button type="button" onclick="window.location.reload()" style="flex-shrink:0;padding:4px 9px;border-radius:6px;border:1px solid rgba(244,129,32,0.65);background:rgba(244,129,32,0.18);color:#FFF2DE;font-size:10.5px;font-weight:700;cursor:pointer;">Reload</button>`;
+        dock.appendChild(note);
+      }
 
       function applyBootDom() {
         const bar = document.getElementById("eg_load_bar_fill");
@@ -97,14 +135,15 @@
         });
         if (gpuPill) {
           const hasGpu = typeof navigator !== "undefined" && Boolean(navigator.gpu);
-          gpuPill.textContent = hasGpu ? "WebGPU Ready" : "WebGPU Required";
+          gpuPill.textContent = hasGpu ? gpuAdapterLabel : "WebGPU Required";
           gpuPill.className = hasGpu ? "eg-gpu-pill is-ok" : "eg-gpu-pill is-warn";
+          if (hasGpu) probeGpuAdapterAsync();
           if (!hasGpu && !document.getElementById("eg-webgpu-diag-card")) {
-            const overlay = document.getElementById("loading_overlay");
-            if (overlay) {
+            const mount = document.querySelector(".eg-boot-dock") || document.getElementById("loading_overlay");
+            if (mount) {
               const card = document.createElement("div");
               card.id = "eg-webgpu-diag-card";
-              card.style.cssText = "margin-top:16px;max-width:460px;padding:14px 16px;border-radius:12px;background:rgba(120,53,15,0.88);border:1px solid #f59e0b;color:#fff;font-family:system-ui,-apple-system,sans-serif;font-size:12px;line-height:1.45;text-align:left;";
+              card.style.cssText = "margin-top:6px;width:100%;padding:11px 13px;border-radius:12px;background:rgba(120,53,15,0.88);border:1px solid #f59e0b;color:#fff;font-family:system-ui,-apple-system,sans-serif;font-size:11.5px;line-height:1.45;text-align:left;pointer-events:auto;";
               const report = JSON.stringify({
                 app: "EigenGraph",
                 webgpu_api: false,
@@ -115,11 +154,11 @@
                 timestamp: new Date().toISOString()
               }, null, 2);
               card.innerHTML =
-                "<div style='font-weight:700;font-size:13px;margin-bottom:6px;'>WebGPU Hardware Readiness Check</div>" +
-                "<div style='margin-bottom:8px;'>Your browser does not currently expose <code>navigator.gpu</code>. EigenGraph requires Pure WebGPU (0% WebGL fallback).</div>" +
-                "<div style='margin-bottom:8px;opacity:0.92;'>• Supported: <b>Chrome / Edge 113+</b>, <b>Safari 26+</b>, <b>Firefox 141+</b><br>• Enable <b>Hardware Acceleration</b> in browser settings and restart.</div>" +
-                "<button id='eg-copy-gpu-diag' type='button' style='padding:6px 10px;border-radius:7px;border:1px solid #fbbf24;background:#0f172a;color:#fff;font-weight:600;cursor:pointer;'>Copy Diagnostic Report</button>";
-              overlay.appendChild(card);
+                "<div style='font-weight:700;font-size:12.5px;margin-bottom:5px;'>WebGPU Hardware Readiness Check</div>" +
+                "<div style='margin-bottom:6px;'>Your browser does not currently expose <code>navigator.gpu</code>. EigenGraph requires Pure WebGPU (0% WebGL fallback).</div>" +
+                "<div style='margin-bottom:7px;opacity:0.92;'>• Supported: <b>Chrome / Edge 113+</b>, <b>Safari 26+</b>, <b>Firefox 141+</b><br>• Enable <b>Hardware Acceleration</b> in browser settings and restart.</div>" +
+                "<button id='eg-copy-gpu-diag' type='button' style='padding:5px 10px;border-radius:7px;border:1px solid #fbbf24;background:#0f172a;color:#fff;font-weight:600;cursor:pointer;'>Copy Diagnostic Report</button>";
+              mount.appendChild(card);
               const btn = document.getElementById("eg-copy-gpu-diag");
               if (btn) {
                 btn.addEventListener("click", () => {
@@ -146,7 +185,15 @@
         applyBootDom();
       };
 
-      document.addEventListener("DOMContentLoaded", applyBootDom);
+      document.addEventListener("DOMContentLoaded", () => {
+        applyBootDom();
+        stallHintTimer = setTimeout(() => {
+          const overlay = document.getElementById("loading_overlay");
+          if (overlay && !overlay.classList.contains("is-hidden") && currentPct < 96) {
+            showRecoveryCard("Slow connection detected.", "Cached offline startup will be faster after first load.");
+          }
+        }, 12000);
+      });
 
       if (typeof window.fetch === "function" && typeof ReadableStream !== "undefined") {
         const origFetch = window.fetch.bind(window);
@@ -161,7 +208,13 @@
           }
 
           window.__egSetBootProgress(8, "Downloading WebAssembly binary...", "Fetching .wasm...");
-          const res = await origFetch(input, init);
+          let res;
+          try {
+            res = await origFetch(input, init);
+          } catch (err) {
+            showRecoveryCard("Network interrupted.", "Unable to fetch WebAssembly engine.");
+            throw err;
+          }
           if (!res || !res.ok || !res.body) {
             return res;
           }
@@ -175,38 +228,44 @@
               async pull(controller) {
                 try {
                   const { done, value } = await reader.read();
+                  const nowMs = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+                  const elapsedS = Math.max(0.1, (nowMs - bootStartMs) * 0.001);
                   if (done) {
+                    if (stallHintTimer) clearTimeout(stallHintTimer);
                     const mb = (loadedBytes / (1024 * 1024)).toFixed(1);
                     window.__egSetBootProgress(
                       96,
                       "Compiling WebAssembly & Initializing WebGPU...",
-                      `${mb} MB loaded`
+                      `${mb} MB loaded · ${elapsedS.toFixed(1)}s`
                     );
                     controller.close();
                     return;
                   }
                   if (value && value.byteLength) {
                     loadedBytes += value.byteLength;
-                    const mb = (loadedBytes / (1024 * 1024)).toFixed(1);
+                    const mbVal = loadedBytes / (1024 * 1024);
+                    const mb = mbVal.toFixed(1);
+                    const speed = (mbVal / elapsedS).toFixed(1);
                     if (totalBytes > 0) {
                       const totalMb = (totalBytes / (1024 * 1024)).toFixed(1);
                       const frac = Math.min(1, loadedBytes / totalBytes);
                       window.__egSetBootProgress(
                         10 + frac * 82,
                         "Downloading WebAssembly engine...",
-                        `${mb} MB / ${totalMb} MB`
+                        `${mb} MB / ${totalMb} MB · ${speed} MB/s · ${elapsedS.toFixed(1)}s`
                       );
                     } else {
                       const asymp = 10 + 80 * (1 - Math.exp(-loadedBytes / (14 * 1024 * 1024)));
                       window.__egSetBootProgress(
                         asymp,
                         "Downloading WebAssembly engine...",
-                        `${mb} MB downloaded`
+                        `${mb} MB · ${speed} MB/s · ${elapsedS.toFixed(1)}s`
                       );
                     }
                   }
                   controller.enqueue(value);
                 } catch (err) {
+                  showRecoveryCard("Stream interrupted.", "Please reload to retry.");
                   controller.error(err);
                 }
               },
@@ -3324,12 +3383,46 @@ self.onmessage = async (ev) => {
       z-index: 9999;
       padding: 0;
       overflow: hidden;
+      opacity: 1;
+      transform: scale(1);
+      transition: opacity 320ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
       background:
         radial-gradient(ellipse 84% 56% at 50% 34%, rgba(244, 129, 32, 0.16), transparent 65%),
         radial-gradient(circle at 18% 76%, rgba(250, 173, 63, 0.13), transparent 54%),
         radial-gradient(circle at 84% 20%, rgba(64, 64, 65, 0.36), transparent 56%),
         linear-gradient(180deg, #161617 0%, #222223 54%, #181819 100%);
     }
+
+    #loading_overlay.is-hidden {
+      opacity: 0;
+      transform: scale(1.015);
+      pointer-events: none;
+    }
+
+    @keyframes eg-fade-in-up {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes eg-pulse-ring {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(244, 129, 32, 0.52); }
+      50% { box-shadow: 0 0 0 4px rgba(244, 129, 32, 0.0); }
+    }
+
+    .eg-corner-mark {
+      position: fixed;
+      z-index: 2;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      color: rgba(250, 173, 63, 0.36);
+      pointer-events: none;
+      user-select: none;
+    }
+    .eg-corner-tl { top: 14px; left: 16px; }
+    .eg-corner-tr { top: 14px; right: 16px; }
+    .eg-corner-bl { bottom: 14px; left: 16px; }
+    .eg-corner-br { bottom: 14px; right: 16px; }
 
     #loading_overlay::before {
       content: "";
@@ -3377,6 +3470,7 @@ self.onmessage = async (ev) => {
       text-align: center;
       gap: 8px;
       margin-top: clamp(2px, 0.8vh, 10px);
+      animation: eg-fade-in-up 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
     .eg-hero-brand-row {
@@ -3486,6 +3580,7 @@ self.onmessage = async (ev) => {
       display: flex;
       flex-direction: column;
       gap: 10px;
+      animation: eg-fade-in-up 540ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
     }
 
     .eg-boot-steps {
@@ -3531,7 +3626,7 @@ self.onmessage = async (ev) => {
 
     .eg-boot-step.is-active::before {
       background: #F48120;
-      box-shadow: 0 0 8px #F48120;
+      animation: eg-pulse-ring 1.5s ease-in-out infinite;
     }
 
     .eg-boot-step.is-done {
@@ -3643,6 +3738,7 @@ self.onmessage = async (ev) => {
     }
 
     @media (max-width: 640px) {
+      .eg-corner-mark { display: none; }
       .eg-splash-shell {
         padding: calc(12px + env(safe-area-inset-top, 0px)) 12px calc(16px + env(safe-area-inset-bottom, 0px));
       }
@@ -3680,6 +3776,10 @@ self.onmessage = async (ev) => {
 
   <div id="loading_overlay" role="status" aria-live="polite">
     <canvas id="eg_horse_stage" aria-hidden="true"></canvas>
+    <span class="eg-corner-mark eg-corner-tl" aria-hidden="true">+0.00m // DATUM</span>
+    <span class="eg-corner-mark eg-corner-tr" aria-hidden="true">WGS-84 // RTC</span>
+    <span class="eg-corner-mark eg-corner-bl" aria-hidden="true">WGSL // 0% WEBGL</span>
+    <span class="eg-corner-mark eg-corner-br" aria-hidden="true">LOCAL-FIRST</span>
     <div class="eg-splash-shell">
       <header class="eg-hero-top">
         <div class="eg-hero-brand-row">
@@ -3715,6 +3815,9 @@ self.onmessage = async (ev) => {
           <div class="eg-progress-foot">
             <span id="eg_load_bytes">Connecting...</span>
             <span id="eg_gpu_pill" class="eg-gpu-pill is-ok">WebGPU Ready</span>
+          </div>
+          <div style="font-size:9.8px;color:rgba(180,180,184,0.72);text-align:center;letter-spacing:0.03em;">
+            Local-First &bull; 0% Cloud Upload &bull; Pure-Rust WebAssembly &amp; WebGPU
           </div>
         </div>
       </div>
@@ -3933,20 +4036,24 @@ self.onmessage = async (ev) => {
           ctx.font = "400 " + (compact ? 10.5 : 11.5) + "px Inter, system-ui, sans-serif";
           ctx.fillText(f.desc, bx + 14, by + 72, cardW - 28);
 
-          // Mini structural graph motif with live pulsing node dot
-          ctx.strokeStyle = f.accent + "77";
-          ctx.lineWidth = 1.1;
-          const gx = bx + cardW - 46;
+          // Mini live phase-driven bending-moment / stress waveform sparkline
+          ctx.strokeStyle = f.accent + "aa";
+          ctx.lineWidth = 1.2;
+          const gx = bx + cardW - 50;
           const gy = by + 16;
           ctx.beginPath();
-          ctx.moveTo(gx, gy + 18);
-          ctx.lineTo(gx + 11, gy + 6);
-          ctx.lineTo(gx + 22, gy + 14);
-          ctx.lineTo(gx + 32, gy + 2);
+          for (let s = 0; s <= 12; s++) {
+            const u = s / 12;
+            const px = gx + u * 36;
+            const py = gy + 10 - Math.sin(u * Math.PI * 2 + phase * 0.65 + i * 0.9) * 6.5;
+            if (s === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
           ctx.stroke();
           ctx.fillStyle = f.accent;
+          const tipY = gy + 10 - Math.sin(Math.PI * 2 + phase * 0.65 + i * 0.9) * 6.5;
           ctx.beginPath();
-          ctx.arc(gx + 32, gy + 2, 2.2, 0, Math.PI * 2);
+          ctx.arc(gx + 36, tipY, 2.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
@@ -4320,11 +4427,12 @@ self.onmessage = async (ev) => {
         const horizonY = Math.max(122, roadY - (width < 640 ? 64 : 88));
         const horseScale = Math.max(0.76, Math.min(1.22, Math.min(width / 820, height / 680)));
         const horseX = width < 640 ? width * 0.48 : width * 0.36;
+        const renderPhase = reduceMotion ? 0.85 : phase;
 
         drawSkylineParallax(horizonY);
         drawBillboards(horizonY, roadY);
         drawHighway(horizonY, roadY);
-        drawGraphHorse(horseX, roadY, horseScale, phase, dt);
+        drawGraphHorse(horseX, roadY, horseScale, renderPhase, dt);
         ctx.restore();
 
         if (!reduceMotion) {

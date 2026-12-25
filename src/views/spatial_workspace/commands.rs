@@ -3538,6 +3538,13 @@ impl SpatialWorkspaceState {
                             self.open_calc_trace_drawer();
                             self.push_trace("Opened Calculation Trace Inspector", true);
                         }
+                        "fix" | "auto-size" | "autosize" | "optimize" => {
+                            let rep = universal_canvas
+                                .run_auto_size_to_pass(&mut build_view.bim_bus.project);
+                            self.calc_trace_drawer_open = true;
+                            actions.sync_fem_and_earth = true;
+                            self.push_trace(rep.summary, rep.converged_pass);
+                        }
                         "ll" | "sdl" | "r" | "ie" | "fc" | "ig-col" | "ig-beam" | "pin" => {
                             let val_opt = toks.get(1).map(String::as_str).unwrap_or("");
                             let mut ok = true;

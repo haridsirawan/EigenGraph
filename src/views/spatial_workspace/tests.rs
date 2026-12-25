@@ -20095,3 +20095,59 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v106_update05_solve_audit_fix_command_and_upgraded_loading_page() {
+        use crate::models::StructuralMember;
+        use crate::views::{AiAssistantView, BuildView, UniversalCanvasState};
+
+        let mut sp = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members: Vec<StructuralMember> = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let _ = sp.execute_spatial_input(
+            "/solve-audit fix",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(sp.calc_trace_drawer_open);
+        assert!(canvas.last_auto_size_report.is_some());
+        assert!(canvas
+            .last_e2e_audit
+            .as_ref()
+            .is_some_and(|r| r.calc_trace.len() == 9));
+
+        // Verify upgraded initial loading page retains all invariants + adds new telemetry/polish
+        let html = include_str!("../../../index.html");
+        for tok in [
+            "v1.0.5",
+            "ICON_GRAPH_NODES",
+            "ICON_GRAPH_EDGES",
+            "artFront",
+            "artHind",
+            "#F48120",
+            "#FAAD3F",
+            "#404041",
+            "EigenThink 4B Local AI",
+            "37 deterministic solvers",
+            "S-100 to S-122",
+            "eg-webgpu-diag-card",
+            "Copy Diagnostic Report",
+            "Safari 26+",
+            "eg-fade-in-up",
+            "requestAdapter",
+            "MB/s",
+            "Local-First",
+            "eg-corner-mark",
+        ] {
+            assert!(html.contains(tok), "index.html missing '{tok}'");
+        }
+    }

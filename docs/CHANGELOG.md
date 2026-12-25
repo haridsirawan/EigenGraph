@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.6 (4/10)]
+## [Unreleased — Next: v1.0.6 (5/10)]
+
+### Update 5/10 (`v1.0.5` -> `v1.0.6`) — 9-Step End-to-End Audit, Override Fixes, 1-Click Auto-Size to PASS & Upgraded Initial Loading Page
+
+- **Audit Override Forwarding & 9-Step Engineering Trace (`src/core/site_analysis_flow.rs`, `src/core/mod.rs`)**:
+  - Fixed `run_end_to_end_structural_audit` to forward user overrides (`seismic_ie_factor` → `DriftRiskCategory`, `seismic_r_factor` → `Cd`, `fc_mpa`/`fy_mpa`/`SDL`/`LL` → `SlabAuditConfig`) and tightened `beam_end_pin_release` flexural modifier to `0.35x`.
+  - Expanded `calc_trace` from `6` to **`9` formula-backed steps**: added **Step 7** (`Foundation Bearing & Punching` per SNI 8460/2847), **Step 8** (`Fundamental Period T1` per SNI 1726 §7.8.2.1), and **Step 9** (`EigenGate ARI & 5D BOQ/Carbon` per EN 15978).
+- **1-Click Auto-Size to PASS (`src/core/site_analysis_flow.rs`, `src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{ribbon_decks.rs, commands.rs}`)**:
+  - Added [`auto_size_bim_to_pass`](../src/core/site_analysis_flow.rs) and `AutoSizeToPassReport` iteratively upsizing failing columns, beams, slabs, and footings with before/after DCR, IDR cost, and embodied carbon deltas.
+  - Wired **`Auto-Size to PASS`** directly inside the Calc Trace drawer and `/solve-audit fix` (`/solve-audit auto-size`).
+- **Upgraded Initial Loading Page (`index.html`)**:
+  - Added live WASM download speed (`MB/s`), elapsed time (`s`), non-blocking `navigator.gpu.requestAdapter()` `shader-f16` capability probing, slow-connection/error recovery banner with `Reload`, fixed `#eg-webgpu-diag-card` mount visibility inside `.eg-boot-dock`, smooth fade-out transition, subtle architectural corner registration marks, staged fade-in/pulse animations, live phase-driven waveform sparkline on telemetry billboards, heroic reduced-motion pose, and `Local-First` caption — preserving all existing Cloudflare palette & graph-horse invariants.
 
 ### Update 4/10 (`v1.0.5` -> `v1.0.6`) — Parcel-Aligned Rotated & Irregular-Lot Framing (`RC`, `Dual Core`, `Steel WF` & Basements)
 

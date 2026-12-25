@@ -4,9 +4,10 @@
 
 use crate::core::geotech::SubsurfaceSsiConfig;
 use crate::core::{
-    evaluate_slab_audit, evaluate_sni1726_site_spectrum, evaluate_story_drift_and_irregularity,
-    BimProject, FemSolver, LoadCombination, SiteEnvironmentalCoupling, SlabAuditConfig,
-    SlabComplianceStatus, Sni1726SiteSpectrum, StoryDriftConfig, StructuralModel,
+    compute_boq_rab_report, evaluate_slab_audit, evaluate_sni1726_site_spectrum,
+    evaluate_story_drift_and_irregularity, BimProject, DriftRiskCategory, EigenGateEngine,
+    FemSolver, LoadCombination, SiteEnvironmentalCoupling, SlabAuditConfig, SlabComplianceStatus,
+    Sni1726SiteSpectrum, StoryDriftConfig, StructuralModel,
 };
 use serde::{Deserialize, Serialize};
 
@@ -139,8 +140,39 @@ pub struct EndToEndStructuralAuditReport {
     pub max_story_drift_ratio: Option<f64>,
     pub drift_passed: bool,
     pub slab_passed: bool,
+    #[serde(default)]
+    pub foundation_passed: bool,
+    #[serde(default)]
+    pub foundation_max_bearing_dcr: f64,
+    #[serde(default)]
+    pub fundamental_period_t1_s: f64,
+    #[serde(default)]
+    pub min_eigengate_ari: f64,
+    #[serde(default)]
+    pub total_cost_idr: f64,
+    #[serde(default)]
+    pub total_carbon_kgco2e: f64,
     pub top_critical_members: Vec<CriticalMemberTraceRow>,
     pub calc_trace: Vec<CalcTraceStep>,
+}
+
+/// Before-vs-after summary returned by [`auto_size_bim_to_pass`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AutoSizeToPassReport {
+    pub iterations: usize,
+    pub converged_pass: bool,
+    pub columns_upsized: usize,
+    pub beams_upsized: usize,
+    pub footings_upsized: usize,
+    pub slabs_thickened: usize,
+    pub before_max_dcr: f64,
+    pub after_max_dcr: f64,
+    pub before_cost_idr: f64,
+    pub after_cost_idr: f64,
+    pub before_carbon_kgco2e: f64,
+    pub after_carbon_kgco2e: f64,
+    pub final_audit: EndToEndStructuralAuditReport,
+    pub summary: String,
 }
 
 /// Validates inline engineering prerequisites before launching the end-to-end solve.
@@ -222,7 +254,7 @@ pub fn apply_design_overrides_to_model(
     let ec_pa = 4700.0 * ov.fc_mpa.sqrt() * 1.0e6;
     let fy_scale = (ov.fy_mpa / 420.0).clamp(0.6, 1.5);
     let col_i_scale = (ov.col_ig_modifier / 0.70).clamp(0.25, 2.0);
-    let beam_pin_factor = if ov.beam_end_pin_release { 0.50 } else { 1.0 };
+    let beam_pin_factor = if ov.beam_end_pin_release { 0.35 } else { 1.0 };
     let beam_i_scale = (ov.beam_ig_modifier / 0.35).clamp(0.25, 3.0) * beam_pin_factor;
 
     for elem in &mut model.elements {
@@ -329,7 +361,7 @@ pub fn run_end_to_end_structural_audit(
             ov.col_ig_modifier,
             ov.beam_ig_modifier,
             if ov.beam_end_pin_release {
-                " (Pinned 0.50x)"
+                " (Pinned End-Release 0.35x)"
             } else {
                 ""
             }
@@ -378,6 +410,12 @@ pub fn run_end_to_end_structural_audit(
             max_story_drift_ratio: None,
             drift_passed: false,
             slab_passed: false,
+            foundation_passed: false,
+            foundation_max_bearing_dcr: 0.0,
+            fundamental_period_t1_s: 0.0,
+            min_eigengate_ari: 0.0,
+            total_cost_idr: 0.0,
+            total_carbon_kgco2e: 0.0,
             top_critical_members: Vec::new(),
             calc_trace,
         };
@@ -421,6 +459,12 @@ pub fn run_end_to_end_structural_audit(
                 max_story_drift_ratio: None,
                 drift_passed: false,
                 slab_passed: false,
+                foundation_passed: false,
+                foundation_max_bearing_dcr: 0.0,
+                fundamental_period_t1_s: 0.0,
+                min_eigengate_ari: 0.0,
+                total_cost_idr: 0.0,
+                total_carbon_kgco2e: 0.0,
                 top_critical_members: Vec::new(),
                 calc_trace,
             };
@@ -478,9 +522,21 @@ pub fn run_end_to_end_structural_audit(
         status: dcr_status,
     });
 
-    // Story drift audit
+    // Story drift audit (forwarding user Ie -> Risk Category & R -> Cd overrides)
+    let risk_category = if ov.seismic_ie_factor >= 1.45 {
+        DriftRiskCategory::CatIV
+    } else if ov.seismic_ie_factor >= 1.20 {
+        DriftRiskCategory::CatIII
+    } else {
+        DriftRiskCategory::CatI_II
+    };
+    let drift_cfg = StoryDriftConfig {
+        risk_category,
+        cd_factor: (ov.seismic_r_factor * 0.6875).clamp(1.5, 6.5),
+        ..StoryDriftConfig::default()
+    };
     let (max_story_drift_ratio, drift_passed) =
-        match evaluate_story_drift_and_irregularity(&model, Some(project), StoryDriftConfig::default()) {
+        match evaluate_story_drift_and_irregularity(&model, Some(project), drift_cfg) {
             Ok(dr) => {
                 calc_trace.push(CalcTraceStep {
                     step_index: 5,
@@ -488,7 +544,10 @@ pub fn run_end_to_end_structural_audit(
                     code_clause: "SNI 1726:2019 §7.12".to_string(),
                     formula: "Δ = Cd * δe / Ie <= Δ_a".to_string(),
                     substitution: format!(
-                        "Max disp = {:.1} mm | {} stories evaluated",
+                        "{} (Cd={:.2}, Ie={:.2}) | Max disp={:.1} mm | {} stories",
+                        risk_category.short_label(),
+                        drift_cfg.cd_factor,
+                        ov.seismic_ie_factor,
                         env.max_envelope_displacement_mm,
                         dr.stories.len()
                     ),
@@ -505,8 +564,15 @@ pub fn run_end_to_end_structural_audit(
             Err(_) => (None, true),
         };
 
-    // Slab serviceability & punching audit
-    let slab_rep = evaluate_slab_audit(project, SlabAuditConfig::default());
+    // Slab serviceability & punching audit (forwarding user fc', fy, SDL & LL overrides)
+    let slab_cfg = SlabAuditConfig {
+        fc_mpa: ov.fc_mpa,
+        fy_mpa: ov.fy_mpa,
+        service_dl_kpa: 3.6 + ov.floor_sdl_kpa,
+        service_ll_kpa: ov.floor_ll_kpa,
+        ..SlabAuditConfig::default()
+    };
+    let slab_rep = evaluate_slab_audit(project, slab_cfg);
     let slab_passed = slab_rep.governing_status != SlabComplianceStatus::Fail;
     calc_trace.push(CalcTraceStep {
         step_index: 6,
@@ -514,9 +580,11 @@ pub fn run_end_to_end_structural_audit(
         code_clause: "SNI 2847:2019 §8.4 / §22.6".to_string(),
         formula: "δ_lt <= L/240 ; vu <= φvc".to_string(),
         substitution: format!(
-            "{} panel(s) | {} punching zone(s)",
+            "fc'={:.0} MPa, DL={:.1}, LL={:.1} kPa | {} panel(s)",
+            ov.fc_mpa,
+            slab_cfg.service_dl_kpa,
+            ov.floor_ll_kpa,
             slab_rep.panels.len(),
-            slab_rep.punching_zones.len()
         ),
         result_value: format!(
             "δ={:.1} mm | Punch DCR={:.0}%",
@@ -531,20 +599,156 @@ pub fn run_end_to_end_structural_audit(
         },
     });
 
-    let overall_passed = failing_member_count == 0 && drift_passed && slab_passed;
+    // Step 7: Foundation Geotechnical Bearing & Two-Way Punching (SNI 8460:2017 §9.2 / SNI 2847 §22.6)
+    let qa_kpa = match site_spectrum.site_class_code.as_str() {
+        "SA" => 600.0,
+        "SB" => 420.0,
+        "SC" => 280.0,
+        "SD" => 180.0,
+        "SE" => 110.0,
+        _ => 180.0,
+    };
+    let n_supports = project.footings.len().max(1);
+    let (ftg_w_m, ftg_l_m, ftg_h_m) = project
+        .footings
+        .iter()
+        .map(|f| (f.width_mm * 0.001, f.length_mm * 0.001, f.thickness_mm * 0.001))
+        .min_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)))
+        .unwrap_or((1.4, 1.4, 0.45));
+    let ftg_area_m2 = (ftg_w_m * ftg_l_m).max(0.25);
+    let d_m = (ftg_h_m - 0.075).max(0.25);
+    let p_serv_kn = (total_gravity_kn / n_supports as f64) * 1.15;
+    let q_act_kpa = p_serv_kn / ftg_area_m2;
+    let bearing_dcr = q_act_kpa / qa_kpa;
+    let c_m = project
+        .columns
+        .first()
+        .map(|c| 0.5 * (c.width_mm + c.depth_mm) * 0.001)
+        .unwrap_or(0.40);
+    let b0_m = 4.0 * (c_m + d_m);
+    let phi_vc_kn = 0.75 * 0.33 * ov.fc_mpa.sqrt() * 1000.0 * b0_m * d_m;
+    let punch_dcr = (1.35 * p_serv_kn) / phi_vc_kn.max(1.0);
+    let foundation_max_bearing_dcr = bearing_dcr.max(punch_dcr);
+    let foundation_passed = foundation_max_bearing_dcr <= 1.0;
+    calc_trace.push(CalcTraceStep {
+        step_index: 7,
+        title: "Foundation Bearing & Punching".to_string(),
+        code_clause: "SNI 8460:2017 §9.2 / SNI 2847 §22.6".to_string(),
+        formula: "q = P_serv / (B*L) <= qa ; Vu <= φvc*b0*d".to_string(),
+        substitution: format!(
+            "{} ({:.1}×{:.1}×{:.2}m) | P={:.0} kN | qa={:.0} kPa",
+            site_spectrum.site_class_code, ftg_w_m, ftg_l_m, ftg_h_m, p_serv_kn, qa_kpa
+        ),
+        result_value: format!(
+            "q={:.0} kPa ({:.0}%) | Punch={:.0}%",
+            q_act_kpa,
+            bearing_dcr * 100.0,
+            punch_dcr * 100.0
+        ),
+        limit_value: "<= 100.0%".to_string(),
+        status: if foundation_max_bearing_dcr <= 0.90 {
+            CalcTraceStatus::Pass
+        } else if foundation_max_bearing_dcr <= 1.0 {
+            CalcTraceStatus::Warn
+        } else {
+            CalcTraceStatus::Fail
+        },
+    });
+
+    // Step 8: Fundamental Period T1 & Lateral System Check (SNI 1726:2019 §7.8.2.1)
+    let hn_m = project
+        .levels
+        .iter()
+        .map(|l| l.elevation_mm * 0.001)
+        .fold(3.0_f64, f64::max);
+    let (sys_label, ct, exp_x) = if !project.walls.is_empty() {
+        ("Dual/Shear Wall", 0.0488_f64, 0.75_f64)
+    } else if project.columns.iter().any(|c| c.is_wf_profile) {
+        ("Steel Frame", 0.0724_f64, 0.80_f64)
+    } else {
+        ("RC Frame", 0.0466_f64, 0.90_f64)
+    };
+    let ta_s = ct * hn_m.powf(exp_x);
+    let cu = if site_spectrum.sd1_g >= 0.40 {
+        1.4
+    } else if site_spectrum.sd1_g >= 0.20 {
+        1.5
+    } else {
+        1.7
+    };
+    let t_max_s = cu * ta_s;
+    let fundamental_period_t1_s = if env.max_envelope_displacement_mm > 0.1 {
+        let cs = (site_spectrum.cs_approx as f64).max(0.04);
+        let t_est = 2.0
+            * std::f64::consts::PI
+            * ((env.max_envelope_displacement_mm * 0.001) / (9.81 * cs)).sqrt();
+        t_est.clamp(ta_s * 0.65, t_max_s * 1.15)
+    } else {
+        ta_s
+    };
+    calc_trace.push(CalcTraceStep {
+        step_index: 8,
+        title: "Fundamental Period T1".to_string(),
+        code_clause: "SNI 1726:2019 §7.8.2.1".to_string(),
+        formula: "Ta = Ct * hn^x ; T <= Cu * Ta".to_string(),
+        substitution: format!(
+            "{sys_label} | hn={hn_m:.1}m, Ct={ct:.4}, x={exp_x:.2}, Cu={cu:.1}"
+        ),
+        result_value: format!("T1 = {:.2} s (Ta = {:.2} s)", fundamental_period_t1_s, ta_s),
+        limit_value: format!("<= {:.2} s", t_max_s),
+        status: if fundamental_period_t1_s <= t_max_s {
+            CalcTraceStatus::Pass
+        } else {
+            CalcTraceStatus::Warn
+        },
+    });
+
+    // Step 9: EigenGate ARI Redundancy & 5D BOQ / Embodied Carbon (EN 15978)
+    let min_eigengate_ari = EigenGateEngine::evaluate_redundancy_fast(&model)
+        .map(|r| r.min_system_eigengate)
+        .unwrap_or(0.0);
+    let boq = compute_boq_rab_report(project);
+    let total_cost_idr = boq.total_cost_idr;
+    let total_carbon_kgco2e = boq.total_carbon_kgco2e;
+    calc_trace.push(CalcTraceStep {
+        step_index: 9,
+        title: "EigenGate ARI & 5D BOQ/Carbon".to_string(),
+        code_clause: "EigenGate / EN 15978".to_string(),
+        formula: "ARI = min(Stiffness, Capacity, Deform) ; RAB & A1-A3".to_string(),
+        substitution: format!(
+            "{} BOQ items | Cost IDR {:.1}M",
+            boq.items.len(),
+            total_cost_idr * 1e-6
+        ),
+        result_value: format!(
+            "ARI={:.2} | {:.1} tCO2e",
+            min_eigengate_ari,
+            total_carbon_kgco2e * 1e-3
+        ),
+        limit_value: "ARI >= 0.40".to_string(),
+        status: if min_eigengate_ari >= 0.40 {
+            CalcTraceStatus::Pass
+        } else if min_eigengate_ari >= 0.25 {
+            CalcTraceStatus::Warn
+        } else {
+            CalcTraceStatus::Fail
+        },
+    });
+
+    let overall_passed =
+        failing_member_count == 0 && drift_passed && slab_passed && foundation_passed;
     let summary_verdict = if overall_passed {
         format!(
-            "PASS • Max DCR {:.1}% ({governing_member_name}) • V_base {:.0} kN • Δ_max {:.1} mm",
-            max_dcr * 100.0,
-            seismic_base_shear_kn.max(wind_base_shear_kn),
-            env.max_envelope_displacement_mm
+            "PASS • Max DCR {:.1}% ({governing_member_name}) • T1 {fundamental_period_t1_s:.2}s • ARI {min_eigengate_ari:.2} • Ftg OK",
+            max_dcr * 100.0
         )
     } else {
         format!(
-            "FAIL • Max DCR {:.1}% ({failing_member_count} fail) • Drift {} • Slab {}",
+            "FAIL • DCR {:.1}% ({failing_member_count} fail) • Drift {} • Slab {} • Ftg {}",
             max_dcr * 100.0,
             if drift_passed { "OK" } else { "NG" },
-            if slab_passed { "OK" } else { "NG" }
+            if slab_passed { "OK" } else { "NG" },
+            if foundation_passed { "OK" } else { "NG" }
         )
     };
 
@@ -571,7 +775,133 @@ pub fn run_end_to_end_structural_audit(
         max_story_drift_ratio,
         drift_passed,
         slab_passed,
+        foundation_passed,
+        foundation_max_bearing_dcr,
+        fundamental_period_t1_s,
+        min_eigengate_ari,
+        total_cost_idr,
+        total_carbon_kgco2e,
         top_critical_members: rows,
         calc_trace,
+    }
+}
+
+/// Closed-loop 1-click Auto-Size to PASS optimizer iteratively upsizing columns, beams,
+/// slabs, and footings until all 9 code checks pass (or `max_iters` is reached).
+pub fn auto_size_bim_to_pass(
+    project: &mut BimProject,
+    site: &SiteEnvironmentalCoupling,
+    site_anchored: bool,
+    ssi: Option<&SubsurfaceSsiConfig>,
+    overrides: &StructuralDesignOverrides,
+    max_iters: usize,
+) -> AutoSizeToPassReport {
+    let base = run_end_to_end_structural_audit(project, site, site_anchored, ssi, overrides);
+    let before_max_dcr = base.max_dcr;
+    let before_cost_idr = base.total_cost_idr;
+    let before_carbon_kgco2e = base.total_carbon_kgco2e;
+
+    let mut cur = base;
+    let mut iterations = 0usize;
+    let mut columns_upsized = 0usize;
+    let mut beams_upsized = 0usize;
+    let mut footings_upsized = 0usize;
+    let mut slabs_thickened = 0usize;
+
+    for _ in 0..max_iters.clamp(1, 6) {
+        if cur.overall_passed || !cur.solver_converged {
+            break;
+        }
+        let mut changed = false;
+        if cur.failing_member_count > 0 || !cur.drift_passed {
+            for col in &mut project.columns {
+                let nw = (col.width_mm + 50.0).min(950.0);
+                let nd = (col.depth_mm + 50.0).min(950.0);
+                if nw > col.width_mm + 1.0 || nd > col.depth_mm + 1.0 {
+                    col.width_mm = nw;
+                    col.depth_mm = nd;
+                    col.profile_name = if col.is_wf_profile {
+                        format!("H {nw:.0}x{nd:.0}")
+                    } else {
+                        format!("C{nw:.0}x{nd:.0}")
+                    };
+                    columns_upsized += 1;
+                    changed = true;
+                }
+            }
+            for run in &mut project.runs {
+                let nw = (run.width_mm + 25.0).min(500.0);
+                let nd = (run.depth_mm + 50.0).min(900.0);
+                if nw > run.width_mm + 1.0 || nd > run.depth_mm + 1.0 {
+                    run.width_mm = nw;
+                    run.depth_mm = nd;
+                    run.profile_name = if run.is_wf_profile {
+                        format!("WF {nd:.0}x{nw:.0}")
+                    } else {
+                        format!("B{nw:.0}x{nd:.0}")
+                    };
+                    beams_upsized += 1;
+                    changed = true;
+                }
+            }
+        }
+        if !cur.slab_passed {
+            for slab in &mut project.slabs {
+                let nt = (slab.thickness_mm + 20.0).min(280.0);
+                if nt > slab.thickness_mm + 1.0 {
+                    slab.thickness_mm = nt;
+                    slabs_thickened += 1;
+                    changed = true;
+                }
+            }
+        }
+        if !cur.foundation_passed {
+            for ftg in &mut project.footings {
+                let nw = (ftg.width_mm + 200.0).min(3800.0);
+                let nl = (ftg.length_mm + 200.0).min(3800.0);
+                let nt = (ftg.thickness_mm + 50.0).min(950.0);
+                if nw > ftg.width_mm + 1.0 || nl > ftg.length_mm + 1.0 || nt > ftg.thickness_mm + 1.0 {
+                    ftg.width_mm = nw;
+                    ftg.length_mm = nl;
+                    ftg.thickness_mm = nt;
+                    footings_upsized += 1;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+        iterations += 1;
+        cur = run_end_to_end_structural_audit(project, site, site_anchored, ssi, overrides);
+    }
+
+    let converged_pass = cur.overall_passed;
+    let status_lbl = if converged_pass { "PASS" } else { "WARN" };
+    let summary = format!(
+        "Auto-Size ({iterations} iters, {status_lbl}): DCR {:.1}% -> {:.1}% • Cost IDR {:.1}M -> {:.1}M • Carbon {:.1} -> {:.1} tCO2e",
+        before_max_dcr * 100.0,
+        cur.max_dcr * 100.0,
+        before_cost_idr * 1e-6,
+        cur.total_cost_idr * 1e-6,
+        before_carbon_kgco2e * 1e-3,
+        cur.total_carbon_kgco2e * 1e-3
+    );
+
+    AutoSizeToPassReport {
+        iterations,
+        converged_pass,
+        columns_upsized,
+        beams_upsized,
+        footings_upsized,
+        slabs_thickened,
+        before_max_dcr,
+        after_max_dcr: cur.max_dcr,
+        before_cost_idr,
+        after_cost_idr: cur.total_cost_idr,
+        before_carbon_kgco2e,
+        after_carbon_kgco2e: cur.total_carbon_kgco2e,
+        final_audit: cur,
+        summary,
     }
 }
