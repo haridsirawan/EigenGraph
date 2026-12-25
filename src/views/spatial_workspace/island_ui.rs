@@ -1531,6 +1531,26 @@ impl SpatialWorkspaceState {
                 );
                 let _ = gsb_warn;
             }
+            if let Some(ref rep) = universal_canvas.last_e2e_audit {
+                let (lbl, col) = if rep.overall_passed {
+                    ("Audit PASS", theme.accent_green)
+                } else {
+                    ("Audit FAIL", theme.accent_red)
+                };
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    Some(AppIcon::Clipboard),
+                    lbl,
+                    self.calc_trace_drawer_open,
+                    col,
+                    "Open Solve & Calculation Trace Inspector",
+                )
+                .clicked()
+                {
+                    self.toggle_exclusive_drawer("calc_trace");
+                }
+            }
             if universal_canvas.ortho_2d.is_active() {
                 let sheet_lbl = if universal_canvas.ortho_2d.mode
                     == crate::views::universal_canvas::Ortho2DViewMode::FloorPlan

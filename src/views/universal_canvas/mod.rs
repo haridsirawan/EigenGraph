@@ -389,6 +389,9 @@ pub struct UniversalCanvasState {
     pub ortho_2d: Ortho2DViewState,
     // Update v1.0.5 (7/10): Live parcel GSB setback violation warning on 3D BIM placement
     pub last_parcel_setback_warning: Option<String>,
+    // Update v1.0.5 (8/10): Editable Structural Design Overrides & End-to-End Calculation Trace Report
+    pub design_overrides: crate::core::StructuralDesignOverrides,
+    pub last_e2e_audit: Option<crate::core::EndToEndStructuralAuditReport>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -695,6 +698,8 @@ impl Default for UniversalCanvasState {
             parcel_auto_clear_osm: true,
             ortho_2d: Ortho2DViewState::default(),
             last_parcel_setback_warning: None,
+            design_overrides: crate::core::StructuralDesignOverrides::default(),
+            last_e2e_audit: None,
         }
     }
 }
@@ -1174,6 +1179,24 @@ impl UniversalCanvasState {
             site_name,
             &self.earth_world,
         )
+    }
+
+    /// Runs the 1-click end-to-end Site → Frame → Solve → Code Audit → Calculation Trace pipeline.
+    pub fn run_end_to_end_audit(
+        &mut self,
+        bim_project: &BimProject,
+    ) -> crate::core::EndToEndStructuralAuditReport {
+        let site = self.active_site_coupling();
+        let report = crate::core::run_end_to_end_structural_audit(
+            bim_project,
+            &site,
+            self.ground_origin_anchored,
+            Some(&self.subsurface_ssi),
+            &self.design_overrides,
+        );
+        self.status_message = Some(report.summary_verdict.clone());
+        self.last_e2e_audit = Some(report.clone());
+        report
     }
 
     /// Evaluates SNI 1726:2019 Tables 6 & 7 site-amplified seismic spectrum for the active site.
@@ -5582,6 +5605,7 @@ impl UniversalCanvasState {
             real_earth_basemap: Some(self.real_earth_basemap),
             active_site_parcel: self.active_site_parcel.clone(),
             ortho_2d_view: Some(self.ortho_2d.clone()),
+            design_overrides: Some(self.design_overrides.clone()),
             globe_mode: self.globe_mode,
             planetary_world: self.earth_world.clone(),
             lifecycle_ops: {
@@ -5729,6 +5753,9 @@ impl UniversalCanvasState {
         if let Some(ortho) = archive.ortho_2d_view {
             self.ortho_2d = ortho;
             self.globe_mode = !self.ortho_2d.is_active();
+        }
+        if let Some(ov) = archive.design_overrides {
+            self.design_overrides = ov.sanitized();
         }
         self.globe_mode = archive.globe_mode;
         self.earth_world = archive.planetary_world;

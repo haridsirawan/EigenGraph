@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.5 (7/10)]
+## [Unreleased — Next: v1.0.5 (8/10)]
+
+### Update 8/10 (`v1.0.4` -> `v1.0.5`) — 1-Click End-to-End Site-to-Code-Audit Flow, Editable Loads/Modifiers & Calculation Trace Inspector
+
+- **End-to-End Structural Analysis & Calculation Trace Core (`src/core/site_analysis_flow.rs`, `src/core/mod.rs`)**:
+  - Added [`StructuralDesignOverrides`](../src/core/site_analysis_flow.rs) (`floor_sdl_kpa`, `floor_ll_kpa`, `roof_ll_kpa`, `seismic_r_factor`, `seismic_ie_factor`, `col_ig_modifier`, `beam_ig_modifier`, `beam_end_pin_release`, `fc_mpa`, `fy_mpa`), `AnalysisPrerequisiteCheck`, `CalcTraceStatus`, `CalcTraceStep`, `CriticalMemberTraceRow`, and `EndToEndStructuralAuditReport`.
+  - Implemented `check_analysis_prerequisites`, `apply_design_overrides_to_model`, and [`run_end_to_end_structural_audit`](../src/core/site_analysis_flow.rs) chaining SNI 1726 site spectrum, SNI 2847 cracked stiffness & concrete grade modifiers, SNI 1727 LRFD envelope solver, inelastic story drift, and slab deflection/punching audit into transparent, formula-backed calculation trace steps.
+- **Canvas Persistence & Audit Execution (`src/views/universal_canvas/{types.rs, mod.rs}`)**:
+  - Persisted `design_overrides` inside `UnifiedWorkspaceArchive` and added `last_e2e_audit` + `run_end_to_end_audit` on `UniversalCanvasState`.
+- **Embedded Calculation Trace Inspector Drawer, Ribbon & `/solve-audit` (`src/views/spatial_workspace/{mod.rs, ribbon_decks.rs, ribbon_ui.rs, island_ui.rs, types.rs, commands.rs}`)**:
+  - Added `calc_trace_drawer_open` inside the single Unified Dynamic Island with 1-click **"Site -> Frame -> Solve -> Audit"**, inline prerequisite badges, editable `DragValue` load/modifier controls, **`Beam Pin`** toggle, top critical member rows, and scrollable formula-backed `CalcTraceStep` cards.
+  - Added **`Solve Audit`** / **`Calc Trace`** tiles in `RibbonCategoryTab::Modeling -> Analysis`, clickable **`Audit PASS`/`FAIL`** status pill, and `/solve-audit` (`/e2e-audit`, `/calc-trace`) supporting `run`, `trace`, `ll`, `sdl`, `r`, `ie`, `fc`, `ig-col`, `ig-beam`, and `pin on|off`.
 
 ### Update 7/10 (`v1.0.4` -> `v1.0.5`) — Site-Coupled 3D BIM Framing, Parcel GSB Setback Snap/Guardrails, SNI 1726:2019 Auto-Coupling & Live Shadows
 

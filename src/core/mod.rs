@@ -87,6 +87,7 @@ pub mod starter_templates;
 pub mod tabular_exports;
 pub mod title_block;
 pub mod vault_recovery;
+pub mod site_analysis_flow;
 #[cfg(test)]
 mod verification_benchmarks;
 
@@ -508,6 +509,11 @@ pub use gis::earth_osm_tiles::{
     OSM_TILE_CACHE_CAPACITY, OSM_TILE_ZOOM,
 };
 pub use gis::earth_globe::nice_metric_scale_bar;
+pub use site_analysis_flow::{
+    apply_design_overrides_to_model, check_analysis_prerequisites, run_end_to_end_structural_audit,
+    AnalysisPrerequisiteCheck, CalcTraceStatus, CalcTraceStep, CriticalMemberTraceRow,
+    EndToEndStructuralAuditReport, StructuralDesignOverrides,
+};
 pub use gis::site_parcel::{
     build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_fitted_bim_project,
     build_site_parcel_from_lat_lon, build_site_parcel_ifcx_node, check_point_against_parcel_enu,

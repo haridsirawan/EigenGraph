@@ -6125,3 +6125,110 @@ use crate::core::ifcx::IfcxDocument;
         assert!(!fem.elements.is_empty());
         assert!(load_sum.total_gravity_kn > 0.0);
     }
+
+    #[test]
+    fn test_v105_update08_prerequisites_and_end_to_end_structural_audit_trace() {
+        use crate::core::gis::{
+            build_rectangular_site_parcel, build_site_fitted_bim_project, PlanetaryWorldState,
+        };
+        use crate::core::{
+            check_analysis_prerequisites, compute_site_environmental_coupling_with_elevation,
+            run_end_to_end_structural_audit, BimProject, StructuralDesignOverrides,
+        };
+
+        // 1. Blank project reports incomplete prerequisites cleanly
+        let empty = BimProject::empty();
+        let empty_pre = check_analysis_prerequisites(&empty, false);
+        assert_eq!(empty_pre.len(), 5);
+        assert!(empty_pre.iter().any(|p| !p.ready));
+
+        // 2. Site-fitted 3-story RC frame runs full end-to-end audit + trace
+        let parcel =
+            build_rectangular_site_parcel("Lot Audit", (-6.2088, 106.8456), 24.0, 18.0, 0.0, 3.0)
+                .expect("parcel");
+        let bim = build_site_fitted_bim_project(&parcel, 3, 6.0, 3.6);
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(12.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let rep = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides::default(),
+        );
+        assert!(rep.all_prerequisites_met);
+        assert!(rep.solver_converged, "solver error: {:?}", rep.solver_error);
+        assert!(rep.calc_trace.len() >= 6);
+        assert!(!rep.top_critical_members.is_empty());
+        assert!(rep.max_displacement_mm.is_finite() && rep.max_displacement_mm >= 0.0);
+        assert!(rep.max_dcr.is_finite() && rep.max_dcr > 0.0);
+    }
+
+    #[test]
+    fn test_v105_update08_editable_loads_r_factor_and_cracked_modifiers_sensitivity() {
+        use crate::core::gis::{
+            build_rectangular_site_parcel, build_site_fitted_bim_project, PlanetaryWorldState,
+        };
+        use crate::core::{
+            compute_site_environmental_coupling_with_elevation, run_end_to_end_structural_audit,
+            StructuralDesignOverrides,
+        };
+
+        let parcel =
+            build_rectangular_site_parcel("Lot Sens", (-6.2088, 106.8456), 24.0, 18.0, 0.0, 3.0)
+                .expect("parcel");
+        let bim = build_site_fitted_bim_project(&parcel, 3, 6.0, 3.6);
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(12.0),
+            Some(&parcel.name),
+            &world,
+        );
+
+        let base_rep = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides::default(),
+        );
+        assert!(base_rep.solver_converged);
+
+        // Higher live load increases gravity weight W
+        let hi_ll = StructuralDesignOverrides {
+            floor_ll_kpa: 6.0,
+            ..Default::default()
+        };
+        let ll_rep = run_end_to_end_structural_audit(&bim, &site, true, None, &hi_ll);
+        assert!(ll_rep.total_gravity_kn > base_rep.total_gravity_kn * 1.25);
+
+        // Lower R factor (8.0 -> 3.0) increases seismic base shear V
+        let low_r = StructuralDesignOverrides {
+            seismic_r_factor: 3.0,
+            ..Default::default()
+        };
+        let r_rep = run_end_to_end_structural_audit(&bim, &site, true, None, &low_r);
+        assert!(r_rep.seismic_base_shear_kn > base_rep.seismic_base_shear_kn * 2.0);
+
+        // Beam end-pin release softens lateral stiffness -> larger displacement
+        let pinned = StructuralDesignOverrides {
+            beam_end_pin_release: true,
+            ..Default::default()
+        };
+        let pin_rep = run_end_to_end_structural_audit(&bim, &site, true, None, &pinned);
+        assert!(pin_rep.solver_converged);
+        assert!(
+            pin_rep.max_displacement_mm > base_rep.max_displacement_mm,
+            "expected pinned beams to increase displacement: base={}, pin={}",
+            base_rep.max_displacement_mm,
+            pin_rep.max_displacement_mm
+        );
+    }

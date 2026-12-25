@@ -7,7 +7,7 @@
 //! - Attach `@Context`, Conversation History, and Gemini API Key (`Layer 2 -> Layer 3`)
 
 use super::*;
-use egui::{DragValue, RichText, TextEdit, Ui};
+use egui::{CornerRadius, DragValue, Frame, Margin, RichText, ScrollArea, Stroke, TextEdit, Ui, Vec2};
 
 use crate::core::{
     compute_site_environmental_coupling, BimCommand, BimElementKind, ExperimentSweepParameter,
@@ -70,6 +70,15 @@ impl SpatialWorkspaceState {
             );
         } else if self.slab_audit_drawer_open {
             self.render_slab_audit_ribbon_deck(
+                ui,
+                theme,
+                universal_canvas,
+                build_view,
+                actions,
+                cap_w,
+            );
+        } else if self.calc_trace_drawer_open {
+            self.render_calc_trace_ribbon_deck(
                 ui,
                 theme,
                 universal_canvas,
@@ -4501,6 +4510,277 @@ impl SpatialWorkspaceState {
         if close_key {
             self.api_key_popover_open = false;
             self.api_key_ribbon_layer = ApiKeyRibbonLayer::Root;
+        }
+    }
+
+    /// Embedded End-to-End Structural Analysis, Editable Design Overrides & Calculation Trace Inspector.
+    pub(super) fn render_calc_trace_ribbon_deck(
+        &mut self,
+        ui: &mut Ui,
+        theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        actions: &mut SpatialHudActions,
+        cap_w: f32,
+    ) {
+        let max_w = (cap_w - 8.0).max(220.0);
+        ui.set_max_width(max_w);
+
+        // 1. 1-Click Pipeline Action + Inline Prerequisites
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Bolt),
+                "Site -> Frame -> Solve -> Audit",
+                true,
+                theme.accent_green,
+                "Auto-create parcel & 3-story RC frame if blank, run SNI 1727 LRFD envelope, drift, slab audit & calculation trace",
+            )
+            .clicked()
+            {
+                if universal_canvas.active_site_parcel.is_none() {
+                    let _ = universal_canvas.create_quick_rect_site_parcel(24.0, 18.0, 0.0);
+                }
+                if build_view.bim_bus.project.columns.is_empty() {
+                    if let Some(parcel) = universal_canvas.active_site_parcel.clone() {
+                        let proj = crate::core::gis::build_site_fitted_bim_project(
+                            &parcel, 3, 6.0, 3.6,
+                        );
+                        build_view.bim_bus = crate::core::BimCommandBus::from_project(proj);
+                    }
+                }
+                let rep = universal_canvas.run_end_to_end_audit(&build_view.bim_bus.project);
+                universal_canvas.earth_bim_author.active_lens =
+                    crate::views::universal_canvas::EarthBimLens::DcrHeatmap;
+                universal_canvas.hardware_shadows_enabled = true;
+                actions.sync_fem_and_earth = true;
+                self.push_trace(rep.summary_verdict, rep.overall_passed);
+            }
+
+            let prereqs = crate::core::check_analysis_prerequisites(
+                &build_view.bim_bus.project,
+                universal_canvas.ground_origin_anchored,
+            );
+            for p in prereqs {
+                let col = if p.ready {
+                    theme.accent_green
+                } else {
+                    theme.accent_orange
+                };
+                crate::icons::pill_badge(
+                    ui,
+                    if p.ready {
+                        AppIcon::CheckCircle
+                    } else {
+                        AppIcon::AlertTriangle
+                    },
+                    p.label,
+                    col,
+                );
+            }
+        });
+
+        ui.add_space(4.0);
+
+        // 2. Editable Design Loads, Modifiers, Releases & Material Grade
+        let mut trigger_resolve = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+            let ov = &mut universal_canvas.design_overrides;
+            ui.label(RichText::new("SDL").size(9.0).color(theme.text_muted));
+            ui.add(
+                egui::DragValue::new(&mut ov.floor_sdl_kpa)
+                    .range(0.0..=10.0)
+                    .speed(0.1)
+                    .suffix(" kPa"),
+            );
+            ui.label(RichText::new("LL").size(9.0).color(theme.text_muted));
+            ui.add(
+                egui::DragValue::new(&mut ov.floor_ll_kpa)
+                    .range(0.5..=12.0)
+                    .speed(0.1)
+                    .suffix(" kPa"),
+            );
+            ui.label(RichText::new("R").size(9.0).color(theme.text_muted));
+            ui.add(
+                egui::DragValue::new(&mut ov.seismic_r_factor)
+                    .range(1.5..=8.5)
+                    .speed(0.1),
+            );
+            ui.label(RichText::new("Ie").size(9.0).color(theme.text_muted));
+            ui.add(
+                egui::DragValue::new(&mut ov.seismic_ie_factor)
+                    .range(1.0..=1.5)
+                    .speed(0.05),
+            );
+            ui.label(RichText::new("fc'").size(9.0).color(theme.text_muted));
+            ui.add(
+                egui::DragValue::new(&mut ov.fc_mpa)
+                    .range(20.0..=60.0)
+                    .speed(1.0)
+                    .suffix(" MPa"),
+            );
+            ui.label(RichText::new("IgC").size(9.0).color(theme.text_muted));
+            ui.add(
+                egui::DragValue::new(&mut ov.col_ig_modifier)
+                    .range(0.25..=1.0)
+                    .speed(0.05),
+            );
+            ui.label(RichText::new("IgB").size(9.0).color(theme.text_muted));
+            ui.add(
+                egui::DragValue::new(&mut ov.beam_ig_modifier)
+                    .range(0.25..=1.0)
+                    .speed(0.05),
+            );
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                None,
+                if ov.beam_end_pin_release {
+                    "Beam Pin ON"
+                } else {
+                    "Beam Pin OFF"
+                },
+                ov.beam_end_pin_release,
+                theme.accent_orange,
+                "Toggle flexural end-pin stiffness modifier (0.50x) on frame beams",
+            )
+            .clicked()
+            {
+                ov.beam_end_pin_release = !ov.beam_end_pin_release;
+                trigger_resolve = true;
+            }
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Bolt),
+                "Re-Solve",
+                false,
+                theme.accent_blue,
+                "Re-run SNI 1727 LRFD envelope, drift, slab audit & calculation trace with updated overrides",
+            )
+            .clicked()
+            {
+                trigger_resolve = true;
+            }
+        });
+        if trigger_resolve {
+            let rep = universal_canvas.run_end_to_end_audit(&build_view.bim_bus.project);
+            actions.sync_fem_and_earth = true;
+            self.push_trace(rep.summary_verdict, rep.overall_passed);
+        }
+
+        ui.add_space(4.0);
+
+        // 3. Verdict, Critical Members & Scrollable Step-by-Step Calculation Trace
+        if let Some(ref rep) = universal_canvas.last_e2e_audit {
+            let vcol = if rep.overall_passed {
+                theme.accent_green
+            } else {
+                theme.accent_red
+            };
+            ui.label(
+                RichText::new(&rep.summary_verdict)
+                    .size(9.6)
+                    .monospace()
+                    .strong()
+                    .color(vcol),
+            );
+
+            ScrollArea::vertical()
+                .id_salt("eg_calc_trace_scroll")
+                .max_height(210.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.set_max_width((max_w - 8.0).max(180.0));
+                    for step in &rep.calc_trace {
+                        let scol = match step.status {
+                            crate::core::CalcTraceStatus::Pass => theme.accent_green,
+                            crate::core::CalcTraceStatus::Warn => theme.accent_orange,
+                            crate::core::CalcTraceStatus::Fail => theme.accent_red,
+                        };
+                        Frame::new()
+                            .fill(theme.bg_card.gamma_multiply(0.55))
+                            .corner_radius(CornerRadius::same(6))
+                            .inner_margin(Margin::symmetric(8, 5))
+                            .stroke(Stroke::new(0.8, theme.border_subtle))
+                            .show(ui, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{}. {} [{}]",
+                                            step.step_index, step.title, step.code_clause
+                                        ))
+                                        .size(9.2)
+                                        .strong()
+                                        .color(theme.text_primary),
+                                    );
+                                    crate::icons::pill_badge(
+                                        ui,
+                                        AppIcon::CheckCircle,
+                                        step.status.label(),
+                                        scol,
+                                    );
+                                });
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}  |  {}",
+                                        step.formula, step.substitution
+                                    ))
+                                    .size(8.6)
+                                    .monospace()
+                                    .color(theme.text_muted),
+                                );
+                                ui.label(
+                                    RichText::new(format!(
+                                        "Result: {}  (Limit: {})",
+                                        step.result_value, step.limit_value
+                                    ))
+                                    .size(8.8)
+                                    .monospace()
+                                    .color(scol),
+                                );
+                            });
+                        ui.add_space(3.0);
+                    }
+
+                    if !rep.top_critical_members.is_empty() {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new("Top Critical Members (Governing LRFD Envelope)")
+                                .size(9.2)
+                                .strong()
+                                .color(theme.text_secondary),
+                        );
+                        for row in &rep.top_critical_members {
+                            let rcol = if row.passed {
+                                theme.accent_green
+                            } else {
+                                theme.accent_red
+                            };
+                            ui.label(
+                                RichText::new(format!(
+                                    "• {} | Pu {:.0} kN | Mu {:.1} kNm | DCR {:.1}%",
+                                    row.member_name,
+                                    row.pu_kn,
+                                    row.mu_knm,
+                                    row.dcr * 100.0
+                                ))
+                                .size(8.8)
+                                .monospace()
+                                .color(rcol),
+                            );
+                        }
+                    }
+                });
+        } else {
+            ui.label(
+                RichText::new("Click 'Site -> Frame -> Solve -> Audit' to run the full SNI 1727/1726/2847 calculation trace.")
+                    .size(9.2)
+                    .color(theme.text_muted),
+            );
         }
     }
 }

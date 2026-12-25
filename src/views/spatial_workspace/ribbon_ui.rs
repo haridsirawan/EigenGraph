@@ -4825,6 +4825,52 @@ impl SpatialWorkspaceState {
                 });
 
                 Self::ribbon_group(ui, theme, "Analysis", |ui| {
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Shield,
+                        "Solve Audit",
+                        universal_canvas
+                            .last_e2e_audit
+                            .as_ref()
+                            .is_some_and(|r| r.overall_passed),
+                        theme.accent_green,
+                        "1-click Site -> Frame -> Solve -> Code Audit -> Calculation Trace (/solve-audit)",
+                    )
+                    .clicked()
+                    {
+                        if universal_canvas.active_site_parcel.is_none() {
+                            let _ = universal_canvas.create_quick_rect_site_parcel(24.0, 18.0, 0.0);
+                        }
+                        if build_view.bim_bus.project.columns.is_empty() {
+                            if let Some(parcel) = universal_canvas.active_site_parcel.clone() {
+                                let proj = crate::core::gis::build_site_fitted_bim_project(
+                                    &parcel, 3, 6.0, 3.6,
+                                );
+                                build_view.bim_bus = crate::core::BimCommandBus::from_project(proj);
+                            }
+                        }
+                        let rep = universal_canvas.run_end_to_end_audit(&build_view.bim_bus.project);
+                        universal_canvas.earth_bim_author.active_lens =
+                            crate::views::universal_canvas::EarthBimLens::DcrHeatmap;
+                        universal_canvas.hardware_shadows_enabled = true;
+                        self.open_calc_trace_drawer();
+                        actions.sync_fem_and_earth = true;
+                        self.push_trace(rep.summary_verdict, rep.overall_passed);
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Clipboard,
+                        "Calc Trace",
+                        self.calc_trace_drawer_open,
+                        theme.accent_blue,
+                        "Open editable Loads/Modifiers & Calculation Trace Inspector drawer",
+                    )
+                    .clicked()
+                    {
+                        self.toggle_exclusive_drawer("calc_trace");
+                    }
                     for (lens, icon, lbl, tip) in [
                         (SpatialLens::Clean, AppIcon::Globe, "Clean", "Lens: Clean Architectural"),
                         (SpatialLens::DcrHeatmap, AppIcon::ChartBar, "DCR%", "Lens: LRFD DCR% Heatmap"),

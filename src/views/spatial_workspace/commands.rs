@@ -3453,6 +3453,126 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
+                "/solve-audit" | "/e2e-audit" | "/calc-trace" => {
+                    let toks: Vec<String> = arg
+                        .split_whitespace()
+                        .map(|t| t.to_ascii_lowercase())
+                        .collect();
+                    let head = toks.first().map(String::as_str).unwrap_or("");
+                    match head {
+                        "" | "run" => {
+                            if universal_canvas.active_site_parcel.is_none() {
+                                let _ = universal_canvas
+                                    .create_quick_rect_site_parcel(24.0, 18.0, 0.0);
+                            }
+                            if build_view.bim_bus.project.columns.is_empty() {
+                                if let Some(parcel) = universal_canvas.active_site_parcel.clone() {
+                                    let proj = crate::core::gis::build_site_fitted_bim_project(
+                                        &parcel, 3, 6.0, 3.6,
+                                    );
+                                    build_view.bim_bus =
+                                        crate::core::BimCommandBus::from_project(proj);
+                                }
+                            }
+                            let rep = universal_canvas
+                                .run_end_to_end_audit(&build_view.bim_bus.project);
+                            universal_canvas.earth_bim_author.active_lens =
+                                crate::views::universal_canvas::EarthBimLens::DcrHeatmap;
+                            universal_canvas.hardware_shadows_enabled = true;
+                            self.open_calc_trace_drawer();
+                            actions.sync_fem_and_earth = true;
+                            self.push_trace(rep.summary_verdict, rep.overall_passed);
+                        }
+                        "trace" | "open" => {
+                            self.open_calc_trace_drawer();
+                            self.push_trace("Opened Calculation Trace Inspector", true);
+                        }
+                        "ll" | "sdl" | "r" | "ie" | "fc" | "ig-col" | "ig-beam" | "pin" => {
+                            let val_opt = toks.get(1).map(String::as_str).unwrap_or("");
+                            let mut ok = true;
+                            match head {
+                                "ll" => {
+                                    if let Ok(v) = val_opt.parse::<f64>() {
+                                        universal_canvas.design_overrides.floor_ll_kpa =
+                                            v.clamp(0.5, 12.0);
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                "sdl" => {
+                                    if let Ok(v) = val_opt.parse::<f64>() {
+                                        universal_canvas.design_overrides.floor_sdl_kpa =
+                                            v.clamp(0.0, 10.0);
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                "r" => {
+                                    if let Ok(v) = val_opt.parse::<f64>() {
+                                        universal_canvas.design_overrides.seismic_r_factor =
+                                            v.clamp(1.5, 8.5);
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                "ie" => {
+                                    if let Ok(v) = val_opt.parse::<f64>() {
+                                        universal_canvas.design_overrides.seismic_ie_factor =
+                                            v.clamp(1.0, 1.5);
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                "fc" => {
+                                    if let Ok(v) = val_opt.parse::<f64>() {
+                                        universal_canvas.design_overrides.fc_mpa =
+                                            v.clamp(20.0, 60.0);
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                "ig-col" => {
+                                    if let Ok(v) = val_opt.parse::<f64>() {
+                                        universal_canvas.design_overrides.col_ig_modifier =
+                                            v.clamp(0.25, 1.0);
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                "ig-beam" => {
+                                    if let Ok(v) = val_opt.parse::<f64>() {
+                                        universal_canvas.design_overrides.beam_ig_modifier =
+                                            v.clamp(0.25, 1.0);
+                                    } else {
+                                        ok = false;
+                                    }
+                                }
+                                "pin" => {
+                                    universal_canvas.design_overrides.beam_end_pin_release =
+                                        matches!(val_opt, "on" | "true" | "1" | "yes");
+                                }
+                                _ => {}
+                            }
+                            if ok {
+                                let rep = universal_canvas
+                                    .run_end_to_end_audit(&build_view.bim_bus.project);
+                                actions.sync_fem_and_earth = true;
+                                self.push_trace(rep.summary_verdict, rep.overall_passed);
+                            } else {
+                                self.push_trace(
+                                    "Usage: /solve-audit [run|trace|ll <kPa>|sdl <kPa>|r <val>|ie <val>|fc <MPa>|ig-col <k>|ig-beam <k>|pin on|off]",
+                                    false,
+                                );
+                            }
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /solve-audit [run|trace|ll <kPa>|sdl <kPa>|r <val>|ie <val>|fc <MPa>|ig-col <k>|ig-beam <k>|pin on|off]",
+                                false,
+                            );
+                        }
+                    }
+                }
                 "/site-frame" | "/parcel-frame" => {
                     let toks: Vec<&str> = arg.split_whitespace().collect();
                     let stories = toks

@@ -19396,3 +19396,154 @@ use crate::theme::MacTheme;
             assert!(r.left() >= -1.0 && r.right() <= win_w + 1.0);
         }
     }
+
+    #[test]
+    fn test_v105_update08_solve_audit_commands_overrides_archive_and_single_island() {
+        use crate::views::universal_canvas::{UniversalCanvasState, WorkspaceCanvasSettings};
+        use crate::views::{AiAssistantView, BuildView};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(crate::core::BimProject::empty());
+        let mut ai = AiAssistantView::default();
+        let mut members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/solve-audit"));
+
+        // 1. 1-click /solve-audit auto-creates parcel + 3F frame, solves & opens Calc Trace drawer
+        canvas.world_map.set_center(-6.2088, 106.8456);
+        let acts = spatial.execute_spatial_input(
+            "/solve-audit",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(acts.sync_fem_and_earth);
+        assert!(spatial.calc_trace_drawer_open);
+        assert!(canvas.active_site_parcel.is_some());
+        assert!(!build.bim_bus.project.columns.is_empty());
+        let base_rep = canvas.last_e2e_audit.clone().expect("audit report");
+        assert!(base_rep.solver_converged);
+        assert!(base_rep.calc_trace.len() >= 6);
+
+        // 2. Editable overrides via slash command re-solve deterministically
+        let _ = spatial.execute_spatial_input(
+            "/solve-audit ll 5.0",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((canvas.design_overrides.floor_ll_kpa - 5.0).abs() < 1e-4);
+        let _ = spatial.execute_spatial_input(
+            "/solve-audit r 5.0",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((canvas.design_overrides.seismic_r_factor - 5.0).abs() < 1e-4);
+        let _ = spatial.execute_spatial_input(
+            "/solve-audit pin on",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.design_overrides.beam_end_pin_release);
+        let updated = canvas.last_e2e_audit.as_ref().unwrap();
+        assert!(updated.seismic_base_shear_kn > base_rep.seismic_base_shear_kn);
+
+        // 3. Archive roundtrip preserves design_overrides
+        let mut vars = Vec::new();
+        let archive = canvas.build_unified_archive(
+            &build.bim_bus.project,
+            &members,
+            &vars,
+            WorkspaceCanvasSettings {
+                theme_mode: crate::theme::ThemeMode::ProDark,
+                canvas_height_ratio: 1.0,
+                freeze_by_default: false,
+                show_grid: true,
+                snap_to_grid: true,
+                grid_spacing_mm: 1000.0,
+                show_bim_base_layer: true,
+                show_domain_overlay: true,
+                sync_all_layers: true,
+                show_floating_inspector: false,
+                show_ai_copilot: false,
+                unit_system: "SI (kN, m)".to_string(),
+                design_standard: "SNI 2847:2019 / ACI 318-19".to_string(),
+                solver_threads: 4,
+                enable_svd_guard: true,
+                enable_anti_leakage: true,
+            },
+        );
+        let json = archive.to_pretty_json().expect("archive json");
+        let mut restored = UniversalCanvasState::default();
+        let mut bim_r = build.bim_bus.project.clone();
+        restored
+            .apply_unified_archive(&json, &mut bim_r, &mut members, &mut vars)
+            .expect("restore");
+        assert!((restored.design_overrides.floor_ll_kpa - 5.0).abs() < 1e-4);
+        assert!((restored.design_overrides.seismic_r_factor - 5.0).abs() < 1e-4);
+        assert!(restored.design_overrides.beam_end_pin_release);
+
+        // 4. Single Dynamic Island & zero overflow with Calc Trace drawer OPEN across 3 viewports
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        for win_w in [1000.0_f32, 700.0, 390.0] {
+            let ctx = egui::Context::default();
+            for _ in 0..2 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, 840.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    egui::CentralPanel::default()
+                        .frame(Frame::new().fill(theme.bg_canvas))
+                        .show(ui, |ui| {
+                            canvas.show_spatial_fullscreen(
+                                ui,
+                                &theme,
+                                NavigationPillar::AnalysisSimulation,
+                                &mut build.bim_bus.project,
+                                &members,
+                                false,
+                            );
+                        });
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(spatial.hud_rects.len(), 1);
+            let r = spatial.hud_rects[0];
+            assert!(
+                r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                "Calc Trace drawer overflowed viewport width {win_w}: {r:?}"
+            );
+        }
+    }

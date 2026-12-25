@@ -236,6 +236,7 @@ pub struct SpatialWorkspaceState {
     pub datum_drawer_open: bool,
     // Update v0.9.5 (5/10): 3D Slab Deflection, Crack-Width & Punching-Shear Audit Drawer
     pub slab_audit_drawer_open: bool,
+    pub calc_trace_drawer_open: bool,
     // Update v0.8.8.1 (1/10 -> v0.8.9): Row A Project Browser & Properties Quick Pills + Unified Layers/VG
     pub project_browser_drawer_open: bool,
     pub project_browser_tab: usize,
@@ -486,6 +487,7 @@ impl Default for SpatialWorkspaceState {
             story_drift_drawer_open: false,
             datum_drawer_open: false,
             slab_audit_drawer_open: false,
+            calc_trace_drawer_open: false,
             project_browser_drawer_open: false,
             project_browser_tab: 0,
             project_browser_search: String::new(),
@@ -652,6 +654,7 @@ impl SpatialWorkspaceState {
             || self.story_drift_drawer_open
             || self.datum_drawer_open
             || self.slab_audit_drawer_open
+            || self.calc_trace_drawer_open
             || self.project_browser_drawer_open
             || self.properties_drawer_open
             || self.gemini_inflight_req_id.is_some()
@@ -710,6 +713,7 @@ impl SpatialWorkspaceState {
         self.datum_drawer_open = false;
         self.datum_ribbon_layer = DatumRibbonLayer::Root;
         self.slab_audit_drawer_open = false;
+        self.calc_trace_drawer_open = false;
         self.slab_audit_ribbon_layer = SlabAuditRibbonLayer::Root;
         self.shear_wall_ribbon_layer = ShearWallRibbonLayer::Root;
         self.foundation_ribbon_layer = FoundationRibbonLayer::Root;
@@ -1128,6 +1132,11 @@ impl SpatialWorkspaceState {
             self.slab_audit_drawer_open = !self.slab_audit_drawer_open;
             self.slab_audit_ribbon_layer = SlabAuditRibbonLayer::Root;
         }
+        if drawer != "calc_trace" {
+            self.calc_trace_drawer_open = false;
+        } else {
+            self.calc_trace_drawer_open = !self.calc_trace_drawer_open;
+        }
         if drawer != "project_browser" {
             self.project_browser_drawer_open = false;
             self.project_browser_ribbon_layer = ProjectBrowserRibbonLayer::Root;
@@ -1524,6 +1533,12 @@ impl SpatialWorkspaceState {
         self.slab_audit_drawer_open = true;
     }
 
+    /// Idempotently opens the Update `v1.0.5 (8/10)` End-to-End Calculation Trace Inspector drawer.
+    pub fn open_calc_trace_drawer(&mut self) {
+        self.toggle_exclusive_drawer("__none");
+        self.calc_trace_drawer_open = true;
+    }
+
     /// Idempotently opens the Unified `Project Browser` drawer (`0` = Model Tree, `1` = Layers / VG, `2` = IFCX Stack, `3` = Vault).
     pub fn open_project_browser_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
@@ -1591,6 +1606,8 @@ impl SpatialWorkspaceState {
             Some(("3D Grids & Level Elevations", AppIcon::Grid))
         } else if self.slab_audit_drawer_open {
             Some(("Slab Deflection & Punching Audit", AppIcon::Slab))
+        } else if self.calc_trace_drawer_open {
+            Some(("Solve & Calculation Trace", AppIcon::Shield))
         } else if self.design_agent_drawer_open {
             Some(("AI Design Agent", AppIcon::Sparkles))
         } else if self.massing_drawer_open {
@@ -1660,6 +1677,7 @@ impl SpatialWorkspaceState {
             || self.api_key_popover_open
             || self.story_drift_drawer_open
             || self.slab_audit_drawer_open
+            || self.calc_trace_drawer_open
             || self.datum_drawer_open
             || self.shear_wall_drawer_open
             || self.foundation_drawer_open

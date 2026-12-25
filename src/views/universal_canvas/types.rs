@@ -989,6 +989,8 @@ pub struct UnifiedWorkspaceArchive {
     pub active_site_parcel: Option<crate::core::gis::SiteParcelBoundary>,
     #[serde(default)]
     pub ortho_2d_view: Option<crate::views::universal_canvas::Ortho2DViewState>,
+    #[serde(default)]
+    pub design_overrides: Option<crate::core::StructuralDesignOverrides>,
     #[serde(default = "default_globe_true")]
     pub globe_mode: bool,
     #[serde(default)]

@@ -3642,6 +3642,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Sun,
     },
     SlashCommandSpec {
+        cmd: "/solve-audit",
+        category: "Analysis",
+        description: "1-click Site->Frame->Solve->Code Audit & Calc Trace (`/solve-audit [run|trace|ll <kPa>|sdl <kPa>|r <val>|ie <val>|fc <MPa>|ig-col <k>|ig-beam <k>|pin on|off]`)",
+        icon: AppIcon::Shield,
+    },
+    SlashCommandSpec {
         cmd: "/landscape",
         category: "Canvas",
         description: "Load realistic tropical Bay, Beach & Volcano coastal landscape",
