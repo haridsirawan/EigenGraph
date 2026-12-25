@@ -539,80 +539,418 @@ pub fn snap_enu_to_parcel_buildable(
     best_e.map(|(_, p)| p)
 }
 
-/// Generates a real, code-coupled 3D RC structural frame (`BimProject`) fitted strictly inside
-/// `parcel`'s buildable setback envelope using native `BimCommand` execution.
-pub fn build_site_fitted_bim_project(
+/// Structural lateral system typology for automated parcel-fitted BIM frame synthesis (`Update 4/10 -> v1.0.6`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SiteFrameSystem {
+    #[default]
+    RcMomentFrame,
+    DualShearWallCore,
+    SteelWfFrame,
+}
+
+impl SiteFrameSystem {
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::RcMomentFrame => "RC Frame",
+            Self::DualShearWallCore => "Dual Core",
+            Self::SteelWfFrame => "Steel WF",
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Self::RcMomentFrame => "RC Moment Frame (SRPMK)",
+            Self::DualShearWallCore => "Dual System (RC + Shear Core)",
+            Self::SteelWfFrame => "Steel Wide-Flange Frame",
+        }
+    }
+
+    pub fn cycle_next(self) -> Self {
+        match self {
+            Self::RcMomentFrame => Self::DualShearWallCore,
+            Self::DualShearWallCore => Self::SteelWfFrame,
+            Self::SteelWfFrame => Self::RcMomentFrame,
+        }
+    }
+
+    pub fn parse_token(tok: &str) -> Option<Self> {
+        match tok.trim().to_ascii_lowercase().as_str() {
+            "rc" | "concrete" | "srpmk" => Some(Self::RcMomentFrame),
+            "dual" | "core" | "wall" | "shearwall" | "shear" => Some(Self::DualShearWallCore),
+            "steel" | "wf" | "steelwf" => Some(Self::SteelWfFrame),
+            _ => None,
+        }
+    }
+}
+
+/// Configuration for parcel-aligned, irregular-lot-aware automated BIM framing (`Update 4/10 -> v1.0.6`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteFrameConfig {
+    pub stories: usize,
+    pub basement_levels: usize,
+    pub bay_span_m: f64,
+    pub story_height_m: f64,
+    pub system: SiteFrameSystem,
+    pub align_to_parcel_edge: bool,
+    pub auto_size_sections: bool,
+}
+
+impl Default for SiteFrameConfig {
+    fn default() -> Self {
+        Self {
+            stories: 3,
+            basement_levels: 0,
+            bay_span_m: 6.0,
+            story_height_m: 3.6,
+            system: SiteFrameSystem::RcMomentFrame,
+            align_to_parcel_edge: true,
+            auto_size_sections: true,
+        }
+    }
+}
+
+/// Generation telemetry returned by [`build_site_fitted_bim_project_with_config`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteFrameGenerationReport {
+    pub system: SiteFrameSystem,
+    pub orientation_deg: f64,
+    pub active_bay_count: usize,
+    pub column_count: usize,
+    pub beam_count: usize,
+    pub shear_wall_count: usize,
+    pub slab_count: usize,
+    pub basement_levels: usize,
+    pub col_profile: String,
+    pub beam_profile: String,
+    pub is_irregular_footprint: bool,
+}
+
+/// Computes the minimum-area oriented bounding-box (OBB) principal azimuth of `poly` in ENU meters,
+/// normalized into `(-45.0, 45.0]` degrees so skewed lots align naturally with orthogonal X/Y grids.
+pub fn compute_parcel_principal_azimuth_deg(poly: &[[f64; 2]]) -> f64 {
+    let n = poly.len();
+    if n < 3 {
+        return 0.0;
+    }
+    let mut best_area = f64::INFINITY;
+    let mut best_len = -1.0_f64;
+    let mut best_deg = 0.0_f64;
+
+    for i in 0..n {
+        let a = poly[i];
+        let b = poly[(i + 1) % n];
+        let dx = b[0] - a[0];
+        let dy = b[1] - a[1];
+        let edge_len = dx.hypot(dy);
+        if edge_len < 0.5 {
+            continue;
+        }
+        let theta = dy.atan2(dx);
+        let cos_t = theta.cos();
+        let sin_t = theta.sin();
+        let mut min_u = f64::INFINITY;
+        let mut max_u = f64::NEG_INFINITY;
+        let mut min_v = f64::INFINITY;
+        let mut max_v = f64::NEG_INFINITY;
+        for &p in poly {
+            let u = p[0] * cos_t + p[1] * sin_t;
+            let v = -p[0] * sin_t + p[1] * cos_t;
+            min_u = min_u.min(u);
+            max_u = max_u.max(u);
+            min_v = min_v.min(v);
+            max_v = max_v.max(v);
+        }
+        let area = (max_u - min_u) * (max_v - min_v);
+        if area + 1e-3 < best_area * 0.98
+            || ((area - best_area).abs() <= best_area * 0.02 && edge_len > best_len)
+        {
+            best_area = area;
+            best_len = edge_len;
+            best_deg = theta.to_degrees();
+        }
+    }
+
+    let mut norm = best_deg.rem_euclid(90.0);
+    if norm > 45.0 {
+        norm -= 90.0;
+    }
+    if norm.abs() < 0.25 {
+        0.0
+    } else {
+        norm
+    }
+}
+
+struct PreliminarySizes {
+    col_w_mm: f64,
+    col_d_mm: f64,
+    col_profile: String,
+    beam_w_mm: f64,
+    beam_d_mm: f64,
+    beam_profile: String,
+    slab_t_mm: f64,
+    ftg_w_mm: f64,
+    ftg_t_mm: f64,
+    is_steel: bool,
+}
+
+fn preliminary_section_sizes(cfg: &SiteFrameConfig, max_span_m: f64) -> PreliminarySizes {
+    let total_floors = cfg.stories.clamp(1, 16) + cfg.basement_levels.clamp(0, 2);
+    let span = max_span_m.clamp(3.0, 12.0);
+    match cfg.system {
+        SiteFrameSystem::SteelWfFrame => {
+            let target_d = span * 1000.0 / 18.0;
+            let (bd, bw) = [(250.0, 125.0), (300.0, 150.0), (350.0, 175.0), (400.0, 200.0), (450.0, 200.0), (500.0, 200.0), (600.0, 200.0)]
+                .into_iter()
+                .find(|(d, _)| *d >= target_d)
+                .unwrap_or((600.0, 200.0));
+            let c = if total_floors <= 3 {
+                250.0
+            } else if total_floors <= 6 {
+                300.0
+            } else if total_floors <= 10 {
+                350.0
+            } else {
+                400.0
+            };
+            let slab_t_mm = (120.0 + (span - 4.0).max(0.0) * 6.0).clamp(130.0, 160.0);
+            let ftg_w_mm = (1200.0 + total_floors as f64 * 160.0).clamp(1300.0, 2800.0);
+            let ftg_t_mm = (350.0 + total_floors as f64 * 40.0).clamp(400.0, 750.0);
+            PreliminarySizes {
+                col_w_mm: c,
+                col_d_mm: c,
+                col_profile: format!("H {c:.0}x{c:.0}"),
+                beam_w_mm: bw,
+                beam_d_mm: bd,
+                beam_profile: format!("WF {bd:.0}x{bw:.0}"),
+                slab_t_mm,
+                ftg_w_mm,
+                ftg_t_mm,
+                is_steel: true,
+            }
+        }
+        SiteFrameSystem::RcMomentFrame | SiteFrameSystem::DualShearWallCore => {
+            if cfg.auto_size_sections {
+                let beam_d_mm = (((span * 1000.0 / 12.0) / 50.0).ceil() * 50.0).clamp(350.0, 900.0);
+                let beam_w_mm = (((beam_d_mm * 0.5) / 50.0).ceil() * 50.0).clamp(250.0, 500.0);
+                let col_mm = (((300.0 + total_floors as f64 * 35.0 + span * 15.0) / 50.0).ceil() * 50.0)
+                    .clamp(350.0, 950.0);
+                let slab_t_mm = (((span * 1000.0 / 33.0) / 10.0).ceil() * 10.0).clamp(120.0, 220.0);
+                let ftg_w_mm = (((1200.0 + total_floors as f64 * 220.0) / 100.0).ceil() * 100.0)
+                    .clamp(1200.0, 3400.0);
+                let ftg_t_mm = (350.0 + total_floors as f64 * 50.0).clamp(400.0, 850.0);
+                PreliminarySizes {
+                    col_w_mm: col_mm,
+                    col_d_mm: col_mm,
+                    col_profile: format!("C{col_mm:.0}x{col_mm:.0}"),
+                    beam_w_mm,
+                    beam_d_mm,
+                    beam_profile: format!("B{beam_w_mm:.0}x{beam_d_mm:.0}"),
+                    slab_t_mm,
+                    ftg_w_mm,
+                    ftg_t_mm,
+                    is_steel: false,
+                }
+            } else {
+                PreliminarySizes {
+                    col_w_mm: 400.0,
+                    col_d_mm: 400.0,
+                    col_profile: "C400x400".to_string(),
+                    beam_w_mm: 300.0,
+                    beam_d_mm: 500.0,
+                    beam_profile: "B300x500".to_string(),
+                    slab_t_mm: 150.0,
+                    ftg_w_mm: 1400.0,
+                    ftg_t_mm: 450.0,
+                    is_steel: false,
+                }
+            }
+        }
+    }
+}
+
+/// Generates a parcel-aligned, irregular-lot-aware 3D BIM structural frame strictly inside
+/// `parcel`'s GSB buildable envelope supporting `RC SRPMK`, `Dual Shear-Wall Core`, `Steel WF`,
+/// optional basement levels with retaining walls, and preliminary span/story auto-sizing.
+pub fn build_site_fitted_bim_project_with_config(
     parcel: &SiteParcelBoundary,
-    stories: usize,
-    bay_span_m: f64,
-    story_height_m: f64,
-) -> crate::core::BimProject {
+    cfg: &SiteFrameConfig,
+) -> (crate::core::BimProject, SiteFrameGenerationReport) {
     use crate::core::{BimCommand, BimCommandBus, BimProject, RunCategory, RunJustify, P2};
 
     let buildable = parcel_buildable_enu_m(parcel);
-    let mut min_x = f64::INFINITY;
-    let mut max_x = f64::NEG_INFINITY;
-    let mut min_y = f64::INFINITY;
-    let mut max_y = f64::NEG_INFINITY;
-    for &[x, y] in &buildable {
-        min_x = min_x.min(x);
-        max_x = max_x.max(x);
-        min_y = min_y.min(y);
-        max_y = max_y.max(y);
-    }
-    if !min_x.is_finite() || !min_y.is_finite() {
-        min_x = -6.0;
-        max_x = 6.0;
-        min_y = -6.0;
-        max_y = 6.0;
-    }
-
     let c = polygon_centroid_enu(&buildable);
-    let mut hw = (0.5 * (max_x - min_x)).max(2.0);
-    let mut hd = (0.5 * (max_y - min_y)).max(2.0);
-    // Shrink uniformly until all 4 corners lie strictly inside the buildable polygon
-    for _ in 0..22 {
-        let corners = [
-            [c[0] - hw, c[1] - hd],
-            [c[0] + hw, c[1] - hd],
-            [c[0] + hw, c[1] + hd],
-            [c[0] - hw, c[1] + hd],
-        ];
-        if corners.iter().all(|p| point_in_polygon_enu(p[0], p[1], &buildable)) {
-            break;
-        }
-        hw *= 0.96;
-        hd *= 0.96;
-        if hw < 2.0 || hd < 2.0 {
-            break;
+    let orientation_deg = if cfg.align_to_parcel_edge {
+        compute_parcel_principal_azimuth_deg(&buildable)
+    } else {
+        0.0
+    };
+    let rad = orientation_deg.to_radians();
+    let cos_a = rad.cos();
+    let sin_a = rad.sin();
+    let enu_to_rot = |p: [f64; 2]| -> [f64; 2] {
+        let dx = p[0] - c[0];
+        let dy = p[1] - c[1];
+        [dx * cos_a + dy * sin_a, -dx * sin_a + dy * cos_a]
+    };
+    let rot_to_enu = |u: f64, v: f64| -> [f64; 2] {
+        [c[0] + u * cos_a - v * sin_a, c[1] + u * sin_a + v * cos_a]
+    };
+    let rot_to_p2 = |u: f64, v: f64| -> P2 {
+        let p = rot_to_enu(u, v);
+        P2(p[0] * 1000.0, p[1] * 1000.0)
+    };
+
+    let mut min_u = f64::INFINITY;
+    let mut max_u = f64::NEG_INFINITY;
+    let mut min_v = f64::INFINITY;
+    let mut max_v = f64::NEG_INFINITY;
+    for &p in &buildable {
+        let rp = enu_to_rot(p);
+        min_u = min_u.min(rp[0]);
+        max_u = max_u.max(rp[0]);
+        min_v = min_v.min(rp[1]);
+        max_v = max_v.max(rp[1]);
+    }
+    if !min_u.is_finite() || !min_v.is_finite() {
+        min_u = -6.0;
+        max_u = 6.0;
+        min_v = -6.0;
+        max_v = 6.0;
+    }
+
+    let margin_m = 0.30;
+    let mut u0 = min_u + margin_m;
+    let mut u1 = max_u - margin_m;
+    let mut v0 = min_v + margin_m;
+    let mut v1 = max_v - margin_m;
+    if u1 - u0 < 3.0 {
+        let mu = 0.5 * (min_u + max_u);
+        u0 = mu - 1.8;
+        u1 = mu + 1.8;
+    }
+    if v1 - v0 < 3.0 {
+        let mv = 0.5 * (min_v + max_v);
+        v0 = mv - 1.8;
+        v1 = mv + 1.8;
+    }
+
+    let bay = cfg.bay_span_m.clamp(3.0, 12.0);
+    let mut nx = (((u1 - u0) / bay).round() as usize).clamp(1, 7);
+    let mut ny = (((v1 - v0) / bay).round() as usize).clamp(1, 7);
+    let mut us: Vec<f64> = (0..=nx)
+        .map(|i| u0 + (u1 - u0) * (i as f64 / nx as f64))
+        .collect();
+    let mut vs: Vec<f64> = (0..=ny)
+        .map(|j| v0 + (v1 - v0) * (j as f64 / ny as f64))
+        .collect();
+
+    // Irregular / L-shape bay masking inside the rotated buildable GSB envelope
+    let mut active_bays = vec![vec![false; ny]; nx];
+    let mut active_bay_count = 0usize;
+    for i in 0..nx {
+        for j in 0..ny {
+            let cu = 0.5 * (us[i] + us[i + 1]);
+            let cv = 0.5 * (vs[j] + vs[j + 1]);
+            let samples = [
+                rot_to_enu(us[i], vs[j]),
+                rot_to_enu(us[i + 1], vs[j]),
+                rot_to_enu(us[i + 1], vs[j + 1]),
+                rot_to_enu(us[i], vs[j + 1]),
+                rot_to_enu(cu, cv),
+            ];
+            if samples
+                .iter()
+                .all(|p| point_in_polygon_enu(p[0], p[1], &buildable))
+            {
+                active_bays[i][j] = true;
+                active_bay_count += 1;
+            }
         }
     }
-    // Keep slight interior margin so column half-widths stay inside GSB
-    let fit_hw = (hw - 0.25).max(1.8);
-    let fit_hd = (hd - 0.25).max(1.8);
-    let x0 = c[0] - fit_hw;
-    let x1 = c[0] + fit_hw;
-    let y0 = c[1] - fit_hd;
-    let y1 = c[1] + fit_hd;
 
-    let bay = bay_span_m.clamp(3.0, 12.0);
-    let nx = (((x1 - x0) / bay).round() as usize).clamp(1, 6);
-    let ny = (((y1 - y0) / bay).round() as usize).clamp(1, 6);
-    let xs: Vec<f64> = (0..=nx)
-        .map(|i| (x0 + (x1 - x0) * (i as f64 / nx as f64)) * 1000.0)
-        .collect();
-    let ys: Vec<f64> = (0..=ny)
-        .map(|j| (y0 + (y1 - y0) * (j as f64 / ny as f64)) * 1000.0)
-        .collect();
+    // Fallback: shrink a centered oriented rectangle until all 4 corners sit inside GSB
+    if active_bay_count == 0 {
+        let mut hu = 0.5 * (u1 - u0);
+        let mut hv = 0.5 * (v1 - v0);
+        let cu = 0.5 * (u0 + u1);
+        let cv = 0.5 * (v0 + v1);
+        for _ in 0..22 {
+            let corners = [
+                rot_to_enu(cu - hu, cv - hv),
+                rot_to_enu(cu + hu, cv - hv),
+                rot_to_enu(cu + hu, cv + hv),
+                rot_to_enu(cu - hu, cv + hv),
+            ];
+            if corners
+                .iter()
+                .all(|p| point_in_polygon_enu(p[0], p[1], &buildable))
+            {
+                break;
+            }
+            hu *= 0.95;
+            hv *= 0.95;
+            if hu < 1.8 || hv < 1.8 {
+                break;
+            }
+        }
+        u0 = cu - hu.max(1.8);
+        u1 = cu + hu.max(1.8);
+        v0 = cv - hv.max(1.8);
+        v1 = cv + hv.max(1.8);
+        nx = (((u1 - u0) / bay).round() as usize).clamp(1, 6);
+        ny = (((v1 - v0) / bay).round() as usize).clamp(1, 6);
+        us = (0..=nx)
+            .map(|i| u0 + (u1 - u0) * (i as f64 / nx as f64))
+            .collect();
+        vs = (0..=ny)
+            .map(|j| v0 + (v1 - v0) * (j as f64 / ny as f64))
+            .collect();
+        active_bays = vec![vec![true; ny]; nx];
+        active_bay_count = nx * ny;
+    }
 
-    let n_stories = stories.clamp(1, 12);
-    let h_mm = story_height_m.clamp(2.8, 6.0) * 1000.0;
+    let is_irregular_footprint = active_bay_count < nx * ny;
+    let mut active_nodes = vec![vec![false; ny + 1]; nx + 1];
+    for i in 0..nx {
+        for j in 0..ny {
+            if active_bays[i][j] {
+                active_nodes[i][j] = true;
+                active_nodes[i + 1][j] = true;
+                active_nodes[i + 1][j + 1] = true;
+                active_nodes[i][j + 1] = true;
+            }
+        }
+    }
+
+    let span_x = if nx > 0 { (us[1] - us[0]).abs() } else { bay };
+    let span_y = if ny > 0 { (vs[1] - vs[0]).abs() } else { bay };
+    let sizes = preliminary_section_sizes(cfg, span_x.max(span_y));
+
+    let n_stories = cfg.stories.clamp(1, 16);
+    let n_basements = cfg.basement_levels.clamp(0, 2);
+    let h_mm = cfg.story_height_m.clamp(2.8, 6.0) * 1000.0;
 
     let mut bus = BimCommandBus::from_project(BimProject::empty());
     bus.project.levels.clear();
-    bus.project.project_name = format!("{} Frame ({n_stories}F)", parcel.name);
+    let bsmnt_tag = if n_basements > 0 {
+        format!("+{n_basements}B")
+    } else {
+        String::new()
+    };
+    bus.project.project_name = format!(
+        "{} {} ({n_stories}F{bsmnt_tag})",
+        parcel.name,
+        cfg.system.short_label()
+    );
 
-    // 1. Levels
+    // 1. Levels (basements ascending -> Ground -> Roof)
+    for b in (1..=n_basements).rev() {
+        let _ = bus.execute(BimCommand::AddLevel {
+            name: format!("Basement B{b}"),
+            elevation_mm: -(b as f64) * h_mm,
+        });
+    }
     for s in 0..=n_stories {
         let _ = bus.execute(BimCommand::AddLevel {
             name: if s == 0 {
@@ -628,104 +966,275 @@ pub fn build_site_fitted_bim_project(
     let mut sorted_lvls = bus.project.levels.clone();
     sorted_lvls.sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
     let lvl_ids: Vec<usize> = sorted_lvls.iter().map(|l| l.id).collect();
+    let total_stories = n_basements + n_stories;
 
-    // 2. Structural grids
-    let pad_mm = 1500.0;
-    for (i, &x_mm) in xs.iter().enumerate() {
+    // 2. Rotated structural grids
+    let pad_m = 1.5;
+    for (i, &u) in us.iter().enumerate() {
         let label = ((b'A' + (i as u8 % 26)) as char).to_string();
         let _ = bus.execute(BimCommand::AddGridLine {
             label,
-            start: P2(x_mm, ys[0] - pad_mm),
-            end: P2(x_mm, *ys.last().unwrap() + pad_mm),
+            start: rot_to_p2(u, v0 - pad_m),
+            end: rot_to_p2(u, v1 + pad_m),
         });
     }
-    for (j, &y_mm) in ys.iter().enumerate() {
+    for (j, &v) in vs.iter().enumerate() {
         let _ = bus.execute(BimCommand::AddGridLine {
             label: format!("{}", j + 1),
-            start: P2(xs[0] - pad_mm, y_mm),
-            end: P2(*xs.last().unwrap() + pad_mm, y_mm),
+            start: rot_to_p2(u0 - pad_m, v),
+            end: rot_to_p2(u1 + pad_m, v),
         });
     }
 
-    // 3. Isolated footings on Level 0
+    // 3. Isolated footings at lowest level only under active grid intersections
     if let Some(&l0) = lvl_ids.first() {
-        for &x_mm in &xs {
-            for &y_mm in &ys {
+        for i in 0..=nx {
+            for j in 0..=ny {
+                if !active_nodes[i][j] {
+                    continue;
+                }
                 let _ = bus.execute(BimCommand::AddFooting {
                     level_id: l0,
-                    pos: P2(x_mm, y_mm),
-                    width_mm: 1400.0,
-                    length_mm: 1400.0,
-                    thickness_mm: 450.0,
+                    pos: rot_to_p2(us[i], vs[j]),
+                    width_mm: sizes.ftg_w_mm,
+                    length_mm: sizes.ftg_w_mm,
+                    thickness_mm: sizes.ftg_t_mm,
                 });
             }
         }
     }
 
-    // 4. Story columns, beams & slabs
-    for s in 0..n_stories {
+    // Pick central active bay for Dual System shear-wall core
+    let core_bay = if cfg.system == SiteFrameSystem::DualShearWallCore {
+        let mut best: Option<(f64, usize, usize)> = None;
+        for i in 0..nx {
+            for j in 0..ny {
+                if !active_bays[i][j] {
+                    continue;
+                }
+                let cu = 0.5 * (us[i] + us[i + 1]);
+                let cv = 0.5 * (vs[j] + vs[j + 1]);
+                let d2 = cu * cu + cv * cv;
+                if best.is_none_or(|(bd, _, _)| d2 < bd) {
+                    best = Some((d2, i, j));
+                }
+            }
+        }
+        best.map(|(_, i, j)| (i, j))
+    } else {
+        None
+    };
+
+    // 4. Columns, beams, slabs, dual core & basement retaining walls per story
+    for s in 0..total_stories {
         let base_id = lvl_ids[s];
         let top_id = lvl_ids[s + 1];
-        for &x_mm in &xs {
-            for &y_mm in &ys {
+
+        for i in 0..=nx {
+            for j in 0..=ny {
+                if !active_nodes[i][j] {
+                    continue;
+                }
                 let _ = bus.execute(BimCommand::AddColumn {
                     base_level_id: base_id,
                     top_level_id: top_id,
-                    pos: P2(x_mm, y_mm),
-                    width_mm: 400.0,
-                    depth_mm: 400.0,
+                    pos: rot_to_p2(us[i], vs[j]),
+                    width_mm: sizes.col_w_mm,
+                    depth_mm: sizes.col_d_mm,
                     is_round: false,
-                    profile_name: "C400x400".to_string(),
+                    profile_name: sizes.col_profile.clone(),
                 });
+                if let Some(col) = bus.project.columns.last_mut() {
+                    col.rotation_deg = orientation_deg;
+                    col.is_wf_profile = sizes.is_steel;
+                }
             }
         }
-        // X beams
-        for &y_mm in &ys {
+
+        // X-beams (along rotated u axis) bordering at least one active bay
+        for j in 0..=ny {
             for i in 0..nx {
+                let adj_exact = (j < ny && active_bays[i][j])
+                    || (j > 0 && active_bays[i][j - 1]);
+                if !adj_exact {
+                    continue;
+                }
                 let _ = bus.execute(BimCommand::AddBeamRun {
                     level_id: top_id,
                     category: RunCategory::StructuralBeam,
-                    start: P2(xs[i], y_mm),
-                    end: P2(xs[i + 1], y_mm),
-                    width_mm: 300.0,
-                    depth_mm: 500.0,
+                    start: rot_to_p2(us[i], vs[j]),
+                    end: rot_to_p2(us[i + 1], vs[j]),
+                    width_mm: sizes.beam_w_mm,
+                    depth_mm: sizes.beam_d_mm,
                     justify: RunJustify::Top,
-                    profile_name: "B300x500".to_string(),
+                    profile_name: sizes.beam_profile.clone(),
                 });
+                if let Some(run) = bus.project.runs.last_mut() {
+                    run.is_wf_profile = sizes.is_steel;
+                }
             }
         }
-        // Y beams
-        for &x_mm in &xs {
+
+        // Y-beams (along rotated v axis) bordering at least one active bay
+        for i in 0..=nx {
             for j in 0..ny {
+                let adj_exact = (i < nx && active_bays[i][j])
+                    || (i > 0 && active_bays[i - 1][j]);
+                if !adj_exact {
+                    continue;
+                }
                 let _ = bus.execute(BimCommand::AddBeamRun {
                     level_id: top_id,
                     category: RunCategory::StructuralBeam,
-                    start: P2(x_mm, ys[j]),
-                    end: P2(x_mm, ys[j + 1]),
-                    width_mm: 300.0,
-                    depth_mm: 500.0,
+                    start: rot_to_p2(us[i], vs[j]),
+                    end: rot_to_p2(us[i], vs[j + 1]),
+                    width_mm: sizes.beam_w_mm,
+                    depth_mm: sizes.beam_d_mm,
                     justify: RunJustify::Top,
-                    profile_name: "B300x500".to_string(),
+                    profile_name: sizes.beam_profile.clone(),
                 });
+                if let Some(run) = bus.project.runs.last_mut() {
+                    run.is_wf_profile = sizes.is_steel;
+                }
             }
         }
-        // Slab plate covering the frame footprint
-        let _ = bus.execute(BimCommand::AddSlab {
-            level_id: top_id,
-            boundary: vec![
-                P2(xs[0], ys[0]),
-                P2(*xs.last().unwrap(), ys[0]),
-                P2(*xs.last().unwrap(), *ys.last().unwrap()),
-                P2(xs[0], *ys.last().unwrap()),
-            ],
-            openings: Vec::new(),
-            thickness_mm: 150.0,
-            is_roof: s + 1 == n_stories,
-            roof_slope_deg: 0.0,
-        });
+
+        // Slabs: single rotated quad for rectangular frames, per-bay quads for irregular lots
+        let is_roof = s + 1 == total_stories;
+        if !is_irregular_footprint {
+            let _ = bus.execute(BimCommand::AddSlab {
+                level_id: top_id,
+                boundary: vec![
+                    rot_to_p2(us[0], vs[0]),
+                    rot_to_p2(us[nx], vs[0]),
+                    rot_to_p2(us[nx], vs[ny]),
+                    rot_to_p2(us[0], vs[ny]),
+                ],
+                openings: Vec::new(),
+                thickness_mm: sizes.slab_t_mm,
+                is_roof,
+                roof_slope_deg: 0.0,
+            });
+        } else {
+            for i in 0..nx {
+                for j in 0..ny {
+                    if !active_bays[i][j] {
+                        continue;
+                    }
+                    let _ = bus.execute(BimCommand::AddSlab {
+                        level_id: top_id,
+                        boundary: vec![
+                            rot_to_p2(us[i], vs[j]),
+                            rot_to_p2(us[i + 1], vs[j]),
+                            rot_to_p2(us[i + 1], vs[j + 1]),
+                            rot_to_p2(us[i], vs[j + 1]),
+                        ],
+                        openings: Vec::new(),
+                        thickness_mm: sizes.slab_t_mm,
+                        is_roof,
+                        roof_slope_deg: 0.0,
+                    });
+                }
+            }
+        }
+
+        // Dual System C-shaped structural RC shear-wall core
+        if let Some((ci, cj)) = core_bay {
+            let t_wall = if n_stories >= 6 { 300.0 } else { 250.0 };
+            let core_edges = [
+                (rot_to_p2(us[ci], vs[cj]), rot_to_p2(us[ci + 1], vs[cj])),
+                (rot_to_p2(us[ci], vs[cj + 1]), rot_to_p2(us[ci + 1], vs[cj + 1])),
+                (rot_to_p2(us[ci], vs[cj]), rot_to_p2(us[ci], vs[cj + 1])),
+            ];
+            for (ws, we) in core_edges {
+                let _ = bus.execute(BimCommand::AddWall {
+                    base_level_id: base_id,
+                    start: ws,
+                    end: we,
+                    thickness_mm: t_wall,
+                    is_structural: true,
+                });
+                if let Some(w) = bus.project.walls.last_mut() {
+                    w.top_level_id = Some(top_id);
+                    w.unconnected_height_mm = h_mm;
+                }
+            }
+        }
+
+        // Basement perimeter retaining walls along exterior boundary edges of active bays
+        if s < n_basements {
+            for j in 0..=ny {
+                for i in 0..nx {
+                    let a_hi = j < ny && active_bays[i][j];
+                    let a_lo = j > 0 && active_bays[i][j - 1];
+                    if a_hi ^ a_lo {
+                        let _ = bus.execute(BimCommand::AddWall {
+                            base_level_id: base_id,
+                            start: rot_to_p2(us[i], vs[j]),
+                            end: rot_to_p2(us[i + 1], vs[j]),
+                            thickness_mm: 300.0,
+                            is_structural: true,
+                        });
+                        if let Some(w) = bus.project.walls.last_mut() {
+                            w.top_level_id = Some(top_id);
+                            w.unconnected_height_mm = h_mm;
+                        }
+                    }
+                }
+            }
+            for i in 0..=nx {
+                for j in 0..ny {
+                    let a_hi = i < nx && active_bays[i][j];
+                    let a_lo = i > 0 && active_bays[i - 1][j];
+                    if a_hi ^ a_lo {
+                        let _ = bus.execute(BimCommand::AddWall {
+                            base_level_id: base_id,
+                            start: rot_to_p2(us[i], vs[j]),
+                            end: rot_to_p2(us[i], vs[j + 1]),
+                            thickness_mm: 300.0,
+                            is_structural: true,
+                        });
+                        if let Some(w) = bus.project.walls.last_mut() {
+                            w.top_level_id = Some(top_id);
+                            w.unconnected_height_mm = h_mm;
+                        }
+                    }
+                }
+            }
+        }
     }
 
-    bus.project
+    let report = SiteFrameGenerationReport {
+        system: cfg.system,
+        orientation_deg,
+        active_bay_count,
+        column_count: bus.project.columns.len(),
+        beam_count: bus.project.runs.len(),
+        shear_wall_count: bus.project.walls.len(),
+        slab_count: bus.project.slabs.len(),
+        basement_levels: n_basements,
+        col_profile: sizes.col_profile,
+        beam_profile: sizes.beam_profile,
+        is_irregular_footprint,
+    };
+    (bus.project, report)
+}
+
+/// Generates a real, code-coupled 3D RC structural frame (`BimProject`) fitted strictly inside
+/// `parcel`'s buildable setback envelope using native `BimCommand` execution.
+pub fn build_site_fitted_bim_project(
+    parcel: &SiteParcelBoundary,
+    stories: usize,
+    bay_span_m: f64,
+    story_height_m: f64,
+) -> crate::core::BimProject {
+    let cfg = SiteFrameConfig {
+        stories,
+        bay_span_m,
+        story_height_m,
+        ..Default::default()
+    };
+    build_site_fitted_bim_project_with_config(parcel, &cfg).0
 }
 
 /// Serializes the active parcel boundary into a native IFCX `IfcSite` attribute payload.

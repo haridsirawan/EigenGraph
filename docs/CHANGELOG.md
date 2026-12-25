@@ -7,7 +7,18 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.6 (3/10)]
+## [Unreleased — Next: v1.0.6 (4/10)]
+
+### Update 4/10 (`v1.0.5` -> `v1.0.6`) — Parcel-Aligned Rotated & Irregular-Lot Framing (`RC`, `Dual Core`, `Steel WF` & Basements)
+
+- **OBB-Aligned & Irregular-Lot Multi-Typology Generator (`src/core/gis/site_parcel.rs`, `src/core/gis/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`SiteFrameSystem`](../src/core/gis/site_parcel.rs) (`RcMomentFrame`, `DualShearWallCore`, `SteelWfFrame`), `SiteFrameConfig`, `SiteFrameGenerationReport`, [`compute_parcel_principal_azimuth_deg`](../src/core/gis/site_parcel.rs) (minimum-area OBB normalized to `(-45°, 45°]`), and [`build_site_fitted_bim_project_with_config`](../src/core/gis/site_parcel.rs).
+  - Implemented rotated grid/column alignment, per-bay inside-GSB masking for concave/L-shaped lots (with per-bay quad slabs and centered oriented rectangle fallback), C-shaped central RC shear-wall cores for `Dual Core`, WF steel sections for `Steel WF`, optional `1B–2B` basement levels with perimeter `300 mm` retaining walls, and preliminary span/story auto-sizing (`L/12` RC beams, `L/18` WF beams, slab thickness, footing dimensions).
+  - Preserved backward compatibility on `build_site_fitted_bim_project` by delegating to the config-driven generator.
+- **Ribbon Controls & `/site-frame` Command Upgrade (`src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Stored `site_frame_config` and `last_site_frame_report` on `UniversalCanvasState`.
+  - Upgraded **`Site Frame`** and added **`RC Frame / Dual Core / Steel WF`** and **`0B / 1B / 2B`** cycle tiles inside `RibbonCategoryTab::Modeling -> Build`.
+  - Upgraded `/site-frame [stories] [bay_m] [rc|dual|steel] [b1|b2] [axis]` with flexible token parsing and detailed engineering trace readouts.
 
 ### Update 3/10 (`v1.0.5` -> `v1.0.6`) — Live DEM Topographic Contours, SNI 8460 Slope Hazard Lens & Cut/Fill Terrain Profile
 

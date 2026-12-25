@@ -4605,7 +4605,7 @@ impl SpatialWorkspaceState {
                         !build_view.bim_bus.project.is_empty()
                             && universal_canvas.active_site_parcel.is_some(),
                         theme.accent_green,
-                        "Generate a 3-story RC frame fitted strictly inside the active site parcel's buildable setback envelope with live SNI 1726 loads & shadows",
+                        "Generate a parcel-aligned structural frame strictly inside the active site parcel's GSB setback envelope",
                     )
                     .clicked()
                     {
@@ -4613,9 +4613,12 @@ impl SpatialWorkspaceState {
                             let _ = universal_canvas.create_quick_rect_site_parcel(24.0, 18.0, 0.0);
                         }
                         if let Some(parcel) = universal_canvas.active_site_parcel.clone() {
-                            let proj = crate::core::gis::build_site_fitted_bim_project(
-                                &parcel, 3, 6.0, 3.6,
-                            );
+                            let (proj, rep) =
+                                crate::core::gis::build_site_fitted_bim_project_with_config(
+                                    &parcel,
+                                    &universal_canvas.site_frame_config,
+                                );
+                            universal_canvas.last_site_frame_report = Some(rep.clone());
                             build_view.bim_bus = crate::core::BimCommandBus::from_project(proj);
                             universal_canvas.ortho_2d.mode =
                                 crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
@@ -4623,7 +4626,50 @@ impl SpatialWorkspaceState {
                             universal_canvas.hardware_shadows_enabled = true;
                             actions.sync_fem_and_earth = true;
                             actions.fit_camera = true;
+                            self.push_trace(
+                                format!(
+                                    "{} @ {:.1}° • {} bays • {} / {}",
+                                    rep.system.short_label(),
+                                    rep.orientation_deg,
+                                    rep.active_bay_count,
+                                    rep.col_profile,
+                                    rep.beam_profile
+                                ),
+                                true,
+                            );
                         }
+                    }
+                    let sys_cfg = universal_canvas.site_frame_config.system;
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Shield,
+                        sys_cfg.short_label(),
+                        sys_cfg != crate::core::gis::SiteFrameSystem::RcMomentFrame,
+                        theme.accent_blue,
+                        &format!(
+                            "Cycle Site Frame typology ({}) — RC Frame -> Dual Core -> Steel WF",
+                            sys_cfg.display_name()
+                        ),
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.site_frame_config.system = sys_cfg.cycle_next();
+                    }
+                    let bsmnt_lbl = format!("{}B", universal_canvas.site_frame_config.basement_levels);
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Layers,
+                        &bsmnt_lbl,
+                        universal_canvas.site_frame_config.basement_levels > 0,
+                        theme.accent_orange,
+                        "Cycle Site Frame basement levels with perimeter retaining walls (0B -> 1B -> 2B)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.site_frame_config.basement_levels =
+                            (universal_canvas.site_frame_config.basement_levels + 1) % 3;
                     }
                     let dcr_on = universal_canvas.earth_bim_author.active_lens
                         == crate::views::universal_canvas::EarthBimLens::DcrHeatmap;

@@ -3665,7 +3665,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/site-frame",
         category: "Modeling",
-        description: "Generate site-fitted RC frame inside active parcel GSB (`/site-frame [stories] [bay_m]`)",
+        description: "Generate parcel-aligned site frame (`/site-frame [stories] [bay_m] [rc|dual|steel] [b1|b2] [axis]`)",
         icon: AppIcon::Building,
     },
     SlashCommandSpec {

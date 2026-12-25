@@ -401,6 +401,9 @@ pub struct UniversalCanvasState {
     pub cached_slope_hazard: Option<crate::core::gis::SlopeHazardGridReport>,
     pub active_terrain_profile: Option<crate::core::gis::TerrainElevationProfile>,
     pub terrain_analysis_cache_hash: u64,
+    // Update v1.0.6 (4/10): Parcel-aligned rotated & irregular-lot framing config + report
+    pub site_frame_config: crate::core::gis::SiteFrameConfig,
+    pub last_site_frame_report: Option<crate::core::gis::SiteFrameGenerationReport>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -717,6 +720,8 @@ impl Default for UniversalCanvasState {
             cached_slope_hazard: None,
             active_terrain_profile: None,
             terrain_analysis_cache_hash: 0,
+            site_frame_config: crate::core::gis::SiteFrameConfig::default(),
+            last_site_frame_report: None,
         }
     }
 }

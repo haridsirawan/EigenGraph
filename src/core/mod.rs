@@ -517,9 +517,11 @@ pub use site_analysis_flow::{
 };
 pub use gis::site_parcel::{
     build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_fitted_bim_project,
-    build_site_parcel_from_lat_lon, build_site_parcel_ifcx_node, check_point_against_parcel_enu,
-    grade_tin_to_site_parcel, snap_enu_to_parcel_buildable, ParcelGradingReport,
-    ParcelSetbackCheck, SiteParcelBoundary, NS_EG_SITE_PARCEL,
+    build_site_fitted_bim_project_with_config, build_site_parcel_from_lat_lon,
+    build_site_parcel_ifcx_node, check_point_against_parcel_enu,
+    compute_parcel_principal_azimuth_deg, grade_tin_to_site_parcel, snap_enu_to_parcel_buildable,
+    ParcelGradingReport, ParcelSetbackCheck, SiteFrameConfig, SiteFrameGenerationReport,
+    SiteFrameSystem, SiteParcelBoundary, NS_EG_SITE_PARCEL,
 };
 pub use gis::terrain_analysis::{
     compute_parcel_profile_transect, evaluate_live_slope_hazard_grid, extract_live_dem_contours,

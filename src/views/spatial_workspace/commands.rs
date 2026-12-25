@@ -3625,27 +3625,48 @@ impl SpatialWorkspaceState {
                     }
                 }
                 "/site-frame" | "/parcel-frame" => {
-                    let toks: Vec<&str> = arg.split_whitespace().collect();
-                    let stories = toks
-                        .first()
-                        .and_then(|s| s.parse::<usize>().ok())
-                        .unwrap_or(3)
-                        .clamp(1, 12);
-                    let bay_m = toks
-                        .get(1)
-                        .and_then(|s| s.parse::<f64>().ok())
-                        .unwrap_or(6.0)
-                        .clamp(3.0, 12.0);
+                    let mut cfg = universal_canvas.site_frame_config.clone();
+                    let mut seen_num = 0usize;
+                    for raw in arg.split_whitespace() {
+                        let t = raw.trim().to_ascii_lowercase();
+                        if let Some(sys) = crate::core::gis::SiteFrameSystem::parse_token(&t) {
+                            cfg.system = sys;
+                        } else if matches!(t.as_str(), "b0" | "0b") {
+                            cfg.basement_levels = 0;
+                        } else if matches!(t.as_str(), "b1" | "1b") {
+                            cfg.basement_levels = 1;
+                        } else if matches!(t.as_str(), "b2" | "2b") {
+                            cfg.basement_levels = 2;
+                        } else if matches!(t.as_str(), "axis" | "north") {
+                            cfg.align_to_parcel_edge = false;
+                        } else if matches!(t.as_str(), "align" | "obb") {
+                            cfg.align_to_parcel_edge = true;
+                        } else if let Some(v) = t.strip_prefix("bay=").and_then(|s| s.parse::<f64>().ok()) {
+                            cfg.bay_span_m = v.clamp(3.0, 12.0);
+                        } else if let Some(n) = t.strip_suffix('f').and_then(|s| s.parse::<usize>().ok()) {
+                            cfg.stories = n.clamp(1, 16);
+                            seen_num = seen_num.max(1);
+                        } else if seen_num == 0 {
+                            if let Ok(n) = t.parse::<usize>() {
+                                cfg.stories = n.clamp(1, 16);
+                                seen_num = 1;
+                            }
+                        } else if seen_num == 1 {
+                            if let Ok(b) = t.parse::<f64>() {
+                                cfg.bay_span_m = b.clamp(3.0, 12.0);
+                                seen_num = 2;
+                            }
+                        }
+                    }
+                    universal_canvas.site_frame_config = cfg.clone();
+
                     if universal_canvas.active_site_parcel.is_none() {
                         let _ = universal_canvas.create_quick_rect_site_parcel(24.0, 18.0, 0.0);
                     }
                     if let Some(parcel) = universal_canvas.active_site_parcel.clone() {
-                        let proj = crate::core::gis::build_site_fitted_bim_project(
-                            &parcel, stories, bay_m, 3.6,
-                        );
-                        let n_cols = proj.columns.len();
-                        let n_beams = proj.runs.len();
-                        let n_slabs = proj.slabs.len();
+                        let (proj, rep) =
+                            crate::core::gis::build_site_fitted_bim_project_with_config(&parcel, &cfg);
+                        universal_canvas.last_site_frame_report = Some(rep.clone());
                         build_view.bim_bus = crate::core::BimCommandBus::from_project(proj);
                         universal_canvas.ortho_2d.mode =
                             crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
@@ -3654,10 +3675,25 @@ impl SpatialWorkspaceState {
                         let spec = universal_canvas.active_sni1726_spectrum();
                         actions.sync_fem_and_earth = true;
                         actions.fit_camera = true;
+                        let bsmnt_str = if rep.basement_levels > 0 {
+                            format!("+{}B", rep.basement_levels)
+                        } else {
+                            String::new()
+                        };
                         self.push_trace(
                             format!(
-                                "Site Frame built ({stories}F: {n_cols} cols, {n_beams} beams, {n_slabs} slabs) • SNI 1726 Sds {:.2}g / SDC {}",
-                                spec.sds_g, spec.sdc
+                                "Site Frame {} ({}F{bsmnt_str} @ {:.1}°: {} cols, {} beams, {} walls, {} slabs · {}/{}) • Sds {:.2}g / SDC {}",
+                                rep.system.short_label(),
+                                cfg.stories,
+                                rep.orientation_deg,
+                                rep.column_count,
+                                rep.beam_count,
+                                rep.shear_wall_count,
+                                rep.slab_count,
+                                rep.col_profile,
+                                rep.beam_profile,
+                                spec.sds_g,
+                                spec.sdc
                             ),
                             true,
                         );

@@ -6507,3 +6507,98 @@ use crate::core::ifcx::IfcxDocument;
             z: 0.0,
         };
     }
+
+    #[test]
+    fn test_v106_update04_rotated_irregular_parcel_framing_rc_dual_steel_and_basement() {
+        use crate::core::gis::{
+            build_rectangular_site_parcel, build_site_fitted_bim_project_with_config,
+            build_site_parcel_from_lat_lon, check_point_against_parcel_enu, SlippyMapState,
+            SiteFrameConfig, SiteFrameSystem,
+        };
+
+        let origin = (-6.2088, 106.8456);
+
+        // 1. Rotated 30° lot: frame rotates to match OBB and every column stays inside GSB
+        let rot_parcel =
+            build_rectangular_site_parcel("Skewed Lot", origin, 28.0, 20.0, 30.0, 3.0)
+                .expect("rotated parcel");
+        let cfg_rot = SiteFrameConfig {
+            stories: 4,
+            basement_levels: 0,
+            bay_span_m: 6.0,
+            story_height_m: 3.6,
+            system: SiteFrameSystem::RcMomentFrame,
+            align_to_parcel_edge: true,
+            auto_size_sections: true,
+        };
+        let (rot_bim, rot_rep) = build_site_fitted_bim_project_with_config(&rot_parcel, &cfg_rot);
+        assert!(
+            (rot_rep.orientation_deg - 30.0).abs() < 2.0,
+            "expected ~30 deg rotation, got {}",
+            rot_rep.orientation_deg
+        );
+        assert!(!rot_bim.columns.is_empty());
+        for col in &rot_bim.columns {
+            let chk = check_point_against_parcel_enu(
+                [col.pos.0 * 0.001, col.pos.1 * 0.001],
+                &rot_parcel,
+            );
+            assert!(chk.inside_buildable, "column {:?} fell outside GSB", col.pos);
+            assert!((col.rotation_deg - rot_rep.orientation_deg).abs() < 1e-3);
+        }
+
+        // 2. Concave L-shaped lot: cutout quadrant excluded from framing
+        let l_enu = [
+            [-16.0, -16.0],
+            [16.0, -16.0],
+            [16.0, 0.0],
+            [0.0, 0.0],
+            [0.0, 16.0],
+            [-16.0, 16.0],
+        ];
+        let l_ll: Vec<(f64, f64)> = l_enu
+            .iter()
+            .map(|&[e, n]| SlippyMapState::world_mm_to_lat_lon(origin, [e * 1000.0, n * 1000.0]))
+            .collect();
+        let l_parcel = build_site_parcel_from_lat_lon("L-Lot", &l_ll, 2.0, None).expect("L parcel");
+        let cfg_dual = SiteFrameConfig {
+            stories: 5,
+            basement_levels: 0,
+            bay_span_m: 6.0,
+            story_height_m: 3.6,
+            system: SiteFrameSystem::DualShearWallCore,
+            align_to_parcel_edge: false,
+            auto_size_sections: true,
+        };
+        let (l_bim, l_rep) = build_site_fitted_bim_project_with_config(&l_parcel, &cfg_dual);
+        assert!(l_rep.is_irregular_footprint);
+        assert!(l_rep.shear_wall_count > 0);
+        assert!(l_bim
+            .walls
+            .iter()
+            .all(|w| w.is_structural && w.top_level_id.is_some()));
+        for col in &l_bim.columns {
+            let chk = check_point_against_parcel_enu(
+                [col.pos.0 * 0.001, col.pos.1 * 0.001],
+                &l_parcel,
+            );
+            assert!(chk.inside_buildable, "L-lot column {:?} outside GSB", col.pos);
+        }
+
+        // 3. Steel WF + Basement 1B retaining walls
+        let cfg_steel = SiteFrameConfig {
+            stories: 4,
+            basement_levels: 1,
+            bay_span_m: 7.0,
+            story_height_m: 3.8,
+            system: SiteFrameSystem::SteelWfFrame,
+            align_to_parcel_edge: true,
+            auto_size_sections: true,
+        };
+        let (st_bim, st_rep) = build_site_fitted_bim_project_with_config(&rot_parcel, &cfg_steel);
+        assert_eq!(st_rep.basement_levels, 1);
+        assert!(st_bim.columns.iter().all(|c| c.is_wf_profile));
+        assert!(st_bim.runs.iter().all(|r| r.is_wf_profile));
+        assert!(st_bim.levels.iter().any(|l| l.elevation_mm < 0.0));
+        assert!(!st_bim.walls.is_empty()); // perimeter basement retaining walls
+    }
