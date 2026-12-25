@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "name": "EigenGraph",
   "tagline": "Pure-Rust, Pure WebGPU, Native IFCX Civil & Structural Engineering Workstation",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "url": "https://eigengraph.net/",
   "mirror_url": "https://www.eigengraph.net/",
   "repository": "https://github.com/haridsirawan/EigenGraph",
@@ -16,7 +16,8 @@
     "web_runtime": "WebAssembly (wasm32-unknown-unknown)",
     "graphics_backend": "Pure WebGPU (wgpu + WGSL + @compute)",
     "webgl_fallback": false,
-    "external_raster_tiles": false,
+    "hybrid_real_earth_tiles": true,
+    "offline_vector_fallback": true,
     "data_format": "Native IFCX (buildingSMART IFC 5 JSON ECS)",
     "local_first": true,
     "zero_raster_deliverables": true,
@@ -58,7 +59,7 @@
     "BCF 2.1"
   ],
   "metrics": {
-    "engineering_milestones": 33,
+    "engineering_milestones": 35,
     "studio_count": 31,
     "ai_tool_count": 37,
     "sheet_count": 31,

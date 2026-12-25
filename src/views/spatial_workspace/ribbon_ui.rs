@@ -209,7 +209,7 @@ impl SpatialWorkspaceState {
                     AppIcon::ChevronDown,
                     false,
                     theme.text_secondary,
-                    "Minimize Dynamic Island",
+                    "Minimize",
                 )
                 .clicked()
                 {
@@ -226,9 +226,9 @@ impl SpatialWorkspaceState {
                         theme.text_secondary
                     },
                     if settings_active {
-                        "Close Workspace Settings"
+                        "Close settings"
                     } else {
-                        "Open Workspace Settings"
+                        "Settings"
                     },
                 )
                 .clicked()
@@ -273,8 +273,8 @@ impl SpatialWorkspaceState {
             cap_w,
             icon,
             title,
-            "Return to Categorized Ribbon Deck (Esc)",
-            "Close overlay and return to Ribbon Deck (Esc)",
+            "Back (Esc)",
+            "Close (Esc)",
             false,
         );
         if hdr.back_clicked || ui.ctx().input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -311,7 +311,7 @@ impl SpatialWorkspaceState {
         _build_view: &mut BuildView,
         vault_connected: bool,
         vault_name: &str,
-        proj_name: &str,
+        _proj_name: &str,
         story_lbl: &str,
         can_undo: bool,
         can_redo: bool,
@@ -324,7 +324,7 @@ impl SpatialWorkspaceState {
                 AppIcon::Folder,
                 self.vault_drawer_open,
                 theme.accent_green,
-                &format!("Vault Project Browser: {vault_name}"),
+                &format!("Vault · {vault_name}"),
             )
             .clicked()
             {
@@ -336,7 +336,7 @@ impl SpatialWorkspaceState {
             AppIcon::Folder,
             false,
             theme.accent_blue,
-            "Open Project Browser / Mount Local Vault Folder",
+            "Vault",
         )
         .clicked()
         {
@@ -348,7 +348,7 @@ impl SpatialWorkspaceState {
             AppIcon::SaveDisk,
             false,
             theme.accent_blue,
-            "Save / Export .eigen.json workspace",
+            "Save workspace",
         )
         .clicked()
         {
@@ -361,7 +361,7 @@ impl SpatialWorkspaceState {
             AppIcon::Undo,
             false,
             theme.accent_blue,
-            "Undo last BIM or 2D canvas action (Cmd/Ctrl+Z)",
+            "Undo",
         )
         .clicked()
             && can_undo
@@ -374,7 +374,7 @@ impl SpatialWorkspaceState {
             AppIcon::Redo,
             false,
             theme.accent_blue,
-            "Redo undone BIM or 2D canvas action (Cmd/Ctrl+Y)",
+            "Redo",
         )
         .clicked()
             && can_redo
@@ -388,10 +388,7 @@ impl SpatialWorkspaceState {
             self.active_view_mode.icon(),
             self.view_mode_menu_open || self.active_view_mode != ViewportViewMode::Isometric3D,
             theme.accent_blue,
-            &format!(
-                "View Modes · {} — Open Layer-2 Camera & Inspection Deck",
-                self.active_view_mode.label()
-            ),
+            &format!("View · {}", self.active_view_mode.label()),
         );
         if view_btn_resp.clicked() {
             self.toggle_exclusive_drawer("view_modes");
@@ -405,28 +402,14 @@ impl SpatialWorkspaceState {
             theme.accent_blue
         };
         let prop_tip = match self.selected_target {
-            Some(SmartSelectionTarget::Column(id)) => {
-                format!("Properties · C{id} — Open Live Properties & Smart Element Inspector")
-            }
-            Some(SmartSelectionTarget::Beam(id)) => {
-                format!("Properties · B{id} — Open Live Properties & Smart Element Inspector")
-            }
-            Some(SmartSelectionTarget::Wall(id)) => {
-                format!("Properties · W{id} — Open Live Properties & Smart Element Inspector")
-            }
-            Some(SmartSelectionTarget::Footing(id)) => {
-                format!("Properties · F{id} — Open Live Properties & Smart Element Inspector")
-            }
-            Some(SmartSelectionTarget::Slab(id)) => {
-                format!("Properties · S{id} — Open Live Properties & Smart Element Inspector")
-            }
-            Some(SmartSelectionTarget::SketchEntity(id)) => {
-                format!("Properties · 2D#{id} — Open Live Properties & Smart Element Inspector")
-            }
-            Some(SmartSelectionTarget::EarthSite { .. }) => {
-                "Properties · Site — Open Live Properties & Smart Element Inspector".to_string()
-            }
-            None => "Properties — Open Live Properties & Smart Element Inspector".to_string(),
+            Some(SmartSelectionTarget::Column(id)) => format!("Properties · C{id}"),
+            Some(SmartSelectionTarget::Beam(id)) => format!("Properties · B{id}"),
+            Some(SmartSelectionTarget::Wall(id)) => format!("Properties · W{id}"),
+            Some(SmartSelectionTarget::Footing(id)) => format!("Properties · F{id}"),
+            Some(SmartSelectionTarget::Slab(id)) => format!("Properties · S{id}"),
+            Some(SmartSelectionTarget::SketchEntity(id)) => format!("Properties · 2D#{id}"),
+            Some(SmartSelectionTarget::EarthSite { .. }) => "Properties · Site".to_string(),
+            None => "Properties".to_string(),
         };
         if Self::glass_icon_button(
             ui,
@@ -434,9 +417,7 @@ impl SpatialWorkspaceState {
             AppIcon::Layers,
             self.project_browser_drawer_open || vg_filtered,
             browser_accent,
-            &format!(
-                "{proj_name} · {story_lbl} — Open Project Browser (Model Tree, Layers / VG & Vault)"
-            ),
+            &format!("Browser · {story_lbl}"),
         )
         .clicked()
         {
@@ -461,24 +442,18 @@ impl SpatialWorkspaceState {
 
         ui.separator();
 
-        // Native Dynamic Island Workspace Profile pill (`CORE` / `ARCH` / `RES` / `FULL`)
-        // — opens the Layer-2 horizontal-slide Ribbon Deck (zero detached pop-ups).
+        // Icon-only Workspace Profile switcher (Core / Architect / Resilience / Full).
         let prof_accent = match self.workspace_profile {
             WorkspaceProfile::CoreStructural => theme.accent_blue,
             WorkspaceProfile::ArchitectAndUrban => theme.accent_green,
             WorkspaceProfile::ResilienceAndResearch => theme.accent_orange,
             WorkspaceProfile::FullAecSuite => theme.text_secondary,
         };
-        let prof_tip = format!(
-            "{} · {}\nClick to switch profile · `/` opens all 31 studios",
-            self.workspace_profile.label(),
-            self.workspace_profile.description(),
-        );
-        if Self::glass_pill_button(
+        let prof_tip = format!("{} · Switch profile", self.workspace_profile.label());
+        if Self::glass_icon_button(
             ui,
             theme,
-            None,
-            self.workspace_profile.short_badge(),
+            self.workspace_profile.icon(),
             self.workspace_profile_picker_open,
             prof_accent,
             &prof_tip,
@@ -546,7 +521,7 @@ impl SpatialWorkspaceState {
                         AppIcon::ChevronDown,
                         false,
                         theme.text_secondary,
-                        "Minimize Dynamic Island",
+                        "Minimize",
                     )
                     .clicked()
                     {
@@ -560,7 +535,7 @@ impl SpatialWorkspaceState {
                         AppIcon::SettingsGear,
                         false,
                         theme.text_secondary,
-                        "Open Workspace Settings (AI Model, Planning Mode, Gemini Key & WebLLM)",
+                        "Settings",
                     )
                     .clicked()
                     {
@@ -574,7 +549,7 @@ impl SpatialWorkspaceState {
                         AppIcon::Clock,
                         self.history_popover_open,
                         theme.accent_blue,
-                        "Conversation History",
+                        "History",
                     )
                     .clicked()
                     {

@@ -3450,14 +3450,14 @@ impl SpatialWorkspaceState {
             ui,
             theme,
             deck_w,
-            AppIcon::SlidersPanel,
+            self.workspace_profile.icon(),
             &format!(
-                "Workspace Profile · {} ({}/11)",
-                self.workspace_profile.short_badge(),
+                "Profile · {} ({}/11)",
+                self.workspace_profile.label(),
                 self.workspace_profile.visible_tabs().len()
             ),
-            "Return to main Toolbox (Esc)",
-            "Close Workspace Profile (Esc)",
+            "Back (Esc)",
+            "Close (Esc)",
             false,
         );
         if hdr.back_clicked || hdr.done_clicked {
@@ -3498,16 +3498,11 @@ impl SpatialWorkspaceState {
                                 (AppIcon::Shield, "Resilience (5)", theme.accent_orange)
                             }
                             WorkspaceProfile::FullAecSuite => {
-                                (AppIcon::Grid, "Full Suite (11)", theme.text_secondary)
+                                (AppIcon::Grid, "Full (11)", theme.text_secondary)
                             }
                         };
                         let active = self.workspace_profile == prof;
-                        let tip = format!(
-                            "{} [{}]\n{}",
-                            prof.label(),
-                            prof.short_badge(),
-                            prof.description()
-                        );
+                        let tip = format!("{} · {}", prof.label(), prof.description());
                         if Self::ribbon_tool_tile(
                             ui,
                             theme,
@@ -3556,7 +3551,7 @@ impl SpatialWorkspaceState {
                         "Welcome",
                         self.launchpad.open,
                         theme.accent_blue,
-                        "Open Welcome & Quickstart templates",
+                        "Starter templates",
                     )
                     .clicked()
                     {
@@ -3569,7 +3564,7 @@ impl SpatialWorkspaceState {
                         "All Tools",
                         false,
                         theme.accent_orange,
-                        "Open Slash Commands (/) for all 31 studios",
+                        "Slash commands (/)",
                     )
                     .clicked()
                     {

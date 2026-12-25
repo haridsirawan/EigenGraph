@@ -13,7 +13,7 @@
 ### Rust + WebGPU + IFCX
 
 [![Live Web App](https://img.shields.io/badge/web%20app-eigengraph.net-0A84FF?style=for-the-badge&logo=cloudflare&logoColor=white)](https://eigengraph.net/)
-[![Version](https://img.shields.io/badge/version-v1.0.4-5B92A5?style=for-the-badge)](docs/CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-v1.0.5-5B92A5?style=for-the-badge)](docs/CHANGELOG.md)
 [![Engine](https://img.shields.io/badge/engine-Rust%20%2B%20Pure%20WebGPU%20(WGSL)-orange?style=for-the-badge&logo=rust&logoColor=white)](https://github.com/haridsirawan/EigenGraph)
 [![License](https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue?style=for-the-badge)](LICENSE)
 
@@ -52,9 +52,13 @@ Rather than relying on purely topological graph metrics, **ARI** combines stiffn
 
 ---
 
-## EigenGraph Computational Platform (`v1.0.4`)
+## EigenGraph Computational Platform (`v1.0.5`)
 
-**EigenGraph** operationalizes the dissertation's **EigenGate** (Linear Pre-Analysis & Gatekeeper, [haridsirawan/EigenGate](https://github.com/haridsirawan/EigenGate)), **EigenFlow** (Non-Linear Woodbury Post-Yield & Pushover, [haridsirawan/EigenFlow](https://github.com/haridsirawan/EigenFlow)), and Spectral Kinematic Guard engines inside a **100% Pure-Rust • 100% Vector • 100% Pure WebGPU (`wgpu` + WGSL + `@compute`) • 100% IFCX (IFC 5 JSON ECS) • 0% WebGL • 0% External Raster • 100% Client-Side User Data** WebAssembly spatial engineering platform deployed to [eigengraph.net](https://eigengraph.net/) (requiring a WebGPU-enabled browser such as Chrome/Edge 113+, Safari 26+, or Firefox 141+ over HTTPS):
+**EigenGraph** operationalizes the dissertation's **EigenGate** (Linear Pre-Analysis & Gatekeeper, [haridsirawan/EigenGate](https://github.com/haridsirawan/EigenGate)), **EigenFlow** (Non-Linear Woodbury Post-Yield & Pushover, [haridsirawan/EigenFlow](https://github.com/haridsirawan/EigenFlow)), and Spectral Kinematic Guard engines inside a **100% Pure-Rust • 100% Pure WebGPU (`wgpu` + WGSL + `@compute`) • Hybrid Real Earth (`Satellite` / `Hybrid` / `StreetMap` / `Topographic` + `PureVectorOffline`) • 100% Native IFCX (IFC 5 JSON ECS) • 0% WebGL • 0% Raster in Exported A3 Deliverables • 100% Client-Side User Data** WebAssembly spatial engineering platform deployed to [eigengraph.net](https://eigengraph.net/) (requiring a WebGPU-enabled browser such as Chrome/Edge 113+, Safari 26+, or Firefox 141+ over HTTPS):
+
+- **Hybrid Real Earth 3D Viewport, Global 3D DEM Terrain, Live 3D OSM Context & Interactive Site Parcels** ([src/core/gis/earth_tiles.rs](src/core/gis/earth_tiles.rs), [src/core/gis/earth_dem_tiles.rs](src/core/gis/earth_dem_tiles.rs), [src/core/gis/earth_osm_tiles.rs](src/core/gis/earth_osm_tiles.rs), [src/core/gis/site_parcel.rs](src/core/gis/site_parcel.rs), [src/views/webgpu_earth/tile_pass.rs](src/views/webgpu_earth/tile_pass.rs)): Streams `256×256` Web Mercator basemap tiles (`Satellite`, `Hybrid`, `StreetMap`, `Topographic`, plus offline `PureVectorOffline`), global AWS Terrarium `33×33` 3D DEM relief meshes with anti-crack skirts, and viewport-driven Overpass `z = 15` 3D OSM buildings/roads/waterways casting 2048px soft shadows. Click-to-trace site parcels anchor `IfcSite` (`NS_EG_SITE_PARCEL`), grade balanced cut/fill pads, suppress only overlapping OSM footprints, and drive smooth compass/tilt/terrain-anchored zoom navigation with a canvas-native metric Scale Bar and Compass Rose.
+
+- **Dedicated Pure-Vector 2D Floor Plan, Elevation & Section Views + Site-Coupled BIM & 1-Click Code Audit** ([src/views/universal_canvas/ortho_2d_view.rs](src/views/universal_canvas/ortho_2d_view.rs), [src/core/site_analysis_flow.rs](src/core/site_analysis_flow.rs), [src/core/ded_engine/](src/core/ded_engine/mod.rs)): Separates pure-vector orthographic 2D sheets (per-level Floor Plans, South/North/East/West Elevations, X/Y cut-poché Sections with scoped annotations) from 3D Real Earth. Couples real terrain elevation into SNI 1726:2019 Tables 6 & 7 (`Fa`, `Fv`, `Sds`, `Sd1`, `SDC`), snaps BIM framing inside parcel GSB setbacks, runs a 1-click *Site → Frame → Solve → Code Audit → Calculation Trace* pipeline with editable loads/modifiers (`SDL`, `LL`, `R`, `Ie`, `fc'`, `fy`, `Ig`, beam end-pin release), and stamps real parcel/GSB/North/OSM context into **0%-raster A3 sheets `S-200`–`S-205`** with SHA-256 seals.
 
 - **EigenThink (`Qwen 3.5 4B`) On-Device WebGPU AI, 37 Deterministic Rust Tools & Cloudflare R2 Static Weights** ([src/core/agent_tools/](src/core/agent_tools/mod.rs), [ml/eigenthink/](ml/eigenthink/)): Runs an autonomous bilingual (English & Indonesian) GeoBIM reasoning agent 100% locally on the user's GPU via WebLLM/WebGPU (`~3.8 GB VRAM`, IndexedDB cached, with optional static read-only shard hosting on Cloudflare R2 at `https://models.eigengraph.net/eigenthink-4b/` and **zero cloud storage for user BIM/IFCX projects**). Grounded in closed-loop deterministic execution across **37 Rust tools** covering OpenBIM authoring, 6-DOF FEM, **Eigen-Fusion**, **IFCXQL**, non-destructive IFCX Layer Stack & Variant Sets, parametric sweeps, internal force diagrams (`BMD`/`SFD`/`AFD`), SNI 1726 story drift & SNI 2847 slab punching audits, 3D measurements, parametric grids/loads, and WebGPU sun/camera control (alongside cloud Gemini native `functionDeclarations`).
 
@@ -116,8 +120,9 @@ trunk build --release --public-url /
 - [Security, Privacy & Integrity](docs/SECURITY.md)
 - [Spatial UI Architecture Contract](docs/UI_ARCHITECTURE.md)
 - [Product Requirements Document (PRD)](docs/PRD.md)
+- [Real Earth & Engineering Roadmap (`v1.0.5`)](docs/REAL_EARTH_ROADMAP.md)
 - [User Guide (End-to-End Workflows)](docs/USER_GUIDE.md)
-- [Changelog (`v0.0.1` – `v1.0.4`)](docs/CHANGELOG.md)
+- [Changelog (`v0.0.1` – `v1.0.5`)](docs/CHANGELOG.md)
 - [Repository & Release Guidelines](AGENTS.md)
 
 If you reference the **Adjusted Redundancy Index (ARI)** methodology or EigenGraph platform in academic work, please cite:

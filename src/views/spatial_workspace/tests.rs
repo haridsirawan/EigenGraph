@@ -10931,7 +10931,7 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0910_eigen_fusion_cockpit_ui_and_v091_release_readiness() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -12420,7 +12420,7 @@ use crate::theme::MacTheme;
     fn test_v0920_milestone_release_view_mode_switcher_and_version_bump() {
         use crate::views::universal_canvas::UniversalCanvasState;
 
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
 
         let mut spatial = SpatialWorkspaceState::default();
         let mut canvas = UniversalCanvasState::default();
@@ -13466,9 +13466,9 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0930_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
-        assert!(include_str!("../../../index.html").contains("v1.0.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.title.contains("Cook-Torrance") || s.capabilities.contains("Cook-Torrance")));
@@ -14786,12 +14786,12 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0940_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
         let index_html = include_str!("../../../index.html");
-        assert!(index_html.contains("v1.0.4"));
+        assert!(index_html.contains("v1.0.5"));
         assert!(index_html.contains("37 deterministic solvers"));
         assert!(index_html.contains("S-100 to S-122"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.4 Release" && s.title.contains("34 Tools")));
@@ -15881,20 +15881,20 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0950_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
         let index_html = include_str!("../../../index.html");
-        assert!(index_html.contains("v1.0.4"));
+        assert!(index_html.contains("v1.0.5"));
         assert!(index_html.contains("EigenThink 4B Local AI"));
         assert!(index_html.contains("37 deterministic solvers"));
         assert!(index_html.contains("S-100 to S-122"));
         assert!(!index_html.contains("huggingface.co"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.5 Release" && s.title.contains("37 Tools")));
         assert_eq!(crate::core::registered_tool_names().len(), 37);
-        assert!(include_str!("../../../README.md").contains("v1.0.4"));
-        assert!(include_str!("../../../docs/CHANGELOG.md").contains("v1.0.4"));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../docs/CHANGELOG.md").contains("v1.0.5"));
     }
 
     #[test]
@@ -17809,113 +17809,113 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v0960_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
         let index_html = include_str!("../../../index.html");
-        assert!(index_html.contains("v1.0.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert!(index_html.contains("v1.0.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.6 Release" && s.title.contains("25 Engineering Studios")));
-        assert!(include_str!("../../../README.md").contains("v1.0.4"));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.4"));
+        assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 96"));
     }
 
     #[test]
     fn test_v0970_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
-        assert!(include_str!("../../../index.html").contains("v1.0.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.7 Release"
                 && s.title.contains("Dead-Code Retirement")));
-        assert!(include_str!("../../../README.md").contains("v1.0.4"));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
         assert!(include_str!("../../../docs/USER_GUIDE.md").contains("EigenGraph User Guide"));
         assert!(include_str!("../../../docs/UI_ARCHITECTURE.md").contains("All 31 Engineering Studio Ribbon Decks"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.4"));
+        assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 97"));
     }
 
     #[test]
     fn test_v0980_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
-        assert!(include_str!("../../../index.html").contains("v1.0.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.8 Release"
                 && s.title.contains("CSR Sparse FEM")));
-        assert!(include_str!("../../../README.md").contains("v1.0.4"));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
         assert!(include_str!("../../../docs/PRD.md").contains("v1.1.0"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/solver-bench"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.4"));
+        assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 98"));
     }
 
     #[test]
     fn test_v0990_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
-        assert!(include_str!("../../../index.html").contains("v1.0.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.9 Release"
                 && s.title.contains("Auto DED 2D")));
-        assert!(include_str!("../../../README.md").contains("v1.0.4"));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/ded"));
         assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/vv-cert"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.4"));
+        assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 99"));
     }
 
     #[test]
     fn test_v1000_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
-        assert!(include_str!("../../../index.html").contains("v1.0.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.0 Release"
                 && s.title.contains("Fluid BIM Stage 1")));
-        assert!(include_str!("../../../README.md").contains("v1.0.4"));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.4"));
+        assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 100"));
         assert!(include_str!("../../../docs/PRD.md").contains("Fluid BIM"));
     }
 
     #[test]
     fn test_v1010_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
-        assert!(include_str!("../../../index.html").contains("v1.0.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.1 Release"
                 && s.title.contains("Fluid BIM Stage 2")));
-        assert!(include_str!("../../../README.md").contains("v1.0.4"));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.4"));
+        assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 101"));
     }
 
     #[test]
     fn test_v1020_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
-        assert!(include_str!("../../../index.html").contains("v1.0.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.2 Release"
                 && s.title.contains("Fluid BIM Stage 3")));
-        assert!(include_str!("../../../README.md").contains("v1.0.4"));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.4"));
+        assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 102"));
     }
 
@@ -18267,17 +18267,17 @@ use crate::theme::MacTheme;
 
     #[test]
     fn test_v1030_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
-        assert!(include_str!("../../../index.html").contains("v1.0.4"));
-        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.4-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.3 Release"
                 && s.title.contains("A3 Previewer")));
-        assert!(include_str!("../../../README.md").contains("v1.0.4"));
-        assert!(include_str!("../../../docs/PRD.md").contains("v1.0.4"));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../docs/PRD.md").contains("v1.0.5"));
         let ifcx_earth = include_str!("../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.4"));
+        assert!(ifcx_earth.contains("v1.0.5"));
         assert!(ifcx_earth.contains("Phase 103"));
     }
 
@@ -19629,5 +19629,130 @@ use crate::theme::MacTheme;
                 r.left() >= -1.0 && r.right() <= win_w + 1.0,
                 "Site Sheets Preview overflowed viewport width {win_w}: {r:?}"
             );
+        }
+    }
+
+    #[test]
+    fn test_v1050_milestone_release_version_logo_island_and_cloudflare_parity() {
+        use crate::views::universal_canvas::{Ortho2DViewMode, UniversalCanvasState};
+        use crate::views::{AiAssistantView, BuildView};
+
+        // 1. Version, discovery, roadmap & Cloudflare metadata parity
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
+        assert!(include_str!("../../../sw.js").contains("eigengraph-pwa-v1.0.5-cf1"));
+        assert!(include_str!("../../../index.html").contains("v1.0.5"));
+        assert!(include_str!("../../../index.html").contains("href=\"_headers\""));
+        assert!(include_str!("../../../README.md").contains("v1.0.5"));
+        assert!(include_str!("../../../llms.txt").contains("v1.0.5"));
+        let caps: serde_json::Value =
+            serde_json::from_str(include_str!("../../../api/capabilities.json"))
+                .expect("valid capabilities.json");
+        assert_eq!(caps["version"].as_str(), Some("1.0.5"));
+        assert_eq!(caps["architecture"]["hybrid_real_earth_tiles"].as_bool(), Some(true));
+        assert!(include_str!("../../../docs/CHANGELOG.md").contains("[v1.0.5]"));
+        assert!(include_str!("../../../docs/CHANGELOG.md").contains("Phase 105"));
+        assert!(include_str!("../../../docs/PRD.md").contains("v1.0.5"));
+        assert!(include_str!("../../../docs/REAL_EARTH_ROADMAP.md").contains("10/10"));
+        assert!(include_str!("../../../docs/REAL_EARTH_ROADMAP.md").contains("*(Done)*"));
+        let wrangler = include_str!("../../../wrangler.jsonc");
+        assert!(wrangler.contains("\"traces\""));
+        assert!(wrangler.contains("\"html_handling\""));
+        let headers = include_str!("../../../_headers");
+        assert!(headers.contains("X-Content-Type-Options: nosniff"));
+        assert!(headers.contains("/api/capabilities.json"));
+        assert!(!headers.contains("require-corp"));
+
+        // 2. White banner logo PNG dimensions match EigenGate & EigenFlow (1024x571)
+        fn png_size(bytes: &[u8]) -> (u32, u32) {
+            assert_eq!(&bytes[0..8], b"\x89PNG\r\n\x1a\n");
+            let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+            let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+            (w, h)
+        }
+        assert_eq!(png_size(include_bytes!("../../../assets/logo.png")), (1024, 571));
+        assert_eq!(
+            png_size(include_bytes!("../../../assets/eigengate-logo.png")),
+            (1024, 571)
+        );
+        assert_eq!(
+            png_size(include_bytes!("../../../assets/eigenflow-logo.png")),
+            (1024, 571)
+        );
+
+        // 3. Icon-only WorkspaceProfile switcher (no "CORE" text pill in Row A)
+        let icons: std::collections::HashSet<_> =
+            WorkspaceProfile::ALL.iter().map(|p| p.icon()).collect();
+        assert_eq!(icons.len(), 4);
+        assert!(!include_str!("ribbon_ui.rs").contains("self.workspace_profile.short_badge()"));
+        assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
+            .iter()
+            .any(|s| s.category_badge == "v1.0.5 Release"));
+
+        // 4. Single Dynamic Island & zero overflow in resting + expanded states
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        let mut build = BuildView::default();
+        build.bim_bus = crate::core::BimCommandBus::from_project(
+            BimProject::sample_bimcraft_building(),
+        );
+        let mut ai = AiAssistantView::default();
+        let members = vec![StructuralMember {
+            utilization: 0.72,
+            ..Default::default()
+        }];
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for (label, expanded, mode_2d, with_audit) in [
+            ("earth-rest", false, false, false),
+            ("earth-expand", true, false, false),
+            ("audit-rest", false, false, true),
+            ("audit-expand", true, false, true),
+            ("plan2d-rest", false, true, true),
+            ("plan2d-expand", true, true, true),
+        ] {
+            for win_w in [1000.0_f32, 700.0, 390.0] {
+                let mut sp = SpatialWorkspaceState::default();
+                let mut canvas = UniversalCanvasState::default();
+                canvas.world_map.set_center(-6.2088, 106.8456);
+                if with_audit {
+                    let _ = canvas.create_quick_rect_site_parcel(24.0, 18.0, 0.0);
+                    let _ = canvas.run_end_to_end_audit(&build.bim_bus.project);
+                }
+                if mode_2d {
+                    canvas.set_ortho_2d_view(Ortho2DViewMode::FloorPlan, &build.bim_bus.project);
+                }
+                if expanded {
+                    sp.mobile_deck_pinned = true;
+                }
+                let ctx = egui::Context::default();
+                for _ in 0..2 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(win_w, 840.0),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(input, |ui| {
+                        let _ = sp.render_hud_overlays(
+                            ui.ctx(),
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                    out.textures_delta.clear();
+                }
+                assert_eq!(sp.hud_rects.len(), 1, "Single island invariant failed for {label}");
+                let r = sp.hud_rects[0];
+                assert!(
+                    r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                    "Dynamic Island ({label}) overflowed {win_w}: {r:?}"
+                );
+            }
         }
     }

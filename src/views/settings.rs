@@ -493,6 +493,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Zero detached overlays (Launchpad, WorkspaceProfile picker, A3 Sheet Previewer, and Crash Recovery all embedded natively in the unified Dynamic Island), OpenAEC-ready AI discovery (llms.txt, api/capabilities.json, sitemap.xml, robots.txt, SoftwareApplication JSON-LD), complete full-planet 3D Vector Earth framing (zoom 1.55, /earth full, expanded continents/islands/inland waters, 96x48 ocean dome, zero chord clipping, drifting spherical clouds, biome shading, twilight terminator, night city lights, cosmos starfield, 25 decluttered global cities), and a 38-tool Revit + AutoCAD pure-vector drafting suite (Draw, Detail, Annotate, Modify, Arrange, AutoCAD, inline Options bar, DoorSwing -> BimOpening, Pick BIM, 6-mode Align, Extend/Lengthen/Break/Purge/Area, and /draft-* + AutoCAD slash commands).",
         math_logic: "Planet Dome: 96x48, LAND_R=1.0030, max_e2<=0.012 | Drafting: 38 pure-vector primitives | Circumcircle Arc + Catmull-Rom Spline | SHA-256 / RFC-4180 / IFCX",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v1.0.5 Release",
+        title: "Hybrid Real Earth 3D BIM, Live DEM/OSM, Site-Coupled SNI 1726 Audit, Ortho 2D Views & Interactive Dynamic Island",
+        modules_and_codes: "core/gis/{earth_tiles,earth_dem_tiles,earth_osm_tiles,site_parcel}.rs, core/site_analysis_flow.rs, core/ded_engine/*, views/webgpu_earth/{tile_pass,osm_mesh}.rs, views/universal_canvas/ortho_2d_view.rs, views/spatial_workspace/island_ui.rs",
+        capabilities: "Delivers a 10-update transformation from stylized globe to production Hybrid Real Earth 3D BIM workstation: WebGPU Texture2DArray tile streaming (Satellite/Hybrid/Map/Topo + PureVectorOffline fallback), AWS Terrarium 33x33 3D DEM relief with anti-crack skirts, Overpass z=15 3D OSM buildings/roads/waterways casting 2048px soft shadows, click-to-trace IfcSite parcels with GSB setback ring & cut/fill pad grading, smooth compass/tilt/terrain-anchored navigation, decoupled pure-vector 2D Floor Plan/Elevation/Section views, SNI 1726:2019 auto-coupled site-fitted RC framing, 1-click end-to-end Solve/Audit & Calculation Trace inspector, pure-vector site-context A3 sheets S-200..S-205 (0% raster, SHA-256 sealed), matching white horizontal README banner logo, icon-led interactive Dynamic Island, and hardened Cloudflare static-asset headers & observability.",
+        math_logic: "DEM: (R*256+G+B/256)-32768 m | Tile Atlas: 256x256x96 RGBA LRU | SNI 1726 Tables 6 & 7 (Fa, Fv, Sds, Sd1, SDC) | 0% Raster A3 SVG Deliverables",
+    },
 ];
 
 impl SettingsView {
@@ -3052,7 +3060,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

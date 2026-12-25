@@ -937,7 +937,7 @@ use crate::theme::ThemeMode;
 
     #[test]
     fn test_v1040_milestone_release_version_bump_and_autocad_tools() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.4");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.5");
         assert_eq!(UniversalCanvasTool::ALL.len(), 38);
 
         let mut canvas = UniversalCanvasState::default();

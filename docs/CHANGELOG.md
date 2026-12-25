@@ -7,7 +7,21 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.5 (9/10)]
+## [v1.0.5] - 2026-12-25
+
+### Update 10/10 (`v1.0.5` Milestone Release — Phase 105) — White Banner Logo, Interactive Dynamic Island Polish, Cloudflare Tidying & Production Release
+
+- **Brand Banner Consistency (`assets/logo.png`, `README.md`)**:
+  - Restored the `1024×571` RGBA white rounded-rectangle horizontal `EigenGraph` README banner logo (`assets/logo.png`) matching `assets/eigengate-logo.png` and `assets/eigenflow-logo.png` side-by-side.
+- **Interactive, Icon-Led Dynamic Island Overhaul (`src/views/spatial_workspace/{types.rs, ribbon_ui.rs, ribbon_decks.rs, island_ui.rs}`)**:
+  - Added `WorkspaceProfile::icon()` and replaced the `"CORE"` / `short_badge()` text button in Row A with a clean icon-only switcher.
+  - Replaced the Layer 0 resting row with a smart, compact context row (`Vault`, Profile icon, 1-click context action: `3D` / `Pick Lot` / `Frame` / `Audit` / `PASS`/`FAIL`, glance chip, `@context`, `History`).
+  - Upgraded the Layer 1 context strip into a single horizontal-scrollable interactive bar with clickable `Basemap`, `EL/DEM`, `OSM`, `Lot/Pick Lot`, `Sds/SDC`, `DCR%`, `PASS/FAIL`, `GSB!`, `N {hdg}°`, and coordinate (`/fly`) pills.
+  - Removed verbose AI-slop copy across tooltips, headers, and composer hints, adding a context-aware prompt icon and placeholder.
+- **Cloudflare Workers & GitHub Tidying (`_headers`, `wrangler.jsonc`, `.github/workflows/deploy.yml`, `index.html`, `README.md`, `llms.txt`, `api/capabilities.json`, `docs/*`)**:
+  - Added static-asset security and cache `_headers` (no COEP restriction so live tiles and WebLLM stay functional), updated `wrangler.jsonc` (`compatibility_date: "2026-12-25"`, `observability.{logs,traces}.enabled: true`, `html_handling: "auto-trailing-slash"`), and extended CI parity/dist checks to cover `_headers`, `sw.js`, `llms.txt`, `api/capabilities.json`, and `index.html`.
+- **Release Bump (`v1.0.4` -> `v1.0.5`)**:
+  - Bumped `Cargo.toml`, `sw.js` (`eigengraph-pwa-v1.0.5-cf1`), `index.html`, `llms.txt`, `api/capabilities.json`, `README.md`, `docs/{README.md, PRD.md, REAL_EARTH_ROADMAP.md, CHANGELOG.md}`, pure-vector SVG title/footer banners (`S-000`, `S-120`), `Settings -> About EigenGraph` (`v1.0.5 Release`), and all version-parity unit tests.
 
 ### Update 9/10 (`v1.0.4` -> `v1.0.5`) — Pure-Vector Real Site Context A3 Deliverables (`S-200`–`S-205`) & Recovery Persistence Hardening
 

@@ -342,7 +342,7 @@ impl SpatialWorkspaceState {
                     AppIcon::Bolt,
                     12.0,
                     status_col,
-                    "EIGENTHINK TIMELINE",
+                    "Agent Run",
                     10.2,
                     theme.text_primary,
                     true,
@@ -626,173 +626,413 @@ impl SpatialWorkspaceState {
         }
     }
 
-    pub(super) fn render_dynamic_island_row1_left(
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn render_dynamic_island_resting_row(
         &mut self,
         ui: &mut Ui,
         theme: &MacTheme,
+        universal_canvas: &mut UniversalCanvasState,
+        build_view: &mut BuildView,
+        members: &[StructuralMember],
         vault_connected: bool,
         vault_name: &str,
-        zoning_overlay_visible: bool,
-        program_overlay_visible: bool,
-        massing_overlay_visible: bool,
+        cap_w: f32,
+        is_mobile: bool,
+        should_expand: bool,
         actions: &mut SpatialHudActions,
     ) {
-        if vault_connected {
+        let prof_accent = match self.workspace_profile {
+            WorkspaceProfile::CoreStructural => theme.accent_blue,
+            WorkspaceProfile::ArchitectAndUrban => theme.accent_green,
+            WorkspaceProfile::ResilienceAndResearch => theme.accent_orange,
+            WorkspaceProfile::FullAecSuite => theme.text_secondary,
+        };
+        let prof_tip = format!("{} · Switch profile", self.workspace_profile.label());
+        let vault_tip = if vault_connected {
+            format!("Vault · {vault_name}")
+        } else {
+            "Mount vault".to_string()
+        };
+        let show_labels = cap_w >= 300.0;
+        let show_glance = cap_w >= 320.0;
+
+        let mut draw_left = |this: &mut Self, ui: &mut Ui, actions: &mut SpatialHudActions| {
+            // 1. Vault icon
             if Self::glass_icon_button(
                 ui,
                 theme,
                 AppIcon::Folder,
-                self.vault_drawer_open,
-                theme.accent_green,
-                &format!("Vault: {vault_name} — Browse folders, notes & projects"),
+                if vault_connected {
+                    this.vault_drawer_open
+                } else {
+                    false
+                },
+                if vault_connected {
+                    theme.accent_green
+                } else {
+                    theme.accent_blue
+                },
+                &vault_tip,
             )
             .clicked()
             {
-                self.toggle_exclusive_drawer("vault");
+                if vault_connected {
+                    this.toggle_exclusive_drawer("vault");
+                } else {
+                    actions.add_vault_folder = true;
+                }
             }
-        } else if Self::glass_icon_button(
-            ui,
-            theme,
-            AppIcon::Folder,
-            true,
-            theme.accent_blue,
-            "Select local folder to mount as Engineering Vault",
-        )
-        .clicked()
-        {
-            actions.add_vault_folder = true;
-        }
-        if Self::glass_icon_button(
-            ui,
-            theme,
-            if self.context_picker_open {
-                AppIcon::Close
-            } else {
-                AppIcon::Plus
-            },
-            self.context_picker_open,
-            theme.accent_blue,
-            "Attach element, Earth site, BIM, FEM, Vault file, or disk file (@)",
-        )
-        .clicked()
-        {
-            self.toggle_exclusive_drawer("context");
-        }
-        if Self::glass_icon_button(
-            ui,
-            theme,
-            AppIcon::Compass,
-            self.zoning_drawer_open || zoning_overlay_visible,
-            theme.accent_blue,
-            "Site Zoning & 3D Buildable Envelope (KDB / KLB / GSB / Sun Path)",
-        )
-        .clicked()
-        {
-            let was_open = self.zoning_drawer_open;
-            self.toggle_exclusive_drawer("zoning");
-            if !was_open {
-                actions.run_zoning_agent = true;
-            }
-        }
-        if Self::glass_icon_button(
-            ui,
-            theme,
-            AppIcon::BoxPackage,
-            self.program_drawer_open || program_overlay_visible,
-            theme.accent_green,
-            "Spatial Program, Adjacency & 3D Stack/Pack Studio",
-        )
-        .clicked()
-        {
-            let was_open = self.program_drawer_open;
-            self.toggle_exclusive_drawer("program");
-            if !was_open {
-                actions.run_spatial_program = true;
-            }
-        }
-        if Self::glass_icon_button(
-            ui,
-            theme,
-            AppIcon::Building,
-            self.massing_drawer_open || massing_overlay_visible,
-            theme.accent_blue,
-            "Multi-Option Massing Explorer & 1-Click Mass-to-BIM",
-        )
-        .clicked()
-        {
-            let was_open = self.massing_drawer_open;
-            self.toggle_exclusive_drawer("massing");
-            if !was_open {
-                actions.run_massing_study = true;
-            }
-        }
-    }
 
-    pub(super) fn render_dynamic_island_row1_right(
-        &mut self,
-        ui: &mut Ui,
-        theme: &MacTheme,
-        is_mobile: bool,
-        should_expand: bool,
-        reverse_order: bool,
-    ) {
-        let order = if reverse_order { [2, 1, 0] } else { [0, 1, 2] };
-        for slot in order {
-            match slot {
-                0 => {
-                    if Self::glass_icon_button(
+            // 2. Icon-only Workspace Profile switcher (no "CORE" text)
+            if Self::glass_icon_button(
+                ui,
+                theme,
+                this.workspace_profile.icon(),
+                this.workspace_profile_picker_open,
+                prof_accent,
+                &prof_tip,
+            )
+            .clicked()
+            {
+                this.toggle_exclusive_drawer("workspace_profile");
+            }
+
+            // 3. Smart 1-click context action button
+            if universal_canvas.ortho_2d.is_active() {
+                let clicked = if show_labels {
+                    Self::glass_pill_button(
                         ui,
                         theme,
-                        AppIcon::Clock,
-                        self.history_popover_open,
+                        Some(AppIcon::Globe),
+                        "3D",
+                        false,
+                        theme.accent_green,
+                        "Return to 3D Earth",
+                    )
+                    .clicked()
+                } else {
+                    Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::Globe,
+                        false,
+                        theme.accent_green,
+                        "Return to 3D Earth",
+                    )
+                    .clicked()
+                };
+                if clicked {
+                    universal_canvas.set_ortho_2d_view(
+                        crate::views::universal_canvas::Ortho2DViewMode::Earth3D,
+                        &build_view.bim_bus.project,
+                    );
+                }
+            } else if universal_canvas.active_site_parcel.is_none() {
+                let clicked = if show_labels {
+                    Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Target),
+                        "Pick Lot",
+                        universal_canvas.parcel_pick_active,
                         theme.accent_blue,
-                        "Conversation History",
+                        "Trace site boundary",
+                    )
+                    .clicked()
+                } else {
+                    Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::Target,
+                        universal_canvas.parcel_pick_active,
+                        theme.accent_blue,
+                        "Trace site boundary",
+                    )
+                    .clicked()
+                };
+                if clicked {
+                    universal_canvas.start_site_parcel_pick();
+                }
+            } else if build_view.bim_bus.project.is_empty() {
+                let clicked = if show_labels {
+                    Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Building),
+                        "Frame",
+                        false,
+                        theme.accent_green,
+                        "Generate site RC frame",
+                    )
+                    .clicked()
+                } else {
+                    Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::Building,
+                        false,
+                        theme.accent_green,
+                        "Generate site RC frame",
+                    )
+                    .clicked()
+                };
+                if clicked {
+                    if let Some(parcel) = universal_canvas.active_site_parcel.clone() {
+                        let proj = crate::core::gis::build_site_fitted_bim_project(
+                            &parcel, 3, 6.0, 3.6,
+                        );
+                        build_view.bim_bus = crate::core::BimCommandBus::from_project(proj);
+                        universal_canvas.hardware_shadows_enabled = true;
+                        actions.sync_fem_and_earth = true;
+                        actions.fit_camera = true;
+                    }
+                }
+            } else if universal_canvas.last_e2e_audit.is_none() {
+                let clicked = if show_labels {
+                    Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Bolt),
+                        "Audit",
+                        false,
+                        theme.accent_orange,
+                        "Solve & audit model",
+                    )
+                    .clicked()
+                } else {
+                    Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::Bolt,
+                        false,
+                        theme.accent_orange,
+                        "Solve & audit model",
+                    )
+                    .clicked()
+                };
+                if clicked {
+                    let _ = universal_canvas.run_end_to_end_audit(&build_view.bim_bus.project);
+                    this.toggle_exclusive_drawer("calc_trace");
+                    actions.sync_fem_and_earth = true;
+                }
+            } else if let Some(ref rep) = universal_canvas.last_e2e_audit {
+                let (lbl, col) = if rep.overall_passed {
+                    ("PASS", theme.accent_green)
+                } else {
+                    ("FAIL", theme.accent_red)
+                };
+                let clicked = if show_labels {
+                    Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Clipboard),
+                        lbl,
+                        this.calc_trace_drawer_open,
+                        col,
+                        "Open calc trace",
+                    )
+                    .clicked()
+                } else {
+                    Self::glass_icon_button(
+                        ui,
+                        theme,
+                        AppIcon::Clipboard,
+                        this.calc_trace_drawer_open,
+                        col,
+                        "Open calc trace",
+                    )
+                    .clicked()
+                };
+                if clicked {
+                    this.toggle_exclusive_drawer("calc_trace");
+                }
+            }
+
+            // 4. Single live interactive glance chip (wide enough only)
+            if show_glance {
+                if universal_canvas.ortho_2d.is_active() {
+                    let sheet_lbl = if universal_canvas.ortho_2d.mode
+                        == crate::views::universal_canvas::Ortho2DViewMode::FloorPlan
+                    {
+                        let (_, lname, _) = universal_canvas
+                            .ortho_2d
+                            .resolved_active_level(&build_view.bim_bus.project);
+                        format!("Plan · {lname}")
+                    } else {
+                        universal_canvas.ortho_2d.mode.short_label().to_string()
+                    };
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Layers),
+                        sheet_lbl,
+                        false,
+                        theme.accent_blue,
+                        "Switch view",
                     )
                     .clicked()
                     {
-                        self.toggle_exclusive_drawer("history");
+                        this.toggle_exclusive_drawer("view_modes");
                     }
-                }
-                1 => {
-                    if is_mobile
-                        && !should_expand
-                        && Self::glass_icon_button(
-                            ui,
-                            theme,
-                            AppIcon::Layers,
-                            true,
-                            theme.accent_blue,
-                            "Expand Studio Deck",
-                        )
-                        .clicked()
+                } else if universal_canvas.last_e2e_audit.is_some() && !members.is_empty() {
+                    let max_dcr = members
+                        .iter()
+                        .map(|m| m.utilization)
+                        .fold(0.0_f64, f64::max);
+                    let dcr_col = if max_dcr >= 1.0 {
+                        theme.accent_red
+                    } else if max_dcr >= 0.75 {
+                        theme.accent_orange
+                    } else {
+                        theme.accent_green
+                    };
+                    let dcr_active = universal_canvas.earth_bim_author.active_lens
+                        == crate::views::universal_canvas::EarthBimLens::DcrHeatmap;
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::ChartLine),
+                        format!("DCR {:.0}%", max_dcr * 100.0),
+                        dcr_active,
+                        dcr_col,
+                        "Toggle DCR heatmap",
+                    )
+                    .clicked()
                     {
-                        self.mobile_deck_pinned = true;
+                        universal_canvas.earth_bim_author.active_lens = if dcr_active {
+                            crate::views::universal_canvas::EarthBimLens::Clean
+                        } else {
+                            crate::views::universal_canvas::EarthBimLens::DcrHeatmap
+                        };
                     }
-                }
-                _ => {
-                    if should_expand
-                        && (is_mobile
-                            || self.command_bar_expanded
-                            || self.context_picker_open
-                            || self.vault_drawer_open
-                            || self.mobile_deck_pinned
-                            || self.selected_target.is_some())
-                        && icons::icon_only_button(
-                            ui,
-                            AppIcon::Close,
-                            theme.text_secondary,
-                            Color32::TRANSPARENT,
-                            Stroke::NONE,
-                            CornerRadius::same(8),
-                            Vec2::splat(22.0),
-                            "Collapse Dynamic Island",
-                        )
-                        .clicked()
+                } else if let Some(ref parcel) = universal_canvas.active_site_parcel {
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Target),
+                        format!("Lot {:.0}m²", parcel.area_m2),
+                        false,
+                        theme.accent_green,
+                        "Site tools",
+                    )
+                    .clicked()
                     {
-                        self.collapse_dynamic_island();
+                        this.active_ribbon_tab = RibbonCategoryTab::Planning;
+                        this.mobile_deck_pinned = true;
+                    }
+                } else if universal_canvas.world_map.zoom_level >= 7.5
+                    && universal_canvas.cursor_dem_elev_m.is_some()
+                {
+                    let el = universal_canvas.cursor_dem_elev_m.unwrap_or(0.0);
+                    let dem_on = universal_canvas.earth_dem_cache.enabled;
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Mountain),
+                        format!("EL {el:+.0}m"),
+                        dem_on,
+                        theme.accent_green,
+                        "Toggle 3D terrain",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_dem_cache.enabled = !dem_on;
+                    }
+                } else {
+                    let mode = universal_canvas.real_earth_basemap;
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Globe),
+                        mode.short_label(),
+                        mode.uses_live_tiles(),
+                        theme.accent_blue,
+                        "Cycle basemap",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.real_earth_basemap = mode.cycle_next();
                     }
                 }
             }
+        };
+
+        let draw_right = |this: &mut Self, ui: &mut Ui, reverse: bool| {
+            let order = if reverse { [2, 1, 0] } else { [0, 1, 2] };
+            for slot in order {
+                match slot {
+                    0 => {
+                        if Self::glass_icon_button(
+                            ui,
+                            theme,
+                            if this.context_picker_open {
+                                AppIcon::Close
+                            } else {
+                                AppIcon::Plus
+                            },
+                            this.context_picker_open,
+                            theme.accent_blue,
+                            "Attach @context",
+                        )
+                        .clicked()
+                        {
+                            this.toggle_exclusive_drawer("context");
+                        }
+                    }
+                    1 => {
+                        if Self::glass_icon_button(
+                            ui,
+                            theme,
+                            AppIcon::Clock,
+                            this.history_popover_open,
+                            theme.accent_blue,
+                            "History",
+                        )
+                        .clicked()
+                        {
+                            this.toggle_exclusive_drawer("history");
+                        }
+                    }
+                    _ => {
+                        if is_mobile
+                            && !should_expand
+                            && Self::glass_icon_button(
+                                ui,
+                                theme,
+                                AppIcon::Layers,
+                                true,
+                                theme.accent_blue,
+                                "Tools",
+                            )
+                            .clicked()
+                        {
+                            this.mobile_deck_pinned = true;
+                        }
+                    }
+                }
+            }
+        };
+
+        if is_mobile {
+            ui.horizontal(|ui| {
+                ui.set_width(cap_w);
+                ui.spacing_mut().item_spacing.x = 5.0;
+                draw_left(self, ui, actions);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    draw_right(self, ui, true);
+                });
+            });
+        } else {
+            ui.horizontal(|ui| {
+                ui.set_width(cap_w);
+                ui.spacing_mut().item_spacing.x = 6.0;
+                draw_left(self, ui, actions);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    draw_right(self, ui, true);
+                });
+            });
         }
     }
 
@@ -1022,8 +1262,9 @@ impl SpatialWorkspaceState {
     }
 
     #[allow(clippy::too_many_arguments)]
-    /// Renders active lens badges, 4D slider, geodesic measure readouts, and precision manual
-    /// drafting controls inside a recessed Liquid Glass sub-pill directly within Dynamic Island.
+    /// Renders a sleek single-row horizontal-scrollable context strip inside the Dynamic Island
+    /// combining active lens/tool readouts with clickable Real Earth, 2D sheet, Site, Seismic,
+    /// DCR, Audit, North-reset, and Coordinate pills.
     fn render_active_lens_and_manual_tool_strip(
         &mut self,
         ui: &mut Ui,
@@ -1034,7 +1275,7 @@ impl SpatialWorkspaceState {
         actions: &mut SpatialHudActions,
         cap_w: f32,
     ) {
-        let has_active = self.active_lens != SpatialLens::Clean
+        let has_lens_or_tool = self.active_lens != SpatialLens::Clean
             || universal_canvas.earth_fem_cache.n1_simulation.is_some()
             || universal_canvas.district_hazard.any_active()
             || universal_canvas.subsurface_ssi.ssi_coupling_enabled
@@ -1051,11 +1292,36 @@ impl SpatialWorkspaceState {
             || universal_canvas.placing_unlocated_rel_path.is_some()
             || universal_canvas.active_tool != UniversalCanvasTool::SelectPan
             || universal_canvas.measure_active;
-        if !has_active {
+        let has_strip = has_lens_or_tool
+            || universal_canvas.globe_mode
+            || universal_canvas.ortho_2d.is_active();
+        if !has_strip {
             return;
         }
-        ui.add_space(5.0);
-        Self::glass_subpill_group(ui, theme, 10, Margin::symmetric(7, 3), cap_w, |ui| {
+        ui.add_space(4.0);
+        let clamped_w = cap_w.min(ui.available_width().max(130.0));
+        theme
+            .glass_subpill_frame(10, Margin::symmetric(6, 3))
+            .show(ui, |ui| {
+                let inner_w = (clamped_w - 14.0).max(120.0);
+                ui.set_width(inner_w);
+                ui.set_max_width(inner_w);
+                let mut scroll_style = egui::style::ScrollStyle::solid();
+                scroll_style.bar_width = 3.5;
+                scroll_style.bar_inner_margin = 2.0;
+                scroll_style.bar_outer_margin = 1.0;
+                ui.style_mut().spacing.scroll = scroll_style;
+                ScrollArea::horizontal()
+                    .id_salt("island_context_strip")
+                    .max_width(inner_w)
+                    .max_height(26.0)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    )
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
             if let Some(n1) = universal_canvas.earth_fem_cache.n1_simulation.clone() {
                 let status_col = if n1.report.is_kinematic_mechanism {
                     theme.accent_red
@@ -1436,121 +1702,6 @@ impl SpatialWorkspaceState {
                 );
                 ui.ctx().request_repaint();
             }
-            if universal_canvas.globe_mode && universal_canvas.world_map.zoom_level >= 7.5 {
-                if let Some(el) = universal_canvas.cursor_dem_elev_m {
-                    let slope = universal_canvas.cursor_dem_slope_deg.unwrap_or(0.0);
-                    icons::pill_badge(
-                        ui,
-                        AppIcon::Mountain,
-                        format!("EL {el:+.0}m · {slope:.1}°"),
-                        theme.accent_green,
-                    );
-                }
-            }
-            if universal_canvas.globe_mode
-                && universal_canvas.world_map.zoom_level >= crate::core::gis::OSM_MIN_DISPLAY_ZOOM
-                && universal_canvas.earth_osm_cache.enabled
-            {
-                if universal_canvas.earth_osm_cache.in_flight_count() > 0 {
-                    icons::pill_badge(ui, AppIcon::Building, "OSM...", theme.accent_blue);
-                } else {
-                    let b_cnt = universal_canvas.earth_osm_cache.total_buildings_cached();
-                    if b_cnt > 0 {
-                        icons::pill_badge(
-                            ui,
-                            AppIcon::Building,
-                            format!("OSM {b_cnt}"),
-                            theme.accent_blue,
-                        );
-                    }
-                }
-            }
-            if let Some(ref parcel) = universal_canvas.active_site_parcel {
-                icons::pill_badge(
-                    ui,
-                    AppIcon::Target,
-                    format!("Lot {:.0}m²", parcel.area_m2),
-                    theme.accent_green,
-                );
-            }
-            if universal_canvas.globe_mode
-                && (universal_canvas.ground_origin_anchored
-                    || !build_view.bim_bus.project.is_empty())
-            {
-                let spec = universal_canvas.active_sni1726_spectrum();
-                let sdc_col = if spec.sdc == "D" {
-                    theme.accent_orange
-                } else {
-                    theme.accent_green
-                };
-                icons::pill_badge(
-                    ui,
-                    AppIcon::Shield,
-                    format!("Sds {:.2}g · SDC {}", spec.sds_g, spec.sdc),
-                    sdc_col,
-                );
-            }
-            if universal_canvas.globe_mode && !members.is_empty() {
-                let max_dcr = members
-                    .iter()
-                    .map(|m| m.utilization)
-                    .fold(0.0_f64, f64::max);
-                let dcr_col = if max_dcr >= 1.0 {
-                    theme.accent_red
-                } else if max_dcr >= 0.75 {
-                    theme.accent_orange
-                } else {
-                    theme.accent_green
-                };
-                let dcr_active = universal_canvas.earth_bim_author.active_lens
-                    == crate::views::universal_canvas::EarthBimLens::DcrHeatmap;
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    Some(AppIcon::ChartLine),
-                    format!("DCR {:.0}%", max_dcr * 100.0),
-                    dcr_active,
-                    dcr_col,
-                    "Toggle live 3D DCR% utilization heatmap lens on Real Earth",
-                )
-                .clicked()
-                {
-                    universal_canvas.earth_bim_author.active_lens = if dcr_active {
-                        crate::views::universal_canvas::EarthBimLens::Clean
-                    } else {
-                        crate::views::universal_canvas::EarthBimLens::DcrHeatmap
-                    };
-                }
-            }
-            if let Some(ref gsb_warn) = universal_canvas.last_parcel_setback_warning {
-                icons::pill_badge(
-                    ui,
-                    AppIcon::AlertTriangle,
-                    "GSB",
-                    theme.accent_orange,
-                );
-                let _ = gsb_warn;
-            }
-            if let Some(ref rep) = universal_canvas.last_e2e_audit {
-                let (lbl, col) = if rep.overall_passed {
-                    ("Audit PASS", theme.accent_green)
-                } else {
-                    ("Audit FAIL", theme.accent_red)
-                };
-                if Self::glass_pill_button(
-                    ui,
-                    theme,
-                    Some(AppIcon::Clipboard),
-                    lbl,
-                    self.calc_trace_drawer_open,
-                    col,
-                    "Open Solve & Calculation Trace Inspector",
-                )
-                .clicked()
-                {
-                    self.toggle_exclusive_drawer("calc_trace");
-                }
-            }
             if universal_canvas.ortho_2d.is_active() {
                 let sheet_lbl = if universal_canvas.ortho_2d.mode
                     == crate::views::universal_canvas::Ortho2DViewMode::FloorPlan
@@ -1558,11 +1709,23 @@ impl SpatialWorkspaceState {
                     let (_, lname, _) = universal_canvas
                         .ortho_2d
                         .resolved_active_level(&build_view.bim_bus.project);
-                    format!("2D Plan · {lname}")
+                    format!("Plan · {lname}")
                 } else {
                     universal_canvas.ortho_2d.mode.short_label().to_string()
                 };
-                icons::pill_badge(ui, AppIcon::Layers, sheet_lbl, theme.accent_blue);
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    Some(AppIcon::Layers),
+                    sheet_lbl,
+                    false,
+                    theme.accent_blue,
+                    "Switch view",
+                )
+                .clicked()
+                {
+                    self.toggle_exclusive_drawer("view_modes");
+                }
                 if Self::glass_pill_button(
                     ui,
                     theme,
@@ -1570,7 +1733,7 @@ impl SpatialWorkspaceState {
                     "Earth 3D",
                     false,
                     theme.accent_green,
-                    "Return from orthographic 2D sheet to 3D Real Earth",
+                    "Return to 3D Earth",
                 )
                 .clicked()
                 {
@@ -1581,29 +1744,239 @@ impl SpatialWorkspaceState {
                 }
             }
             if universal_canvas.globe_mode {
-                let (lat, lon) = universal_canvas.cursor_lat_lon;
-                let coord_lbl = if universal_canvas.world_map.zoom_level >= 13.0 {
-                    format!("{lat:.4}°, {lon:.4}°")
-                } else {
-                    format!("{lat:.2}°, {lon:.2}°")
-                };
-                icons::pill_badge(ui, AppIcon::Globe, coord_lbl, theme.text_muted);
+                // 1. Basemap switcher
+                let bm = universal_canvas.real_earth_basemap;
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    Some(AppIcon::Globe),
+                    bm.short_label(),
+                    bm.uses_live_tiles(),
+                    theme.accent_blue,
+                    "Cycle basemap",
+                )
+                .clicked()
+                {
+                    universal_canvas.real_earth_basemap = bm.cycle_next();
+                }
 
-                let hdg = universal_canvas.earth_world.camera.heading_deg.rem_euclid(360.0);
-                if hdg > 1.5 && hdg < 358.5 {
+                // 2. 3D Terrain DEM toggle
+                if universal_canvas.world_map.zoom_level >= 7.5 {
+                    let dem_on = universal_canvas.earth_dem_cache.enabled;
+                    let dem_lbl = if !dem_on {
+                        "DEM Off".to_string()
+                    } else if let Some(el) = universal_canvas.cursor_dem_elev_m {
+                        format!("EL {el:+.0}m")
+                    } else {
+                        "DEM".to_string()
+                    };
                     if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Mountain),
+                        dem_lbl,
+                        dem_on,
+                        theme.accent_green,
+                        "Toggle 3D terrain",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_dem_cache.enabled = !dem_on;
+                    }
+                }
+
+                // 3. 3D OSM buildings toggle
+                if universal_canvas.world_map.zoom_level >= crate::core::gis::OSM_MIN_DISPLAY_ZOOM {
+                    let osm_on = universal_canvas.earth_osm_cache.enabled;
+                    let osm_lbl = if !osm_on {
+                        "OSM Off".to_string()
+                    } else if universal_canvas.earth_osm_cache.in_flight_count() > 0 {
+                        "OSM...".to_string()
+                    } else {
+                        let b_cnt = universal_canvas.earth_osm_cache.total_buildings_cached();
+                        if b_cnt > 0 {
+                            format!("OSM {b_cnt}")
+                        } else {
+                            "OSM".to_string()
+                        }
+                    };
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Building),
+                        osm_lbl,
+                        osm_on,
+                        theme.accent_blue,
+                        "Toggle 3D buildings",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_osm_cache.enabled = !osm_on;
+                    }
+                }
+
+                // 4. Site Lot / Pick Lot
+                if let Some(ref parcel) = universal_canvas.active_site_parcel {
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Target),
+                        format!("Lot {:.0}m²", parcel.area_m2),
+                        false,
+                        theme.accent_green,
+                        "Site tools",
+                    )
+                    .clicked()
+                    {
+                        self.active_ribbon_tab = RibbonCategoryTab::Planning;
+                    }
+                } else if universal_canvas.world_map.zoom_level >= 14.5
+                    && Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Target),
+                        "Pick Lot",
+                        universal_canvas.parcel_pick_active,
+                        theme.accent_blue,
+                        "Trace site boundary",
+                    )
+                    .clicked()
+                {
+                    universal_canvas.start_site_parcel_pick();
+                }
+
+                // 5. Seismic spectrum (clickable -> Calc Trace)
+                if universal_canvas.ground_origin_anchored || !build_view.bim_bus.project.is_empty() {
+                    let spec = universal_canvas.active_sni1726_spectrum();
+                    let sdc_col = if spec.sdc == "D" {
+                        theme.accent_orange
+                    } else {
+                        theme.accent_green
+                    };
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Shield),
+                        format!("Sds {:.2}g · {}", spec.sds_g, spec.sdc),
+                        self.calc_trace_drawer_open,
+                        sdc_col,
+                        "Open calc trace",
+                    )
+                    .clicked()
+                    {
+                        self.toggle_exclusive_drawer("calc_trace");
+                    }
+                }
+
+                // 6. DCR utilization heatmap toggle
+                if !members.is_empty() {
+                    let max_dcr = members
+                        .iter()
+                        .map(|m| m.utilization)
+                        .fold(0.0_f64, f64::max);
+                    let dcr_col = if max_dcr >= 1.0 {
+                        theme.accent_red
+                    } else if max_dcr >= 0.75 {
+                        theme.accent_orange
+                    } else {
+                        theme.accent_green
+                    };
+                    let dcr_active = universal_canvas.earth_bim_author.active_lens
+                        == crate::views::universal_canvas::EarthBimLens::DcrHeatmap;
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::ChartLine),
+                        format!("DCR {:.0}%", max_dcr * 100.0),
+                        dcr_active,
+                        dcr_col,
+                        "Toggle DCR heatmap",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_bim_author.active_lens = if dcr_active {
+                            crate::views::universal_canvas::EarthBimLens::Clean
+                        } else {
+                            crate::views::universal_canvas::EarthBimLens::DcrHeatmap
+                        };
+                    }
+                }
+
+                // 7. Audit status pill
+                if let Some(ref rep) = universal_canvas.last_e2e_audit {
+                    let (lbl, col) = if rep.overall_passed {
+                        ("PASS", theme.accent_green)
+                    } else {
+                        ("FAIL", theme.accent_red)
+                    };
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Clipboard),
+                        lbl,
+                        self.calc_trace_drawer_open,
+                        col,
+                        "Open calc trace",
+                    )
+                    .clicked()
+                    {
+                        self.toggle_exclusive_drawer("calc_trace");
+                    }
+                }
+
+                // 8. GSB setback alert (click to dismiss)
+                if universal_canvas.last_parcel_setback_warning.is_some()
+                    && Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::AlertTriangle),
+                        "GSB!",
+                        true,
+                        theme.accent_orange,
+                        "Dismiss setback alert",
+                    )
+                    .clicked()
+                {
+                    universal_canvas.last_parcel_setback_warning = None;
+                }
+
+                // 9. North reset pill
+                let hdg = universal_canvas.earth_world.camera.heading_deg.rem_euclid(360.0);
+                if hdg > 1.5 && hdg < 358.5
+                    && Self::glass_pill_button(
                         ui,
                         theme,
                         Some(AppIcon::Compass),
                         format!("N {hdg:.0}°"),
                         false,
                         theme.accent_blue,
-                        "Reset camera compass heading to True North (N)",
+                        "Reset North (N)",
                     )
                     .clicked()
                     {
                         universal_canvas.earth_world.camera.reset_north_smooth();
                     }
+
+                // 10. Coordinates (click -> prefill /fly )
+                let (lat, lon) = universal_canvas.cursor_lat_lon;
+                let coord_lbl = if universal_canvas.world_map.zoom_level >= 13.0 {
+                    format!("{lat:.3}, {lon:.3}")
+                } else {
+                    format!("{lat:.2}, {lon:.2}")
+                };
+                if Self::glass_pill_button(
+                    ui,
+                    theme,
+                    Some(AppIcon::MapPin),
+                    coord_lbl,
+                    false,
+                    theme.text_muted,
+                    "Jump to place (/fly)",
+                )
+                .clicked()
+                {
+                    self.command_input = "/fly ".to_string();
+                    self.request_focus_command = true;
                 }
             }
             if universal_canvas.district_hazard.any_active() {
@@ -1881,50 +2254,54 @@ impl SpatialWorkspaceState {
                     actions.run_portfolio_retrofit = true;
                 }
             }
-            let (rst_fg, rst_bg, rst_st) = theme.glass_chip_style(false, theme.accent_red);
-            if icons::icon_only_button(
-                ui,
-                AppIcon::Close,
-                rst_fg,
-                rst_bg,
-                rst_st,
-                CornerRadius::same(7),
-                Vec2::splat(20.0),
-                "Reset active lens & manual tool",
-            )
-            .clicked()
-            {
-                self.apply_lens_to_views(SpatialLens::Clean, build_view, universal_canvas);
-                self.reset_manual_tools_to_orbit(build_view, universal_canvas);
-                universal_canvas.district_hazard.seismic_wave_active = false;
-                universal_canvas.district_hazard.pounding_overlay_active = false;
-                universal_canvas.district_hazard.venturi_wind_active = false;
-                universal_canvas.district_hazard.flood_plane_active = false;
-                universal_canvas.last_retrofit_report = None;
-                universal_canvas.viewing_pre_retrofit_baseline = false;
-                universal_canvas.last_crc_cascade_report = None;
-                universal_canvas.active_cascade_step = 1;
-                universal_canvas.subsurface_ssi.ssi_coupling_enabled = false;
-                universal_canvas.subsurface_ssi.xray_subsurface_visible = false;
-                universal_canvas.subsurface_ssi.liquefaction_trigger_active = false;
-                universal_canvas.last_subsurface_ssi_report = None;
-                universal_canvas.ifcx_diff_overlay_active = false;
-                self.ifcx_diff_drawer_open = false;
-                universal_canvas.portfolio_retrofit_config.overlay_visible = false;
-                self.portfolio_drawer_open = false;
-                universal_canvas.last_ground_motion_replay_report = None;
-                universal_canvas.replay_cursor_time_s = 0.0;
-                self.ground_motion_drawer_open = false;
-                universal_canvas.last_shm_twin_report = None;
-                self.shm_drawer_open = false;
-                universal_canvas.evacuation_config.overlay_visible = false;
-                universal_canvas.last_evacuation_report = None;
-                self.evacuation_drawer_open = false;
-                universal_canvas.collab_state.config.risk_heatmap_visible = false;
-                self.collab_drawer_open = false;
-                actions.sync_fem_and_earth = true;
+            if has_lens_or_tool {
+                let (rst_fg, rst_bg, rst_st) = theme.glass_chip_style(false, theme.accent_red);
+                if icons::icon_only_button(
+                    ui,
+                    AppIcon::Close,
+                    rst_fg,
+                    rst_bg,
+                    rst_st,
+                    CornerRadius::same(7),
+                    Vec2::splat(20.0),
+                    "Reset lens & tool",
+                )
+                .clicked()
+                {
+                    self.apply_lens_to_views(SpatialLens::Clean, build_view, universal_canvas);
+                    self.reset_manual_tools_to_orbit(build_view, universal_canvas);
+                    universal_canvas.district_hazard.seismic_wave_active = false;
+                    universal_canvas.district_hazard.pounding_overlay_active = false;
+                    universal_canvas.district_hazard.venturi_wind_active = false;
+                    universal_canvas.district_hazard.flood_plane_active = false;
+                    universal_canvas.last_retrofit_report = None;
+                    universal_canvas.viewing_pre_retrofit_baseline = false;
+                    universal_canvas.last_crc_cascade_report = None;
+                    universal_canvas.active_cascade_step = 1;
+                    universal_canvas.subsurface_ssi.ssi_coupling_enabled = false;
+                    universal_canvas.subsurface_ssi.xray_subsurface_visible = false;
+                    universal_canvas.subsurface_ssi.liquefaction_trigger_active = false;
+                    universal_canvas.last_subsurface_ssi_report = None;
+                    universal_canvas.ifcx_diff_overlay_active = false;
+                    self.ifcx_diff_drawer_open = false;
+                    universal_canvas.portfolio_retrofit_config.overlay_visible = false;
+                    self.portfolio_drawer_open = false;
+                    universal_canvas.last_ground_motion_replay_report = None;
+                    universal_canvas.replay_cursor_time_s = 0.0;
+                    self.ground_motion_drawer_open = false;
+                    universal_canvas.last_shm_twin_report = None;
+                    self.shm_drawer_open = false;
+                    universal_canvas.evacuation_config.overlay_visible = false;
+                    universal_canvas.last_evacuation_report = None;
+                    self.evacuation_drawer_open = false;
+                    universal_canvas.collab_state.config.risk_heatmap_visible = false;
+                    self.collab_drawer_open = false;
+                    actions.sync_fem_and_earth = true;
+                }
             }
-        });
+                        });
+                    });
+            });
     }
 
     /// Renders the single unified Morphing Liquid Glass Dynamic Island at bottom-center:
@@ -2281,7 +2658,7 @@ impl SpatialWorkspaceState {
                                     if icons::icon_button(
                                         ui,
                                         AppIcon::Wrench,
-                                        "Auto-Repair EigenGate",
+                                        "Auto-Repair",
                                         9.8,
                                         Color32::WHITE,
                                         theme.accent_green,
@@ -2630,55 +3007,20 @@ impl SpatialWorkspaceState {
                                 );
                             }
                         } else {
-                            // Layer 0: Compact Resting Capsule (minimal icon-only chrome + thin prompt bar)
-                            if is_mobile {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.set_max_width(cap_w);
-                                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
-                                    self.render_dynamic_island_row1_left(
-                                        ui,
-                                        theme,
-                                        vault_status.connected,
-                                        &vault_status.vault_name,
-                                        universal_canvas.zoning_overlay_visible,
-                                        universal_canvas.program_overlay_visible,
-                                        universal_canvas.massing_overlay_visible,
-                                        &mut actions,
-                                    );
-                                    self.render_dynamic_island_row1_right(
-                                        ui,
-                                        theme,
-                                        true,
-                                        should_expand,
-                                        false,
-                                    );
-                                });
-                            } else {
-                                ui.horizontal(|ui| {
-                                    ui.set_width(cap_w);
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    self.render_dynamic_island_row1_left(
-                                        ui,
-                                        theme,
-                                        vault_status.connected,
-                                        &vault_status.vault_name,
-                                        universal_canvas.zoning_overlay_visible,
-                                        universal_canvas.program_overlay_visible,
-                                        universal_canvas.massing_overlay_visible,
-                                        &mut actions,
-                                    );
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.spacing_mut().item_spacing.x = 6.0;
-                                        self.render_dynamic_island_row1_right(
-                                            ui,
-                                            theme,
-                                            false,
-                                            should_expand,
-                                            true,
-                                        );
-                                    });
-                                });
-                            }
+                            // Layer 0: Smart Resting Capsule (Vault, Profile icon, 1-click context action, glance chip)
+                            self.render_dynamic_island_resting_row(
+                                ui,
+                                theme,
+                                universal_canvas,
+                                build_view,
+                                members,
+                                vault_status.connected,
+                                &vault_status.vault_name,
+                                cap_w,
+                                is_mobile,
+                                should_expand,
+                                &mut actions,
+                            );
                             ui.add_space(4.0);
                         }
                     }
@@ -2787,17 +3129,29 @@ impl SpatialWorkspaceState {
                                     ui.horizontal(|ui| {
                                         ui.set_width(row_w);
                                         ui.spacing_mut().item_spacing.x = 6.0;
-                                        let _ = icons::draw_icon(ui, AppIcon::Sparkles, 13.0, theme.accent_blue);
-                                        if let Some(mention) =
-                                            self.active_context_mention(&build_view.bim_bus.project)
-                                        {
+                                        let active_mention =
+                                            self.active_context_mention(&build_view.bim_bus.project);
+                                        let prompt_icon = if universal_canvas.ortho_2d.is_active() {
+                                            AppIcon::Layers
+                                        } else if self.selected_target.is_some() {
+                                            AppIcon::Cube3D
+                                        } else {
+                                            AppIcon::Globe
+                                        };
+                                        let _ = icons::draw_icon(
+                                            ui,
+                                            prompt_icon,
+                                            13.0,
+                                            theme.accent_blue,
+                                        );
+                                        if let Some(ref mention) = active_mention {
                                             if Self::glass_icon_button(
                                                 ui,
                                                 theme,
                                                 AppIcon::Target,
                                                 false,
                                                 theme.accent_blue,
-                                                &format!("Attach {mention} as @Context"),
+                                                &format!("Attach {mention}"),
                                             )
                                             .clicked()
                                             {
@@ -2806,6 +3160,16 @@ impl SpatialWorkspaceState {
                                                 );
                                             }
                                         }
+
+                                        let hint_text = if let Some(ref mention) = active_mention {
+                                            format!("Command or edit {mention}...")
+                                        } else if universal_canvas.ortho_2d.is_active() {
+                                            "Command, /view2d, /ded...".to_string()
+                                        } else if universal_canvas.active_site_parcel.is_some() {
+                                            "Command, /solve-audit, /site-sheets...".to_string()
+                                        } else {
+                                            "Place, /fly, or /command...".to_string()
+                                        };
 
                                         let bare_enter = self.composer_had_focus
                                             && !slash_mode
@@ -2822,6 +3186,7 @@ impl SpatialWorkspaceState {
                                             (ui.available_width() - trailing_reserve).max(40.0);
                                         let edit_resp = ui.add(
                                             egui::TextEdit::singleline(&mut self.command_input)
+                                                .hint_text(hint_text)
                                                 .desired_width(input_w)
                                                 .frame(Frame::NONE),
                                         );
@@ -2860,7 +3225,7 @@ impl SpatialWorkspaceState {
                                                 Stroke::NONE,
                                                 CornerRadius::same(9),
                                                 Vec2::splat(24.0),
-                                                "Execute Command or AI Prompt",
+                                                "Run (Enter)",
                                             )
                                             .clicked();
 
@@ -2870,7 +3235,7 @@ impl SpatialWorkspaceState {
                                                 AppIcon::Search,
                                                 slash_mode,
                                                 theme.accent_blue,
-                                                "Slash commands (/zoning, /earth, /3d, /vault...)",
+                                                "Commands (/)",
                                             )
                                             .clicked()
                                             {
@@ -2889,7 +3254,7 @@ impl SpatialWorkspaceState {
                                                 AppIcon::UploadImport,
                                                 has_ref_image,
                                                 theme.accent_green,
-                                                "Upload Reference Photo (.jpg/.png/.webp) for EigenThink",
+                                                "Attach image",
                                             )
                                             .clicked()
                                             {
@@ -2957,7 +3322,7 @@ impl SpatialWorkspaceState {
                         AppIcon::Sparkles,
                         12.0,
                         theme.accent_blue,
-                        "EIGENTHINK AUTOPILOT",
+                        "Autopilot",
                         10.2,
                         theme.text_primary,
                         true,

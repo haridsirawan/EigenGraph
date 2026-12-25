@@ -1797,12 +1797,21 @@ impl WorkspaceProfile {
         }
     }
 
+    pub fn icon(self) -> crate::icons::AppIcon {
+        match self {
+            Self::CoreStructural => crate::icons::AppIcon::Cube3D,
+            Self::ArchitectAndUrban => crate::icons::AppIcon::Compass,
+            Self::ResilienceAndResearch => crate::icons::AppIcon::Shield,
+            Self::FullAecSuite => crate::icons::AppIcon::Grid,
+        }
+    }
+
     pub fn description(self) -> &'static str {
         match self {
-            Self::CoreStructural => "Drafting, Modeling, Safety & Export (4/11)",
-            Self::ArchitectAndUrban => "Planning, Drafting, Modeling, Sustainability & Export (5/11)",
-            Self::ResilienceAndResearch => "Modeling, Safety, Sustainability, Facility & Export (5/11)",
-            Self::FullAecSuite => "All 11 lifecycle tabs & 31 studios",
+            Self::CoreStructural => "4 tabs · Drafting, Modeling, Safety, Export",
+            Self::ArchitectAndUrban => "5 tabs · Planning, Drafting, Modeling, Sustain., Export",
+            Self::ResilienceAndResearch => "5 tabs · Modeling, Safety, Sustain., Facility, Export",
+            Self::FullAecSuite => "11 tabs · Full 31-studio suite",
         }
     }
 

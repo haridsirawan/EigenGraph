@@ -9,14 +9,14 @@
 - **Companion Research Repos**:
   - EigenGate (Adjusted Redundancy Index & Spectral Kinematic Guard): https://github.com/haridsirawan/EigenGate
   - EigenFlow (Rank-1 Woodbury Post-Yield Redistribution & Pushover): https://github.com/haridsirawan/EigenFlow
-- **Current Version**: v1.0.4
+- **Current Version**: v1.0.5
 - **License**: MIT OR Apache-2.0
 - **Machine-Readable Capabilities**: https://eigengraph.net/api/capabilities.json
 - **Sitemap**: https://eigengraph.net/sitemap.xml
 
 ## Core Architectural Invariants
 
-1. **100% Pure Rust + Pure WebGPU (`wgpu` + WGSL + `@compute`)**: Zero WebGL, zero GLSL, zero external raster map/tile dependencies.
+1. **100% Pure Rust + Pure WebGPU (`wgpu` + WGSL + `@compute`)**: Zero WebGL, zero GLSL; streams Hybrid Real Earth basemap, AWS Terrarium 3D DEM, and Overpass 3D OSM tiles via browser-native decoding alongside an offline `PureVectorOffline` mode.
 2. **100% Native IFCX (buildingSMART IFC 5 JSON ECS)**: Zero legacy ISO-10303-21 STEP (`IFC2x3`/`IFC4`/`IFC4.3`) or DXF bloat in active Spatial workflows.
 3. **100% Local-First Sovereignty**: User BIM/IFCX models stay strictly on-device (OPFS + IndexedDB structured vault with 10 rolling SHA-256 checkpoints and File System Access API direct save).
 4. **0% Raster Engineering Deliverables**: 31 pure-vector, true-scale A3 landscape SVG sheets (`S-000`, `S-099`, `S-100`–`S-122`, `S-200`–`S-205`) sealed with SHA-256 digests, plus RFC-4180 CSV/JSON exports.

@@ -1,11 +1,18 @@
 {
   "name": "eigengraph",
-  "compatibility_date": "2026-11-10",
+  "compatibility_date": "2026-12-25",
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "logs": {
+      "enabled": true
+    },
+    "traces": {
+      "enabled": true
+    }
   },
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "html_handling": "auto-trailing-slash"
   }
 }

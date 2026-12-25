@@ -75,7 +75,19 @@ jobs:
               p = pathlib.Path(url.lstrip("/"))
               assert p.exists(), f"Missing sw.js precache asset: {p}"
 
-          print(f"PWA & version parity OK (v{crate_ver}, cache={m_cache.group(1)})")
+          assert pathlib.Path("_headers").exists(), "Missing Cloudflare _headers file"
+          caps = json.loads(pathlib.Path("api/capabilities.json").read_text())
+          assert caps.get("version") == crate_ver, (
+              f"api/capabilities.json version ({caps.get('version')}) != Cargo.toml ({crate_ver})"
+          )
+          assert f"v{crate_ver}" in pathlib.Path("llms.txt").read_text(), (
+              f"llms.txt missing v{crate_ver}"
+          )
+          assert f"v{crate_ver}" in pathlib.Path("index.html").read_text(), (
+              f"index.html missing v{crate_ver}"
+          )
+
+          print(f"PWA, discovery & version parity OK (v{crate_ver}, cache={m_cache.group(1)})")
           PY
 
       - name: Run Unit Test Suite
@@ -119,6 +131,10 @@ jobs:
       - name: Verify Dist Artifacts & WASM Asset Size Budget
         run: |
           test -f dist/index.html
+          test -f dist/_headers
+          test -f dist/sw.js
+          test -f dist/llms.txt
+          test -f dist/api/capabilities.json
           WASM_COUNT=$(find dist -maxdepth 1 -name '*.wasm' | wc -l)
           test "$WASM_COUNT" -ge 1
           MAX_BYTES=26214400
