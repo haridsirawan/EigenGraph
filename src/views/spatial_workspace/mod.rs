@@ -15,6 +15,7 @@ use crate::views::universal_canvas::UniversalCanvasTool;
 use crate::views::{AiAssistantView, BuildView, UniversalCanvasState};
 
 
+mod ai_tool_loop;
 mod arch_env_ribbon_decks;
 mod commands;
 mod drawers;

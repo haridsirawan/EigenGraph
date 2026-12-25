@@ -773,3 +773,166 @@ fn benchmark_sparse_fem_high_rise_15_and_30_story_stress() {
     assert!((rx30 + fx30).abs() / fx30.abs() < 1e-5);
     assert!((rz30 + fz30).abs() / fz30.abs() < 1e-5);
 }
+
+#[test]
+fn benchmark_v106_dem_marching_squares_contours_and_sni8460_slope_hazard() {
+    use crate::core::gis::map_widget::SlippyMapState;
+    use crate::core::gis::terrain_analysis::{
+        evaluate_live_slope_hazard_grid, extract_live_dem_contours, SlopeHazardClass,
+    };
+    use crate::core::gis::tin_surface::TinSurfaceMesh;
+    use crate::core::gis::DemTerrainPreset;
+
+    let origin = (-6.9175, 107.6191);
+    let mut tin = TinSurfaceMesh::generate_from_dem_preset(
+        DemTerrainPreset::FlatUrbanAlluvial,
+        origin,
+        240.0,
+        24,
+    );
+    // Construct an exact analytical planar slope z(x, y) = 0.25*x + 0.15*y
+    let a = 0.25_f64;
+    let b = 0.15_f64;
+    let expected_slope_deg = a.hypot(b).atan().to_degrees();
+    for v in &mut tin.vertices {
+        let mm = SlippyMapState::lat_lon_to_world_mm(origin, v.lat, v.lon);
+        v.elevation_m = (a * mm[0] * 0.001 + b * mm[1] * 0.001) as f32;
+    }
+
+    let report = evaluate_live_slope_hazard_grid(origin, 80.0, 10, None, Some(&tin));
+    assert!(!report.cells.is_empty());
+    let avg_slope: f64 =
+        report.cells.iter().map(|c| c.slope_deg as f64).sum::<f64>() / report.cells.len() as f64;
+    assert!(
+        (avg_slope - expected_slope_deg).abs() < 2.0,
+        "Analytical slope mismatch: avg={avg_slope:.2}°, expected={expected_slope_deg:.2}°"
+    );
+    assert!(matches!(
+        report.cells[report.cells.len() / 2].hazard_class,
+        SlopeHazardClass::Moderate | SlopeHazardClass::Steep
+    ));
+
+    let contours = extract_live_dem_contours(origin, 80.0, 17, 2.0, None, Some(&tin));
+    assert!(!contours.segments.is_empty());
+    for seg in &contours.segments {
+        assert!(seg.elevation_m.is_finite());
+        assert!(((seg.elevation_m / 2.0) - (seg.elevation_m / 2.0).round()).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn benchmark_v106_obb_parcel_azimuth_and_irregular_lot_framing() {
+    use crate::core::gis::{
+        build_rectangular_site_parcel, build_site_fitted_bim_project_with_config,
+        compute_parcel_principal_azimuth_deg, SiteFrameConfig, SiteFrameSystem,
+    };
+
+    let origin = (-6.2088, 106.8456);
+    for angle_deg in [15.0_f64, 30.0_f64, -22.5_f64] {
+        let parcel =
+            build_rectangular_site_parcel("OBB Test", origin, 32.0, 20.0, angle_deg, 2.0)
+                .expect("valid rotated parcel");
+        let recovered = compute_parcel_principal_azimuth_deg(&parcel.local_enu_m);
+        let diff = (recovered - angle_deg).abs();
+        assert!(
+            diff < 0.5,
+            "OBB azimuth recovery error at {angle_deg}°: got {recovered:.3}° (diff={diff:.3}°)"
+        );
+    }
+
+    let rect_parcel = build_rectangular_site_parcel("Dual Basement Lot", origin, 28.0, 22.0, 0.0, 2.5)
+        .expect("valid dual parcel");
+    let cfg_dual = SiteFrameConfig {
+        stories: 5,
+        basement_levels: 1,
+        bay_span_m: 6.0,
+        story_height_m: 3.6,
+        system: SiteFrameSystem::DualShearWallCore,
+        align_to_parcel_edge: true,
+        auto_size_sections: true,
+    };
+    let (dual_bim, dual_rep) = build_site_fitted_bim_project_with_config(&rect_parcel, &cfg_dual);
+    assert!(dual_rep.shear_wall_count >= 3, "Dual core must generate shear/retaining walls");
+    assert!(dual_bim.levels.len() >= 6, "5F + 1B must generate >= 6 levels");
+
+    let cfg_steel = SiteFrameConfig {
+        system: SiteFrameSystem::SteelWfFrame,
+        basement_levels: 0,
+        ..cfg_dual
+    };
+    let (steel_bim, _) = build_site_fitted_bim_project_with_config(&rect_parcel, &cfg_steel);
+    assert!(steel_bim.columns.iter().any(|c| c.is_wf_profile));
+}
+
+#[test]
+fn benchmark_v106_nine_step_audit_overrides_period_t1_and_s123_determinism() {
+    use crate::core::site_analysis_flow::{
+        auto_size_bim_to_pass, run_end_to_end_structural_audit, StructuralDesignOverrides,
+    };
+    use crate::core::vector_dossier::build_site_to_code_audit_dossier_svg;
+    use crate::core::SiteEnvironmentalCoupling;
+
+    let mut bim = BimProject::sample_bimcraft_building();
+    let site = SiteEnvironmentalCoupling::default();
+
+    // SNI 1726 §7.8.2.1 fundamental period check (RC moment frame Ct = 0.0466, x = 0.90)
+    let hn_m = bim
+        .levels
+        .iter()
+        .map(|l| l.elevation_mm * 0.001)
+        .fold(3.0_f64, f64::max);
+    let ta_expected = 0.0466_f64 * hn_m.powf(0.90);
+    let ov_cat4 = StructuralDesignOverrides {
+        seismic_ie_factor: 1.5,
+        ..Default::default()
+    };
+    let rep4 = run_end_to_end_structural_audit(&bim, &site, true, None, &ov_cat4);
+    assert_eq!(rep4.calc_trace.len(), 9);
+    assert!(rep4.calc_trace[4].limit_value.contains("0.0100"));
+    assert!(rep4.fundamental_period_t1_s >= ta_expected * 0.60);
+
+    // Sheet S-123 determinism + zero raster + SVG <tspan> equation formatting
+    let s1 = build_site_to_code_audit_dossier_svg(&bim, &rep4, None, Some("vv106"));
+    let s2 = build_site_to_code_audit_dossier_svg(&bim, &rep4, None, Some("vv106"));
+    assert_eq!(s1.sha256_seal, s2.sha256_seal);
+    assert!(!s1.svg_content.contains("<image"));
+    assert!(s1.svg_content.contains(r#"baseline-shift="sub""#));
+
+    // Auto-Size to PASS monotonicity on intentionally undersized model
+    for c in &mut bim.columns {
+        c.width_mm = 200.0;
+        c.depth_mm = 200.0;
+    }
+    let as_rep = auto_size_bim_to_pass(&mut bim, &site, true, None, &StructuralDesignOverrides::default(), 4);
+    assert!(as_rep.after_max_dcr <= as_rep.before_max_dcr);
+}
+
+#[test]
+fn benchmark_v106_ortho_2d_projection_picking_and_math_equation_parser() {
+    use crate::core::math_equation::{format_equation_svg_tspans, parse_equation_runs, EquationRunKind};
+    use crate::views::universal_canvas::{
+        pick_bim_element_in_ortho_2d, project_bim_elevation_or_section, render_ortho_2d_sheet_svg,
+        Ortho2DViewMode, Ortho2DViewState,
+    };
+
+    let bim = BimProject::sample_bimcraft_building();
+    let mut ortho = Ortho2DViewState::default();
+    ortho.mode = Ortho2DViewMode::FloorPlan;
+    let c0 = &bim.columns[0];
+    let hit = pick_bim_element_in_ortho_2d(&bim, &ortho, [c0.pos.0, c0.pos.1], 180.0, None);
+    assert_eq!(hit, Some((crate::core::BimElementKind::Column, c0.id)));
+
+    let sec_proj = project_bim_elevation_or_section(&bim, Ortho2DViewMode::SectionX, 0.0, 6000.0, None);
+    assert!(!sec_proj.level_datums.is_empty());
+    assert!(!sec_proj.rects.is_empty());
+
+    let svg = render_ortho_2d_sheet_svg(&bim, &ortho, &[], None, &[]);
+    assert!(svg.contains(r#"viewBox="0 0 1600 1131""#));
+    assert!(!svg.contains("<image"));
+
+    let runs = parse_equation_runs("DCR = max(P_u/(phi*P_n), M_u/(phi*M_n))");
+    assert!(runs.iter().any(|r| r.kind == EquationRunKind::Subscript && r.text == "u"));
+    assert!(runs.iter().any(|r| r.kind == EquationRunKind::Symbol && r.text.contains('φ')));
+    let tspan = format_equation_svg_tspans("T_a = C_t*h_n^x");
+    assert!(tspan.contains(r#"baseline-shift="super""#));
+}

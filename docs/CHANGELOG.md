@@ -7,7 +7,17 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.6 (8/10)]
+## [Unreleased — Next: v1.0.6 (9/10)]
+
+### Update 9/10 (`v1.0.5` -> `v1.0.6`) — Module Decomposition, Dead Row-A UI Pruning & `v1.0.6` Open V&V Expansion
+
+- **Large-File Modularization (`src/views/spatial_workspace/{commands.rs, ai_tool_loop.rs, mod.rs}`, `src/views/webgpu_earth/{mesh_builders.rs, studio_mesh_builders.rs, mod.rs}`)**:
+  - Extracted Gemini/`EigenThink` asynchronous reply polling, deterministic tool-outcome dispatch, GeoStream geocoding, and system prompt builders out of `commands.rs` (`11,173 -> 8,502 LOC`) into [`ai_tool_loop.rs`](../src/views/spatial_workspace/ai_tool_loop.rs) (`2,687 LOC`).
+  - Extracted specialized studio WebGPU mesh builders (`EigenFlow` through `Slab Audit`) out of `mesh_builders.rs` (`9,108 -> 4,215 LOC`) into [`studio_mesh_builders.rs`](../src/views/webgpu_earth/studio_mesh_builders.rs) (`4,911 LOC`) with 100% public API parity.
+- **Dead Legacy UI Pruning (`src/views/spatial_workspace/ribbon_ui.rs`)**:
+  - Deleted unused `render_ribbon_row_a_left_and_tabs` and `render_ribbon_row_a_utilities` layout helpers (~215 LOC) superseded by the middle-toolbox `Controls` group while preserving all 15 `NavigationPillar` modules and `WorkspaceProfile` switching.
+- **`v1.0.6` Verification & Validation Benchmarks (`src/core/verification_benchmarks.rs`)**:
+  - Added 4 test-only verification benchmarks (zero WASM release overhead): analytical planar DEM slope & Marching Squares contours, rotated OBB parcel azimuth recovery & `Dual`/`Steel WF`/`1B` framing, SNI 1726 §7.8.2.1 `Ta`/`Ie`/`auto_size_bim_to_pass` & `S-123` SHA-256 `<tspan>` determinism, and 2D ortho projection/picking/SVG + `math_equation` parser parity.
 
 ### Update 8/10 (`v1.0.5` -> `v1.0.6`) — 42-Tool `EigenThink`/Gemini AI Parity, Modernized Typography & Rich Mathematical Equation Cards
 

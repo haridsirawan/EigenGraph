@@ -30,12 +30,14 @@ mod dirty_cache;
 mod gpu_resilience;
 mod mesh_builders;
 mod osm_mesh;
+mod studio_mesh_builders;
 mod tile_pass;
 pub use compute_pass::*;
 pub use dirty_cache::*;
 pub use gpu_resilience::*;
 pub use mesh_builders::*;
 pub use osm_mesh::*;
+pub use studio_mesh_builders::*;
 pub use tile_pass::*;
 
 /// Compact GPU vertex layout (`56 bytes`, `14 x f32`) shared by Planetary and RTC Site WebGPU passes.
