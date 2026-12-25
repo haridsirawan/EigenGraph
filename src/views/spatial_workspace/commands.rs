@@ -3453,6 +3453,68 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
+                "/compass" | "/north" | "/tilt" => {
+                    let arg_l = arg.trim().to_ascii_lowercase();
+                    if arg_l.is_empty() || arg_l == "north" || arg_l == "reset" {
+                        universal_canvas.earth_world.camera.reset_north_smooth();
+                        self.push_trace("Aligning compass heading smoothly to True North (0°)", true);
+                    } else if arg_l == "2d" || arg_l == "top" || arg_l == "nadir" {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_orientation_smooth(None, Some(0.0));
+                        self.push_trace("Transitioning smoothly to top-down 2D nadir view (0° tilt)", true);
+                    } else if arg_l == "3d" || arg_l == "oblique" {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_orientation_smooth(None, Some(38.0));
+                        self.push_trace("Transitioning smoothly to 3D oblique view (38° tilt)", true);
+                    } else if let Some(rest) = arg_l.strip_prefix("tilt") {
+                        if let Ok(deg) = rest.trim().parse::<f32>() {
+                            let clamped = deg.clamp(0.0, 65.0);
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_orientation_smooth(None, Some(clamped));
+                            self.push_trace(
+                                format!("Transitioning camera tilt smoothly to {clamped:.1}°"),
+                                true,
+                            );
+                        } else {
+                            self.push_trace("Usage: /compass tilt <0..65>", false);
+                        }
+                    } else if let Some(rest) = arg_l.strip_prefix("heading") {
+                        if let Ok(deg) = rest.trim().parse::<f32>() {
+                            let h = deg.rem_euclid(360.0);
+                            universal_canvas
+                                .earth_world
+                                .camera
+                                .set_orientation_smooth(Some(h), None);
+                            self.push_trace(
+                                format!("Rotating camera heading smoothly to {h:.1}°"),
+                                true,
+                            );
+                        } else {
+                            self.push_trace("Usage: /compass heading <0..360>", false);
+                        }
+                    } else if let Ok(deg) = arg_l.parse::<f32>() {
+                        let h = deg.rem_euclid(360.0);
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_orientation_smooth(Some(h), None);
+                        self.push_trace(
+                            format!("Rotating camera heading smoothly to {h:.1}°"),
+                            true,
+                        );
+                    } else {
+                        self.push_trace(
+                            "Usage: /compass [north|2d|3d|tilt <deg>|heading <deg>]",
+                            false,
+                        );
+                    }
+                }
                 "/site-parcel" | "/parcel" | "/pick-site" | "/set-site" => {
                     let arg_trim = arg.trim();
                     let arg_l = arg_trim.to_ascii_lowercase();

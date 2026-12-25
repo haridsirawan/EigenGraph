@@ -2823,6 +2823,35 @@ impl SpatialWorkspaceState {
                     if Self::ribbon_tool_tile(
                         ui,
                         theme,
+                        AppIcon::Compass,
+                        "North",
+                        universal_canvas.earth_world.camera.heading_deg.rem_euclid(360.0) <= 1.5
+                            || universal_canvas.earth_world.camera.heading_deg.rem_euclid(360.0)
+                                >= 358.5,
+                        theme.accent_blue,
+                        "Smoothly align camera compass heading to True North (N)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_world.camera.reset_north_smooth();
+                    }
+                    let is_3d_tilt = universal_canvas.earth_world.camera.tilt_deg > 8.0;
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Layers,
+                        if is_3d_tilt { "Top 2D" } else { "Tilt 3D" },
+                        is_3d_tilt,
+                        theme.accent_blue,
+                        "Toggle smooth top-down 2D nadir view vs 3D oblique Earth tilt (U)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_world.camera.toggle_nadir_tilt_smooth();
+                    }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
                         AppIcon::Target,
                         "Neighbors",
                         false,

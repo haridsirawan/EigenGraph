@@ -505,6 +505,7 @@ pub use gis::earth_osm_tiles::{
     OsmTileKey, OsmTilePayload, OSM_MIN_DISPLAY_ZOOM, OSM_MIN_STREAM_ZOOM,
     OSM_TILE_CACHE_CAPACITY, OSM_TILE_ZOOM,
 };
+pub use gis::earth_globe::nice_metric_scale_bar;
 pub use gis::site_parcel::{
     build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_parcel_from_lat_lon,
     build_site_parcel_ifcx_node, grade_tin_to_site_parcel, ParcelGradingReport,

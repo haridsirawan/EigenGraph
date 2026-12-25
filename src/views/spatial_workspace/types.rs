@@ -3618,6 +3618,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Target,
     },
     SlashCommandSpec {
+        cmd: "/compass",
+        category: "Canvas",
+        description: "Align camera to True North, set heading/tilt, or toggle 2D/3D view (`/compass [north|2d|3d|tilt <deg>|heading <deg>]`)",
+        icon: AppIcon::Compass,
+    },
+    SlashCommandSpec {
         cmd: "/landscape",
         category: "Canvas",
         description: "Load realistic tropical Bay, Beach & Volcano coastal landscape",

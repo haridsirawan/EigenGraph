@@ -9,6 +9,98 @@ use crate::models::NavigationPillar;
 use crate::theme::MacTheme;
 
 impl UniversalCanvasState {
+    /// Samples terrain height relative to the current floating-origin datum (meters),
+    /// matching `tile_pass.rs` priority (`active_site_tin` -> live `earth_dem_cache` -> `0.0`).
+    pub fn sample_active_terrain_rel_elev_m(&self, lat: f64, lon: f64) -> f64 {
+        if !self.globe_mode || self.world_map.zoom_level < 11.5 {
+            return 0.0;
+        }
+        let origin = if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+        if self.show_terrain_contours {
+            if let Some(ref tin) = self.active_site_tin {
+                if !tin.points.is_empty() {
+                    let mm = SlippyMapState::lat_lon_to_world_mm(origin, lat, lon);
+                    let ex = (mm[0] * 0.001) as f32;
+                    let ey = (mm[1] * 0.001) as f32;
+                    if ex.abs() <= tin.extent_x_m * 0.5 && ey.abs() <= tin.extent_y_m * 0.5 {
+                        let ref_z = tin.sample_elevation_and_slope(0.0, 0.0).0;
+                        let z = tin.sample_elevation_and_slope(ex, ey).0;
+                        return (z - ref_z) as f64;
+                    }
+                }
+            }
+        }
+        if self.earth_dem_cache.enabled && self.earth_dem_cache.loaded_tile_count() > 0 {
+            let dem_z = ((self.world_map.zoom_level.round() as i32) - 1)
+                .clamp(
+                    crate::core::gis::DEM_MIN_ZOOM as i32,
+                    crate::core::gis::DEM_MAX_ZOOM as i32,
+                ) as u8;
+            if let Some(elev) = self.earth_dem_cache.sample_elevation_m(lat, lon, dem_z) {
+                let ref_z = self
+                    .earth_dem_cache
+                    .sample_elevation_m(origin.0, origin.1, dem_z)
+                    .or_else(|| {
+                        self.earth_dem_cache.sample_elevation_m(
+                            self.world_map.center_lat_lon.0,
+                            self.world_map.center_lat_lon.1,
+                            dem_z,
+                        )
+                    })
+                    .unwrap_or(0.0);
+                let exag = self.earth_dem_cache.vertical_exaggeration.clamp(0.0, 4.0);
+                return ((elev - ref_z) * exag) as f64;
+            }
+        }
+        0.0
+    }
+
+    /// Unprojects `screen` onto the active 3D terrain surface using 3 fixed-point ray-elevation
+    /// iterations when relief data is loaded, returning `(lat, lon, rel_elev_m, hit_globe)`.
+    pub fn screen_to_lat_lon_on_terrain(&self, screen: Pos2, rect: Rect) -> (f64, f64, f64, bool) {
+        if !self.globe_mode {
+            let (lat, lon) = self.world_map.screen_to_lat_lon(screen, rect);
+            return (lat, lon, 0.0, true);
+        }
+        let xform = self
+            .last_globe_xform
+            .as_ref()
+            .filter(|x| x.rect == rect)
+            .cloned()
+            .unwrap_or_else(|| {
+                GlobeScreenTransform::from_view(
+                    rect,
+                    self.world_map.center_lat_lon.0,
+                    self.world_map.center_lat_lon.1,
+                    self.world_map.zoom_level,
+                    &self.earth_world.camera,
+                )
+            });
+        let (mut lat, mut lon, mut hit) = xform.screen_to_lat_lon_at_elev(screen, 0.0);
+        if !hit {
+            return (lat, lon, 0.0, false);
+        }
+        let mut rel_elev = self.sample_active_terrain_rel_elev_m(lat, lon);
+        if rel_elev.abs() <= 0.05 {
+            return (lat, lon, 0.0, true);
+        }
+        for _ in 0..3 {
+            let (nlat, nlon, nhit) = xform.screen_to_lat_lon_at_elev(screen, rel_elev);
+            if !nhit {
+                break;
+            }
+            lat = nlat;
+            lon = nlon;
+            hit = nhit;
+            rel_elev = self.sample_active_terrain_rel_elev_m(lat, lon);
+        }
+        (lat, lon, rel_elev, hit)
+    }
+
     pub(super) fn apply_globe_zoom_at_screen(&mut self, rect: Rect, raw_dz: f32, focus_pos: Option<Pos2>) {
         let z_curr = self.world_map.zoom_level;
         // Gently taper scroll/pinch increment when zoomed close to city/site scale
@@ -19,31 +111,16 @@ impl UniversalCanvasState {
         }
 
         self.earth_world.camera.fly_to = None;
+        self.earth_world.camera.cancel_smooth_orientation();
         self.earth_world.camera.angular_vel_lat = 0.0;
         self.earth_world.camera.angular_vel_lon = 0.0;
 
-        let pre_hit = focus_pos.map(|pos| {
-            let pre_xf = self
-                .last_globe_xform
-                .as_ref()
-                .filter(|x| x.rect == rect)
-                .cloned()
-                .unwrap_or_else(|| {
-                    GlobeScreenTransform::from_view(
-                        rect,
-                        self.world_map.center_lat_lon.0,
-                        self.world_map.center_lat_lon.1,
-                        self.world_map.zoom_level,
-                        &self.earth_world.camera,
-                    )
-                });
-            (pos, pre_xf.screen_to_lat_lon(pos))
-        });
+        let pre_hit = focus_pos.map(|pos| (pos, self.screen_to_lat_lon_on_terrain(pos, rect)));
 
         let old_center = self.world_map.center_lat_lon;
         self.world_map.zoom_level = (self.world_map.zoom_level + dz).clamp(1.0, 20.5);
 
-        if let Some((pos, (lat_before, lon_before, hit_before))) = pre_hit {
+        if let Some((pos, (lat_before, lon_before, rel_elev, hit_before))) = pre_hit {
             if hit_before {
                 let post_xf = GlobeScreenTransform::from_view(
                     rect,
@@ -52,7 +129,8 @@ impl UniversalCanvasState {
                     self.world_map.zoom_level,
                     &self.earth_world.camera,
                 );
-                let (lat_after, lon_after, hit_after) = post_xf.screen_to_lat_lon(pos);
+                let (lat_after, lon_after, hit_after) =
+                    post_xf.screen_to_lat_lon_at_elev(pos, rel_elev);
                 if hit_after {
                     let max_step_deg = (post_xf.d_surf * 65.0).clamp(1e-4, 18.0);
                     let dlat = (lat_before - lat_after).clamp(-max_step_deg, max_step_deg);
@@ -80,6 +158,7 @@ impl UniversalCanvasState {
 
     pub(super) fn orbit_globe_by_pixels(&mut self, rect: Rect, delta: Vec2, alt_held: bool, dt: f32) {
         self.earth_world.camera.fly_to = None;
+        self.earth_world.camera.cancel_smooth_orientation();
         self.camera_tour_playing = false;
         if alt_held {
             self.earth_world.camera.tilt_deg =
@@ -363,7 +442,10 @@ impl UniversalCanvasState {
         {
             let delta = response.drag_delta();
             if self.globe_mode {
-                self.orbit_globe_by_pixels(rect, delta, alt_held, dt);
+                let tilt_orbit = response.dragged_by(egui::PointerButton::Secondary)
+                    || response.dragged_by(egui::PointerButton::Middle)
+                    || alt_held;
+                self.orbit_globe_by_pixels(rect, delta, tilt_orbit, dt);
             } else {
                 self.world_map.pan_by_pixels(delta.x, delta.y);
             }
@@ -1379,6 +1461,28 @@ impl UniversalCanvasState {
                     }
                     self.box_select_mode = false;
                 }
+            } else if self.globe_mode
+                && !self.parcel_pick_active
+                && !self.measure_active
+                && !self.measure_3d.active
+                && response.double_clicked_by(egui::PointerButton::Primary)
+            {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    if self.pick_bim_element_at_screen(pos, rect, bim_project).is_none() {
+                        let (lat, lon, _, hit) = self.screen_to_lat_lon_on_terrain(pos, rect);
+                        if hit {
+                            let dz = if shift_held { -1.8 } else { 1.8 };
+                            let target_z = (self.world_map.zoom_level + dz).clamp(1.5, 19.0);
+                            self.earth_world.start_fly_to(
+                                &self.world_map,
+                                lat,
+                                lon,
+                                target_z,
+                                if shift_held { "Zoom Out" } else { "Zoom In" },
+                            );
+                        }
+                    }
+                }
             } else if response.clicked_by(egui::PointerButton::Primary) {
                 if let Some(pos) = response.interact_pointer_pos() {
                     if let Some((kind, id)) = self.pick_bim_element_at_screen(pos, rect, bim_project) {
@@ -1619,6 +1723,237 @@ impl UniversalCanvasState {
                 theme.text_primary,
             );
         }
+    }
+
+    /// Handles pointer interaction for the canvas-native top-right Compass Rose & `3D`/`2D` tilt pill.
+    /// Returns `(pointer_in_nav_hud, compass_hovered, tilt_hovered)` without allocating any `egui::Area`.
+    pub(super) fn interact_earth_nav_hud(&mut self, ui: &Ui, rect: Rect) -> (bool, bool, bool) {
+        if !self.globe_mode || rect.width() < 280.0 || rect.height() < 220.0 {
+            return (false, false, false);
+        }
+        let compass_rect = Rect::from_min_size(
+            Pos2::new(rect.right() - 48.0, rect.top() + 14.0),
+            Vec2::splat(34.0),
+        );
+        let tilt_rect = Rect::from_min_size(
+            Pos2::new(rect.right() - 48.0, rect.top() + 52.0),
+            Vec2::new(34.0, 18.0),
+        );
+
+        let compass_resp = ui.interact(
+            compass_rect,
+            egui::Id::new("eg_earth_nav_compass_rose"),
+            egui::Sense::click_and_drag(),
+        );
+        if compass_resp.dragged() {
+            let d = compass_resp.drag_delta();
+            self.earth_world.camera.cancel_smooth_orientation();
+            self.earth_world.camera.heading_deg =
+                (self.earth_world.camera.heading_deg + d.x * 0.55).rem_euclid(360.0);
+            self.earth_world.camera.tilt_deg =
+                (self.earth_world.camera.tilt_deg - d.y * 0.40).clamp(0.0, 65.0);
+        } else if compass_resp.clicked() {
+            self.earth_world.camera.reset_north_smooth();
+            self.status_message = Some("Compass aligned to True North".to_string());
+        }
+
+        let tilt_resp = ui.interact(
+            tilt_rect,
+            egui::Id::new("eg_earth_nav_tilt_pill"),
+            egui::Sense::click(),
+        );
+        if tilt_resp.clicked() {
+            self.earth_world.camera.toggle_nadir_tilt_smooth();
+            self.status_message = Some(if self.earth_world.camera.tilt_deg > 8.0 {
+                "Top-down 2D nadir view".to_string()
+            } else {
+                "3D oblique Earth view".to_string()
+            });
+        }
+
+        let hover_pos = ui.ctx().pointer_latest_pos();
+        let compass_hov = compass_resp.hovered()
+            || hover_pos.is_some_and(|p| compass_rect.contains(p));
+        let tilt_hov = tilt_resp.hovered()
+            || hover_pos.is_some_and(|p| tilt_rect.contains(p));
+        let pointer_in = compass_hov || tilt_hov || compass_resp.dragged();
+        (pointer_in, compass_hov, tilt_hov)
+    }
+
+    /// Paints the canvas-native top-left Metric Scale Bar (+ Eye Altitude) and top-right
+    /// interactive Compass Rose + `3D`/`2D` tilt pill directly onto the viewport painter.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn paint_earth_nav_hud(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        theme: &MacTheme,
+        xform: &GlobeScreenTransform,
+        freeze_pill_rect: Rect,
+        compass_hovered: bool,
+        tilt_hovered: bool,
+    ) {
+        if !self.globe_mode || rect.width() < 280.0 || rect.height() < 220.0 {
+            return;
+        }
+        let clip = painter.with_clip_rect(rect);
+
+        // 1. Top-Left Metric Scale Bar + Eye Altitude capsule
+        let scale_x = if freeze_pill_rect.width() > 0.0 {
+            freeze_pill_rect.right() + 10.0
+        } else {
+            rect.left() + 14.0
+        };
+        let scale_y = rect.top() + 14.0;
+        let max_bar_px = if rect.width() < 460.0 { 72.0 } else { 116.0 };
+        let (_, bar_px, scale_lbl) =
+            crate::core::gis::nice_metric_scale_bar(xform.meters_per_pixel_at_center(), max_bar_px);
+        let eye_m = xform.camera_eye_altitude_m();
+        let eye_lbl = if eye_m >= 1000.0 {
+            format!("Eye {:.1} km", eye_m / 1000.0)
+        } else {
+            format!("Eye {:.0} m", eye_m)
+        };
+        let show_eye = rect.width() >= 360.0;
+        let text_w = (scale_lbl.len() as f32 * 5.8)
+            + if show_eye {
+                12.0 + eye_lbl.len() as f32 * 5.6
+            } else {
+                0.0
+            };
+        let cap_w = (bar_px.max(text_w) + 18.0).min((rect.right() - scale_x - 62.0).max(60.0));
+        if cap_w >= 58.0 {
+            let cap_rect = Rect::from_min_size(Pos2::new(scale_x, scale_y), Vec2::new(cap_w, 28.0));
+            clip.rect_filled(
+                cap_rect,
+                CornerRadius::same(7),
+                theme.bg_card.gamma_multiply(0.84),
+            );
+            clip.rect_stroke(
+                cap_rect,
+                CornerRadius::same(7),
+                Stroke::new(1.0, theme.border_subtle.gamma_multiply(0.85)),
+                egui::StrokeKind::Inside,
+            );
+            let line_x0 = cap_rect.left() + 9.0;
+            let line_x1 = (line_x0 + bar_px).min(cap_rect.right() - 9.0);
+            let line_y = cap_rect.bottom() - 7.0;
+            let bar_col = theme.text_primary.gamma_multiply(0.92);
+            clip.line_segment([Pos2::new(line_x0, line_y), Pos2::new(line_x1, line_y)], Stroke::new(1.6, bar_col));
+            clip.line_segment([Pos2::new(line_x0, line_y - 3.5), Pos2::new(line_x0, line_y + 0.5)], Stroke::new(1.6, bar_col));
+            clip.line_segment([Pos2::new(line_x1, line_y - 3.5), Pos2::new(line_x1, line_y + 0.5)], Stroke::new(1.6, bar_col));
+
+            clip.text(
+                Pos2::new(cap_rect.left() + 9.0, cap_rect.top() + 8.5),
+                Align2::LEFT_CENTER,
+                scale_lbl,
+                egui::FontId::monospace(9.2),
+                theme.text_primary,
+            );
+            if show_eye {
+                clip.text(
+                    Pos2::new(cap_rect.right() - 9.0, cap_rect.top() + 8.5),
+                    Align2::RIGHT_CENTER,
+                    eye_lbl,
+                    egui::FontId::monospace(8.8),
+                    theme.text_muted,
+                );
+            }
+        }
+
+        // 2. Top-Right Interactive Compass Rose
+        let compass_rect = Rect::from_min_size(
+            Pos2::new(rect.right() - 48.0, rect.top() + 14.0),
+            Vec2::splat(34.0),
+        );
+        let c_center = compass_rect.center();
+        let c_r = 16.5;
+        clip.circle_filled(
+            c_center,
+            c_r,
+            if compass_hovered {
+                theme.bg_card.gamma_multiply(0.96)
+            } else {
+                theme.bg_card.gamma_multiply(0.84)
+            },
+        );
+        clip.circle_stroke(
+            c_center,
+            c_r,
+            Stroke::new(
+                if compass_hovered { 1.5 } else { 1.0 },
+                if compass_hovered {
+                    theme.accent_blue
+                } else {
+                    theme.border_subtle.gamma_multiply(0.9)
+                },
+            ),
+        );
+        let angle = -self.earth_world.camera.heading_deg.to_radians();
+        let (sa, ca) = angle.sin_cos();
+        let rot = |lx: f32, ly: f32| -> Pos2 {
+            Pos2::new(c_center.x + lx * ca - ly * sa, c_center.y + lx * sa + ly * ca)
+        };
+        // Red North needle half
+        clip.add(egui::Shape::convex_polygon(
+            vec![rot(0.0, -10.5), rot(3.4, 0.0), rot(-3.4, 0.0)],
+            theme.accent_red,
+            Stroke::NONE,
+        ));
+        // Muted South needle half
+        clip.add(egui::Shape::convex_polygon(
+            vec![rot(0.0, 10.0), rot(-3.4, 0.0), rot(3.4, 0.0)],
+            theme.text_muted.gamma_multiply(0.8),
+            Stroke::NONE,
+        ));
+        clip.circle_filled(c_center, 1.8, Color32::WHITE);
+        clip.text(
+            rot(0.0, -13.0),
+            Align2::CENTER_CENTER,
+            "N",
+            egui::FontId::monospace(7.5),
+            Color32::WHITE,
+        );
+
+        // 3. Compact `3D` / `2D` Tilt Pill right below Compass Rose
+        let tilt_rect = Rect::from_min_size(
+            Pos2::new(rect.right() - 48.0, rect.top() + 52.0),
+            Vec2::new(34.0, 18.0),
+        );
+        let is_3d = self.earth_world.camera.tilt_deg > 8.0;
+        let pill_border = if tilt_hovered {
+            theme.accent_blue
+        } else if is_3d {
+            theme.accent_blue.gamma_multiply(0.75)
+        } else {
+            theme.border_subtle.gamma_multiply(0.9)
+        };
+        clip.rect_filled(
+            tilt_rect,
+            CornerRadius::same(5),
+            if tilt_hovered {
+                theme.bg_card.gamma_multiply(0.96)
+            } else {
+                theme.bg_card.gamma_multiply(0.84)
+            },
+        );
+        clip.rect_stroke(
+            tilt_rect,
+            CornerRadius::same(5),
+            Stroke::new(1.0, pill_border),
+            egui::StrokeKind::Inside,
+        );
+        clip.text(
+            tilt_rect.center(),
+            Align2::CENTER_CENTER,
+            if is_3d { "3D" } else { "2D" },
+            egui::FontId::monospace(9.0),
+            if is_3d {
+                theme.accent_blue
+            } else {
+                theme.text_primary
+            },
+        );
     }
 
     /// Renders active committed `SiteParcelBoundary` and live click-to-trace draft polygon on Earth.

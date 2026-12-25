@@ -7,7 +7,21 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.5 (4/10)]
+## [Unreleased — Next: v1.0.5 (5/10)]
+
+### Update 5/10 (`v1.0.4` -> `v1.0.5`) — Clean Earth Exploration HUD, Smooth Navigation, Terrain-Locked Zoom, Compass Rose & Metric Scale Bar
+
+- **Smooth Camera Orientation, Terrain-Aware Ray Unprojection & Metric Scale Bar (`src/core/gis/earth_globe.rs`, `src/core/gis/mod.rs`, `src/core/mod.rs`)**:
+  - Added smooth exponential shortest-arc `target_heading_deg` and `target_tilt_deg` damping on `GlobeCamera` (`reset_north_smooth`, `toggle_nadir_tilt_smooth`, `set_orientation_smooth`, `cancel_smooth_orientation`) driven by `PlanetaryWorldState::step_camera_transitions`.
+  - Added `GlobeScreenTransform::screen_to_lat_lon_at_elev`, `camera_eye_altitude_m`, `meters_per_pixel_at_center`, and pure-Rust [`nice_metric_scale_bar`](../src/core/gis/earth_globe.rs) (`1 / 2 / 5 × 10^n` ground scale distances).
+- **Terrain-Anchored Zoom, Google Earth Drag & Shortcuts (`src/views/universal_canvas/{interaction.rs, mod.rs}`)**:
+  - Added `sample_active_terrain_rel_elev_m` and 3-iteration fixed-point `screen_to_lat_lon_on_terrain` matching `tile_pass.rs` datum priority (`active_site_tin` -> `earth_dem_cache` -> `0.0`).
+  - Updated `apply_globe_zoom_at_screen` to anchor cursor zoom onto live terrain relief height, enabled native right-drag / middle-drag tilt & heading orbit, added double-click smooth fly-in (`Shift` = zoom out), and added `N` (True North reset) and `U` (2D nadir / 3D oblique tilt toggle) shortcuts.
+- **Canvas-Native Metric Scale Bar & Interactive Compass Rose (`src/views/universal_canvas/{interaction.rs, mod.rs}`)**:
+  - Added `interact_earth_nav_hud` and `paint_earth_nav_hud` directly on the viewport painter (zero extra `egui::Area` capsules): top-left metric scale bar + eye altitude and top-right clickable/draggable Compass Rose + `3D`/`2D` tilt pill.
+- **Dynamic Island Telemetry, Ribbon Controls & `/compass` Command (`src/views/spatial_workspace/{island_ui.rs, ribbon_ui.rs, types.rs, commands.rs}`)**:
+  - Replaced the tool-gated `@ lat, lon` label with a live cursor coordinate pill across Real Earth exploration plus a clickable `N {hdg}°` reset pill whenever heading rotates off True North.
+  - Added **`North`** and **`Top 2D` / `Tilt 3D`** tiles in `RibbonCategoryTab::Planning -> Site & GIS`, and `/compass` (`/north`, `/tilt`, `/camera`) supporting `north`, `2d`, `3d`, `tilt <deg>`, and `heading <deg>`.
 
 ### Update 4/10 (`v1.0.4` -> `v1.0.5`) — Interactive Site Parcel Selection, Auto-Anchor (`IfcSite`), Parcel-Only OSM Demolition Clearing & Cut/Fill Pad Grading
 

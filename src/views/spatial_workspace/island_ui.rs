@@ -1472,16 +1472,31 @@ impl SpatialWorkspaceState {
                     theme.accent_green,
                 );
             }
-            if universal_canvas.active_tool.is_earth_tool() {
-                ui.label(
-                    RichText::new(format!(
-                        "@ {:.3}°, {:.3}°",
-                        universal_canvas.cursor_lat_lon.0, universal_canvas.cursor_lat_lon.1
-                    ))
-                    .size(9.2)
-                    .monospace()
-                    .color(theme.text_muted),
-                );
+            if universal_canvas.globe_mode {
+                let (lat, lon) = universal_canvas.cursor_lat_lon;
+                let coord_lbl = if universal_canvas.world_map.zoom_level >= 13.0 {
+                    format!("{lat:.4}°, {lon:.4}°")
+                } else {
+                    format!("{lat:.2}°, {lon:.2}°")
+                };
+                icons::pill_badge(ui, AppIcon::Globe, coord_lbl, theme.text_muted);
+
+                let hdg = universal_canvas.earth_world.camera.heading_deg.rem_euclid(360.0);
+                if hdg > 1.5 && hdg < 358.5 {
+                    if Self::glass_pill_button(
+                        ui,
+                        theme,
+                        Some(AppIcon::Compass),
+                        format!("N {hdg:.0}°"),
+                        false,
+                        theme.accent_blue,
+                        "Reset camera compass heading to True North (N)",
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_world.camera.reset_north_smooth();
+                    }
+                }
             }
             if universal_canvas.district_hazard.any_active() {
                 let rep = &universal_canvas.district_hazard_report;

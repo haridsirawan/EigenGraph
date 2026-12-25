@@ -1012,3 +1012,67 @@ use crate::theme::ThemeMode;
         let overlay = canvas.build_ifcx_drafting_overlay(true);
         assert_eq!(overlay.entities.len(), canvas.entities.len());
     }
+
+    #[test]
+    fn test_v105_update05_terrain_aware_unprojection_and_cursor_zoom_lock() {
+        use crate::core::gis::{DemTileKey, DEM_GRID_RES};
+
+        let mut canvas = UniversalCanvasState::default();
+        canvas.globe_mode = true;
+        let center = (-6.2088, 106.8456);
+        canvas.world_map.set_center(center.0, center.1);
+        canvas.world_map.zoom_level = 15.5;
+        canvas.ground_origin_lat_lon = center;
+        canvas.ground_origin_anchored = true;
+        canvas.earth_world.camera.tilt_deg = 32.0;
+
+        // Seed sloped DEM tile around Jakarta at DEM_MAX_ZOOM (14)
+        let dem_z = crate::core::gis::DEM_MAX_ZOOM;
+        let (tx, ty) = crate::core::gis::WebMercator::lat_lon_to_tile_coords(
+            center.0,
+            center.1,
+            dem_z as f32,
+        );
+        let key = DemTileKey {
+            z: dem_z,
+            x: tx.floor().max(0.0) as u32,
+            y: ty.floor().max(0.0) as u32,
+        };
+        let n = DEM_GRID_RES;
+        let mut elevs = vec![0.0_f32; n * n];
+        for r in 0..n {
+            for c in 0..n {
+                elevs[r * n + c] = 100.0 + (c as f32) * 18.0 + (r as f32) * 12.0;
+            }
+        }
+        assert!(canvas.earth_dem_cache.ingest_dem_tile(key, n, elevs));
+
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0));
+        canvas.last_globe_xform = Some(GlobeScreenTransform::from_view(
+            rect,
+            center.0,
+            center.1,
+            canvas.world_map.zoom_level,
+            &canvas.earth_world.camera,
+        ));
+
+        let focus = Pos2::new(660.0, 320.0);
+        let (lat_t, lon_t, rel_elev, hit_t) = canvas.screen_to_lat_lon_on_terrain(focus, rect);
+        assert!(hit_t);
+        assert!(
+            rel_elev.abs() > 0.1,
+            "expected nonzero terrain relief height under oblique focus ray, got {rel_elev}"
+        );
+
+        // Zoom in anchored to the terrain point at `focus`
+        canvas.apply_globe_zoom_at_screen(rect, 0.25, Some(focus));
+        let post_xf = canvas.last_globe_xform.as_ref().unwrap();
+        let (reproj, _, _) = post_xf
+            .project_lat_lon_elev(lat_t, lon_t, rel_elev)
+            .unwrap();
+        let err_px = (reproj - focus).length();
+        assert!(
+            err_px < 2.5,
+            "Terrain-anchored zoom drifted ridge point by {err_px:.2}px"
+        );
+    }

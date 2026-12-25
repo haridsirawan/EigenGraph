@@ -370,6 +370,12 @@ pub struct GlobeCamera {
     pub sun_timelapse_speed_hrs_per_sec: f32,
     #[serde(skip)]
     pub fly_to: Option<GlobeFlyTarget>,
+    /// Optional smooth animation target for camera heading (`0..360°`, shortest-arc damped).
+    #[serde(skip)]
+    pub target_heading_deg: Option<f32>,
+    /// Optional smooth animation target for camera tilt (`0..65°`, exponentially damped).
+    #[serde(skip)]
+    pub target_tilt_deg: Option<f32>,
 }
 
 impl Default for GlobeCamera {
@@ -393,11 +399,44 @@ impl Default for GlobeCamera {
             sun_timelapse_playing: false,
             sun_timelapse_speed_hrs_per_sec: default_sun_timelapse_speed(),
             fly_to: None,
+            target_heading_deg: None,
+            target_tilt_deg: None,
         }
     }
 }
 
 impl GlobeCamera {
+    /// Smoothly aligns camera heading back to True North (`0°`) along the shortest circular arc.
+    pub fn reset_north_smooth(&mut self) {
+        self.target_heading_deg = Some(0.0);
+        self.angular_vel_lat = 0.0;
+        self.angular_vel_lon = 0.0;
+    }
+
+    /// Smoothly toggles between top-down 2D nadir view (`0°`) and 3D oblique Earth view (`38°`).
+    pub fn toggle_nadir_tilt_smooth(&mut self) {
+        if self.tilt_deg > 8.0 {
+            self.target_tilt_deg = Some(0.0);
+        } else {
+            self.target_tilt_deg = Some(38.0);
+        }
+    }
+
+    /// Queues smooth transitions for heading (`0..360°`) and/or tilt (`0..65°`).
+    pub fn set_orientation_smooth(&mut self, heading_deg: Option<f32>, tilt_deg: Option<f32>) {
+        if let Some(h) = heading_deg {
+            self.target_heading_deg = Some(h.rem_euclid(360.0));
+        }
+        if let Some(t) = tilt_deg {
+            self.target_tilt_deg = Some(t.clamp(0.0, 65.0));
+        }
+    }
+
+    /// Cancels any active smooth heading/tilt animation (called on manual orbit/tilt/zoom).
+    pub fn cancel_smooth_orientation(&mut self) {
+        self.target_heading_deg = None;
+        self.target_tilt_deg = None;
+    }
     /// Sets local solar time (`0.0..=24.0` hours) relative to the current camera longitude `center_lon_deg`.
     pub fn set_local_sun_hour(&mut self, hour: f32, center_lon_deg: f64) {
         let h = hour.rem_euclid(24.0);
@@ -774,8 +813,13 @@ impl GlobeScreenTransform {
         self.project_tangent_h(p_h)
     }
 
-    /// Exact double-precision ray-sphere unprojection from screen pixel to `(lat_deg, lon_deg, hit_globe)`.
+    /// Exact double-precision ray-sphere unprojection at sea level (`elev_m = 0.0`).
     pub fn screen_to_lat_lon(&self, pos: Pos2) -> (f64, f64, bool) {
+        self.screen_to_lat_lon_at_elev(pos, 0.0)
+    }
+
+    /// Exact double-precision ray-sphere unprojection intersecting sphere radius `R + elev_m`.
+    pub fn screen_to_lat_lon_at_elev(&self, pos: Pos2, elev_m: f64) -> (f64, f64, bool) {
         let center = self.rect.center();
         let dx = (pos.x as f64 - center.x as f64) / self.f_px;
         let dy = (center.y as f64 - pos.y as f64) / self.f_px;
@@ -791,8 +835,9 @@ impl GlobeScreenTransform {
         let o_w = self.tangent_h_to_world(self.cam_pos_h);
         let d_w = normalize3(self.tangent_h_to_world(d_h));
 
+        let r = 1.0 + (elev_m / EARTH_RADIUS_METERS);
         let b = 2.0 * (o_w[0] * d_w[0] + o_w[1] * d_w[1] + o_w[2] * d_w[2]);
-        let c = (o_w[0] * o_w[0] + o_w[1] * o_w[1] + o_w[2] * o_w[2]) - 1.0;
+        let c = (o_w[0] * o_w[0] + o_w[1] * o_w[1] + o_w[2] * o_w[2]) - r * r;
         let disc = b * b - 4.0 * c;
         if disc >= 0.0 {
             let t = 0.5 * (-b - disc.sqrt());
@@ -817,6 +862,16 @@ impl GlobeScreenTransform {
         (lat, lon, false)
     }
 
+    /// Approximate camera eye altitude above the WGS84 reference surface in meters.
+    pub fn camera_eye_altitude_m(&self) -> f64 {
+        (self.d_surf * EARTH_RADIUS_METERS).max(0.0)
+    }
+
+    /// Approximate ground meters per screen pixel at viewport center.
+    pub fn meters_per_pixel_at_center(&self) -> f64 {
+        ((self.d_surf * EARTH_RADIUS_METERS) / self.f_px.max(120.0)).max(1e-4)
+    }
+
     /// Solar illumination factor `[0.0..1.0]` for unit normal `world_unit`.
     pub fn solar_dot(&self, world_unit: [f64; 3]) -> f64 {
         (world_unit[0] * self.sun_dir_world[0]
@@ -824,6 +879,37 @@ impl GlobeScreenTransform {
             + world_unit[2] * self.sun_dir_world[2])
             .clamp(-1.0, 1.0)
     }
+}
+
+/// Selects the largest canonical metric `1 / 2 / 5 × 10^n` scale-bar distance whose pixel span
+/// fits inside `max_bar_px` (`40..=220 px`), returning `(ground_m, bar_px, formatted_label)`.
+pub fn nice_metric_scale_bar(meters_per_px: f64, max_bar_px: f32) -> (f64, f32, String) {
+    let mpp = meters_per_px.max(1e-4);
+    let max_px = max_bar_px.clamp(40.0, 220.0) as f64;
+    let raw_max_m = mpp * max_px;
+    let exp = raw_max_m.max(1.0).log10().floor() as i32;
+    let base = 10.0_f64.powi(exp);
+    let frac = raw_max_m / base;
+    let step = if frac >= 5.0 {
+        5.0
+    } else if frac >= 2.0 {
+        2.0
+    } else {
+        1.0
+    };
+    let nice_m = (step * base).max(1.0);
+    let bar_px = (nice_m / mpp).clamp(24.0, max_px) as f32;
+    let label = if nice_m >= 1000.0 {
+        let km = nice_m / 1000.0;
+        if (km - km.round()).abs() < 1e-6 {
+            format!("{:.0} km", km)
+        } else {
+            format!("{:.1} km", km)
+        }
+    } else {
+        format!("{:.0} m", nice_m)
+    };
+    (nice_m, bar_px, label)
 }
 
 /// Converts WGS84 `(lat_deg, lon_deg)` to unit sphere `[x, y, z]` (`Y` = North Pole, `Z` = Prime Meridian).
@@ -1400,17 +1486,14 @@ impl PlanetaryWorldState {
         }
     }
 
-    /// Steps smooth globe spin, inertial momentum, animated fly-to camera arc, and planetary year ticks.
-    pub fn step_animations(
-        &mut self,
-        ctx: &egui::Context,
-        world_map: &mut SlippyMapState,
-    ) {
-        let dt = ctx.input(|i| i.unstable_dt).clamp(0.001, 0.05);
+    /// Advances active camera fly-to, auto-spin, orbital inertia, and smooth heading/tilt transitions.
+    /// Returns `true` if another animation frame repaint is needed.
+    pub fn step_camera_transitions(&mut self, dt: f32, world_map: &mut SlippyMapState) -> bool {
         let mut need_repaint = false;
+        let dt_c = dt.clamp(0.001, 0.05);
 
         if let Some(mut fly) = self.camera.fly_to.take() {
-            fly.progress = (fly.progress + dt * 1.45).min(1.0);
+            fly.progress = (fly.progress + dt_c * 1.45).min(1.0);
             let t = fly.progress;
             let smooth = t * t * (3.0 - 2.0 * t);
             let lat = fly.start_lat_lon.0 + (fly.end_lat_lon.0 - fly.start_lat_lon.0) * smooth as f64;
@@ -1429,21 +1512,23 @@ impl PlanetaryWorldState {
             }
         } else {
             if self.camera.auto_spin {
-                let next_lon = world_map.center_lat_lon.1 + (self.camera.spin_deg_per_sec * dt) as f64;
+                let next_lon =
+                    world_map.center_lat_lon.1 + (self.camera.spin_deg_per_sec * dt_c) as f64;
                 world_map.set_center(world_map.center_lat_lon.0, next_lon);
                 need_repaint = true;
             }
-            let min_vel = (0.05 / 2.0_f32.powf((world_map.zoom_level - 2.0).max(0.0))).clamp(1e-6, 0.08);
+            let min_vel =
+                (0.05 / 2.0_f32.powf((world_map.zoom_level - 2.0).max(0.0))).clamp(1e-6, 0.08);
             if world_map.zoom_level >= 11.0 {
                 self.camera.angular_vel_lat = 0.0;
                 self.camera.angular_vel_lon = 0.0;
             } else if self.camera.angular_vel_lat.abs() > min_vel
                 || self.camera.angular_vel_lon.abs() > min_vel
             {
-                let nlat = world_map.center_lat_lon.0 + (self.camera.angular_vel_lat * dt) as f64;
-                let nlon = world_map.center_lat_lon.1 + (self.camera.angular_vel_lon * dt) as f64;
+                let nlat = world_map.center_lat_lon.0 + (self.camera.angular_vel_lat * dt_c) as f64;
+                let nlon = world_map.center_lat_lon.1 + (self.camera.angular_vel_lon * dt_c) as f64;
                 world_map.set_center(nlat, nlon);
-                let decay = (1.0 - dt * 6.0).max(0.0);
+                let decay = (1.0 - dt_c * 6.0).max(0.0);
                 self.camera.angular_vel_lat *= decay;
                 self.camera.angular_vel_lon *= decay;
                 need_repaint = true;
@@ -1452,6 +1537,42 @@ impl PlanetaryWorldState {
                 self.camera.angular_vel_lon = 0.0;
             }
         }
+
+        // Smooth shortest-arc heading & tilt damping (North reset / 2D-3D toggle / /compass)
+        let alpha = 1.0 - (-dt_c * 11.0).exp();
+        if let Some(target_h) = self.camera.target_heading_deg {
+            let delta = (target_h - self.camera.heading_deg + 540.0).rem_euclid(360.0) - 180.0;
+            if delta.abs() < 0.15 {
+                self.camera.heading_deg = target_h.rem_euclid(360.0);
+                self.camera.target_heading_deg = None;
+            } else {
+                self.camera.heading_deg =
+                    (self.camera.heading_deg + delta * alpha).rem_euclid(360.0);
+                need_repaint = true;
+            }
+        }
+        if let Some(target_t) = self.camera.target_tilt_deg {
+            let delta = target_t - self.camera.tilt_deg;
+            if delta.abs() < 0.12 {
+                self.camera.tilt_deg = target_t.clamp(0.0, 65.0);
+                self.camera.target_tilt_deg = None;
+            } else {
+                self.camera.tilt_deg = (self.camera.tilt_deg + delta * alpha).clamp(0.0, 65.0);
+                need_repaint = true;
+            }
+        }
+
+        need_repaint
+    }
+
+    /// Steps smooth globe spin, inertial momentum, animated fly-to camera arc, and planetary year ticks.
+    pub fn step_animations(
+        &mut self,
+        ctx: &egui::Context,
+        world_map: &mut SlippyMapState,
+    ) {
+        let dt = ctx.input(|i| i.unstable_dt).clamp(0.001, 0.05);
+        let mut need_repaint = self.step_camera_transitions(dt, world_map);
 
         if self.camera.step_sun_timelapse(dt, world_map.center_lat_lon.1) {
             need_repaint = true;

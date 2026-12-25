@@ -19040,3 +19040,115 @@ use crate::theme::MacTheme;
         assert!(canvas.active_site_parcel.is_none());
         assert!(!canvas.earth_osm_cache.suppressed_way_ids.contains(&5001));
     }
+
+    #[test]
+    fn test_v105_update05_compass_commands_and_single_island_zero_overflow() {
+        use crate::views::universal_canvas::UniversalCanvasState;
+        use crate::views::{AiAssistantView, BuildView};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/compass"));
+
+        let _ = spatial.execute_spatial_input(
+            "/compass heading 125",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.earth_world.camera.target_heading_deg, Some(125.0));
+
+        let _ = spatial.execute_spatial_input(
+            "/compass tilt 45",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.earth_world.camera.target_tilt_deg, Some(45.0));
+
+        let _ = spatial.execute_spatial_input(
+            "/compass 2d",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.earth_world.camera.target_tilt_deg, Some(0.0));
+
+        let _ = spatial.execute_spatial_input(
+            "/compass north",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.earth_world.camera.target_heading_deg, Some(0.0));
+
+        // Verify single Dynamic Island rect and zero overflow across mobile/tablet/desktop
+        // even with rotated compass heading (`N 42°`) pill visible.
+        canvas.earth_world.camera.heading_deg = 42.0;
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        for win_w in [1000.0_f32, 700.0, 390.0] {
+            let ctx = egui::Context::default();
+            for _ in 0..2 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, 840.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    egui::CentralPanel::default()
+                        .frame(Frame::new().fill(theme.bg_canvas))
+                        .show(ui, |ui| {
+                            canvas.show_spatial_fullscreen(
+                                ui,
+                                &theme,
+                                NavigationPillar::GeometryAssembly,
+                                &mut build.bim_bus.project,
+                                &members,
+                                false,
+                            );
+                        });
+                    let _ = spatial.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(
+                spatial.hud_rects.len(),
+                1,
+                "Expected single unified Dynamic Island rect at width {win_w}"
+            );
+            let r = spatial.hud_rects[0];
+            assert!(
+                r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                "Dynamic Island rect {r:?} overflowed viewport width {win_w}"
+            );
+        }
+    }

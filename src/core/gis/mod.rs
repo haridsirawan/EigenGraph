@@ -112,9 +112,10 @@ pub use neighborhood_physics::{
 
 pub use earth_globe::{
     estimate_baseline_elevation_m, great_circle_arc, is_point_on_landmass,
-    lat_lon_to_unit_sphere, unit_sphere_to_lat_lon, EarthBiome, EarthBrushAction,
-    EarthCellMod, EarthMegastructure, EarthScenario, GlobeCamera, GlobeFlyTarget,
-    GlobeScreenTransform, MegastructureKind, PlanetaryVitals, PlanetaryWorldState,
+    lat_lon_to_unit_sphere, nice_metric_scale_bar, unit_sphere_to_lat_lon, EarthBiome,
+    EarthBrushAction, EarthCellMod, EarthMegastructure, EarthScenario, GlobeCamera,
+    GlobeFlyTarget, GlobeScreenTransform, MegastructureKind, PlanetaryVitals,
+    PlanetaryWorldState,
 };
 
 pub use crs_projection::{

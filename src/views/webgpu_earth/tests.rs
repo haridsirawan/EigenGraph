@@ -5968,3 +5968,66 @@ use crate::core::ifcx::IfcxDocument;
         let (visible_after, _, _) = cache.collect_visible_features(center, 500.0);
         assert_eq!(visible_after.len(), 2);
     }
+
+    #[test]
+    fn test_v105_update05_smooth_camera_north_tilt_and_nice_scale_bar() {
+        use crate::core::gis::{nice_metric_scale_bar, PlanetaryWorldState, SlippyMapState};
+
+        let mut world = PlanetaryWorldState::default();
+        let mut map = SlippyMapState::default();
+        map.zoom_level = 16.0;
+
+        // Shortest-arc North reset from 350° should rotate forward through 0° (not backward across 180°)
+        world.camera.heading_deg = 350.0;
+        world.camera.reset_north_smooth();
+        assert_eq!(world.camera.target_heading_deg, Some(0.0));
+        let mut moved = false;
+        for _ in 0..80 {
+            let needs = world.step_camera_transitions(0.016, &mut map);
+            if needs {
+                moved = true;
+            }
+            if world.camera.heading_deg != 350.0 {
+                assert!(
+                    world.camera.heading_deg >= 350.0 || world.camera.heading_deg <= 0.2,
+                    "expected shortest arc near 350..360/0, got {}",
+                    world.camera.heading_deg
+                );
+            }
+        }
+        assert!(moved);
+        assert!(world.camera.heading_deg.abs() < 0.2);
+        assert_eq!(world.camera.target_heading_deg, None);
+
+        // Smooth nadir toggle: 38° -> 0°, then 0° -> 38°
+        world.camera.tilt_deg = 38.0;
+        world.camera.toggle_nadir_tilt_smooth();
+        assert_eq!(world.camera.target_tilt_deg, Some(0.0));
+        for _ in 0..80 {
+            let _ = world.step_camera_transitions(0.016, &mut map);
+        }
+        assert!(world.camera.tilt_deg < 0.2);
+
+        world.camera.toggle_nadir_tilt_smooth();
+        assert_eq!(world.camera.target_tilt_deg, Some(38.0));
+        for _ in 0..80 {
+            let _ = world.step_camera_transitions(0.016, &mut map);
+        }
+        assert!((world.camera.tilt_deg - 38.0).abs() < 0.2);
+
+        // Nice metric scale bar values (1 / 2 / 5 * 10^n)
+        let (m1, px1, lbl1) = nice_metric_scale_bar(0.5, 110.0);
+        assert_eq!(m1, 50.0);
+        assert!((px1 - 100.0).abs() < 1e-3);
+        assert_eq!(lbl1, "50 m");
+
+        let (m2, px2, lbl2) = nice_metric_scale_bar(25.0, 100.0);
+        assert_eq!(m2, 2000.0);
+        assert!((px2 - 80.0).abs() < 1e-3);
+        assert_eq!(lbl2, "2 km");
+
+        let (m3, px3, lbl3) = nice_metric_scale_bar(1200.0, 120.0);
+        assert_eq!(m3, 100_000.0);
+        assert!(px3 <= 120.0 && px3 >= 40.0);
+        assert_eq!(lbl3, "100 km");
+    }

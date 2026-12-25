@@ -7174,6 +7174,9 @@ impl UniversalCanvasState {
             (Rect::NOTHING, false, false)
         };
 
+        let (pointer_in_nav_hud, compass_hovered, tilt_hovered) =
+            self.interact_earth_nav_hud(ui, rect);
+
         // Handle Pan / Zoom / Drawing / Smart Element Picking (respecting Freeze Canvas & Floating Overlays)
         self.handle_canvas_interaction(
             ui,
@@ -7181,7 +7184,7 @@ impl UniversalCanvasState {
             rect,
             active_pillar,
             bim_project,
-            pointer_in_freeze_pill || pointer_blocked_by_hud,
+            pointer_in_freeze_pill || pointer_blocked_by_hud || pointer_in_nav_hud,
         );
 
         // 1a. Phase 64–75: 100% Pure WebGPU (`wgpu` / WGSL) 3D Pure-Vector IFCX Earth + City-Builder + Unified BIM/FEM/Modal/N-1
@@ -8244,6 +8247,17 @@ impl UniversalCanvasState {
         self.render_geodetic_measure_overlay(&painter, rect, theme, &geo_to_screen);
         self.render_site_parcel_overlay(&painter, rect, theme, &geo_to_screen);
         self.render_fluid_authoring_overlay(&painter, rect, theme, &world_to_screen);
+        if let Some(ref xf) = active_globe_xform {
+            self.paint_earth_nav_hud(
+                &painter,
+                rect,
+                theme,
+                xf,
+                freeze_pill_rect,
+                compass_hovered,
+                tilt_hovered,
+            );
+        }
 
         // Highlight clicked Earth target pin when an open Earth location is inspected
         if let Some((plat, plon)) = self.last_picked_earth_lat_lon {
@@ -8371,9 +8385,12 @@ impl UniversalCanvasState {
             }
         }
         if !self.is_frozen && self.globe_mode && !ctx.egui_wants_keyboard_input() {
-            let (tilt_down, tilt_up, num_idx) = ctx.input(|i| {
+            let (tilt_down, tilt_up, reset_north, toggle_tilt, num_idx) = ctx.input(|i| {
                 let d = i.key_pressed(egui::Key::OpenBracket);
                 let u = i.key_pressed(egui::Key::CloseBracket);
+                let no_mods = !i.modifiers.ctrl && !i.modifiers.command && !i.modifiers.alt;
+                let rn = no_mods && i.key_pressed(egui::Key::N);
+                let tt = no_mods && i.key_pressed(egui::Key::U);
                 let idx = if i.key_pressed(egui::Key::Num1) {
                     Some(0)
                 } else if i.key_pressed(egui::Key::Num2) {
@@ -8395,15 +8412,29 @@ impl UniversalCanvasState {
                 } else {
                     None
                 };
-                (d, u, idx)
+                (d, u, rn, tt, idx)
             });
             if tilt_down {
+                self.earth_world.camera.cancel_smooth_orientation();
                 self.earth_world.camera.tilt_deg =
                     (self.earth_world.camera.tilt_deg - 5.0).clamp(0.0, 65.0);
             }
             if tilt_up {
+                self.earth_world.camera.cancel_smooth_orientation();
                 self.earth_world.camera.tilt_deg =
                     (self.earth_world.camera.tilt_deg + 5.0).clamp(0.0, 65.0);
+            }
+            if reset_north {
+                self.earth_world.camera.reset_north_smooth();
+                self.status_message = Some("Compass aligned to True North (N)".to_string());
+            }
+            if toggle_tilt {
+                self.earth_world.camera.toggle_nadir_tilt_smooth();
+                self.status_message = Some(if self.earth_world.camera.tilt_deg > 8.0 {
+                    "Top-down 2D nadir view (U)".to_string()
+                } else {
+                    "3D oblique Earth view (U)".to_string()
+                });
             }
             if let Some(i) = num_idx {
                 if let Some(tool) = UniversalCanvasTool::EARTH_TOOLS.get(i).copied() {
