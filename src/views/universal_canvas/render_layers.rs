@@ -24,13 +24,19 @@ impl UniversalCanvasState {
         let mut min_y = (top_left_mm[1].min(bot_right_mm[1]) / step).floor() as i64 - 1;
         let mut max_y = (top_left_mm[1].max(bot_right_mm[1]) / step).ceil() as i64 + 1;
 
-        if self.globe_mode && ((max_x - min_x).abs() > 120 || (max_y - min_y).abs() > 120) {
-            // When Earth 3D camera is pitched steeply toward horizon, draw a crisp local site grid around origin
-            let half_cells = 30_i64;
-            min_x = -half_cells;
-            max_x = half_cells;
-            min_y = -half_cells;
-            max_y = half_cells;
+        if self.globe_mode {
+            // Clamp 2D drafting grid inside a compact +-24 m zone around the anchored project site.
+            let max_cells = ((24_000.0 / step).ceil() as i64).clamp(4, 48);
+            min_x = min_x.max(-max_cells);
+            max_x = max_x.min(max_cells);
+            min_y = min_y.max(-max_cells);
+            max_y = max_y.min(max_cells);
+            if min_x > max_x || min_y > max_y {
+                min_x = -max_cells;
+                max_x = max_cells;
+                min_y = -max_cells;
+                max_y = max_cells;
+            }
         }
 
         let line_col = if theme.is_dark() {

@@ -28,7 +28,7 @@ This PRD defines the exact product, UX, engineering, architectural, and quality 
 
 All product evolution defined in this PRD must strictly preserve EigenGraph's six architectural invariants:
 
-1. **100% Pure Rust + Pure WebGPU (`wgpu` / WGSL / `@compute`)**: Zero WebGL, zero GLSL, zero external raster tile dependencies.
+1. **100% Pure Rust + Pure WebGPU (`wgpu` / WGSL / `@compute`)**: Zero WebGL and zero GLSL; live Hybrid Real Earth tiles (`Satellite`, `Hybrid`, `StreetMap`, `Topographic`) stream into a bounded `Texture2DArray` via browser-native decoding (zero WASM image-codec bloat) alongside an offline `PureVectorOffline` fallback.
 2. **100% Native IFCX (buildingSMART IFC 5 JSON ECS)**: Zero legacy STEP `ISO-10303-21` (`IFC2x3`/`IFC4`/`IFC4.3`) or DXF bloat in active Spatial workflows.
 3. **100% Local-First Client-Side Sovereignty**: Zero cloud storage of user BIM/IFCX project models; optional static read-only AI model shards only.
 4. **0% Raster Engineering Deliverables**: All construction drawings and calculation sheets are pure-vector, true-scale A3 SVG/HTML5 documents sealed with SHA-256 provenance hashes.

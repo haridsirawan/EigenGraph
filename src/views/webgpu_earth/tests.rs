@@ -5056,3 +5056,274 @@ use crate::core::ifcx::IfcxDocument;
         assert!((restored.edge_outline_strength - 0.42).abs() < 1e-5);
         assert!(!restored.sun_timelapse_playing);
     }
+
+    #[test]
+    fn test_v105_update01_earth_tile_quadtree_and_lru_ancestor_fallback() {
+        use crate::core::gis::{
+            compute_visible_tiles, tile_bounds_lat_lon, EarthTileAtlasCache, EarthTileKey,
+            RealEarthBasemapMode, EARTH_TILE_SIZE,
+        };
+        use crate::core::web_bridge::{
+            earth_tile_poll_decoded, push_earth_tile_event_for_test, DecodedEarthTileEvent,
+        };
+
+        assert_eq!(RealEarthBasemapMode::default(), RealEarthBasemapMode::Satellite);
+        assert!(RealEarthBasemapMode::Satellite.uses_live_tiles());
+        assert!(!RealEarthBasemapMode::PureVectorOffline.uses_live_tiles());
+        assert_eq!(
+            RealEarthBasemapMode::from_token("hybrid"),
+            Some(RealEarthBasemapMode::Hybrid)
+        );
+        assert_eq!(
+            RealEarthBasemapMode::from_token("map"),
+            Some(RealEarthBasemapMode::StreetMap)
+        );
+        assert_eq!(
+            RealEarthBasemapMode::from_token("topo"),
+            Some(RealEarthBasemapMode::Topographic)
+        );
+        assert_eq!(
+            RealEarthBasemapMode::from_token("vector"),
+            Some(RealEarthBasemapMode::PureVectorOffline)
+        );
+
+        let (south, north, west, east) = tile_bounds_lat_lon(4, 12, 8);
+        assert!(north > south);
+        assert!(east > west);
+
+        let vis_offline = compute_visible_tiles(
+            -6.2088,
+            106.8456,
+            16.0,
+            1280.0,
+            800.0,
+            30.0,
+            RealEarthBasemapMode::PureVectorOffline,
+        );
+        assert!(vis_offline.is_empty());
+
+        let vis = compute_visible_tiles(
+            -6.2088,
+            106.8456,
+            16.0,
+            1280.0,
+            800.0,
+            25.0,
+            RealEarthBasemapMode::Satellite,
+        );
+        assert!(!vis.is_empty() && vis.len() <= 42);
+        assert_eq!(vis[0].z, 16);
+
+        // LRU atlas allocation, ancestor fallback UV sub-rect & eviction protection
+        let mut atlas = EarthTileAtlasCache::new(8);
+        atlas.begin_frame();
+        let parent = EarthTileKey {
+            basemap: RealEarthBasemapMode::Satellite,
+            z: 14,
+            x: vis[0].x >> 2,
+            y: vis[0].y >> 2,
+        };
+        let px = vec![128_u8; (EARTH_TILE_SIZE * EARTH_TILE_SIZE * 4) as usize];
+        assert!(atlas.ingest_decoded_tile(parent, EARTH_TILE_SIZE, EARTH_TILE_SIZE, px.clone()));
+
+        let res_fb = atlas
+            .resolve_tile_with_ancestor_fallback(vis[0])
+            .expect("ancestor fallback must resolve");
+        assert!(res_fb.is_fallback);
+        assert_eq!(res_fb.atlas_layer, 0);
+        assert!((res_fb.uv_rect[2] - 0.25).abs() < 1e-5);
+        assert!((res_fb.uv_rect[3] - 0.25).abs() < 1e-5);
+
+        // Advance frame and fill cache past capacity; oldest unused slot gets evicted.
+        atlas.begin_frame();
+        for i in 1..10_u32 {
+            let k = EarthTileKey {
+                basemap: RealEarthBasemapMode::Satellite,
+                z: 16,
+                x: vis[0].x.saturating_add(i),
+                y: vis[0].y,
+            };
+            assert!(atlas.ingest_decoded_tile(k, EARTH_TILE_SIZE, EARTH_TILE_SIZE, px.clone()));
+        }
+        assert_eq!(atlas.loaded_tile_count(), 8);
+        assert!(!atlas.is_cached(&parent));
+        assert_eq!(atlas.take_pending_gpu_uploads().len(), 10);
+
+        // Verify cross-platform decoded tile bridge queue polling
+        push_earth_tile_event_for_test(DecodedEarthTileEvent {
+            basemap: "satellite".to_string(),
+            z: 15,
+            x: 100,
+            y: 200,
+            ok: true,
+            width: EARTH_TILE_SIZE,
+            height: EARTH_TILE_SIZE,
+            rgba: px,
+        });
+        let drained = earth_tile_poll_decoded(4);
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].z, 15);
+    }
+
+    #[test]
+    fn test_v105_update01_no_fake_apron_and_gpu_tile_pipeline_validation() {
+        use crate::core::gis::{
+            DemTerrainPreset, EarthTileKey, RealEarthBasemapMode, ResolvedEarthTile,
+            TinSurfaceMesh, EARTH_TILE_SIZE,
+        };
+
+        // 1. Retiring the fake 9 km flat apron & 6x6 parcel grid yields 0 triangles on empty site
+        let empty_site = build_rtc_site_scene_mesh(
+            VectorEarthTheme::CityDaylight,
+            (-6.2088, 106.8456),
+            17.0,
+            false,
+            None,
+            &WorldSpatialIndex::default(),
+            None,
+            &UrbanVectorLayerCache::default(),
+            None,
+        );
+        assert_eq!(
+            empty_site.indices.len(),
+            0,
+            "Empty Real Earth site must NOT emit fake flat 9km apron or 6x6 parcel pads"
+        );
+
+        // 2. Spherical & RTC ENU tile surface meshes must be finite and drape over TIN elevations
+        let resolved = vec![ResolvedEarthTile {
+            key: EarthTileKey {
+                basemap: RealEarthBasemapMode::Satellite,
+                z: 15,
+                x: 26109,
+                y: 16949,
+            },
+            atlas_layer: 0,
+            uv_rect: [0.0, 0.0, 1.0, 1.0],
+            is_fallback: false,
+        }];
+        let sphere_mesh = build_earth_tile_surface_mesh(
+            &resolved,
+            (-6.2088, 106.8456),
+            5.0,
+            false,
+            None,
+        );
+        assert!(!sphere_mesh.indices.is_empty());
+        assert!(sphere_mesh
+            .vertices
+            .iter()
+            .all(|v| v.pos.iter().all(|f| f.is_finite()) && v.normal.iter().all(|f| f.is_finite())));
+
+        let tin = TinSurfaceMesh::generate_from_dem_preset(
+            DemTerrainPreset::ArchipelagoBayAndVolcano,
+            900.0,
+            900.0,
+            32,
+            32,
+            1.0,
+        );
+        let rtc_mesh = build_earth_tile_surface_mesh(
+            &resolved,
+            (-6.2088, 106.8456),
+            15.0,
+            true,
+            Some(&tin),
+        );
+        assert!(!rtc_mesh.indices.is_empty());
+        assert!(rtc_mesh
+            .vertices
+            .iter()
+            .all(|v| v.pos.iter().all(|f| f.is_finite()) && v.normal.iter().all(|f| f.is_finite())));
+        let z_span = rtc_mesh
+            .vertices
+            .iter()
+            .map(|v| v.pos[2])
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
+        assert!(
+            (z_span.1 - z_span.0) > 1.0,
+            "Site-scale Real Earth tile mesh must drape over 3D TIN terrain relief, got z span {z_span:?}"
+        );
+
+        // 3. Headless WebGPU pipeline validation for EARTH_TILE_WGSL when GPU adapter is present
+        fn poll_fut<F: std::future::Future>(fut: F) -> F::Output {
+            let mut fut = std::pin::pin!(fut);
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(&waker);
+            loop {
+                if let std::task::Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
+                    return out;
+                }
+                std::thread::yield_now();
+            }
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = poll_fut(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        let Ok((device, queue)) =
+            poll_fut(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        else {
+            return;
+        };
+        let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let fmt = wgpu::TextureFormat::Bgra8Unorm;
+        let mut res = WebGpuEarthResources::new(&device, fmt);
+        let rgba = vec![180_u8; (EARTH_TILE_SIZE * EARTH_TILE_SIZE * 4) as usize];
+        res.upload_tile_layer(
+            &queue,
+            &crate::core::gis::PendingTileUpload {
+                layer: 0,
+                width: EARTH_TILE_SIZE,
+                height: EARTH_TILE_SIZE,
+                rgba,
+            },
+        );
+        res.site_tiles
+            .upload(&device, &queue, "test_site_tiles_v105", 1, &rtc_mesh);
+        let cam = GlobeCamera::default();
+        let xf = GlobeScreenTransform::from_view(
+            Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(64.0, 64.0)),
+            -6.2088,
+            106.8456,
+            15.0,
+            &cam,
+        );
+        let uniforms = RtcCameraUniforms::from_globe_xform(
+            &xf,
+            VectorEarthTheme::CityDaylight,
+            &cam,
+            (-6.2088, 106.8456),
+            0.5,
+            true,
+        );
+        queue.write_buffer(
+            &res.planet_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_planet_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_pass_uniforms()),
+        );
+        queue.write_buffer(
+            &res.site_unclipped_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_unclipped_pass_uniforms()),
+        );
+        res.ensure_targets(&device, 64, 64);
+
+        let mut encoder = device.create_command_encoder(&Default::default());
+        res.render_offscreen_passes(&mut encoder, true);
+        queue.submit([encoder.finish()]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let val_err = poll_fut(val_scope.pop());
+        assert!(
+            val_err.is_none(),
+            "EARTH_TILE_WGSL WebGPU pass triggered validation error: {val_err:?}"
+        );
+    }

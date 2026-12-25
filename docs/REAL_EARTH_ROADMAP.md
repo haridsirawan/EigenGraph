@@ -1,0 +1,34 @@
+# EigenGraph Real Earth & End-to-End Engineering Roadmap (`v1.0.5`)
+
+This roadmap transitions EigenGraph from a stylized vector globe with overlaid 2D drafting grids into a **production-usable Hybrid Real Earth 3D BIM & Structural Engineering Workstation**.
+
+---
+
+## Core Architectural Direction
+
+1. **Hybrid Real Earth 3D Viewport (Zero API Key Required)**:
+   - Live-streamed **Satellite**, **Hybrid (Satellite + Street Labels)**, **Street Map**, and **Topographic Relief** Web Mercator tiles rendered directly inside Pure WebGPU (`wgpu` + WGSL) via a bounded `256×256×96` `Texture2DArray` LRU atlas (`~24 MiB` VRAM).
+   - Zero extra image-decoding crates in WebAssembly: tile decoding executes natively in the browser via `createImageBitmap` + offscreen `<canvas>` inside `index.html` (`EigenGraphTileBridge`), keeping WASM safely below the `25 MiB` Cloudflare Workers ceiling.
+   - **Pure Vector Offline Fallback**: Users working offline or requesting stylized vector cartography can switch immediately to `PureVectorOffline`.
+   - **0% Raster Engineering Deliverables**: All exported A3 construction drawings (`S-200`–`S-205`), calculation sheets (`S-100`–`S-122`), and V&V certificates (`S-099`) remain 100% pure-vector SVG/HTML5 documents sealed with SHA-256 hashes.
+2. **Site-First 3D Workflow (No Floating 2D Grid Over Earth)**:
+   - Exploring zoomed-in Earth shows real satellite/map imagery, real elevation terrain, and real existing buildings/roads — never a fake 9 km flat apron, fake 6×6 parcel blocks, or an intrusive 2D CAD grid.
+   - The 2D CAD drafting grid appears **only** in flat 2D view or when a project site is explicitly anchored and a 2D drafting tool is active (clamped tightly to `±24 m` around the site origin).
+   - Full 2D floor plans, elevations, and sections belong in dedicated 2D documentation views separated from free 3D Earth exploration.
+
+---
+
+## 10-Update Progression (`v1.0.4` → `v1.0.5`)
+
+| Update | Milestone | Key Deliverables |
+| :---: | :--- | :--- |
+| **1/10** | **Real Earth Tile Streaming & Fake-Grid Retirement** *(Done)* | `earth_tiles.rs` quadtree + LRU `96`-layer atlas, `EigenGraphTileBridge` JS decoder (`Satellite`, `Hybrid`, `StreetMap`, `Topographic`, `PureVectorOffline`), `tile_pass.rs` WebGPU `Texture2DArray` WGSL pipeline, retire 9 km flat apron + fake 6×6/4×4 grids + sliding metric grid, gate 2D CAD grid to anchored 2D drafting, add `Real Earth` ribbon tiles and `/basemap` slash command. |
+| **2/10** | **Automatic Real-World 3D DEM Terrain Streaming** | Tile-synced Open-Meteo / Terrarium elevation mesh streaming as the user pans and zooms (`z >= 10`), seamless skirted elevation stitching, and live elevation readout under cursor. |
+| **3/10** | **Automatic Real-World 3D OSM Buildings, Roads & Waterways** | Background viewport-driven Overpass streaming (`z >= 14.5`) with tile-keyed LRU cache, rate limiting, extruded existing context buildings seated accurately on DEM elevations, and road/river ribbons. |
+| **4/10** | **Interactive Site Parcel Selection & Auto-Anchor** | Search/fly-to any address or click-to-draw polygon parcel directly on Real Earth; auto-anchors geodetic `IfcSite` origin, suppresses overlapping OSM context footprints *only* inside the parcel (keeping neighbors for shadows/pounding), and runs cut/fill pad grading. |
+| **5/10** | **Clean Earth Exploration HUD & Navigation Polish** | Smooth Google Earth-style orbit/tilt/zoom feel, mouse-under-cursor anchoring on terrain height, compass reset, scale bar, and live coordinate/elevation status chip inside the Dynamic Island. |
+| **6/10** | **Dedicated 2D Plan / Elevation / Section Views** | Separate per-level 2D floor-plan & section authoring workspace so the 38-tool Revit+AutoCAD drafting suite operates cleanly on true structural levels while 3D Real Earth stays uncluttered. |
+| **7/10** | **Site-Coupled 3D BIM Authoring & Live Shadows** | Fluid column/beam/wall/slab placement directly on the graded real-world parcel with real surrounding building shadows, SNI 1726 seismic auto-coupling from site `(lat, lon)`, and live DCR feedback. |
+| **8/10** | **End-to-End Structural Analysis & Code Check Flow** | Streamlined 1-click *Site → Frame → Solve → Code Audit → Trace* workflow with clear inline prerequisites, editable loads/releases/modifiers, and calculation trace inspector. |
+| **9/10** | **Deliverables, Context Site Plan & Persistence Polish** | Stamp real site coordinates, parcel boundary, North arrow, and neighboring footprint context directly into pure-vector A3 Sheet `S-200`–`S-205` deliverables, with reliable local recovery persistence. |
+| **10/10** | **`v1.0.5` Milestone Release & Cloudflare Deployment** | Version bump (`Cargo.toml`, `sw.js`, `llms.txt`, `api/capabilities.json`, `Settings`, `CHANGELOG.md`), full parity verification, push to `origin main`, CI WASM budget check (`< 25 MiB`), and live deploy to `eigengraph.net`. |

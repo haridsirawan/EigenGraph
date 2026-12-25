@@ -364,6 +364,9 @@ pub struct UniversalCanvasState {
     // Update v0.9.1.4 (4/10 -> v0.9.2): Real-World Earth v2 Semantics & Auto-Coupled Site Hazard Profile
     pub last_real_world_semantics: Vec<crate::core::gis::OsmBuildingSemantics>,
     pub last_real_world_hazard: Option<crate::core::gis::RealWorldSiteHazardProfile>,
+    // Update v1.0.5 (1/10): Hybrid Real Earth WebGPU Tile Streaming Basemap & LRU Atlas
+    pub real_earth_basemap: crate::core::gis::RealEarthBasemapMode,
+    pub earth_tile_atlas: crate::core::gis::EarthTileAtlasCache,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -655,11 +658,32 @@ impl Default for UniversalCanvasState {
             last_real_world_bundle_meta: None,
             last_real_world_semantics: Vec::new(),
             last_real_world_hazard: None,
+            real_earth_basemap: crate::core::gis::RealEarthBasemapMode::default(),
+            earth_tile_atlas: crate::core::gis::EarthTileAtlasCache::default(),
         }
     }
 }
 
 impl UniversalCanvasState {
+    /// Returns true when the equipped tool is a 2D CAD drafting/annotation tool (not navigation or Earth terraforming).
+    pub fn is_2d_drafting_tool_active(&self) -> bool {
+        !matches!(
+            self.active_tool,
+            UniversalCanvasTool::SelectPan | UniversalCanvasTool::BoxSelect
+        ) && !self.active_tool.is_earth_tool()
+    }
+
+    /// Gates the 2D CAD drafting grid so exploring Real Earth never shows a floating drawing grid.
+    pub fn should_paint_2d_cad_grid(&self) -> bool {
+        if !self.show_grid || self.world_map.zoom_level < 15.5 {
+            return false;
+        }
+        if !self.globe_mode {
+            return true;
+        }
+        self.ground_origin_anchored && self.is_2d_drafting_tool_active()
+    }
+
     /// Clears all analytical, hazard, MEP, clash, utilities, and conceptual 3D overlays back to core BIM + Earth.
     pub fn hide_all_engineering_overlays(&mut self) {
         self.district_hazard.seismic_wave_active = false;
@@ -5259,6 +5283,7 @@ impl UniversalCanvasState {
                 .then_some(self.ground_origin_lat_lon),
             map_center_lat_lon: Some(self.world_map.center_lat_lon),
             map_zoom: Some(self.world_map.zoom_level),
+            real_earth_basemap: Some(self.real_earth_basemap),
             globe_mode: self.globe_mode,
             planetary_world: self.earth_world.clone(),
             lifecycle_ops: {
@@ -5383,6 +5408,9 @@ impl UniversalCanvasState {
         }
         if let Some(zoom) = archive.map_zoom {
             self.world_map.zoom_level = zoom.clamp(1.0, 19.0);
+        }
+        if let Some(basemap) = archive.real_earth_basemap {
+            self.real_earth_basemap = basemap;
         }
         self.globe_mode = archive.globe_mode;
         self.earth_world = archive.planetary_world;
@@ -7470,6 +7498,64 @@ impl UniversalCanvasState {
             self.webgpu_earth.section_box_hovered_face = self.section_box_hovered_face;
             self.webgpu_earth.section_box_active_face = self.section_box_active_face;
             self.webgpu_earth.active_force_diagram_snapshot = force_diagram_snap;
+
+            // Update v1.0.5 (1/10): Stream Real Earth Satellite/Hybrid/Street/Topo Web Mercator tiles into GPU atlas
+            for ev in crate::core::web_bridge::earth_tile_poll_decoded(6) {
+                let Some(basemap) = crate::core::gis::RealEarthBasemapMode::from_token(&ev.basemap)
+                else {
+                    continue;
+                };
+                let key = crate::core::gis::EarthTileKey {
+                    basemap,
+                    z: ev.z,
+                    x: ev.x,
+                    y: ev.y,
+                };
+                if ev.ok {
+                    let _ = self
+                        .earth_tile_atlas
+                        .ingest_decoded_tile(key, ev.width, ev.height, ev.rgba);
+                } else {
+                    self.earth_tile_atlas.record_failed_tile(key);
+                }
+            }
+            self.earth_tile_atlas.begin_frame();
+            if self.real_earth_basemap.uses_live_tiles() {
+                let visible_tiles = crate::core::gis::compute_visible_tiles(
+                    self.world_map.center_lat_lon.0,
+                    self.world_map.center_lat_lon.1,
+                    self.world_map.zoom_level,
+                    rect.width(),
+                    rect.height(),
+                    self.earth_world.camera.tilt_deg,
+                    self.real_earth_basemap,
+                );
+                let to_fetch = self.earth_tile_atlas.request_missing_tiles(&visible_tiles);
+                for key in to_fetch {
+                    crate::core::web_bridge::earth_tile_request(
+                        key.basemap.id(),
+                        key.z,
+                        key.x,
+                        key.y,
+                    );
+                }
+            }
+            if self.earth_tile_atlas.in_flight_count() > 0 {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(80));
+            }
+            self.webgpu_earth.sync_real_earth_tiles(
+                rect,
+                &self.world_map,
+                &self.earth_world.camera,
+                self.ground_origin_lat_lon,
+                self.ground_origin_anchored,
+                self.show_terrain_contours,
+                self.active_site_tin.as_ref(),
+                self.real_earth_basemap,
+                &mut self.earth_tile_atlas,
+            );
+
             let gpu_globe_active = self.webgpu_earth.schedule_paint_pass(
                 ui,
                 &painter,
@@ -7652,9 +7738,9 @@ impl UniversalCanvasState {
             None
         };
 
-        // 1b. Render Pure-Vector Grid, Local Vault Vector Layers, IFC/Survey TIN & World Buildings
+        // 1b. Render Pure-Vector Grid (only in flat 2D or anchored 2D drafting mode), Local Vault Vector Layers, IFC/Survey TIN & World Buildings
         let world_to_screen = |w: [f64; 2]| self.world_to_screen(rect, w);
-        if self.show_grid && self.world_map.zoom_level >= 15.5 {
+        if self.should_paint_2d_cad_grid() {
             self.paint_grid(&painter, rect, theme, &world_to_screen);
         }
         if self.globe_mode {

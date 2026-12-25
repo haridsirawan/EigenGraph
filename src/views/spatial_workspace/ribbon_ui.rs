@@ -2627,6 +2627,36 @@ impl SpatialWorkspaceState {
     ) {
         match self.active_ribbon_tab {
             RibbonCategoryTab::Planning => {
+                Self::ribbon_group(ui, theme, "Real Earth", |ui| {
+                    for mode in crate::core::gis::RealEarthBasemapMode::ALL {
+                        let icon = match mode {
+                            crate::core::gis::RealEarthBasemapMode::Satellite => AppIcon::Globe,
+                            crate::core::gis::RealEarthBasemapMode::Hybrid => AppIcon::Layers,
+                            crate::core::gis::RealEarthBasemapMode::StreetMap => AppIcon::MapPin,
+                            crate::core::gis::RealEarthBasemapMode::Topographic => AppIcon::Mountain,
+                            crate::core::gis::RealEarthBasemapMode::PureVectorOffline => AppIcon::Palette,
+                        };
+                        let active = universal_canvas.real_earth_basemap == mode;
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            icon,
+                            mode.short_label(),
+                            active,
+                            theme.accent_blue,
+                            mode.display_name(),
+                        )
+                        .clicked()
+                        {
+                            universal_canvas.real_earth_basemap = mode;
+                            universal_canvas
+                                .earth_tile_atlas
+                                .clear_for_basemap_switch(mode);
+                            self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                            universal_canvas.globe_mode = true;
+                        }
+                    }
+                });
                 Self::ribbon_group(ui, theme, "Site & GIS", |ui| {
                     if Self::ribbon_tool_tile(
                         ui,
@@ -2681,7 +2711,7 @@ impl SpatialWorkspaceState {
                         false,
                         theme.accent_blue,
                         &format!(
-                            "Cycle Earth Vector Theme ({})",
+                            "Cycle Offline Vector Palette ({})",
                             universal_canvas.world_map.visual_layer_label()
                         ),
                     )

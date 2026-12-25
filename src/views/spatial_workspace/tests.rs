@@ -18663,3 +18663,58 @@ use crate::theme::MacTheme;
             assert!(html.contains(token), "index.html missing `{token}`");
         }
     }
+
+    #[test]
+    fn test_v105_update01_basemap_commands_and_clean_explore_grid_gating() {
+        use crate::core::gis::RealEarthBasemapMode;
+        use crate::views::universal_canvas::{UniversalCanvasState, UniversalCanvasTool};
+        use crate::views::{AiAssistantView, BuildView};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // Default Real Earth mode is live Satellite imagery.
+        assert_eq!(canvas.real_earth_basemap, RealEarthBasemapMode::Satellite);
+
+        // Exploring unanchored zoomed-in 3D Real Earth must never show the 2D CAD drafting grid.
+        canvas.globe_mode = true;
+        canvas.world_map.zoom_level = 17.5;
+        canvas.ground_origin_anchored = false;
+        canvas.active_tool = UniversalCanvasTool::SelectPan;
+        assert!(!canvas.should_paint_2d_cad_grid());
+
+        // Anchoring site alone with SelectPan keeps the Real Earth view clean.
+        canvas.ground_origin_anchored = true;
+        assert!(!canvas.should_paint_2d_cad_grid());
+
+        // Equipping a 2D CAD drafting tool on an anchored site enables the compact +-24m grid.
+        canvas.active_tool = UniversalCanvasTool::Line;
+        assert!(canvas.should_paint_2d_cad_grid());
+
+        // Slash commands switch Real Earth basemap modes cleanly.
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/basemap"));
+        for (cmd, expected) in [
+            ("/basemap hybrid", RealEarthBasemapMode::Hybrid),
+            ("/basemap map", RealEarthBasemapMode::StreetMap),
+            ("/basemap topo", RealEarthBasemapMode::Topographic),
+            ("/basemap vector", RealEarthBasemapMode::PureVectorOffline),
+            ("/basemap satellite", RealEarthBasemapMode::Satellite),
+            ("/earth hybrid", RealEarthBasemapMode::Hybrid),
+        ] {
+            let _ = spatial.execute_spatial_input(
+                cmd,
+                &mut canvas,
+                &mut build,
+                &mut ai,
+                &members,
+                &projects,
+                &mut db_components,
+            );
+            assert_eq!(canvas.real_earth_basemap, expected, "Command `{cmd}` mismatch");
+        }
+    }

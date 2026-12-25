@@ -3453,6 +3453,23 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
+                "/basemap" | "/sat" | "/imagery" | "/map-layer" => {
+                    use crate::core::gis::RealEarthBasemapMode;
+                    let next = if let Some(m) = RealEarthBasemapMode::from_token(&arg) {
+                        m
+                    } else if cmd == "/sat" || cmd == "/imagery" {
+                        RealEarthBasemapMode::Satellite
+                    } else {
+                        universal_canvas.real_earth_basemap.cycle_next()
+                    };
+                    universal_canvas.real_earth_basemap = next;
+                    universal_canvas
+                        .earth_tile_atlas
+                        .clear_for_basemap_switch(next);
+                    self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                    universal_canvas.globe_mode = true;
+                    self.push_trace(format!("Real Earth basemap: {}", next.display_name()), true);
+                }
                 "/earth" | "/globe" | "/planet" => {
                     self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
                     universal_canvas.globe_mode = true;
@@ -3460,7 +3477,13 @@ impl SpatialWorkspaceState {
                     universal_canvas.earth_bim_author.active_tool =
                         crate::views::universal_canvas::EarthBimTool::None;
                     let arg_l = arg.to_lowercase();
-                    if cmd == "/planet"
+                    if let Some(m) = crate::core::gis::RealEarthBasemapMode::from_token(&arg_l) {
+                        universal_canvas.real_earth_basemap = m;
+                        universal_canvas
+                            .earth_tile_atlas
+                            .clear_for_basemap_switch(m);
+                        self.push_trace(format!("Real Earth basemap: {}", m.display_name()), true);
+                    } else if cmd == "/planet"
                         || matches!(arg_l.as_str(), "full" | "overview" | "world" | "planet" | "all")
                     {
                         let focus_lon = universal_canvas.world_map.center_lat_lon.1;

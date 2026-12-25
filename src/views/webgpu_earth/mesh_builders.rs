@@ -3106,58 +3106,9 @@ pub fn build_rtc_site_scene_mesh_with_landscape(
     let pal = theme.palette();
     let mut vertices = Vec::with_capacity(8_192);
     let mut indices = Vec::with_capacity(16_384);
-    let has_coastal_water_tin = show_terrain_contours
-        && realistic_landscape
-        && active_site_tin.is_some_and(|t| t.min_elevation < sea_level_m - 0.1);
+    // Legacy flat 9 km apron & fake 6x6 parcel pads retired in v1.0.5 (1/10).
 
-    // 1. Stylized Ground Terrain Apron & City-Builder Parcel Pads at site scale
-    // Suppressed when a realistic coastal TIN spans below sea level so seabed bathymetry stays visible.
-    if zoom_level >= 12.5 && !has_coastal_water_tin {
-        let apron_half = 4_500.0_f32;
-        let land_col = color_to_rgba(pal.land_base);
-        let base = vertices.len() as u32;
-        for (x, y) in [
-            (-apron_half, -apron_half),
-            (apron_half, -apron_half),
-            (apron_half, apron_half),
-            (-apron_half, apron_half),
-        ] {
-            vertices.push(GpuEarthVertex {
-                pos: [x, y, -0.25],
-                normal: [0.0, 0.0, 1.0],
-                color: land_col,
-                meta: [1.0, 0.0, 0.96, 0.0],
-            });
-        }
-        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
-
-        // Stylized raised buildable parcel pads separated by avenue channels
-        if !(show_terrain_contours && realistic_landscape && active_site_tin.is_some()) {
-            let block_step = if zoom_level >= 16.5 { 60.0_f32 } else { 180.0_f32 };
-            let road_half = block_step * 0.065;
-            let pad_col = mix_rgb(color_to_rgba(pal.land_base), color_to_rgba(pal.parcel_fill), 0.55);
-            for bx in -3..=2 {
-                for by in -3..=2 {
-                    let x0 = bx as f32 * block_step + road_half;
-                    let x1 = (bx + 1) as f32 * block_step - road_half;
-                    let y0 = by as f32 * block_step + road_half;
-                    let y1 = (by + 1) as f32 * block_step - road_half;
-                    let pb = vertices.len() as u32;
-                    for (px, py) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
-                        vertices.push(GpuEarthVertex {
-                            pos: [px, py, -0.05],
-                            normal: [0.0, 0.0, 1.0],
-                            color: pad_col,
-                            meta: [1.0, 0.0, 1.0, 0.0],
-                        });
-                    }
-                    indices.extend_from_slice(&[pb, pb + 1, pb + 2, pb, pb + 2, pb + 3]);
-                }
-            }
-        }
-    }
-
-    // 2. 3D Triangulated `IfcSite` / Survey / Procedural TIN Terrain Surface
+    // 1. 3D Triangulated `IfcSite` / Survey / Procedural TIN Terrain Surface
     if show_terrain_contours {
         if let Some(tin) = active_site_tin {
             let (ref_z, _) = tin.sample_elevation_and_slope(0.0, 0.0);

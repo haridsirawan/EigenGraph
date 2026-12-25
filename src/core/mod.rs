@@ -491,6 +491,11 @@ pub use gis::real_world_stream::{
     OsmRoofShape, RealWorldGeocodeHit, RealWorldSiteBundle, RealWorldSiteHazardProfile,
     NS_EG_REAL_WORLD_SITE,
 };
+pub use gis::earth_tiles::{
+    compute_visible_tiles, tile_bounds_lat_lon, EarthTileAtlasCache, EarthTileKey,
+    PendingTileUpload, RealEarthBasemapMode, ResolvedEarthTile, EARTH_TILE_ATLAS_LAYERS,
+    EARTH_TILE_SIZE,
+};
 pub use bim_delta::{BimDelta, BimDeltaEntry, BimDeltaHistory};
 pub use bim_topology::{
     auto_split_beam_at_t_junctions, auto_split_wall_at_t_junctions,

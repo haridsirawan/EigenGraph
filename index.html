@@ -2496,6 +2496,168 @@ self.onmessage = async (ev) => {
         };
       })();
 
+      window.EigenGraphTileBridge = (function () {
+        const TILE_SIZE = 256;
+        const MAX_READY_QUEUE = 32;
+        const readyQueue = [];
+        const inFlightKeys = new Set();
+        let lastBytes = new Uint8Array(0);
+        let tileCanvas = null;
+        let tileCtx = null;
+
+        function ensureCanvas() {
+          if (!tileCanvas) {
+            tileCanvas = document.createElement("canvas");
+            tileCanvas.width = TILE_SIZE;
+            tileCanvas.height = TILE_SIZE;
+            tileCtx = tileCanvas.getContext("2d", { willReadFrequently: true });
+          }
+          return tileCtx;
+        }
+
+        function tileUrlList(basemapId, z, x, y) {
+          switch (basemapId) {
+            case "satellite":
+              return [
+                `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
+              ];
+            case "hybrid":
+              return [
+                `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
+              ];
+            case "street":
+              return [
+                `https://a.basemaps.cartocdn.com/rastertiles/voyager/${z}/${x}/${y}.png`,
+                `https://tile.openstreetmap.org/${z}/${x}/${y}.png`
+              ];
+            case "topo":
+              return [
+                `https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/${z}/${y}/${x}`
+              ];
+            default:
+              return [];
+          }
+        }
+
+        async function fetchImageBitmap(url, timeoutMs) {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs || 10000) : null;
+          try {
+            const res = await fetch(url, {
+              method: "GET",
+              mode: "cors",
+              signal: ctrl ? ctrl.signal : undefined
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const blob = await res.blob();
+            return await createImageBitmap(blob);
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+        }
+
+        function pushQueueItem(item) {
+          if (readyQueue.length >= MAX_READY_QUEUE) {
+            readyQueue.shift();
+          }
+          readyQueue.push(item);
+        }
+
+        return {
+          requestTile: (basemapId, z, x, y) => {
+            const b = String(basemapId || "satellite");
+            const zi = Number(z || 0);
+            const xi = Number(x || 0);
+            const yi = Number(y || 0);
+            const key = `${b}/${zi}/${xi}/${yi}`;
+            if (inFlightKeys.has(key)) return false;
+            const urls = tileUrlList(b, zi, xi, yi);
+            if (urls.length === 0) return false;
+            inFlightKeys.add(key);
+
+            (async () => {
+              let bitmap = null;
+              let labelBitmap = null;
+              try {
+                let lastErr = null;
+                for (const url of urls) {
+                  try {
+                    bitmap = await fetchImageBitmap(url, 10000);
+                    break;
+                  } catch (err) {
+                    lastErr = err;
+                  }
+                }
+                if (!bitmap) {
+                  throw lastErr || new Error("Tile fetch failed");
+                }
+                if (b === "hybrid") {
+                  try {
+                    const labelUrl = `https://a.basemaps.cartocdn.com/rastertiles/voyager_only_labels/${zi}/${xi}/${yi}.png`;
+                    labelBitmap = await fetchImageBitmap(labelUrl, 6000);
+                  } catch (_) {
+                    labelBitmap = null;
+                  }
+                }
+                const ctx = ensureCanvas();
+                ctx.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+                ctx.drawImage(bitmap, 0, 0, TILE_SIZE, TILE_SIZE);
+                if (labelBitmap) {
+                  ctx.drawImage(labelBitmap, 0, 0, TILE_SIZE, TILE_SIZE);
+                }
+                const imgData = ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE);
+                const rgba = new Uint8Array(imgData.data.buffer);
+                pushQueueItem({
+                  basemap: b,
+                  z: zi,
+                  x: xi,
+                  y: yi,
+                  ok: true,
+                  width: TILE_SIZE,
+                  height: TILE_SIZE,
+                  rgba
+                });
+              } catch (_) {
+                pushQueueItem({
+                  basemap: b,
+                  z: zi,
+                  x: xi,
+                  y: yi,
+                  ok: false,
+                  width: 0,
+                  height: 0,
+                  rgba: null
+                });
+              } finally {
+                if (bitmap && typeof bitmap.close === "function") bitmap.close();
+                if (labelBitmap && typeof labelBitmap.close === "function") labelBitmap.close();
+                inFlightKeys.delete(key);
+              }
+            })();
+            return true;
+          },
+          pollNextTileMetaJson: () => {
+            if (readyQueue.length === 0) return "";
+            const item = readyQueue.shift();
+            lastBytes = item.rgba || new Uint8Array(0);
+            return JSON.stringify({
+              basemap: item.basemap,
+              z: item.z,
+              x: item.x,
+              y: item.y,
+              ok: Boolean(item.ok),
+              width: item.width || 0,
+              height: item.height || 0
+            });
+          },
+          takeLastTileBytes: () => {
+            const out = lastBytes;
+            lastBytes = new Uint8Array(0);
+            return out;
+          }
+        };
+      })();
+
       window.EigenGraphImageRefBridge = (function () {
         const pendingImages = [];
 

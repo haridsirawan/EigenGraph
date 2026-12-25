@@ -7,6 +7,29 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v1.0.5 (1/10)]
+
+### Update 1/10 (`v1.0.4` -> `v1.0.5`) — Hybrid Real Earth WebGPU Tile Streaming & Retirement of Fake Zoom Grids
+
+- **Pure-Rust Real Earth Tile Quadtree & Bounded LRU Atlas (`src/core/gis/earth_tiles.rs`, `src/core/gis/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`RealEarthBasemapMode`](../src/core/gis/earth_tiles.rs) (`Satellite` default, `Hybrid`, `StreetMap`, `Topographic`, `PureVectorOffline`), exact Web Mercator tile bounds/visibility ordering (`compute_visible_tiles`, `tile_bounds_lat_lon`), and [`EarthTileAtlasCache`](../src/core/gis/earth_tiles.rs) (`96`-layer `256×256` RGBA LRU atlas ≈ `24 MiB` VRAM) with seamless ancestor UV-crop fallback and coarse parent anchor seeding on rapid zooms.
+- **Zero-WASM-Bloat Browser Tile Decoder Bridge (`index.html`, `src/core/web_bridge.rs`)**:
+  - Added `window.EigenGraphTileBridge` decoding Esri World Imagery / World Topo (`/{z}/{y}/{x}`) and Carto Voyager / OSM (`/{z}/{x}/{y}.png`) tiles natively via `createImageBitmap` + offscreen `<canvas>` (including composited Carto label overlays for `Hybrid`) with zero added Rust image crates.
+  - Added cross-platform `DecodedEarthTileEvent`, `earth_tile_request`, and `earth_tile_poll_decoded` in `src/core/web_bridge.rs`.
+- **Pure WebGPU `Texture2DArray` Tile Surface Pipeline (`src/views/webgpu_earth/tile_pass.rs`, `src/views/webgpu_earth/mod.rs`)**:
+  - Added `EARTH_TILE_WGSL` (uniform-control-flow compliant `textureSample` + `textureSampleCompare` PCF shadows + horizon haze) and `build_earth_tile_surface_mesh` rendering exact Web Mercator V-mapped spherical patches (`zoom < 11.5`) and floating-origin RTC local ENU terrain-draped patches (`zoom >= 11.5`, draping cleanly over active 3D `TinSurfaceMesh` slopes).
+  - Integrated `tile_atlas_tex` (`Rgba8Unorm`, `96` array layers), `tile_pipeline`, `planet_tiles`, `site_tiles`, and `sync_real_earth_tiles` inside `WebGpuEarthResources` and `WebGpuEarthState`.
+- **Retired All 3 Fake Zoom Grids & Flat Apron (`src/views/webgpu_earth/mesh_builders.rs`, `src/core/gis/earth_globe.rs`, `src/views/universal_canvas/{mod.rs, render_layers.rs, types.rs}`)**:
+  - Removed the giant `9 km × 9 km` flat ground apron and fake `6×6` parcel pads from `build_rtc_site_scene_mesh_with_landscape`.
+  - Removed the fake `4×4` parcel polygons, fake perpendicular street grid, and sliding metric grid from `paint_vector_urban_and_cadastral_layer` (retaining only orbital city markers `< 10.5` and a subtle `12 m` N/E crosshair when a project site is explicitly anchored) and limited spherical graticule lines to orbital zoom (`< 8.5`).
+  - Added `should_paint_2d_cad_grid()` so zooming Real Earth never paints an intrusive 2D CAD grid; when anchored + actively using a 2D drafting tool, `paint_grid` clamps cleanly to `±24 m` around the site origin.
+  - Persisted `real_earth_basemap` inside `UnifiedWorkspaceArchive` with `#[serde(default)]` backward compatibility.
+- **Dynamic Island Controls, Slash Commands & Documentation (`src/views/spatial_workspace/{ribbon_ui.rs, types.rs, commands.rs}`, `docs/{REAL_EARTH_ROADMAP.md, UI_ARCHITECTURE.md, PRD.md}`)**:
+  - Added the **`Real Earth`** basemap group (`Satellite`, `Hybrid`, `Map`, `Topo`, `Vector`) inside `RibbonCategoryTab::SiteEarth` and registered `/basemap` (`/sat`, `/imagery`, `/map-layer`) plus `/earth <mode>`.
+  - Created [`docs/REAL_EARTH_ROADMAP.md`](REAL_EARTH_ROADMAP.md) detailing the full 10-update `v1.0.5` plan and updated `UI_ARCHITECTURE.md` / `PRD.md` invariants while preserving **0% raster in exported A3 SVG deliverables**.
+
+---
+
 ## [v1.0.4] - 2026-12-24
 
 ### Update 10/10 (`v1.0.4` Milestone Release) — AutoCAD Precision Drafting Suite, Version Bump & Cloudflare Workers Deployment

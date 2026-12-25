@@ -254,6 +254,18 @@ mod js_vault {
 
     #[wasm_bindgen]
     extern "C" {
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = requestTile)]
+        pub fn tile_request(basemap: &str, z: u8, x: u32, y: u32) -> bool;
+
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = pollNextTileMetaJson)]
+        pub fn tile_poll_next_meta_json() -> String;
+
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = takeLastTileBytes)]
+        pub fn tile_take_last_bytes() -> js_sys::Uint8Array;
+    }
+
+    #[wasm_bindgen]
+    extern "C" {
         #[wasm_bindgen(js_namespace = EigenGraphImageRefBridge, js_name = openImagePicker)]
         pub fn image_ref_open_picker();
 
@@ -2640,6 +2652,88 @@ pub fn geo_stream_poll_events() -> Vec<GeoStreamEvent> {
         if !raw.trim().is_empty() {
             if let Ok(mut js_evs) = serde_json::from_str::<Vec<GeoStreamEvent>>(&raw) {
                 out.append(&mut js_evs);
+            }
+        }
+    }
+    out
+}
+
+/// Decoded `256x256` RGBA tile event returned by `EigenGraphTileBridge` (or native unit test harness).
+#[derive(Debug, Clone)]
+pub struct DecodedEarthTileEvent {
+    pub basemap: String,
+    pub z: u8,
+    pub x: u32,
+    pub y: u32,
+    pub ok: bool,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Debug, Deserialize)]
+#[allow(dead_code)]
+struct JsEarthTileMeta {
+    basemap: String,
+    z: u8,
+    x: u32,
+    y: u32,
+    ok: bool,
+    width: u32,
+    height: u32,
+}
+
+static PENDING_EARTH_TILE_EVENTS: std::sync::Mutex<Vec<DecodedEarthTileEvent>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Queues a synthetic decoded Earth tile payload for deterministic native unit tests.
+pub fn push_earth_tile_event_for_test(ev: DecodedEarthTileEvent) {
+    if let Ok(mut queue) = PENDING_EARTH_TILE_EVENTS.lock() {
+        queue.push(ev);
+    }
+}
+
+/// Dispatches an asynchronous browser HTTP tile fetch & `createImageBitmap` decode (no-op on native).
+pub fn earth_tile_request(basemap: &str, z: u8, x: u32, y: u32) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = js_vault::tile_request(basemap, z, x, y);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (basemap, z, x, y);
+    }
+}
+
+/// Drains up to `max_per_frame` decoded `256x256` RGBA Earth tiles without blocking UI rendering.
+pub fn earth_tile_poll_decoded(max_per_frame: usize) -> Vec<DecodedEarthTileEvent> {
+    let limit = max_per_frame.max(1);
+    let mut out = Vec::with_capacity(limit.min(8));
+    if let Ok(mut queue) = PENDING_EARTH_TILE_EVENTS.lock() {
+        let take = queue.len().min(limit);
+        if take > 0 {
+            out.extend(queue.drain(0..take));
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        while out.len() < limit {
+            let meta_raw = js_vault::tile_poll_next_meta_json();
+            if meta_raw.trim().is_empty() {
+                break;
+            }
+            let bytes = js_vault::tile_take_last_bytes().to_vec();
+            if let Ok(meta) = serde_json::from_str::<JsEarthTileMeta>(&meta_raw) {
+                out.push(DecodedEarthTileEvent {
+                    basemap: meta.basemap,
+                    z: meta.z,
+                    x: meta.x,
+                    y: meta.y,
+                    ok: meta.ok,
+                    width: meta.width,
+                    height: meta.height,
+                    rgba: bytes,
+                });
             }
         }
     }

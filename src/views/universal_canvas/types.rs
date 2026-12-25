@@ -983,6 +983,8 @@ pub struct UnifiedWorkspaceArchive {
     pub map_center_lat_lon: Option<(f64, f64)>,
     #[serde(default)]
     pub map_zoom: Option<f32>,
+    #[serde(default)]
+    pub real_earth_basemap: Option<crate::core::gis::RealEarthBasemapMode>,
     #[serde(default = "default_globe_true")]
     pub globe_mode: bool,
     #[serde(default)]

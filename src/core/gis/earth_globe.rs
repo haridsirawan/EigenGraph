@@ -1598,8 +1598,8 @@ impl PlanetaryWorldState {
             ground_origin_anchored,
         );
 
-        // 5. Geodetic Graticule Arcs (parallels & meridians on front hemisphere)
-        if show_grid {
+        // 5. Geodetic Graticule Arcs (parallels & meridians on front hemisphere, orbital zoom only)
+        if show_grid && world_map.zoom_level < 8.5 {
             self.paint_spherical_graticule(&gp, &xform, &pal, world_map.zoom_level);
         }
 
@@ -1660,7 +1660,7 @@ impl PlanetaryWorldState {
         ground_origin_anchored: bool,
     ) {
         let pal = world_map.tile_provider.palette();
-        if world_map.zoom_level >= 3.0 && world_map.zoom_level < 13.5 {
+        if world_map.zoom_level >= 3.0 && world_map.zoom_level < 10.5 {
             // Crisp continental vector city hubs & inter-city regional corridors
             let mut visible_hubs: Vec<(&str, f64, f64, Pos2)> = Vec::new();
             for &(city, lat, lon, _) in GLOBAL_CITY_CATALOG {
@@ -1692,127 +1692,38 @@ impl PlanetaryWorldState {
             }
         }
 
-        if world_map.zoom_level < 12.8 {
+        // Legacy fake 4x4 parcel polygons, perpendicular avenue grid, and sliding metric grid
+        // were retired in v1.0.5 (1/10) so zoomed Real Earth stays clean and true to the terrain.
+        // Only paint a subtle 12m True North/East compass crosshair at an explicitly anchored project site.
+        if !ground_origin_anchored || world_map.zoom_level < 13.5 {
             return;
         }
-
-        let origin = if ground_origin_anchored {
-            ground_origin_lat_lon
-        } else {
-            (xform.center_lat_deg, xform.center_lon_deg)
-        };
-        let (step_m, half_span_m) = if world_map.zoom_level >= 19.2 {
-            (1.0_f64, 16.0_f64)
-        } else if world_map.zoom_level >= 18.2 {
-            (2.0_f64, 30.0_f64)
-        } else if world_map.zoom_level >= 17.0 {
-            (5.0, 75.0)
-        } else if world_map.zoom_level >= 15.6 {
-            (20.0, 200.0)
-        } else if world_map.zoom_level >= 14.2 {
-            (50.0, 450.0)
-        } else {
-            (150.0, 1200.0)
-        };
-
-        let major_stroke = Stroke::new(1.0, pal.grid_major);
-        let minor_stroke = Stroke::new(0.7, pal.grid_minor);
-        let axis_n_stroke = Stroke::new(1.35, Color32::from_rgba_unmultiplied(34, 197, 94, 175));
-        let axis_e_stroke = Stroke::new(1.35, Color32::from_rgba_unmultiplied(239, 68, 68, 175));
-
         let proj_m = |east_m: f64, north_m: f64| -> Option<Pos2> {
-            let ll = SlippyMapState::world_mm_to_lat_lon(origin, [east_m * 1000.0, north_m * 1000.0]);
+            let ll = SlippyMapState::world_mm_to_lat_lon(
+                ground_origin_lat_lon,
+                [east_m * 1000.0, north_m * 1000.0],
+            );
             xform
                 .project_lat_lon_elev(ll.0, ll.1, 0.0)
                 .and_then(|(p, _, v)| if v { Some(p) } else { None })
         };
-
-        // Stylized buildable city-builder parcel pads & arterial/local vector avenues at city/site zoom
-        if world_map.zoom_level >= 13.2 {
-            let block_step = if world_map.zoom_level >= 16.5 { 60.0 } else { 180.0 };
-            let road_half = block_step * 0.065;
-            for bx in -2..=1 {
-                for by in -2..=1 {
-                    let x0 = bx as f64 * block_step + road_half;
-                    let x1 = (bx + 1) as f64 * block_step - road_half;
-                    let y0 = by as f64 * block_step + road_half;
-                    let y1 = (by + 1) as f64 * block_step - road_half;
-                    if let (Some(p0), Some(p1), Some(p2), Some(p3)) = (
-                        proj_m(x0, y0),
-                        proj_m(x1, y0),
-                        proj_m(x1, y1),
-                        proj_m(x0, y1),
-                    ) {
-                        painter.add(egui::Shape::convex_polygon(
-                            vec![p0, p1, p2, p3],
-                            pal.parcel_fill,
-                            Stroke::new(0.7, pal.road_local),
-                        ));
-                    }
-                }
+        let arm_m = 12.0_f64;
+        if let Some(o) = proj_m(0.0, 0.0) {
+            if let Some(pn) = proj_m(0.0, arm_m) {
+                painter.line_segment(
+                    [o, pn],
+                    Stroke::new(1.8, Color32::from_rgba_unmultiplied(34, 197, 94, 210)),
+                );
+                painter.text(pn, Align2::CENTER_BOTTOM, "N", FontId::monospace(9.5), theme.accent_green);
             }
-            let arterial_stroke = Stroke::new(2.2, pal.road_arterial);
-            let local_stroke = Stroke::new(1.2, pal.road_local);
-            let span = block_step * 3.0;
-            for b in -3..=3 {
-                let d = b as f64 * block_step;
-                let st = if b % 2 == 0 { arterial_stroke } else { local_stroke };
-                if let (Some(a), Some(b_pt)) = (proj_m(d, -span), proj_m(d, span)) {
-                    painter.line_segment([a, b_pt], st);
-                }
-                if let (Some(a), Some(b_pt)) = (proj_m(-span, d), proj_m(span, d)) {
-                    painter.line_segment([a, b_pt], st);
-                }
+            if let Some(pe) = proj_m(arm_m, 0.0) {
+                painter.line_segment(
+                    [o, pe],
+                    Stroke::new(1.8, Color32::from_rgba_unmultiplied(239, 68, 68, 210)),
+                );
+                painter.text(pe, Align2::LEFT_CENTER, "E", FontId::monospace(9.5), theme.accent_red);
             }
-        }
-
-        let lines_per_side = (half_span_m / step_m).round() as i32;
-        for k in -lines_per_side..=lines_per_side {
-            let d = k as f64 * step_m;
-            let st_ns = if k == 0 {
-                axis_n_stroke
-            } else if k % 5 == 0 {
-                major_stroke
-            } else {
-                minor_stroke
-            };
-            if let (Some(a), Some(b)) = (proj_m(d, -half_span_m), proj_m(d, half_span_m)) {
-                painter.line_segment([a, b], st_ns);
-            }
-            let st_ew = if k == 0 {
-                axis_e_stroke
-            } else if k % 5 == 0 {
-                major_stroke
-            } else {
-                minor_stroke
-            };
-            if let (Some(a), Some(b)) = (proj_m(-half_span_m, d), proj_m(half_span_m, d)) {
-                painter.line_segment([a, b], st_ew);
-            }
-        }
-
-        // Metric range ring & True North / East vector compass labels
-        let ring_r_m = step_m * 3.0;
-        let mut ring_pts = Vec::with_capacity(33);
-        for seg in 0..=32 {
-            let th = (seg as f64 / 32.0) * std::f64::consts::TAU;
-            if let Some(p) = proj_m(ring_r_m * th.cos(), ring_r_m * th.sin()) {
-                ring_pts.push(p);
-            }
-        }
-        if ring_pts.len() >= 12 {
-            painter.add(egui::Shape::line(
-                ring_pts,
-                Stroke::new(0.95, pal.grid_major),
-            ));
-        }
-        for (lbl, ex, ny, col) in [
-            (format!("N +{:.0}m", ring_r_m), 0.0, ring_r_m, theme.accent_green),
-            (format!("E +{:.0}m", ring_r_m), ring_r_m, 0.0, theme.accent_red),
-        ] {
-            if let Some(p) = proj_m(ex, ny) {
-                painter.text(p, Align2::CENTER_CENTER, lbl, FontId::monospace(9.0), col);
-            }
+            painter.circle_filled(o, 3.2, theme.accent_blue);
         }
     }
 

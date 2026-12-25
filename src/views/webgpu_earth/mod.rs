@@ -29,10 +29,12 @@ mod compute_pass;
 mod dirty_cache;
 mod gpu_resilience;
 mod mesh_builders;
+mod tile_pass;
 pub use compute_pass::*;
 pub use dirty_cache::*;
 pub use gpu_resilience::*;
 pub use mesh_builders::*;
+pub use tile_pass::*;
 
 /// Compact GPU vertex layout (`56 bytes`, `14 x f32`) shared by Planetary and RTC Site WebGPU passes.
 ///
@@ -1574,6 +1576,93 @@ impl GpuMeshSlot {
     }
 }
 
+struct GpuTileMeshSlot {
+    vertex_buffer: Option<wgpu::Buffer>,
+    index_buffer: Option<wgpu::Buffer>,
+    vertex_capacity: u64,
+    index_capacity: u64,
+    index_count: u32,
+    revision_uploaded: u64,
+}
+
+impl Default for GpuTileMeshSlot {
+    fn default() -> Self {
+        Self {
+            vertex_buffer: None,
+            index_buffer: None,
+            vertex_capacity: 0,
+            index_capacity: 0,
+            index_count: 0,
+            revision_uploaded: 0,
+        }
+    }
+}
+
+impl GpuTileMeshSlot {
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        label: &str,
+        rev: u64,
+        mesh: &EarthTileMeshPayload,
+    ) {
+        self.revision_uploaded = rev;
+        if mesh.vertices.is_empty() || mesh.indices.is_empty() {
+            self.index_count = 0;
+            return;
+        }
+        let v_bytes = unsafe {
+            std::slice::from_raw_parts(
+                mesh.vertices.as_ptr() as *const u8,
+                std::mem::size_of_val(mesh.vertices.as_slice()),
+            )
+        };
+        let i_bytes = indices_as_u8_slice(&mesh.indices);
+        let v_size = (v_bytes.len() as u64).max(64);
+        let i_size = (i_bytes.len() as u64).max(64);
+
+        if self.vertex_buffer.is_none() || v_size > self.vertex_capacity {
+            let cap = v_size.next_power_of_two().max(256);
+            self.vertex_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: cap,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            self.vertex_capacity = cap;
+        }
+        if self.index_buffer.is_none() || i_size > self.index_capacity {
+            let cap = i_size.next_power_of_two().max(256);
+            self.index_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: cap,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            self.index_capacity = cap;
+        }
+        if let Some(ref vb) = self.vertex_buffer {
+            queue.write_buffer(vb, 0, v_bytes);
+        }
+        if let Some(ref ib) = self.index_buffer {
+            queue.write_buffer(ib, 0, i_bytes);
+        }
+        self.index_count = mesh.indices.len() as u32;
+    }
+
+    fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>) {
+        if self.index_count == 0 {
+            return;
+        }
+        if let (Some(vb), Some(ib)) = (&self.vertex_buffer, &self.index_buffer) {
+            render_pass.set_vertex_buffer(0, vb.slice(..));
+            render_pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+            render_pass.draw_indexed(0..self.index_count, 0, 0..1);
+        }
+    }
+}
+
 struct OffscreenEarthTargets {
     size: [u32; 2],
     _color_tex: wgpu::Texture,
@@ -1605,6 +1694,12 @@ pub struct WebGpuEarthResources {
     planet_theme_uploaded: Option<VectorEarthTheme>,
     planet: GpuMeshSlot,
     site: GpuMeshSlot,
+    tile_pipeline: wgpu::RenderPipeline,
+    _tile_atlas_tex: wgpu::Texture,
+    planet_tile_bind_group: wgpu::BindGroup,
+    site_tile_bind_group: wgpu::BindGroup,
+    planet_tiles: GpuTileMeshSlot,
+    site_tiles: GpuTileMeshSlot,
     bim: GpuMeshSlot,
     rebar_cages: GpuMeshSlot,
     concrete_xray_mode: bool,
@@ -2002,6 +2097,179 @@ impl WebGpuEarthResources {
         let site_unclipped_bind_group =
             make_bg("eigengraph_site_unclipped_bg", &site_unclipped_uniform_buf);
 
+        // Real Earth Texture2DArray atlas (`256x256x96`, non-sRGB Rgba8Unorm to match egui_wgpu lighting)
+        let tile_atlas_layers = crate::core::gis::EARTH_TILE_ATLAS_LAYERS;
+        let tile_size = crate::core::gis::EARTH_TILE_SIZE;
+        let tile_atlas_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("eigengraph_earth_tile_atlas"),
+            size: wgpu::Extent3d {
+                width: tile_size,
+                height: tile_size,
+                depth_or_array_layers: tile_atlas_layers,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let tile_atlas_view = tile_atlas_tex.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("eigengraph_earth_tile_atlas_view"),
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            array_layer_count: Some(tile_atlas_layers),
+            ..Default::default()
+        });
+        let tile_atlas_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("eigengraph_earth_tile_sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let tile_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("eigengraph_earth_tile_wgsl"),
+            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(EARTH_TILE_WGSL)),
+        });
+        let tile_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("eigengraph_earth_tile_bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: NonZeroU64::new(
+                            std::mem::size_of::<EarthPassUniforms>() as u64
+                        ),
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
+        let tile_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("eigengraph_earth_tile_pipeline_layout"),
+                bind_group_layouts: &[Some(&tile_bgl)],
+                immediate_size: 0,
+            });
+        let tile_vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<EarthTileVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![
+                0 => Float32x3,
+                1 => Float32x3,
+                2 => Float32x3
+            ],
+        };
+        let tile_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("eigengraph_earth_tile_pipeline"),
+            layout: Some(&tile_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &tile_module,
+                entry_point: Some("vs_tile"),
+                buffers: &[Some(tile_vertex_layout)],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &tile_module,
+                entry_point: Some("fs_tile"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: target_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview_mask: None,
+            cache: None,
+        });
+        let make_tile_bg = |label: &str, buf: &wgpu::Buffer| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &tile_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(&tile_atlas_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&tile_atlas_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&shadow_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                    },
+                ],
+            })
+        };
+        let planet_tile_bind_group =
+            make_tile_bg("eigengraph_planet_tile_bg", &planet_uniform_buf);
+        let site_tile_bind_group =
+            make_tile_bg("eigengraph_site_tile_bg", &site_unclipped_uniform_buf);
+
         Self {
             target_format,
             opaque_pipeline,
@@ -2022,6 +2290,12 @@ impl WebGpuEarthResources {
             planet_theme_uploaded: None,
             planet: GpuMeshSlot::default(),
             site: GpuMeshSlot::default(),
+            tile_pipeline,
+            _tile_atlas_tex: tile_atlas_tex,
+            planet_tile_bind_group,
+            site_tile_bind_group,
+            planet_tiles: GpuTileMeshSlot::default(),
+            site_tiles: GpuTileMeshSlot::default(),
             water_surface: GpuMeshSlot::default(),
             city_ambience: GpuMeshSlot::default(),
             bim_shadows: GpuMeshSlot::default(),
@@ -2075,6 +2349,43 @@ impl WebGpuEarthResources {
             urban_utilities_xray: true,
             hazard_compute: GpuHazardParticlePipeline::new(device),
         }
+    }
+
+    pub(crate) fn upload_tile_layer(
+        &self,
+        queue: &wgpu::Queue,
+        up: &crate::core::gis::PendingTileUpload,
+    ) {
+        if up.layer >= crate::core::gis::EARTH_TILE_ATLAS_LAYERS
+            || up.width == 0
+            || up.height == 0
+            || up.rgba.len() != (up.width * up.height * 4) as usize
+        {
+            return;
+        }
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self._tile_atlas_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: up.layer,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            &up.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(up.width * 4),
+                rows_per_image: Some(up.height),
+            },
+            wgpu::Extent3d {
+                width: up.width,
+                height: up.height,
+                depth_or_array_layers: 1,
+            },
+        );
     }
 
     pub(crate) fn ensure_targets(&mut self, device: &wgpu::Device, width: u32, height: u32) {
@@ -2180,10 +2491,16 @@ impl WebGpuEarthResources {
                 pass.set_bind_group(0, &self.planet_bind_group, &[]);
                 self.planet.draw(&mut pass);
             }
+            if self.planet_tiles.index_count > 0 {
+                pass.set_pipeline(&self.tile_pipeline);
+                pass.set_bind_group(0, &self.planet_tile_bind_group, &[]);
+                self.planet_tiles.draw(&mut pass);
+            }
         }
 
         // Pass 2: Floating-Origin RTC Local Site Scene with fresh [0.0, 1.0] 24-bit depth
         let has_site = self.site.index_count > 0
+            || self.site_tiles.index_count > 0
             || self.water_surface.index_count > 0
             || self.city_ambience.index_count > 0
             || self.bim_shadows.index_count > 0
@@ -2282,12 +2599,17 @@ impl WebGpuEarthResources {
                 timestamp_writes: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.opaque_pipeline);
             let terrain_bg = if self.split_terrain_clip {
                 &self.site_unclipped_bind_group
             } else {
                 &self.site_bind_group
             };
+            if self.site_tiles.index_count > 0 {
+                pass.set_pipeline(&self.tile_pipeline);
+                pass.set_bind_group(0, &self.site_tile_bind_group, &[]);
+                self.site_tiles.draw(&mut pass);
+            }
+            pass.set_pipeline(&self.opaque_pipeline);
             pass.set_bind_group(0, terrain_bg, &[]);
             self.site.draw(&mut pass);
             pass.set_bind_group(0, &self.site_bind_group, &[]);
@@ -2367,6 +2689,9 @@ struct WebGpuEarthPaintCallback {
     uniforms: RtcCameraUniforms,
     pending_planet: Option<(VectorEarthTheme, GpuMeshPayload)>,
     pending_site: Option<(u64, GpuMeshPayload)>,
+    pending_tile_uploads: Vec<crate::core::gis::PendingTileUpload>,
+    pending_planet_tiles: Option<(u64, EarthTileMeshPayload)>,
+    pending_site_tiles: Option<(u64, EarthTileMeshPayload)>,
     pending_bim: Option<(u64, GpuMeshPayload)>,
     pending_bim_shadows: Option<(u64, GpuMeshPayload)>,
     pending_force_diagrams: Option<(u64, GpuMeshPayload)>,
@@ -2435,6 +2760,21 @@ impl egui_wgpu::CallbackTrait for WebGpuEarthPaintCallback {
         if let Some((rev, ref mesh)) = self.pending_site {
             if res.site.revision_uploaded != rev {
                 res.site.upload(device, queue, "site_mesh", rev, mesh);
+            }
+        }
+        for up in &self.pending_tile_uploads {
+            res.upload_tile_layer(queue, up);
+        }
+        if let Some((rev, ref mesh)) = self.pending_planet_tiles {
+            if res.planet_tiles.revision_uploaded != rev {
+                res.planet_tiles
+                    .upload(device, queue, "planet_tiles_mesh", rev, mesh);
+            }
+        }
+        if let Some((rev, ref mesh)) = self.pending_site_tiles {
+            if res.site_tiles.revision_uploaded != rev {
+                res.site_tiles
+                    .upload(device, queue, "site_tiles_mesh", rev, mesh);
             }
         }
         res.concrete_xray_mode = self.concrete_xray_mode;
@@ -2926,6 +3266,11 @@ pub struct WebGpuEarthState {
     pub rebar_3d_visible: bool,
     pub concrete_xray_mode: bool,
     pub bim_visibility: crate::views::universal_canvas::BimCategoryVisibility,
+    pending_tile_uploads: Vec<crate::core::gis::PendingTileUpload>,
+    pending_planet_tiles: Option<(u64, EarthTileMeshPayload)>,
+    pending_site_tiles: Option<(u64, EarthTileMeshPayload)>,
+    cached_tile_mesh_hash: u64,
+    pub last_earth_tile_tris: usize,
     #[cfg(not(target_arch = "wasm32"))]
     wgpu_device: Option<wgpu::Device>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -3049,6 +3394,11 @@ impl Default for WebGpuEarthState {
             rebar_3d_visible: false,
             concrete_xray_mode: false,
             bim_visibility: crate::views::universal_canvas::BimCategoryVisibility::default(),
+            pending_tile_uploads: Vec::new(),
+            pending_planet_tiles: None,
+            pending_site_tiles: None,
+            cached_tile_mesh_hash: 0,
+            last_earth_tile_tris: 0,
             #[cfg(not(target_arch = "wasm32"))]
             wgpu_device: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -3345,6 +3695,95 @@ impl WebGpuEarthState {
         h
     }
 
+    /// Synchronizes decoded Real Earth Web Mercator tiles from `atlas` into pending GPU uploads
+    /// and rebuilds the spherical (`zoom < 11.5`) or RTC ENU draped (`zoom >= 11.5`) tile surface mesh.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_real_earth_tiles(
+        &mut self,
+        rect: Rect,
+        world_map: &SlippyMapState,
+        camera: &GlobeCamera,
+        ground_origin_lat_lon: (f64, f64),
+        ground_origin_anchored: bool,
+        show_terrain_contours: bool,
+        active_site_tin: Option<&TinSurfaceMesh>,
+        basemap: crate::core::gis::RealEarthBasemapMode,
+        atlas: &mut crate::core::gis::EarthTileAtlasCache,
+    ) {
+        let new_uploads = atlas.take_pending_gpu_uploads();
+        if !new_uploads.is_empty() {
+            self.pending_tile_uploads.extend(new_uploads);
+        }
+
+        if !basemap.uses_live_tiles() {
+            if self.cached_tile_mesh_hash != 0 {
+                self.cached_tile_mesh_hash = 0;
+                self.last_earth_tile_tris = 0;
+                self.pending_planet_tiles = Some((0, EarthTileMeshPayload::default()));
+                self.pending_site_tiles = Some((0, EarthTileMeshPayload::default()));
+            }
+            return;
+        }
+
+        let visible = crate::core::gis::compute_visible_tiles(
+            world_map.center_lat_lon.0,
+            world_map.center_lat_lon.1,
+            world_map.zoom_level,
+            rect.width(),
+            rect.height(),
+            camera.tilt_deg,
+            basemap,
+        );
+        let mut resolved = Vec::with_capacity(visible.len());
+        for key in visible {
+            if let Some(rt) = atlas.resolve_tile_with_ancestor_fallback(key) {
+                resolved.push(rt);
+            }
+        }
+
+        let effective_site_origin = if ground_origin_anchored
+            && (ground_origin_lat_lon.0 - world_map.center_lat_lon.0).abs() < 0.35
+            && (ground_origin_lat_lon.1 - world_map.center_lat_lon.1).abs() < 0.35
+        {
+            ground_origin_lat_lon
+        } else {
+            world_map.center_lat_lon
+        };
+        let sphere_mode = world_map.zoom_level < 11.5;
+        let tin_sig = active_site_tin.map_or(0_u64, |t| {
+            (t.points.len() as u64)
+                ^ (t.min_elevation.to_bits() as u64).rotate_left(13)
+                ^ (t.max_elevation.to_bits() as u64).rotate_left(29)
+                ^ (t.extent_x_m.to_bits() as u64).rotate_left(41)
+        });
+        let rev = compute_tile_mesh_hash(
+            &resolved,
+            effective_site_origin,
+            sphere_mode,
+            show_terrain_contours,
+            tin_sig,
+        );
+        if rev == self.cached_tile_mesh_hash {
+            return;
+        }
+        self.cached_tile_mesh_hash = rev;
+        let mesh = build_earth_tile_surface_mesh(
+            &resolved,
+            effective_site_origin,
+            world_map.zoom_level,
+            show_terrain_contours,
+            active_site_tin,
+        );
+        self.last_earth_tile_tris = mesh.indices.len() / 3;
+        if sphere_mode {
+            self.pending_planet_tiles = Some((rev, mesh));
+            self.pending_site_tiles = Some((rev, EarthTileMeshPayload::default()));
+        } else {
+            self.pending_planet_tiles = Some((rev, EarthTileMeshPayload::default()));
+            self.pending_site_tiles = Some((rev, mesh));
+        }
+    }
+
     /// Schedules the 100% Pure WebGPU (`egui_wgpu`) 3D Vector Earth pass onto `painter`.
     #[allow(clippy::too_many_arguments)]
     pub fn schedule_paint_pass(
@@ -3410,7 +3849,10 @@ impl WebGpuEarthState {
             world_map.zoom_level,
             &earth_world.camera,
         );
-        let site_origin = if ground_origin_anchored {
+        let site_origin = if ground_origin_anchored
+            && (ground_origin_lat_lon.0 - world_map.center_lat_lon.0).abs() < 0.35
+            && (ground_origin_lat_lon.1 - world_map.center_lat_lon.1).abs() < 0.35
+        {
             ground_origin_lat_lon
         } else {
             world_map.center_lat_lon
@@ -5034,6 +5476,9 @@ impl WebGpuEarthState {
                 uniforms,
                 pending_planet,
                 pending_site,
+                pending_tile_uploads: std::mem::take(&mut self.pending_tile_uploads),
+                pending_planet_tiles: self.pending_planet_tiles.take(),
+                pending_site_tiles: self.pending_site_tiles.take(),
                 pending_bim,
                 pending_bim_shadows,
                 pending_force_diagrams,

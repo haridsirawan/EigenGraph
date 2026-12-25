@@ -17,6 +17,13 @@ pub mod city_promotion;
 pub mod district_hazard;
 pub mod urban_utilities;
 pub mod real_world_stream;
+pub mod earth_tiles;
+
+pub use earth_tiles::{
+    compute_visible_tiles, tile_bounds_lat_lon, EarthTileAtlasCache, EarthTileKey,
+    PendingTileUpload, RealEarthBasemapMode, ResolvedEarthTile, EARTH_TILE_ATLAS_LAYERS,
+    EARTH_TILE_SIZE,
+};
 
 pub use real_world_stream::{
     build_elevation_sample_grid, build_real_world_bundle_from_payloads,

@@ -3594,6 +3594,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Globe,
     },
     SlashCommandSpec {
+        cmd: "/basemap",
+        category: "Canvas",
+        description: "Switch Real Earth basemap (satellite | hybrid | map | topo | vector)",
+        icon: AppIcon::Globe,
+    },
+    SlashCommandSpec {
         cmd: "/landscape",
         category: "Canvas",
         description: "Load realistic tropical Bay, Beach & Volcano coastal landscape",
