@@ -3453,6 +3453,56 @@ impl SpatialWorkspaceState {
                     self.command_input = "/".to_string();
                     self.request_focus_command = true;
                 }
+                "/dem-3d" | "/terrain-3d" | "/relief" => {
+                    let arg_l = arg.trim().to_ascii_lowercase();
+                    if arg_l == "on" {
+                        universal_canvas.earth_dem_cache.enabled = true;
+                        self.push_trace("Live 3D DEM relief enabled (AWS Terrarium)", true);
+                    } else if arg_l == "off" {
+                        universal_canvas.earth_dem_cache.enabled = false;
+                        self.push_trace("Live 3D DEM relief disabled (flat ellipsoid)", true);
+                    } else if arg_l == "tin" {
+                        if let Some((min_e, max_e)) =
+                            universal_canvas.extract_site_tin_from_live_dem(260.0)
+                        {
+                            self.push_trace(
+                                format!("Extracted live DEM site TIN ({min_e:.1}..{max_e:.1} m)"),
+                                true,
+                            );
+                        } else {
+                            self.push_trace(
+                                "No cached live DEM tiles at site yet — zoom closer or load /real-earth",
+                                false,
+                            );
+                        }
+                    } else if let Ok(val) = arg_l.parse::<f32>() {
+                        universal_canvas.earth_dem_cache.enabled = true;
+                        universal_canvas
+                            .earth_dem_cache
+                            .set_vertical_exaggeration(val);
+                        self.push_trace(
+                            format!(
+                                "3D DEM vertical exaggeration set to {:.1}x",
+                                universal_canvas.earth_dem_cache.vertical_exaggeration
+                            ),
+                            true,
+                        );
+                    } else {
+                        universal_canvas.earth_dem_cache.enabled =
+                            !universal_canvas.earth_dem_cache.enabled;
+                        self.push_trace(
+                            format!(
+                                "Live 3D DEM relief {}",
+                                if universal_canvas.earth_dem_cache.enabled {
+                                    "ON"
+                                } else {
+                                    "OFF"
+                                }
+                            ),
+                            true,
+                        );
+                    }
+                }
                 "/basemap" | "/sat" | "/imagery" | "/map-layer" => {
                     use crate::core::gis::RealEarthBasemapMode;
                     let next = if let Some(m) = RealEarthBasemapMode::from_token(&arg) {

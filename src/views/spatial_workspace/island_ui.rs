@@ -1435,6 +1435,17 @@ impl SpatialWorkspaceState {
                 );
                 ui.ctx().request_repaint();
             }
+            if universal_canvas.globe_mode && universal_canvas.world_map.zoom_level >= 7.5 {
+                if let Some(el) = universal_canvas.cursor_dem_elev_m {
+                    let slope = universal_canvas.cursor_dem_slope_deg.unwrap_or(0.0);
+                    icons::pill_badge(
+                        ui,
+                        AppIcon::Mountain,
+                        format!("EL {el:+.0}m · {slope:.1}°"),
+                        theme.accent_green,
+                    );
+                }
+            }
             if universal_canvas.active_tool.is_earth_tool() {
                 ui.label(
                     RichText::new(format!(

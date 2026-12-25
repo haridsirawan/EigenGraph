@@ -18,6 +18,12 @@ pub mod district_hazard;
 pub mod urban_utilities;
 pub mod real_world_stream;
 pub mod earth_tiles;
+pub mod earth_dem_tiles;
+
+pub use earth_dem_tiles::{
+    decode_terrarium_rgb, DemCursorTelemetry, DemTileGrid, DemTileKey, EarthDemTileCache,
+    DEM_CACHE_CAPACITY, DEM_GRID_RES, DEM_MAX_ZOOM, DEM_MIN_ZOOM,
+};
 
 pub use earth_tiles::{
     compute_visible_tiles, tile_bounds_lat_lon, EarthTileAtlasCache, EarthTileKey,

@@ -3600,6 +3600,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Globe,
     },
     SlashCommandSpec {
+        cmd: "/dem-3d",
+        category: "Canvas",
+        description: "Toggle live 3D DEM terrain, set relief scale (`/dem-3d 1.5`), or extract site TIN (`/dem-3d tin`)",
+        icon: AppIcon::Mountain,
+    },
+    SlashCommandSpec {
         cmd: "/landscape",
         category: "Canvas",
         description: "Load realistic tropical Bay, Beach & Volcano coastal landscape",

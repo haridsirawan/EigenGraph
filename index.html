@@ -2502,6 +2502,11 @@ self.onmessage = async (ev) => {
         const readyQueue = [];
         const inFlightKeys = new Set();
         let lastBytes = new Uint8Array(0);
+        const DEM_GRID_RES = 33;
+        const MAX_DEM_READY_QUEUE = 24;
+        const demReadyQueue = [];
+        const demInFlightKeys = new Set();
+        let lastDemElevs = new Float32Array(0);
         let tileCanvas = null;
         let tileCtx = null;
 
@@ -2653,6 +2658,65 @@ self.onmessage = async (ev) => {
           takeLastTileBytes: () => {
             const out = lastBytes;
             lastBytes = new Uint8Array(0);
+            return out;
+          },
+          requestDemTile: (z, x, y) => {
+            const zi = Number(z || 0);
+            const xi = Number(x || 0);
+            const yi = Number(y || 0);
+            const key = `${zi}/${xi}/${yi}`;
+            if (demInFlightKeys.has(key)) return false;
+            demInFlightKeys.add(key);
+
+            (async () => {
+              let bitmap = null;
+              try {
+                const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${zi}/${xi}/${yi}.png`;
+                bitmap = await fetchImageBitmap(url, 10000);
+                const ctx = ensureCanvas();
+                ctx.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+                ctx.drawImage(bitmap, 0, 0, TILE_SIZE, TILE_SIZE);
+                const data = ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data;
+                const elevs = new Float32Array(DEM_GRID_RES * DEM_GRID_RES);
+                const denom = DEM_GRID_RES - 1;
+                for (let iy = 0; iy < DEM_GRID_RES; iy++) {
+                  const py = Math.min(TILE_SIZE - 1, Math.round((iy / denom) * (TILE_SIZE - 1)));
+                  for (let ix = 0; ix < DEM_GRID_RES; ix++) {
+                    const px = Math.min(TILE_SIZE - 1, Math.round((ix / denom) * (TILE_SIZE - 1)));
+                    const idx = (py * TILE_SIZE + px) * 4;
+                    const r = data[idx];
+                    const g = data[idx + 1];
+                    const b = data[idx + 2];
+                    elevs[iy * DEM_GRID_RES + ix] = (r * 256.0 + g + b / 256.0) - 32768.0;
+                  }
+                }
+                if (demReadyQueue.length >= MAX_DEM_READY_QUEUE) demReadyQueue.shift();
+                demReadyQueue.push({ z: zi, x: xi, y: yi, ok: true, grid_res: DEM_GRID_RES, elevs });
+              } catch (_) {
+                if (demReadyQueue.length >= MAX_DEM_READY_QUEUE) demReadyQueue.shift();
+                demReadyQueue.push({ z: zi, x: xi, y: yi, ok: false, grid_res: 0, elevs: null });
+              } finally {
+                if (bitmap && typeof bitmap.close === "function") bitmap.close();
+                demInFlightKeys.delete(key);
+              }
+            })();
+            return true;
+          },
+          pollNextDemMetaJson: () => {
+            if (demReadyQueue.length === 0) return "";
+            const item = demReadyQueue.shift();
+            lastDemElevs = item.elevs || new Float32Array(0);
+            return JSON.stringify({
+              z: item.z,
+              x: item.x,
+              y: item.y,
+              ok: Boolean(item.ok),
+              grid_res: item.grid_res || 0
+            });
+          },
+          takeLastDemElevations: () => {
+            const out = lastDemElevs;
+            lastDemElevs = new Float32Array(0);
             return out;
           }
         };

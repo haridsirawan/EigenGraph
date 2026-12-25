@@ -262,6 +262,15 @@ mod js_vault {
 
         #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = takeLastTileBytes)]
         pub fn tile_take_last_bytes() -> js_sys::Uint8Array;
+
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = requestDemTile)]
+        pub fn dem_tile_request(z: u8, x: u32, y: u32) -> bool;
+
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = pollNextDemMetaJson)]
+        pub fn dem_tile_poll_next_meta_json() -> String;
+
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = takeLastDemElevations)]
+        pub fn dem_tile_take_last_elevations() -> js_sys::Float32Array;
     }
 
     #[wasm_bindgen]
@@ -2733,6 +2742,82 @@ pub fn earth_tile_poll_decoded(max_per_frame: usize) -> Vec<DecodedEarthTileEven
                     width: meta.width,
                     height: meta.height,
                     rgba: bytes,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Decoded boundary-aligned `33x33` Terrarium DEM elevation grid event from `EigenGraphTileBridge`.
+#[derive(Debug, Clone)]
+pub struct DecodedDemTileEvent {
+    pub z: u8,
+    pub x: u32,
+    pub y: u32,
+    pub ok: bool,
+    pub grid_res: usize,
+    pub elevations_m: Vec<f32>,
+}
+
+#[derive(Debug, Deserialize)]
+#[allow(dead_code)]
+struct JsDemTileMeta {
+    z: u8,
+    x: u32,
+    y: u32,
+    ok: bool,
+    grid_res: usize,
+}
+
+static PENDING_DEM_TILE_EVENTS: std::sync::Mutex<Vec<DecodedDemTileEvent>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Queues a synthetic decoded DEM tile payload for deterministic native unit tests.
+pub fn push_dem_tile_event_for_test(ev: DecodedDemTileEvent) {
+    if let Ok(mut queue) = PENDING_DEM_TILE_EVENTS.lock() {
+        queue.push(ev);
+    }
+}
+
+/// Dispatches an asynchronous AWS Terrarium DEM PNG fetch & decode (no-op on native).
+pub fn earth_dem_tile_request(z: u8, x: u32, y: u32) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = js_vault::dem_tile_request(z, x, y);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = (z, x, y);
+    }
+}
+
+/// Drains up to `max_per_frame` decoded `33x33` DEM elevation grids without blocking UI rendering.
+pub fn earth_dem_tile_poll_decoded(max_per_frame: usize) -> Vec<DecodedDemTileEvent> {
+    let limit = max_per_frame.max(1);
+    let mut out = Vec::with_capacity(limit.min(8));
+    if let Ok(mut queue) = PENDING_DEM_TILE_EVENTS.lock() {
+        let take = queue.len().min(limit);
+        if take > 0 {
+            out.extend(queue.drain(0..take));
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        while out.len() < limit {
+            let meta_raw = js_vault::dem_tile_poll_next_meta_json();
+            if meta_raw.trim().is_empty() {
+                break;
+            }
+            let elevs = js_vault::dem_tile_take_last_elevations().to_vec();
+            if let Ok(meta) = serde_json::from_str::<JsDemTileMeta>(&meta_raw) {
+                out.push(DecodedDemTileEvent {
+                    z: meta.z,
+                    x: meta.x,
+                    y: meta.y,
+                    ok: meta.ok,
+                    grid_res: meta.grid_res,
+                    elevations_m: elevs,
                 });
             }
         }

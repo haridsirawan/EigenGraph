@@ -367,6 +367,10 @@ pub struct UniversalCanvasState {
     // Update v1.0.5 (1/10): Hybrid Real Earth WebGPU Tile Streaming Basemap & LRU Atlas
     pub real_earth_basemap: crate::core::gis::RealEarthBasemapMode,
     pub earth_tile_atlas: crate::core::gis::EarthTileAtlasCache,
+    // Update v1.0.5 (2/10): Automatic Global 3D DEM Terrain Streaming & Live Cursor Elevation
+    pub earth_dem_cache: crate::core::gis::EarthDemTileCache,
+    pub cursor_dem_elev_m: Option<f32>,
+    pub cursor_dem_slope_deg: Option<f32>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -660,11 +664,37 @@ impl Default for UniversalCanvasState {
             last_real_world_hazard: None,
             real_earth_basemap: crate::core::gis::RealEarthBasemapMode::default(),
             earth_tile_atlas: crate::core::gis::EarthTileAtlasCache::default(),
+            earth_dem_cache: crate::core::gis::EarthDemTileCache::default(),
+            cursor_dem_elev_m: None,
+            cursor_dem_slope_deg: None,
         }
     }
 }
 
 impl UniversalCanvasState {
+    /// Extracts a local editable `TinSurfaceMesh` from cached live 3D DEM tiles around the active site.
+    pub fn extract_site_tin_from_live_dem(&mut self, radius_m: f64) -> Option<(f32, f32)> {
+        let origin = if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+        let tin = self
+            .earth_dem_cache
+            .extract_local_site_tin(origin.0, origin.1, radius_m.clamp(80.0, 1200.0), 13)?;
+        let min_e = tin.min_elevation;
+        let max_e = tin.max_elevation;
+        self.ground_origin_lat_lon = origin;
+        self.ground_origin_anchored = true;
+        self.active_site_tin = Some(tin);
+        self.show_terrain_contours = true;
+        self.terrain_sculpt_undo_stack.clear();
+        self.status_message = Some(format!(
+            "Extracted live 3D DEM site TIN ({min_e:.1}..{max_e:.1} m MSL)"
+        ));
+        Some((min_e, max_e))
+    }
+
     /// Returns true when the equipped tool is a 2D CAD drafting/annotation tool (not navigation or Earth terraforming).
     pub fn is_2d_drafting_tool_active(&self) -> bool {
         !matches!(
@@ -7520,8 +7550,8 @@ impl UniversalCanvasState {
                 }
             }
             self.earth_tile_atlas.begin_frame();
-            if self.real_earth_basemap.uses_live_tiles() {
-                let visible_tiles = crate::core::gis::compute_visible_tiles(
+            let visible_tiles = if self.real_earth_basemap.uses_live_tiles() {
+                let vis = crate::core::gis::compute_visible_tiles(
                     self.world_map.center_lat_lon.0,
                     self.world_map.center_lat_lon.1,
                     self.world_map.zoom_level,
@@ -7530,7 +7560,7 @@ impl UniversalCanvasState {
                     self.earth_world.camera.tilt_deg,
                     self.real_earth_basemap,
                 );
-                let to_fetch = self.earth_tile_atlas.request_missing_tiles(&visible_tiles);
+                let to_fetch = self.earth_tile_atlas.request_missing_tiles(&vis);
                 for key in to_fetch {
                     crate::core::web_bridge::earth_tile_request(
                         key.basemap.id(),
@@ -7539,8 +7569,78 @@ impl UniversalCanvasState {
                         key.y,
                     );
                 }
+                vis
+            } else {
+                Vec::new()
+            };
+
+            // Update v1.0.5 (2/10): Automatic Global 3D DEM (AWS Terrarium) streaming & cursor telemetry
+            for ev in crate::core::web_bridge::earth_dem_tile_poll_decoded(4) {
+                let key = crate::core::gis::DemTileKey {
+                    z: ev.z,
+                    x: ev.x,
+                    y: ev.y,
+                };
+                if ev.ok {
+                    let _ = self
+                        .earth_dem_cache
+                        .ingest_dem_tile(key, ev.grid_res, ev.elevations_m);
+                } else {
+                    self.earth_dem_cache.record_failed_dem_tile(key);
+                }
             }
-            if self.earth_tile_atlas.in_flight_count() > 0 {
+            self.earth_dem_cache.begin_frame();
+            if self.globe_mode && self.earth_dem_cache.enabled && self.world_map.zoom_level >= 7.5 {
+                let needed_dem = crate::core::gis::EarthDemTileCache::compute_needed_dem_tiles(
+                    self.world_map.center_lat_lon.0,
+                    self.world_map.center_lat_lon.1,
+                    self.world_map.zoom_level,
+                    &visible_tiles,
+                );
+                let dem_fetch = self.earth_dem_cache.request_missing_dem_tiles(&needed_dem);
+                for key in dem_fetch {
+                    crate::core::web_bridge::earth_dem_tile_request(key.z, key.x, key.y);
+                }
+                if let Some(tel) = self.earth_dem_cache.sample_cursor_telemetry(
+                    self.cursor_lat_lon.0,
+                    self.cursor_lat_lon.1,
+                    self.world_map.zoom_level,
+                ) {
+                    self.cursor_dem_elev_m = Some(tel.elev_m);
+                    self.cursor_dem_slope_deg = Some(tel.slope_deg);
+                } else if let Some(ref tin) = self.active_site_tin {
+                    let origin = if self.ground_origin_anchored {
+                        self.ground_origin_lat_lon
+                    } else {
+                        self.world_map.center_lat_lon
+                    };
+                    let mm = crate::core::gis::SlippyMapState::lat_lon_to_world_mm(
+                        origin,
+                        self.cursor_lat_lon.0,
+                        self.cursor_lat_lon.1,
+                    );
+                    let ex = (mm[0] * 0.001) as f32;
+                    let ny = (mm[1] * 0.001) as f32;
+                    if ex.abs() <= tin.extent_x_m * 0.5 && ny.abs() <= tin.extent_y_m * 0.5 {
+                        let (z, sl) = tin.sample_elevation_and_slope(ex, ny);
+                        self.cursor_dem_elev_m = Some(z);
+                        self.cursor_dem_slope_deg = Some(sl);
+                    } else {
+                        self.cursor_dem_elev_m = None;
+                        self.cursor_dem_slope_deg = None;
+                    }
+                } else {
+                    self.cursor_dem_elev_m = None;
+                    self.cursor_dem_slope_deg = None;
+                }
+            } else {
+                self.cursor_dem_elev_m = None;
+                self.cursor_dem_slope_deg = None;
+            }
+
+            if self.earth_tile_atlas.in_flight_count() > 0
+                || self.earth_dem_cache.in_flight_count() > 0
+            {
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(80));
             }
@@ -7554,6 +7654,7 @@ impl UniversalCanvasState {
                 self.active_site_tin.as_ref(),
                 self.real_earth_basemap,
                 &mut self.earth_tile_atlas,
+                Some(&self.earth_dem_cache),
             );
 
             let gpu_globe_active = self.webgpu_earth.schedule_paint_pass(

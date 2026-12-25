@@ -18718,3 +18718,82 @@ use crate::theme::MacTheme;
             assert_eq!(canvas.real_earth_basemap, expected, "Command `{cmd}` mismatch");
         }
     }
+
+    #[test]
+    fn test_v105_update02_dem_3d_commands_and_cursor_elevation_telemetry() {
+        use crate::core::gis::{DemTileKey, WebMercator, DEM_GRID_RES};
+        use crate::views::universal_canvas::UniversalCanvasState;
+        use crate::views::{AiAssistantView, BuildView};
+
+        let mut spatial = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        assert!(SLASH_COMMANDS.iter().any(|s| s.cmd == "/dem-3d"));
+        assert!(canvas.earth_dem_cache.enabled);
+
+        let _ = spatial.execute_spatial_input(
+            "/dem-3d off",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(!canvas.earth_dem_cache.enabled);
+
+        let _ = spatial.execute_spatial_input(
+            "/dem-3d 1.5",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.earth_dem_cache.enabled);
+        assert!((canvas.earth_dem_cache.vertical_exaggeration - 1.5).abs() < 1e-4);
+
+        // Seed cached DEM tile around Bandung and extract live TIN via /dem-3d tin
+        let (lat, lon) = (-6.9175, 107.6191);
+        canvas.world_map.set_center(lat, lon);
+        canvas.world_map.zoom_level = 14.5;
+        canvas.ground_origin_lat_lon = (lat, lon);
+        canvas.ground_origin_anchored = true;
+        let (tx, ty) = WebMercator::lat_lon_to_tile_coords(lat, lon, 14.0);
+        let key = DemTileKey {
+            z: 14,
+            x: tx.floor() as u32,
+            y: ty.floor() as u32,
+        };
+        let n = DEM_GRID_RES;
+        let elevs: Vec<f32> = (0..(n * n))
+            .map(|i| 710.0 + (i % n) as f32 * 2.5 + (i / n) as f32 * 1.5)
+            .collect();
+        assert!(canvas.earth_dem_cache.ingest_dem_tile(key, n, elevs));
+
+        let tel = canvas
+            .earth_dem_cache
+            .sample_cursor_telemetry(lat, lon, 14.5)
+            .expect("telemetry must resolve");
+        assert!(tel.elev_m > 710.0);
+        canvas.cursor_dem_elev_m = Some(tel.elev_m);
+        canvas.cursor_dem_slope_deg = Some(tel.slope_deg);
+
+        let _ = spatial.execute_spatial_input(
+            "/dem-3d tin",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.active_site_tin.is_some());
+        assert!(canvas.show_terrain_contours);
+    }

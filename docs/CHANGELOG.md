@@ -7,7 +7,21 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.5 (1/10)]
+## [Unreleased — Next: v1.0.5 (2/10)]
+
+### Update 2/10 (`v1.0.4` -> `v1.0.5`) — Automatic Global 3D DEM Terrain Streaming, Skirted Relief Meshes & Live Cursor Elevation
+
+- **Pure-Rust Global Terrarium 3D DEM Cache (`src/core/gis/earth_dem_tiles.rs`, `src/core/gis/mod.rs`, `src/core/mod.rs`)**:
+  - Added [`decode_terrarium_rgb`](../src/core/gis/earth_dem_tiles.rs) (`(R * 256 + G + B / 256) - 32768 m`), `DemTileKey`, `DemCursorTelemetry`, `DemTileGrid` (bilinear UV sampling), and [`EarthDemTileCache`](../src/core/gis/earth_dem_tiles.rs) (`128`-tile LRU cache of boundary-aligned `33×33` elevation grids, center-first scheduling synced to visible imagery tiles, coarse parent anchor seeding, finite-difference ENU normals/slopes, and `extract_local_site_tin`).
+- **Zero-WASM-Bloat AWS Terrarium Decoder Bridge (`index.html`, `src/core/web_bridge.rs`)**:
+  - Extended `window.EigenGraphTileBridge` with `requestDemTile`, `pollNextDemMetaJson`, and `takeLastDemElevations` fetching `s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png` into edge-aligned `33×33` `Float32Array` grids (dividing by `32` so pixels `0` and `255` stitch seamlessly across tile borders).
+  - Added cross-platform `DecodedDemTileEvent`, `earth_dem_tile_request`, `earth_dem_tile_poll_decoded`, and `push_dem_tile_event_for_test` in `src/core/web_bridge.rs`.
+- **Skirted 3D DEM Relief Meshing & Directional Hillshading (`src/views/webgpu_earth/{tile_pass.rs, mod.rs}`)**:
+  - Added `build_earth_tile_surface_mesh_with_dem` (preserving backward-compatible `build_earth_tile_surface_mesh` wrapper) displacing both Pass 1 spherical globe (`zoom < 11.5`, smooth orbital boost) and Pass 2 RTC ENU site tiles (`zoom >= 11.5`, anchored around `ref_z` so high-altitude cities sit cleanly at local `z = 0.0` while prioritizing user-sculpted `TinSurfaceMesh` pads).
+  - Added downward anti-crack perimeter skirts along all 4 tile edges in Pass 2 relief mode to eliminate sky cracks between differing zoom tiers, and enhanced directional hillshading contrast in `EARTH_TILE_WGSL`.
+- **Automatic Streaming, Cursor Elevation Telemetry & Controls (`src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{ribbon_ui.rs, island_ui.rs, types.rs, commands.rs}`)**:
+  - Auto-streams global 3D DEM tiles when `zoom >= 7.5`, exposes `extract_site_tin_from_live_dem`, and displays a compact `EL {el:+.0}m · {slope:.1}°` pill badge inside the unified Dynamic Island.
+  - Added **`3D DEM`** toggle and **`Relief` (`1.0x`–`3.0x`)** cycle tiles inside `RibbonCategoryTab::SiteEarth -> Real Earth`, plus `/dem-3d` (`/terrain-3d`, `/relief`) supporting `on`, `off`, numeric exaggeration, and `tin`.
 
 ### Update 1/10 (`v1.0.4` -> `v1.0.5`) — Hybrid Real Earth WebGPU Tile Streaming & Retirement of Fake Zoom Grids
 

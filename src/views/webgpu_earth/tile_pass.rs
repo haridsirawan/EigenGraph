@@ -5,6 +5,7 @@
 //! - Pass 2 (`zoom_level >= 11.5`): Floating-origin RTC local ENU terrain patches draped directly over
 //!   active 3D `TinSurfaceMesh` elevations (when enabled) with hardware 2048px PCF sun shadows.
 
+use crate::core::gis::earth_dem_tiles::{EarthDemTileCache, DEM_MAX_ZOOM, DEM_MIN_ZOOM};
 use crate::core::gis::earth_globe::lat_lon_to_unit_sphere;
 use crate::core::gis::earth_tiles::{ResolvedEarthTile, EARTH_TILE_ATLAS_LAYERS};
 use crate::core::gis::map_widget::{WebMercator, EARTH_RADIUS_METERS};
@@ -137,7 +138,7 @@ fn fs_tile(f_in: TileVertexOut) -> @location(0) vec4<f32> {
         let sphere_lit = mix(col * day_term, col * warm_rim, twilight);
         col = mix(col, sphere_lit, u_lit * 0.72);
     } else {
-        let sun_factor = mix(0.76, 1.06, smoothstep(-0.08, 0.55, ndotl));
+        let sun_factor = mix(0.62, 1.12, smoothstep(-0.18, 0.72, ndotl));
         let tint_day = vec3<f32>(1.0, 0.99, 0.97);
         let tint_gold = vec3<f32>(1.06, 0.91, 0.78);
         let tint_night = vec3<f32>(0.50, 0.60, 0.78);
@@ -166,6 +167,27 @@ pub fn build_earth_tile_surface_mesh(
     show_terrain_contours: bool,
     active_site_tin: Option<&TinSurfaceMesh>,
 ) -> EarthTileMeshPayload {
+    build_earth_tile_surface_mesh_with_dem(
+        resolved_tiles,
+        site_origin_lat_lon,
+        zoom_level,
+        show_terrain_contours,
+        active_site_tin,
+        None,
+    )
+}
+
+/// Builds Real Earth tile patches with automatic global 3D DEM relief (AWS Terrarium),
+/// active `TinSurfaceMesh` priority override for sculpted/graded engineering pads, and
+/// downward anti-crack perimeter skirts to seal seams between neighboring zoom tiers.
+pub fn build_earth_tile_surface_mesh_with_dem(
+    resolved_tiles: &[ResolvedEarthTile],
+    site_origin_lat_lon: (f64, f64),
+    zoom_level: f32,
+    show_terrain_contours: bool,
+    active_site_tin: Option<&TinSurfaceMesh>,
+    dem_cache: Option<&EarthDemTileCache>,
+) -> EarthTileMeshPayload {
     if resolved_tiles.is_empty() {
         return EarthTileMeshPayload::default();
     }
@@ -175,8 +197,8 @@ pub fn build_earth_tile_surface_mesh(
     let mut ordered: Vec<&ResolvedEarthTile> = resolved_tiles.iter().collect();
     ordered.sort_by_key(|t| (t.key.z, !t.is_fallback));
 
-    let mut vertices = Vec::with_capacity(ordered.len() * 49);
-    let mut indices = Vec::with_capacity(ordered.len() * 216);
+    let mut vertices = Vec::with_capacity(ordered.len() * 225);
+    let mut indices = Vec::with_capacity(ordered.len() * 1200);
 
     let (slat_deg, slon_deg) = site_origin_lat_lon;
     let o_site = lat_lon_to_unit_sphere(slat_deg, slon_deg);
@@ -191,7 +213,29 @@ pub fn build_earth_tile_surface_mesh(
     } else {
         None
     };
-    let ref_z = tin_opt.map_or(0.0_f32, |t| t.sample_elevation_and_slope(0.0, 0.0).0);
+    let dem_opt = dem_cache.filter(|d| d.enabled && d.loaded_tile_count() > 0);
+    let dem_z = ((zoom_level.round() as i32) - 1)
+        .clamp(DEM_MIN_ZOOM as i32, DEM_MAX_ZOOM as i32) as u8;
+    let exag = dem_opt.map_or(1.0_f32, |d| d.vertical_exaggeration.clamp(0.0, 4.0));
+    let orbital_boost = ((11.5 - zoom_level).clamp(0.0, 4.5) * 1.5 + 1.0) as f64;
+
+    let ref_z = if let Some(tin) = tin_opt {
+        tin.sample_elevation_and_slope(0.0, 0.0).0
+    } else if let Some(dem) = dem_opt {
+        dem.sample_elevation_m(slat_deg, slon_deg, dem_z)
+            .or_else(|| {
+                let k0 = ordered[0].key;
+                let (clat, clon) = WebMercator::tile_coords_to_lat_lon(
+                    k0.x as f64 + 0.5,
+                    k0.y as f64 + 0.5,
+                    k0.z as f32,
+                );
+                dem.sample_elevation_m(clat, clon, dem_z)
+            })
+            .unwrap_or(0.0)
+    } else {
+        0.0
+    };
 
     let max_layer_f = (EARTH_TILE_ATLAS_LAYERS.saturating_sub(1)) as f32;
 
@@ -201,24 +245,33 @@ pub fn build_earth_tile_surface_mesh(
         let layer_f = (rt.atlas_layer as f32).clamp(0.0, max_layer_f);
         let [u0, v0, us, vs] = rt.uv_rect;
 
-        // Higher subdivision when tile overlaps active 3D TIN terrain so satellite imagery hugs slopes.
-        let mut subdiv: usize = 6;
+        // Increase mesh resolution when live 3D DEM or an active site TIN provides elevation relief.
+        let mut subdiv: usize = if dem_opt.is_some() {
+            if sphere_mode { 10 } else { 14 }
+        } else {
+            6
+        };
+        let (lat_n, lon_w) = WebMercator::tile_coords_to_lat_lon(key.x as f64, key.y as f64, zf);
+        let (lat_s, lon_e) =
+            WebMercator::tile_coords_to_lat_lon((key.x + 1) as f64, (key.y + 1) as f64, zf);
+        let p_nw = lat_lon_to_unit_sphere(lat_n, lon_w);
+        let p_se = lat_lon_to_unit_sphere(lat_s, lon_e);
+        let d_nw = [
+            (p_nw[0] - o_site[0]) * EARTH_RADIUS_METERS,
+            (p_nw[1] - o_site[1]) * EARTH_RADIUS_METERS,
+            (p_nw[2] - o_site[2]) * EARTH_RADIUS_METERS,
+        ];
+        let d_se = [
+            (p_se[0] - o_site[0]) * EARTH_RADIUS_METERS,
+            (p_se[1] - o_site[1]) * EARTH_RADIUS_METERS,
+            (p_se[2] - o_site[2]) * EARTH_RADIUS_METERS,
+        ];
+        let tile_span_m = (dot3_f64(d_nw, east_w) - dot3_f64(d_se, east_w))
+            .abs()
+            .max((dot3_f64(d_nw, north_w) - dot3_f64(d_se, north_w)).abs())
+            .max(10.0) as f32;
+
         if let Some(tin) = tin_opt {
-            let (lat_n, lon_w) = WebMercator::tile_coords_to_lat_lon(key.x as f64, key.y as f64, zf);
-            let (lat_s, lon_e) =
-                WebMercator::tile_coords_to_lat_lon((key.x + 1) as f64, (key.y + 1) as f64, zf);
-            let p_nw = lat_lon_to_unit_sphere(lat_n, lon_w);
-            let p_se = lat_lon_to_unit_sphere(lat_s, lon_e);
-            let d_nw = [
-                (p_nw[0] - o_site[0]) * EARTH_RADIUS_METERS,
-                (p_nw[1] - o_site[1]) * EARTH_RADIUS_METERS,
-                (p_nw[2] - o_site[2]) * EARTH_RADIUS_METERS,
-            ];
-            let d_se = [
-                (p_se[0] - o_site[0]) * EARTH_RADIUS_METERS,
-                (p_se[1] - o_site[1]) * EARTH_RADIUS_METERS,
-                (p_se[2] - o_site[2]) * EARTH_RADIUS_METERS,
-            ];
             let e_min = dot3_f64(d_nw, east_w).min(dot3_f64(d_se, east_w));
             let e_max = dot3_f64(d_nw, east_w).max(dot3_f64(d_se, east_w));
             let n_min = dot3_f64(d_nw, north_w).min(dot3_f64(d_se, north_w));
@@ -226,7 +279,7 @@ pub fn build_earth_tile_surface_mesh(
             let hx = (tin.extent_x_m * 0.5) as f64;
             let hy = (tin.extent_y_m * 0.5) as f64;
             if e_max >= -hx && e_min <= hx && n_max >= -hy && n_min <= hy {
-                subdiv = 10;
+                subdiv = subdiv.max(10);
             }
         }
 
@@ -253,13 +306,32 @@ pub fn build_earth_tile_surface_mesh(
                 let v = v0 + tv_uv * vs;
 
                 if sphere_mode {
+                    let dem_lift = dem_opt
+                        .and_then(|d| d.sample_elevation_m(lat, lon, dem_z))
+                        .map_or(0.0_f64, |h| {
+                            (h.max(0.0) as f64 * exag as f64 * orbital_boost) / EARTH_RADIUS_METERS
+                        });
+                    let r = sphere_r + dem_lift;
+                    let normal = dem_opt
+                        .and_then(|d| d.sample_elevation_and_normal_enu(lat, lon, dem_z, exag))
+                        .map_or([p_unit[0] as f32, p_unit[1] as f32, p_unit[2] as f32], |(_, n_enu, _, _)| {
+                            let lr = lat.to_radians();
+                            let lor = lon.to_radians();
+                            let ew = [lor.cos(), 0.0, -lor.sin()];
+                            let nw = [-lr.sin() * lor.sin(), lr.cos(), -lr.sin() * lor.cos()];
+                            let ux = ew[0] * n_enu[0] as f64 + nw[0] * n_enu[1] as f64 + p_unit[0] * n_enu[2] as f64;
+                            let uy = ew[1] * n_enu[0] as f64 + nw[1] * n_enu[1] as f64 + p_unit[1] * n_enu[2] as f64;
+                            let uz = ew[2] * n_enu[0] as f64 + nw[2] * n_enu[1] as f64 + p_unit[2] * n_enu[2] as f64;
+                            let inv = 1.0 / (ux * ux + uy * uy + uz * uz).sqrt().max(1e-6);
+                            [(ux * inv) as f32, (uy * inv) as f32, (uz * inv) as f32]
+                        });
                     vertices.push(EarthTileVertex {
                         pos: [
-                            (p_unit[0] * sphere_r) as f32,
-                            (p_unit[1] * sphere_r) as f32,
-                            (p_unit[2] * sphere_r) as f32,
+                            (p_unit[0] * r) as f32,
+                            (p_unit[1] * r) as f32,
+                            (p_unit[2] * r) as f32,
                         ],
-                        normal: [p_unit[0] as f32, p_unit[1] as f32, p_unit[2] as f32],
+                        normal,
                         uv_layer: [u, v, layer_f],
                     });
                 } else {
@@ -293,9 +365,23 @@ pub fn build_earth_tile_surface_mesh(
                                 (z_tin - ref_z) as f64 + 0.08 + (key.z as f64) * 0.002,
                                 [nx * inv, ny * inv, nz * inv],
                             )
+                        } else if let Some((h, n_enu, _, _)) = dem_opt
+                            .and_then(|d| d.sample_elevation_and_normal_enu(lat, lon, dem_z, exag))
+                        {
+                            (
+                                ((h - ref_z) * exag) as f64 - 0.08 + (key.z as f64) * 0.002,
+                                n_enu,
+                            )
                         } else {
                             (base_site_z, [0.0, 0.0, 1.0])
                         }
+                    } else if let Some((h, n_enu, _, _)) = dem_opt
+                        .and_then(|d| d.sample_elevation_and_normal_enu(lat, lon, dem_z, exag))
+                    {
+                        (
+                            ((h - ref_z) * exag) as f64 - 0.08 + (key.z as f64) * 0.002,
+                            n_enu,
+                        )
                     } else {
                         (base_site_z, [0.0, 0.0, 1.0])
                     };
@@ -326,6 +412,41 @@ pub fn build_earth_tile_surface_mesh(
                 let d = c + 1;
                 indices.extend_from_slice(&[a, c, b, b, c, d]);
             }
+        }
+
+        // Seamless downward anti-crack skirts on all 4 tile perimeter edges in Pass 2 relief mode.
+        if !sphere_mode && (dem_opt.is_some() || tin_opt.is_some()) {
+            let skirt_drop_m = (tile_span_m * 0.04).clamp(4.0, 120.0);
+            let add_skirt_edge =
+                |verts: &mut Vec<EarthTileVertex>, idxs: &mut Vec<u32>, edge_v: &[u32]| {
+                    let sbase = verts.len() as u32;
+                    for &vi in edge_v {
+                        let mut sv = verts[vi as usize];
+                        sv.pos[2] -= skirt_drop_m;
+                        verts.push(sv);
+                    }
+                    for i in 0..edge_v.len().saturating_sub(1) {
+                        let t0 = edge_v[i];
+                        let t1 = edge_v[i + 1];
+                        let b0 = sbase + i as u32;
+                        let b1 = b0 + 1;
+                        idxs.extend_from_slice(&[t0, b0, t1, t1, b0, b1]);
+                    }
+                };
+            let top: Vec<u32> = (0..=subdiv).map(|ix| base_v + ix as u32).collect();
+            let bot: Vec<u32> = (0..=subdiv)
+                .map(|ix| base_v + (subdiv * stride + ix) as u32)
+                .collect();
+            let left: Vec<u32> = (0..=subdiv)
+                .map(|iy| base_v + (iy * stride) as u32)
+                .collect();
+            let right: Vec<u32> = (0..=subdiv)
+                .map(|iy| base_v + (iy * stride + subdiv) as u32)
+                .collect();
+            add_skirt_edge(&mut vertices, &mut indices, &top);
+            add_skirt_edge(&mut vertices, &mut indices, &bot);
+            add_skirt_edge(&mut vertices, &mut indices, &left);
+            add_skirt_edge(&mut vertices, &mut indices, &right);
         }
     }
 

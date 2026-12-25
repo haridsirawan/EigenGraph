@@ -2656,6 +2656,40 @@ impl SpatialWorkspaceState {
                             universal_canvas.globe_mode = true;
                         }
                     }
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Mountain,
+                        "3D DEM",
+                        universal_canvas.earth_dem_cache.enabled,
+                        theme.accent_green,
+                        &format!(
+                            "Auto-stream AWS Terrarium 3D DEM relief ({} tile(s) cached)",
+                            universal_canvas.earth_dem_cache.loaded_tile_count()
+                        ),
+                    )
+                    .clicked()
+                    {
+                        universal_canvas.earth_dem_cache.enabled =
+                            !universal_canvas.earth_dem_cache.enabled;
+                    }
+                    let relief_lbl = format!(
+                        "{:.1}x",
+                        universal_canvas.earth_dem_cache.vertical_exaggeration
+                    );
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::SlidersPanel,
+                        &relief_lbl,
+                        universal_canvas.earth_dem_cache.vertical_exaggeration > 1.05,
+                        theme.accent_orange,
+                        "Cycle 3D terrain vertical exaggeration (1.0x -> 1.5x -> 2.0x -> 3.0x)",
+                    )
+                    .clicked()
+                    {
+                        let _ = universal_canvas.earth_dem_cache.cycle_exaggeration();
+                    }
                 });
                 Self::ribbon_group(ui, theme, "Site & GIS", |ui| {
                     if Self::ribbon_tool_tile(

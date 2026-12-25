@@ -5327,3 +5327,247 @@ use crate::core::ifcx::IfcxDocument;
             "EARTH_TILE_WGSL WebGPU pass triggered validation error: {val_err:?}"
         );
     }
+
+    #[test]
+    fn test_v105_update02_terrarium_dem_decoding_bilinear_cache_and_tin_extract() {
+        use crate::core::gis::{
+            decode_terrarium_rgb, DemTileKey, EarthDemTileCache, EarthTileKey,
+            RealEarthBasemapMode, DEM_GRID_RES,
+        };
+        use crate::core::web_bridge::{
+            earth_dem_tile_poll_decoded, push_dem_tile_event_for_test, DecodedDemTileEvent,
+        };
+
+        // 1. Exact AWS Terrarium RGB decoding checks
+        assert!((decode_terrarium_rgb(128, 0, 0) - 0.0).abs() < 1e-3, "Sea level = (128,0,0)");
+        assert!((decode_terrarium_rgb(130, 203, 0) - 715.0).abs() < 1e-3, "Bandung ~715m");
+        assert!(decode_terrarium_rgb(162, 144, 0) > 8800.0, "Everest > 8800m");
+        assert!(decode_terrarium_rgb(88, 0, 0) < -10000.0, "Mariana Trench < -10000m");
+
+        // 2. Needed tile scheduling synced to visible imagery & zoom gate
+        let empty_dem =
+            EarthDemTileCache::compute_needed_dem_tiles(-6.9175, 107.6191, 5.0, &[]);
+        assert!(empty_dem.is_empty());
+        let img_key = EarthTileKey {
+            basemap: RealEarthBasemapMode::Satellite,
+            z: 15,
+            x: 26179,
+            y: 17014,
+        };
+        let needed = EarthDemTileCache::compute_needed_dem_tiles(-6.9175, 107.6191, 15.0, &[img_key]);
+        assert_eq!(needed.len(), 1);
+        assert_eq!(needed[0].z, 14);
+        assert_eq!(needed[0].x, img_key.x >> 1);
+        assert_eq!(needed[0].y, img_key.y >> 1);
+
+        // 3. Bilinear sampling, normal/slope calculation, LRU eviction & TIN extraction
+        let mut cache = EarthDemTileCache::new(8);
+        cache.begin_frame();
+        let n = DEM_GRID_RES;
+        let mut sloped = Vec::with_capacity(n * n);
+        for iy in 0..n {
+            for ix in 0..n {
+                sloped.push(700.0 + ix as f32 * 10.0 + iy as f32 * 4.0);
+            }
+        }
+        assert!(cache.ingest_dem_tile(needed[0], n, sloped.clone()));
+        let (h, norm, slope_deg, src_z) = cache
+            .sample_elevation_and_normal_enu(-6.9175, 107.6191, 14, 1.0)
+            .expect("DEM sample must resolve");
+        assert_eq!(src_z, 14);
+        assert!(h > 700.0 && h < 1200.0);
+        let n_len = (norm[0] * norm[0] + norm[1] * norm[1] + norm[2] * norm[2]).sqrt();
+        assert!((n_len - 1.0).abs() < 0.02);
+        assert!(slope_deg > 1.0);
+
+        let tin = cache
+            .extract_local_site_tin(-6.9175, 107.6191, 240.0, 9)
+            .expect("extract_local_site_tin must succeed with cached DEM");
+        assert!(tin.max_elevation > tin.min_elevation);
+
+        // LRU eviction cap check
+        cache.begin_frame();
+        for i in 1..10_u32 {
+            let k = DemTileKey {
+                z: 14,
+                x: needed[0].x + i,
+                y: needed[0].y,
+            };
+            assert!(cache.ingest_dem_tile(k, n, sloped.clone()));
+        }
+        assert_eq!(cache.loaded_tile_count(), 8);
+
+        // Web bridge DEM queue polling
+        push_dem_tile_event_for_test(DecodedDemTileEvent {
+            z: 12,
+            x: 6544,
+            y: 4253,
+            ok: true,
+            grid_res: n,
+            elevations_m: sloped,
+        });
+        let drained = earth_dem_tile_poll_decoded(4);
+        assert_eq!(drained.len(), 1);
+        assert_eq!(drained[0].z, 12);
+    }
+
+    #[test]
+    fn test_v105_update02_skirted_3d_dem_tile_mesh_and_wgpu_validation() {
+        use crate::core::gis::{
+            DemTileKey, EarthDemTileCache, EarthTileKey, RealEarthBasemapMode, ResolvedEarthTile,
+            WebMercator, DEM_GRID_RES, EARTH_TILE_SIZE,
+        };
+
+        let (lat, lon) = (-6.9175, 107.6191);
+        let (tx, ty) = WebMercator::lat_lon_to_tile_coords(lon_to_lat_fix(lat, lon).0, lon, 14.0);
+        let img_z15 = EarthTileKey {
+            basemap: RealEarthBasemapMode::Satellite,
+            z: 15,
+            x: (tx.floor() as u32) << 1,
+            y: (ty.floor() as u32) << 1,
+        };
+        let dem_key = DemTileKey {
+            z: 14,
+            x: tx.floor() as u32,
+            y: ty.floor() as u32,
+        };
+        let n = DEM_GRID_RES;
+        let mut elevs = Vec::with_capacity(n * n);
+        for iy in 0..n {
+            for ix in 0..n {
+                // Strong diagonal volcanic flank (~280m relief across tile)
+                elevs.push(650.0 + ix as f32 * 5.0 + iy as f32 * 4.0);
+            }
+        }
+        let mut dem_cache = EarthDemTileCache::default();
+        assert!(dem_cache.ingest_dem_tile(dem_key, n, elevs));
+
+        let resolved = vec![ResolvedEarthTile {
+            key: img_z15,
+            atlas_layer: 0,
+            uv_rect: [0.0, 0.0, 1.0, 1.0],
+            is_fallback: false,
+        }];
+
+        // Orbital Pass 1 relief check
+        let orbital_mesh = build_earth_tile_surface_mesh_with_dem(
+            &resolved,
+            (lat, lon),
+            9.0,
+            false,
+            None,
+            Some(&dem_cache),
+        );
+        assert!(!orbital_mesh.indices.is_empty());
+        assert!(orbital_mesh
+            .vertices
+            .iter()
+            .all(|v| v.pos.iter().all(|f| f.is_finite())));
+
+        // Site Pass 2 relief + skirt + tilted normal check
+        let site_mesh = build_earth_tile_surface_mesh_with_dem(
+            &resolved,
+            (lat, lon),
+            14.5,
+            false,
+            None,
+            Some(&dem_cache),
+        );
+        let top_verts = 15 * 15; // subdiv = 14
+        let skirt_verts = 4 * 15;
+        assert_eq!(site_mesh.vertices.len(), top_verts + skirt_verts);
+        let z_span = site_mesh.vertices[..top_verts]
+            .iter()
+            .map(|v| v.pos[2])
+            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
+        assert!(
+            (z_span.1 - z_span.0) > 20.0,
+            "3D DEM site tile must show >20m relief span, got {z_span:?}"
+        );
+        assert!(
+            site_mesh.vertices[..top_verts].iter().any(|v| v.normal[2] < 0.999),
+            "Sloped 3D DEM normals must tilt away from straight-up"
+        );
+        let min_skirt_z = site_mesh.vertices[top_verts..]
+            .iter()
+            .map(|v| v.pos[2])
+            .fold(f32::INFINITY, f32::min);
+        assert!(
+            min_skirt_z < z_span.0 - 3.5,
+            "Anti-crack perimeter skirt vertices must drop below terrain surface ({min_skirt_z} vs {})",
+            z_span.0
+        );
+
+        // Live headless WebGPU pipeline validation when GPU adapter exists
+        fn poll_fut<F: std::future::Future>(fut: F) -> F::Output {
+            let mut fut = std::pin::pin!(fut);
+            let waker = std::task::Waker::noop();
+            let mut cx = std::task::Context::from_waker(&waker);
+            loop {
+                if let std::task::Poll::Ready(out) = fut.as_mut().poll(&mut cx) {
+                    return out;
+                }
+                std::thread::yield_now();
+            }
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let Ok(adapter) = poll_fut(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        let Ok((device, queue)) =
+            poll_fut(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+        else {
+            return;
+        };
+        let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let mut res = WebGpuEarthResources::new(&device, wgpu::TextureFormat::Bgra8Unorm);
+        res.upload_tile_layer(
+            &queue,
+            &crate::core::gis::PendingTileUpload {
+                layer: 0,
+                width: EARTH_TILE_SIZE,
+                height: EARTH_TILE_SIZE,
+                rgba: vec![160_u8; (EARTH_TILE_SIZE * EARTH_TILE_SIZE * 4) as usize],
+            },
+        );
+        res.site_tiles
+            .upload(&device, &queue, "test_dem_skirt_v105_u2", 1, &site_mesh);
+        let cam = GlobeCamera::default();
+        let xf = GlobeScreenTransform::from_view(
+            Rect::from_min_size(Pos2::ZERO, egui::Vec2::new(64.0, 64.0)),
+            lat,
+            lon,
+            14.5,
+            &cam,
+        );
+        let uniforms = RtcCameraUniforms::from_globe_xform(
+            &xf,
+            VectorEarthTheme::CityDaylight,
+            &cam,
+            (lat, lon),
+            0.5,
+            true,
+        );
+        queue.write_buffer(
+            &res.site_unclipped_uniform_buf,
+            0,
+            struct_as_u8_slice(&uniforms.to_site_unclipped_pass_uniforms()),
+        );
+        res.ensure_targets(&device, 64, 64);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        res.render_offscreen_passes(&mut encoder, true);
+        queue.submit([encoder.finish()]);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let val_err = poll_fut(val_scope.pop());
+        assert!(
+            val_err.is_none(),
+            "Skirted 3D DEM WebGPU pass triggered validation error: {val_err:?}"
+        );
+
+        fn lon_to_lat_fix(lat: f64, lon: f64) -> (f64, f64) {
+            (lat, lon)
+        }
+    }

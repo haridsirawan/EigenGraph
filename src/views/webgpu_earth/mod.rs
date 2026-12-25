@@ -3709,6 +3709,7 @@ impl WebGpuEarthState {
         active_site_tin: Option<&TinSurfaceMesh>,
         basemap: crate::core::gis::RealEarthBasemapMode,
         atlas: &mut crate::core::gis::EarthTileAtlasCache,
+        dem_cache: Option<&crate::core::gis::EarthDemTileCache>,
     ) {
         let new_uploads = atlas.take_pending_gpu_uploads();
         if !new_uploads.is_empty() {
@@ -3756,23 +3757,30 @@ impl WebGpuEarthState {
                 ^ (t.max_elevation.to_bits() as u64).rotate_left(29)
                 ^ (t.extent_x_m.to_bits() as u64).rotate_left(41)
         });
+        let dem_sig = dem_cache.map_or(0_u64, |d| {
+            d.revision()
+                ^ (u64::from(d.enabled) << 63)
+                ^ (d.vertical_exaggeration.to_bits() as u64).rotate_left(17)
+                ^ ((world_map.zoom_level.round() as i64 as u64).rotate_left(7))
+        });
         let rev = compute_tile_mesh_hash(
             &resolved,
             effective_site_origin,
             sphere_mode,
             show_terrain_contours,
-            tin_sig,
+            tin_sig ^ dem_sig.wrapping_mul(0x9e37_79b9_7f4a_7c15),
         );
         if rev == self.cached_tile_mesh_hash {
             return;
         }
         self.cached_tile_mesh_hash = rev;
-        let mesh = build_earth_tile_surface_mesh(
+        let mesh = build_earth_tile_surface_mesh_with_dem(
             &resolved,
             effective_site_origin,
             world_map.zoom_level,
             show_terrain_contours,
             active_site_tin,
+            dem_cache,
         );
         self.last_earth_tile_tris = mesh.indices.len() / 3;
         if sphere_mode {
