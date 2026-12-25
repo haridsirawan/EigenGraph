@@ -81,27 +81,6 @@ impl SpatialWorkspaceState {
         )
     }
 
-    /// Renders a width-clamped frosted Liquid Glass sub-pill container whose inner widgets
-    /// wrap strictly within `max_w` so mobile viewports never overflow horizontally.
-    pub(super) fn glass_subpill_group(
-        ui: &mut Ui,
-        theme: &MacTheme,
-        corner_r: u8,
-        pad: Margin,
-        max_w: f32,
-        add_contents: impl FnOnce(&mut Ui),
-    ) {
-        let clamped_max = max_w.min(ui.available_width().max(130.0));
-        theme.glass_subpill_frame(corner_r, pad).show(ui, |ui| {
-            let inner_max = (clamped_max - pad.left as f32 - pad.right as f32 - 4.0).max(130.0);
-            ui.set_max_width(inner_max);
-            ui.horizontal_wrapped(|ui| {
-                ui.set_max_width(inner_max);
-                add_contents(ui);
-            });
-        });
-    }
-
     /// Renders a sleek horizontal-slide frosted tray (matching the middle ribbon toolbox style)
     /// so Dynamic Island sub-panels, command tiles, context pills, and variant/IFCXQL cards slide
     /// sideways instead of stacking vertically over the 3D viewport.
@@ -1298,15 +1277,15 @@ impl SpatialWorkspaceState {
         if !has_strip {
             return;
         }
-        ui.add_space(4.0);
+        ui.add_space(2.0);
         let clamped_w = cap_w.min(ui.available_width().max(130.0));
         theme
-            .glass_subpill_frame(10, Margin::symmetric(6, 3))
+            .glass_subpill_frame(10, Margin::symmetric(6, 2))
             .show(ui, |ui| {
                 let inner_w = (clamped_w - 14.0).max(120.0);
                 ui.set_width(inner_w);
                 ui.set_max_width(inner_w);
-                let mut scroll_style = egui::style::ScrollStyle::solid();
+                let mut scroll_style = egui::style::ScrollStyle::floating();
                 scroll_style.bar_width = 3.5;
                 scroll_style.bar_inner_margin = 2.0;
                 scroll_style.bar_outer_margin = 1.0;
