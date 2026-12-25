@@ -7,7 +7,21 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.6 (1/10)]
+## [Unreleased — Next: v1.0.6 (2/10)]
+
+### Update 2/10 (`v1.0.5` -> `v1.0.6`) — Persistent Real Earth Tile Cache, Inline `/fly` Place Search & Direct 3D OSM Building Picking
+
+- **Persistent IndexedDB LRU Tile Cache (`index.html`, `src/core/web_bridge.rs`, `src/core/gis/{earth_tiles.rs, earth_dem_tiles.rs}`, `src/views/universal_canvas/mod.rs`, `src/views/settings.rs`, `src/views/spatial_workspace/{ribbon_ui.rs, types.rs, commands.rs}`, `src/app.rs`)**:
+  - Upgraded `window.EigenGraphTileBridge` with a zero-dependency IndexedDB LRU cache (`eigengraph-earth-cache-v1`, capped at `1,200` entries / `64 MiB`) storing compressed imagery `Blob`s (shared between `Satellite` and `Hybrid`), pre-decoded `33×33` `Float32Array` Terrarium DEM grids, and Overpass OSM JSON payloads with TTL refresh (`30d` imagery/DEM, `7d` OSM) and offline stale fallback.
+  - Added cross-platform `EarthTileCacheStats`, `earth_tile_cache_stats()`, `earth_tile_clear_persistent_cache()`, `EarthTileAtlasCache::clear_cache()`, `EarthDemTileCache::clear_cache()`, and `UniversalCanvasState::clear_all_earth_tile_caches()`.
+  - Added **`Map Cache`** controls inside `SiteEarth -> Real Earth` and `Settings -> Storage` (via `SettingsRibbonOutcome::clear_earth_tile_cache`), plus the `/earth-cache [status|clear]` (`/map-cache`, `/tile-cache`) slash command.
+- **Direct Click-to-Pick 3D OSM Buildings & 1-Click Redevelopment (`src/core/gis/earth_osm_tiles.rs`, `src/views/universal_canvas/{interaction.rs, mod.rs}`, `src/views/spatial_workspace/ribbon_decks.rs`, `src/app.rs`)**:
+  - Added `building_by_way_id`, `select_building_at_lat_lon`, `clear_selection`, and `restore_all_suppressed` on `EarthOsmContextCache`, plus `UniversalCanvasState::redevelop_selected_osm_building`.
+  - Enabled direct click selection of cached 3D OSM buildings on Real Earth using terrain-aware ray unprojection, highlighting the footprint in cyan in both WebGPU (`osm_mesh.rs`) and 2D viewport overlay with a compact floating pill label.
+  - Added the **`OSM Building`** ribbon group inside the existing `106.0px` `Properties · OSM Building` deck (`Redevelop`, `Frame Lot`, `Hide Bldg`) and **`Restore OSM`** action when buildings are suppressed, clearing cleanly on `Esc` / `Done`.
+- **Inline `/fly` Place & Address Search Autocomplete (`src/views/spatial_workspace/{mod.rs, drawers.rs, commands.rs}`)**:
+  - Upgraded the Dynamic Island Slash palette into a live **`Fly to Place`** horizontal-slide autocomplete when typing `/fly <query>`, `/go <query>`, or `/loc <query>`, combining instant offline global city/coordinate matching with debounced (`0.45 s`) OpenStreetMap Nominatim lookups (`Search Web` manual trigger included).
+  - Enhanced `/fly` Enter handling and `poll_geo_stream_events` with `pending_fly_on_geocode` so unknown addresses automatically fly and anchor once Nominatim responds.
 
 ### Update 1/10 (`v1.0.5` -> `v1.0.6`) — Unblock `v1.0.5` CI Deployment, Retire `docs/PRD.md` & `docs/REAL_EARTH_ROADMAP.md`, & Cache-Bust README White Banner
 

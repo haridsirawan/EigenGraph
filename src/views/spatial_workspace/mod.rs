@@ -277,6 +277,10 @@ pub struct SpatialWorkspaceState {
     pub geo_stream_radius_m: f64,
     pub geo_stream_busy: bool,
     pub geo_stream_status: String,
+    // Update v1.0.6 (2/10): Inline /fly place search debounce & auto-fly
+    pub fly_geocode_last_query: String,
+    pub fly_geocode_last_dispatch_secs: f64,
+    pub pending_fly_on_geocode: bool,
     // Update v0.9.5 (9/10 -> v0.9.6): Multi-layer Dynamic Island Ribbon Deck states
     pub project_browser_ribbon_layer: ProjectBrowserRibbonLayer,
     pub properties_ribbon_layer: PropertiesRibbonLayer,
@@ -522,6 +526,9 @@ impl Default for SpatialWorkspaceState {
             geo_stream_radius_m: 220.0,
             geo_stream_busy: false,
             geo_stream_status: "Search any address/coordinates or load real DEM + OSM here.".to_string(),
+            fly_geocode_last_query: String::new(),
+            fly_geocode_last_dispatch_secs: 0.0,
+            pending_fly_on_geocode: false,
             project_browser_ribbon_layer: ProjectBrowserRibbonLayer::default(),
             properties_ribbon_layer: PropertiesRibbonLayer::default(),
             vault_ribbon_layer: VaultRibbonLayer::default(),

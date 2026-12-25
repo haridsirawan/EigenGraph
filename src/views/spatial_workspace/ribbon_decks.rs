@@ -2105,9 +2105,16 @@ impl SpatialWorkspaceState {
             return;
         }
 
-        let target_meta = self
-            .selected_target
-            .map(|t| Self::describe_target(t, &build_view.bim_bus.project));
+        let target_meta = self.selected_target.map(|t| {
+            let (title, sub, icon) = Self::describe_target(t, &build_view.bim_bus.project);
+            if matches!(t, SmartSelectionTarget::EarthSite { .. })
+                && universal_canvas.earth_osm_cache.selected_way_id.is_some()
+            {
+                ("OSM Building".to_string(), sub, AppIcon::Building)
+            } else {
+                (title, sub, icon)
+            }
+        });
         let target_title_ref = target_meta.as_ref().map(|(t, _, _)| t.as_str());
         let target_icon = target_meta.as_ref().map(|(_, _, icon)| *icon);
 
@@ -2132,6 +2139,7 @@ impl SpatialWorkspaceState {
                 self.popup_pinned = false;
                 universal_canvas.highlighted_bim_element = None;
                 universal_canvas.last_picked_earth_lat_lon = None;
+                universal_canvas.earth_osm_cache.clear_selection();
                 self.properties_ribbon_layer = PropertiesRibbonLayer::Root;
             }
             return;
@@ -2142,6 +2150,7 @@ impl SpatialWorkspaceState {
             self.popup_pinned = false;
             universal_canvas.highlighted_bim_element = None;
             universal_canvas.last_picked_earth_lat_lon = None;
+            universal_canvas.earth_osm_cache.clear_selection();
             self.properties_ribbon_layer = PropertiesRibbonLayer::Root;
             return;
         }
@@ -2234,6 +2243,7 @@ impl SpatialWorkspaceState {
             self.properties_ribbon_layer = PropertiesRibbonLayer::Root;
             universal_canvas.highlighted_bim_element = None;
             universal_canvas.last_picked_earth_lat_lon = None;
+            universal_canvas.earth_osm_cache.clear_selection();
         } else if open_browser {
             self.open_project_browser_drawer(self.project_browser_tab);
         }
@@ -2570,6 +2580,102 @@ impl SpatialWorkspaceState {
         actions: &mut SpatialHudActions,
         clear_selection: &mut bool,
     ) {
+        let selected_osm = universal_canvas
+            .earth_osm_cache
+            .selected_way_id
+            .and_then(|id| universal_canvas.earth_osm_cache.building_by_way_id(id));
+        if let Some(bldg) = selected_osm {
+            Self::ribbon_group(ui, theme, "OSM Building", |ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(
+                        RichText::new(truncate_ribbon_text(&bldg.name, 24))
+                            .size(9.4)
+                            .strong()
+                            .color(theme.accent_blue),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {}F ({:.1}m)",
+                            truncate_ribbon_text(&bldg.typology, 14),
+                            bldg.levels,
+                            bldg.height_m
+                        ))
+                        .size(8.6)
+                        .color(theme.text_secondary),
+                    );
+                    ui.label(
+                        RichText::new(format!(
+                            "{:.0} m² · {} · #{}",
+                            bldg.footprint_area_m2,
+                            bldg.roof_shape.label(),
+                            bldg.way_id
+                        ))
+                        .size(8.3)
+                        .monospace()
+                        .color(theme.text_muted),
+                    );
+                });
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    AppIcon::Target,
+                    "Redevelop",
+                    false,
+                    theme.accent_green,
+                    "Convert this OSM building footprint into an active redevelopment parcel (3 m GSB)",
+                )
+                .clicked()
+                {
+                    if let Some(msg) = universal_canvas.redevelop_selected_osm_building(3.0) {
+                        self.push_trace(msg, true);
+                    }
+                }
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    AppIcon::Building,
+                    "Frame Lot",
+                    false,
+                    theme.accent_blue,
+                    "Redevelop this OSM footprint and generate a site-fitted 3-story RC frame",
+                )
+                .clicked()
+                {
+                    if let Some(msg) = universal_canvas.redevelop_selected_osm_building(3.0) {
+                        self.push_trace(msg, true);
+                        if let Some(ref parcel) = universal_canvas.active_site_parcel {
+                            let bim =
+                                crate::core::gis::build_site_fitted_bim_project(parcel, 3, 6.0, 3.6);
+                            build_view.bim_bus = crate::core::BimCommandBus::from_project(bim);
+                            actions.sync_fem_and_earth = true;
+                            actions.fit_camera = true;
+                            self.push_trace(
+                                format!("Generated 3-story site-fitted RC frame on {}", parcel.name),
+                                true,
+                            );
+                        }
+                    }
+                }
+                if Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    AppIcon::Trash,
+                    "Hide Bldg",
+                    false,
+                    theme.accent_orange,
+                    "Suppress this OSM building footprint from the 3D scene",
+                )
+                .clicked()
+                {
+                    let _ = universal_canvas
+                        .earth_osm_cache
+                        .suppress_way_ids(&[bldg.way_id]);
+                    universal_canvas.earth_osm_cache.clear_selection();
+                    self.push_trace(format!("Hidden OSM building #{}", bldg.way_id), true);
+                }
+            });
+        }
         let picked = compute_site_environmental_coupling(lat, lon, &universal_canvas.earth_world);
         Self::ribbon_group(ui, theme, "Site Telemetry", |ui| {
             ui.vertical(|ui| {
@@ -2696,6 +2802,21 @@ impl SpatialWorkspaceState {
                 universal_canvas.ground_origin_lat_lon = (lat, lon);
                 universal_canvas.ground_origin_anchored = true;
                 actions.apply_site_seismic = true;
+            }
+            if !universal_canvas.earth_osm_cache.suppressed_way_ids.is_empty()
+                && Self::ribbon_tool_tile(
+                    ui,
+                    theme,
+                    AppIcon::Undo,
+                    "Restore OSM",
+                    false,
+                    theme.accent_blue,
+                    "Restore all hidden/suppressed 3D OSM buildings",
+                )
+                .clicked()
+            {
+                let restored = universal_canvas.earth_osm_cache.restore_all_suppressed();
+                self.push_trace(format!("Restored {restored} suppressed OSM building(s)"), true);
             }
             if Self::ribbon_tool_tile(
                 ui,

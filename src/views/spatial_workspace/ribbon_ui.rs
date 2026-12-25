@@ -2705,6 +2705,33 @@ impl SpatialWorkspaceState {
                         universal_canvas.earth_osm_cache.enabled =
                             !universal_canvas.earth_osm_cache.enabled;
                     }
+                    let tile_stats = crate::core::web_bridge::earth_tile_cache_stats();
+                    let cache_tip = format!(
+                        "Clear Real Earth cache (RAM: {}i/{}d/{}o • IDB: {} tiles · {:.1} MB · {} hits)",
+                        universal_canvas.earth_tile_atlas.loaded_tile_count(),
+                        universal_canvas.earth_dem_cache.loaded_tile_count(),
+                        universal_canvas.earth_osm_cache.loaded_tile_count(),
+                        tile_stats.total_tiles(),
+                        tile_stats.formatted_size_mb(),
+                        tile_stats.cache_hits,
+                    );
+                    if Self::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Trash,
+                        "Map Cache",
+                        false,
+                        theme.accent_orange,
+                        &cache_tip,
+                    )
+                    .clicked()
+                    {
+                        let (i, d, o) = universal_canvas.clear_all_earth_tile_caches();
+                        self.push_trace(
+                            format!("Cleared Real Earth tile cache ({i} img, {d} DEM, {o} OSM + persistent)"),
+                            true,
+                        );
+                    }
                 });
                 Self::ribbon_group(ui, theme, "Site & GIS", |ui| {
                     if Self::ribbon_tool_tile(

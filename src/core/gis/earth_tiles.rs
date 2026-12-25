@@ -504,4 +504,17 @@ impl EarthTileAtlasCache {
     pub fn clear_for_basemap_switch(&mut self, active: RealEarthBasemapMode) {
         self.in_flight.retain(|k| k.basemap == active);
     }
+
+    /// Clears all in-memory cached imagery slices, pending uploads, and cooldown entries.
+    pub fn clear_cache(&mut self) {
+        for slot in &mut self.slots {
+            slot.key = None;
+            slot.last_used_frame = 0;
+        }
+        self.key_to_layer.clear();
+        self.in_flight.clear();
+        self.failed_cooldown.clear();
+        self.pending_uploads.clear();
+        self.atlas_revision = self.atlas_revision.wrapping_add(1);
+    }
 }

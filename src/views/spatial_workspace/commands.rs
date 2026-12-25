@@ -2698,6 +2698,33 @@ impl SpatialWorkspaceState {
                         );
                     }
                     self.geo_search_hits = hits;
+                    if self.pending_fly_on_geocode
+                        && (self.fly_geocode_last_query.is_empty()
+                            || query.trim().eq_ignore_ascii_case(&self.fly_geocode_last_query))
+                    {
+                        self.pending_fly_on_geocode = false;
+                        if let Some(top) = self.geo_search_hits.first().cloned() {
+                            universal_canvas.ortho_2d.mode =
+                                crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
+                            self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                            universal_canvas.globe_mode = true;
+                            universal_canvas.earth_osm_cache.clear_selection();
+                            universal_canvas.earth_world.start_fly_to(
+                                &universal_canvas.world_map,
+                                top.lat,
+                                top.lon,
+                                16.0,
+                                &top.display_name,
+                            );
+                            universal_canvas.ground_origin_lat_lon = (top.lat, top.lon);
+                            universal_canvas.ground_origin_anchored = true;
+                            self.selected_target = Some(SmartSelectionTarget::EarthSite {
+                                lat: top.lat,
+                                lon: top.lon,
+                            });
+                            self.push_trace(format!("Flying Earth -> {}", top.display_name), true);
+                        }
+                    }
                 }
                 GeoStreamEvent::SiteBundle {
                     lat,
@@ -3949,6 +3976,31 @@ impl SpatialWorkspaceState {
                                 false,
                             );
                         }
+                    }
+                }
+                "/earth-cache" | "/map-cache" | "/tile-cache" => {
+                    let arg_l = arg.trim().to_ascii_lowercase();
+                    if arg_l == "clear" {
+                        let (i, d, o) = universal_canvas.clear_all_earth_tile_caches();
+                        self.push_trace(
+                            format!("Cleared Real Earth caches ({i} imagery, {d} DEM, {o} OSM + persistent IDB)"),
+                            true,
+                        );
+                    } else {
+                        let stats = crate::core::web_bridge::earth_tile_cache_stats();
+                        self.push_trace(
+                            format!(
+                                "Earth Cache — RAM: {} img / {} DEM / {} OSM | IDB: {} tiles ({:.2} MB, {} hits, {} fetches)",
+                                universal_canvas.earth_tile_atlas.loaded_tile_count(),
+                                universal_canvas.earth_dem_cache.loaded_tile_count(),
+                                universal_canvas.earth_osm_cache.loaded_tile_count(),
+                                stats.total_tiles(),
+                                stats.formatted_size_mb(),
+                                stats.cache_hits,
+                                stats.network_fetches
+                            ),
+                            true,
+                        );
                     }
                 }
                 "/osm-3d" | "/osm-live" | "/context-3d" => {
@@ -8552,6 +8604,7 @@ impl SpatialWorkspaceState {
                             crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
                         self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
                         universal_canvas.globe_mode = true;
+                        universal_canvas.earth_osm_cache.clear_selection();
                         universal_canvas
                             .earth_world
                             .start_fly_to(&universal_canvas.world_map, lat, lon, zoom, &label);
@@ -8559,8 +8612,50 @@ impl SpatialWorkspaceState {
                         universal_canvas.ground_origin_anchored = true;
                         self.selected_target = Some(SmartSelectionTarget::EarthSite { lat, lon });
                         self.push_trace(format!("Flying Earth -> {label}"), true);
+                    } else if !arg.trim().is_empty() {
+                        let q_trim = arg.trim();
+                        let q_low = q_trim.to_ascii_lowercase();
+                        let local_hit = crate::core::gis::search_offline_city_catalog(q_trim)
+                            .into_iter()
+                            .next()
+                            .or_else(|| {
+                                self.geo_search_hits
+                                    .iter()
+                                    .find(|h| h.display_name.to_ascii_lowercase().contains(&q_low))
+                                    .cloned()
+                            });
+                        if let Some(hit) = local_hit {
+                            universal_canvas.ortho_2d.mode =
+                                crate::views::universal_canvas::Ortho2DViewMode::Earth3D;
+                            self.active_canvas_mode = SpatialCanvasMode::EarthGlobe;
+                            universal_canvas.globe_mode = true;
+                            universal_canvas.earth_osm_cache.clear_selection();
+                            universal_canvas.earth_world.start_fly_to(
+                                &universal_canvas.world_map,
+                                hit.lat,
+                                hit.lon,
+                                15.5,
+                                &hit.display_name,
+                            );
+                            universal_canvas.ground_origin_lat_lon = (hit.lat, hit.lon);
+                            universal_canvas.ground_origin_anchored = true;
+                            self.selected_target = Some(SmartSelectionTarget::EarthSite {
+                                lat: hit.lat,
+                                lon: hit.lon,
+                            });
+                            self.push_trace(format!("Flying Earth -> {}", hit.display_name), true);
+                        } else {
+                            self.geo_stream_busy = true;
+                            self.pending_fly_on_geocode = true;
+                            self.fly_geocode_last_query = q_low;
+                            let _ = crate::core::web_bridge::geo_stream_geocode(q_trim);
+                            self.push_trace(
+                                format!("Searching '{q_trim}' via OpenStreetMap Nominatim..."),
+                                true,
+                            );
+                        }
                     } else {
-                        self.push_trace("Usage: /fly <city or lat, lon>", false);
+                        self.push_trace("Usage: /fly <city, address, or lat, lon>", false);
                     }
                 }
                 "/repair" => {

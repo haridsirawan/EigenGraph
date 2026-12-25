@@ -1564,6 +1564,7 @@ impl UniversalCanvasState {
                             }
                         }
                         self.last_picked_earth_lat_lon = None;
+                        self.earth_osm_cache.clear_selection();
                         self.set_single_selection(None);
                         self.spatial_pick_seq = self.spatial_pick_seq.wrapping_add(1);
                     } else {
@@ -1577,6 +1578,7 @@ impl UniversalCanvasState {
                         }
                         if picked.is_none() {
                             if let Some(outcome) = self.pick_world_building_or_cluster_at_screen(pos, rect) {
+                                self.earth_osm_cache.clear_selection();
                                 match outcome {
                                     WorldPickOutcome::FlyToCluster { lat, lon, label } => {
                                         self.earth_world.start_fly_to(
@@ -1594,10 +1596,44 @@ impl UniversalCanvasState {
                                     }
                                 }
                             } else {
-                                let (lat, lon, hit) = self.screen_to_lat_lon_with_hit(pos, rect);
-                                self.last_picked_earth_lat_lon = if hit { Some((lat, lon)) } else { None };
+                                let (lat, lon, hit) = if self.globe_mode {
+                                    let (la, lo, _, h) = self.screen_to_lat_lon_on_terrain(pos, rect);
+                                    (la, lo, h)
+                                } else {
+                                    self.screen_to_lat_lon_with_hit(pos, rect)
+                                };
+                                if hit {
+                                    if self.earth_osm_cache.enabled
+                                        && self.world_map.zoom_level
+                                            >= crate::core::gis::OSM_MIN_DISPLAY_ZOOM
+                                    {
+                                        if let Some(bldg) =
+                                            self.earth_osm_cache.select_building_at_lat_lon(lat, lon)
+                                        {
+                                            self.last_picked_earth_lat_lon =
+                                                Some(bldg.centroid_lat_lon);
+                                            self.status_message = Some(format!(
+                                                "Selected OSM: {} ({:.0} m², {}F · {:.1} m)",
+                                                bldg.name,
+                                                bldg.footprint_area_m2,
+                                                bldg.levels,
+                                                bldg.height_m
+                                            ));
+                                        } else {
+                                            self.earth_osm_cache.clear_selection();
+                                            self.last_picked_earth_lat_lon = Some((lat, lon));
+                                        }
+                                    } else {
+                                        self.earth_osm_cache.clear_selection();
+                                        self.last_picked_earth_lat_lon = Some((lat, lon));
+                                    }
+                                } else {
+                                    self.earth_osm_cache.clear_selection();
+                                    self.last_picked_earth_lat_lon = None;
+                                }
                             }
                         } else {
+                            self.earth_osm_cache.clear_selection();
                             self.last_picked_earth_lat_lon = None;
                         }
                         self.spatial_pick_seq = self.spatial_pick_seq.wrapping_add(1);
@@ -2031,10 +2067,63 @@ impl UniversalCanvasState {
         theme: &MacTheme,
         lat_lon_to_screen: &impl Fn(f64, f64) -> Pos2,
     ) {
-        if !self.parcel_pick_active && self.active_site_parcel.is_none() {
+        if !self.parcel_pick_active
+            && self.active_site_parcel.is_none()
+            && self.earth_osm_cache.selected_way_id.is_none()
+        {
             return;
         }
         let clip = painter.with_clip_rect(rect);
+
+        // Highlight directly clicked 3D OSM building footprint with glowing cyan outline + compact pill
+        if let Some(bldg) = self
+            .earth_osm_cache
+            .selected_way_id
+            .and_then(|id| self.earth_osm_cache.building_by_way_id(id))
+        {
+            let bldg_pts: Vec<Pos2> = bldg
+                .footprint_lat_lon
+                .iter()
+                .map(|&(lat, lon)| lat_lon_to_screen(lat, lon))
+                .filter(|p| p.x > -1e5)
+                .collect();
+            if bldg_pts.len() >= 3 {
+                if let Some(mesh) = crate::core::gis::map_widget::ear_clip_polygon(
+                    &bldg_pts,
+                    theme.accent_blue.gamma_multiply(0.16),
+                ) {
+                    clip.add(egui::Shape::mesh(mesh));
+                }
+                for i in 0..bldg_pts.len() {
+                    let a = bldg_pts[i];
+                    let b = bldg_pts[(i + 1) % bldg_pts.len()];
+                    clip.line_segment([a, b], Stroke::new(2.4, theme.accent_blue));
+                }
+                let center = lat_lon_to_screen(bldg.centroid_lat_lon.0, bldg.centroid_lat_lon.1);
+                if rect.expand(24.0).contains(center) {
+                    let label = format!(
+                        "{} • {:.0} m² • {}F ({:.0}m)",
+                        bldg.name, bldg.footprint_area_m2, bldg.levels, bldg.height_m
+                    );
+                    let lw = (label.len() as f32 * 5.6 + 14.0).min(rect.width() - 28.0);
+                    let lr = Rect::from_center_size(center, Vec2::new(lw, 20.0));
+                    clip.rect_filled(lr, CornerRadius::same(5), theme.bg_card.gamma_multiply(0.92));
+                    clip.rect_stroke(
+                        lr,
+                        CornerRadius::same(5),
+                        Stroke::new(1.1, theme.accent_blue.gamma_multiply(0.85)),
+                        egui::StrokeKind::Inside,
+                    );
+                    clip.text(
+                        lr.center(),
+                        Align2::CENTER_CENTER,
+                        label,
+                        egui::FontId::monospace(9.2),
+                        theme.accent_blue,
+                    );
+                }
+            }
+        }
 
         if let Some(ref parcel) = self.active_site_parcel {
             let pts: Vec<Pos2> = parcel

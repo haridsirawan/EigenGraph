@@ -127,6 +127,7 @@ impl SettingsRibbonLayer {
 pub struct SettingsRibbonOutcome {
     pub close_settings: bool,
     pub collapse_island: bool,
+    pub clear_earth_tile_cache: bool,
 }
 
 pub struct SettingsView {
@@ -972,6 +973,32 @@ impl SettingsView {
                     .clicked()
                     {
                         *next_layer = Some(SettingsRibbonLayer::Archive);
+                    }
+                    let tile_stats = crate::core::web_bridge::earth_tile_cache_stats();
+                    let cache_tip = format!(
+                        "Clear Real Earth cache ({} tiles · {:.1} MB · {} hits)",
+                        tile_stats.total_tiles(),
+                        tile_stats.formatted_size_mb(),
+                        tile_stats.cache_hits
+                    );
+                    if SpatialWorkspaceState::ribbon_tool_tile(
+                        ui,
+                        theme,
+                        AppIcon::Trash,
+                        "Map Cache",
+                        false,
+                        theme.accent_orange,
+                        &cache_tip,
+                    )
+                    .clicked()
+                    {
+                        let _ = crate::core::web_bridge::earth_tile_clear_persistent_cache();
+                        outcome.clear_earth_tile_cache = true;
+                        self.export_feedback = Some(format!(
+                            "Cleared Real Earth tile cache ({} tiles, {:.1} MB).",
+                            tile_stats.total_tiles(),
+                            tile_stats.formatted_size_mb()
+                        ));
                     }
                 });
                 SpatialWorkspaceState::ribbon_group(ui, theme, "Info", |ui| {

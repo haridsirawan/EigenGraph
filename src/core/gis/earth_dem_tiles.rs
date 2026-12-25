@@ -161,6 +161,14 @@ impl EarthDemTileCache {
         self.tiles.contains_key(key)
     }
 
+    /// Clears all in-memory cached DEM grids, pending requests, and cooldown entries.
+    pub fn clear_cache(&mut self) {
+        self.tiles.clear();
+        self.in_flight.clear();
+        self.failed_cooldown.clear();
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     /// Updates terrain vertical exaggeration (`0.0..=4.0`) and invalidates dependent meshes.
     pub fn set_vertical_exaggeration(&mut self, exag: f32) {
         let clamped = exag.clamp(0.0, 4.0);

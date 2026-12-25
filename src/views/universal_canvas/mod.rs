@@ -871,6 +871,41 @@ impl UniversalCanvasState {
         Some(self.commit_site_parcel(parcel))
     }
 
+    /// Promotes the currently highlighted 3D OSM building into an active redevelopment parcel,
+    /// suppressing only that building while preserving surrounding neighborhood context.
+    pub fn redevelop_selected_osm_building(&mut self, setback_m: f64) -> Option<String> {
+        let way_id = self.earth_osm_cache.selected_way_id?;
+        let bldg = self.earth_osm_cache.building_by_way_id(way_id)?;
+        let parcel = crate::core::gis::build_parcel_from_osm_building(&bldg, setback_m)?;
+        let anchor = parcel.anchor_lat_lon;
+        self.earth_osm_cache.clear_selection();
+        let msg = self.commit_site_parcel(parcel);
+        self.earth_world.start_fly_to(
+            &self.world_map,
+            anchor.0,
+            anchor.1,
+            self.world_map.zoom_level.max(17.5),
+            "Redevelop Lot",
+        );
+        Some(msg)
+    }
+
+    /// Clears all in-memory and persistent IndexedDB Real Earth tile caches (Imagery, DEM, OSM).
+    /// Returns the `(imagery, dem, osm)` in-memory tile counts cleared.
+    pub fn clear_all_earth_tile_caches(&mut self) -> (usize, usize, usize) {
+        let img = self.earth_tile_atlas.loaded_tile_count();
+        let dem = self.earth_dem_cache.loaded_tile_count();
+        let osm = self.earth_osm_cache.loaded_tile_count();
+        self.earth_tile_atlas.clear_cache();
+        self.earth_dem_cache.clear_cache();
+        self.earth_osm_cache.clear_cache();
+        let _ = crate::core::web_bridge::earth_tile_clear_persistent_cache();
+        self.status_message = Some(format!(
+            "Cleared Real Earth caches ({img} imagery, {dem} DEM, {osm} OSM tiles + persistent storage)"
+        ));
+        (img, dem, osm)
+    }
+
     /// Re-grades the active site parcel pad to a balanced mean or explicit elevation (m MSL).
     pub fn regrade_active_site_parcel(&mut self, target_elev_m: Option<f32>) -> Option<String> {
         let parcel = self.active_site_parcel.clone()?;

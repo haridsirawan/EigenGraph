@@ -718,10 +718,12 @@ impl App for EigenGraphApp {
                     ) {
                         self.spatial_workspace.selected_target = None;
                         self.universal_canvas.last_picked_earth_lat_lon = None;
+                        self.universal_canvas.earth_osm_cache.clear_selection();
                     } else if !self.spatial_workspace.popup_pinned {
                         self.spatial_workspace.selected_target = None;
                         self.universal_canvas.highlighted_bim_element = None;
                         self.universal_canvas.last_picked_earth_lat_lon = None;
+                        self.universal_canvas.earth_osm_cache.clear_selection();
                     }
                 }
             } else if ctx.input(|i| {
@@ -1459,6 +1461,9 @@ impl EigenGraphApp {
                     );
                     if res.close_settings {
                         app.show_settings = false;
+                    }
+                    if res.clear_earth_tile_cache {
+                        let _ = app.universal_canvas.clear_all_earth_tile_caches();
                     }
                     collapse_from_embedded |= res.collapse_island;
                     if std::mem::take(&mut app.settings_view.vault_state_changed) {

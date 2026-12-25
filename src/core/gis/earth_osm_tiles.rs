@@ -634,6 +634,47 @@ impl EarthOsmContextCache {
         None
     }
 
+    /// Returns the cached non-suppressed OSM building matching `way_id`.
+    pub fn building_by_way_id(&self, way_id: u64) -> Option<LiveOsmBuilding> {
+        if self.suppressed_way_ids.contains(&way_id) {
+            return None;
+        }
+        for tile in self.tiles.values() {
+            if let Some(b) = tile.buildings.iter().find(|b| b.way_id == way_id) {
+                return Some(b.clone());
+            }
+        }
+        None
+    }
+
+    /// Selects the cached non-suppressed OSM building containing `(lat, lon)`, bumping `revision` on change.
+    pub fn select_building_at_lat_lon(&mut self, lat: f64, lon: f64) -> Option<LiveOsmBuilding> {
+        let hit = self.pick_building_at_lat_lon(lat, lon);
+        let new_id = hit.as_ref().map(|b| b.way_id);
+        if self.selected_way_id != new_id {
+            self.selected_way_id = new_id;
+            self.revision = self.revision.wrapping_add(1);
+        }
+        hit
+    }
+
+    /// Clears the active OSM building highlight selection.
+    pub fn clear_selection(&mut self) {
+        if self.selected_way_id.take().is_some() {
+            self.revision = self.revision.wrapping_add(1);
+        }
+    }
+
+    /// Restores every suppressed OSM building `way_id`, returning how many were restored.
+    pub fn restore_all_suppressed(&mut self) -> usize {
+        let count = self.suppressed_way_ids.len();
+        if count > 0 {
+            self.suppressed_way_ids.clear();
+            self.revision = self.revision.wrapping_add(1);
+        }
+        count
+    }
+
     /// Suppresses all cached OSM buildings whose centroids lie inside `polygon_lat_lon`
     /// (used when clearing a selected project parcel while keeping neighboring 3D context).
     pub fn suppress_buildings_inside_polygon(&mut self, polygon_lat_lon: &[(f64, f64)]) -> usize {

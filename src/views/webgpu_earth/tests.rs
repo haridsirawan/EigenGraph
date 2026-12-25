@@ -6301,3 +6301,126 @@ use crate::core::ifcx::IfcxDocument;
         let (sheets2, _) = build_all_ded_sheets(&bim, &cfg2, None);
         assert_ne!(sheets[0].sha256_seal, sheets2[0].sha256_seal);
     }
+
+    #[test]
+    fn test_v106_update02_earth_tile_cache_bridge_and_clear() {
+        use crate::core::gis::{DemTileKey, EarthTileKey, OsmTileKey, RealEarthBasemapMode, parse_overpass_tile_json};
+        use crate::core::web_bridge::{
+            earth_tile_cache_stats, set_earth_tile_cache_stats_for_test, EarthTileCacheStats,
+        };
+        use crate::views::universal_canvas::UniversalCanvasState;
+
+        set_earth_tile_cache_stats_for_test(EarthTileCacheStats {
+            supported: true,
+            imagery_tiles: 12,
+            dem_tiles: 4,
+            osm_tiles: 3,
+            total_bytes: 2 * 1024 * 1024,
+            cache_hits: 9,
+            network_fetches: 10,
+        });
+        let st = earth_tile_cache_stats();
+        assert_eq!(st.total_tiles(), 19);
+        assert!((st.formatted_size_mb() - 2.0).abs() < 1e-6);
+
+        let mut canvas = UniversalCanvasState::default();
+        let img_key = EarthTileKey {
+            basemap: RealEarthBasemapMode::Satellite,
+            z: 15,
+            x: 1,
+            y: 1,
+        };
+        let rgba = vec![128_u8; 256 * 256 * 4];
+        assert!(canvas.earth_tile_atlas.ingest_decoded_tile(img_key, 256, 256, rgba));
+        canvas
+            .earth_dem_cache
+            .ingest_dem_tile(DemTileKey { z: 14, x: 1, y: 1 }, 33, vec![12.0; 33 * 33]);
+        let osm_key = OsmTileKey { z: 15, x: 1, y: 1 };
+        let payload = parse_overpass_tile_json(
+            osm_key,
+            r#"{"elements":[{"type":"way","id":77,"tags":{"building":"yes","name":"CacheTest"},"geometry":[{"lat":-6.2089,"lon":106.8455},{"lat":-6.2089,"lon":106.8457},{"lat":-6.2087,"lon":106.8457},{"lat":-6.2087,"lon":106.8455},{"lat":-6.2089,"lon":106.8455}]}]}"#,
+        )
+        .expect("osm payload");
+        canvas.earth_osm_cache.ingest_osm_tile(osm_key, payload);
+
+        let (img_c, dem_c, osm_c) = canvas.clear_all_earth_tile_caches();
+        assert_eq!((img_c, dem_c, osm_c), (1, 1, 1));
+        assert_eq!(canvas.earth_tile_atlas.loaded_tile_count(), 0);
+        assert_eq!(canvas.earth_dem_cache.loaded_tile_count(), 0);
+        assert_eq!(canvas.earth_osm_cache.loaded_tile_count(), 0);
+        assert_eq!(earth_tile_cache_stats().total_tiles(), 0);
+
+        let html = include_str!("../../../index.html");
+        assert!(html.contains("eigengraph-earth-cache-v1"));
+        assert!(html.contains("getCacheStatsJson"));
+        assert!(html.contains("clearPersistentCache"));
+    }
+
+    #[test]
+    fn test_v106_update02_direct_osm_building_pick_and_redevelop() {
+        use crate::core::gis::{parse_overpass_tile_json, OsmTileKey};
+        use crate::core::gis::map_widget::VectorEarthTheme;
+        use crate::views::universal_canvas::UniversalCanvasState;
+        use crate::views::webgpu_earth::osm_mesh::build_rtc_live_osm_context_mesh;
+
+        let mut canvas = UniversalCanvasState::default();
+        canvas.world_map.zoom_level = 17.5;
+        let osm_key = OsmTileKey { z: 15, x: 26109, y: 16948 };
+        let sample = r#"{
+            "elements": [
+                {
+                    "type": "way",
+                    "id": 9001,
+                    "tags": {"building": "commercial", "name": "Menara Test", "building:levels": "6"},
+                    "geometry": [
+                        {"lat": -6.20895, "lon": 106.84545},
+                        {"lat": -6.20895, "lon": 106.84575},
+                        {"lat": -6.20865, "lon": 106.84575},
+                        {"lat": -6.20865, "lon": 106.84545},
+                        {"lat": -6.20895, "lon": 106.84545}
+                    ]
+                }
+            ]
+        }"#;
+        let payload = parse_overpass_tile_json(osm_key, sample).expect("parse overpass");
+        canvas.earth_osm_cache.ingest_osm_tile(osm_key, payload);
+        let rev_before = canvas.earth_osm_cache.revision();
+
+        let hit = canvas
+            .earth_osm_cache
+            .select_building_at_lat_lon(-6.20880, 106.84560)
+            .expect("should pick OSM building");
+        assert_eq!(hit.way_id, 9001);
+        assert_eq!(canvas.earth_osm_cache.selected_way_id, Some(9001));
+        assert!(canvas.earth_osm_cache.revision() > rev_before);
+
+        // Selected building must highlight in electric cyan in WebGPU mesh
+        let mesh = build_rtc_live_osm_context_mesh(
+            &canvas.earth_osm_cache,
+            (-6.20880, 106.84560),
+            17.5,
+            false,
+            None,
+            None,
+            VectorEarthTheme::CityDaylight,
+        );
+        assert!(mesh
+            .vertices
+            .iter()
+            .any(|v| (v.color[0] - 0.18).abs() < 1e-3 && (v.color[1] - 0.72).abs() < 1e-3));
+
+        // 1-click redevelop suppresses only that building & clears selection
+        let msg = canvas
+            .redevelop_selected_osm_building(3.0)
+            .expect("redevelop parcel");
+        assert!(msg.contains("Menara Test") || canvas.active_site_parcel.is_some());
+        assert!(canvas.active_site_parcel.is_some());
+        assert_eq!(canvas.earth_osm_cache.selected_way_id, None);
+        assert!(canvas.earth_osm_cache.suppressed_way_ids.contains(&9001));
+        assert!(canvas.earth_osm_cache.building_by_way_id(9001).is_none());
+
+        // Restore brings it back cleanly
+        let restored = canvas.earth_osm_cache.restore_all_suppressed();
+        assert_eq!(restored, 1);
+        assert!(canvas.earth_osm_cache.building_by_way_id(9001).is_some());
+    }

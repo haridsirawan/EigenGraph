@@ -19756,3 +19756,149 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v106_update02_inline_fly_place_search_and_auto_fly() {
+        use crate::core::web_bridge::{
+            push_geo_stream_event, set_earth_tile_cache_stats_for_test, EarthTileCacheStats,
+            GeoStreamEvent,
+        };
+        use crate::models::StructuralMember;
+        use crate::theme::MacTheme;
+        use crate::views::{AiAssistantView, BuildView, UniversalCanvasState};
+        use egui::{Rect, Vec2};
+
+        let mut sp = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let mut ai = AiAssistantView::default();
+        let members: Vec<StructuralMember> = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+
+        // 1. /earth-cache status & clear
+        set_earth_tile_cache_stats_for_test(EarthTileCacheStats {
+            supported: true,
+            imagery_tiles: 7,
+            dem_tiles: 2,
+            osm_tiles: 1,
+            total_bytes: 512 * 1024,
+            cache_hits: 4,
+            network_fetches: 6,
+        });
+        let _ = sp.execute_spatial_input(
+            "/earth-cache status",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(sp
+            .recent_trace_chips
+            .iter()
+            .any(|t| t.label.contains("10 tiles") && t.label.contains("4 hits")));
+
+        let _ = sp.execute_spatial_input(
+            "/earth-cache clear",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(sp
+            .recent_trace_chips
+            .iter()
+            .any(|t| t.label.contains("Cleared Real Earth caches")));
+        assert_eq!(crate::core::web_bridge::earth_tile_cache_stats().total_tiles(), 0);
+
+        // 2. /fly offline catalog hit
+        let _ = sp.execute_spatial_input(
+            "/fly Bandung",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.ground_origin_anchored);
+        assert!((canvas.ground_origin_lat_lon.0 - (-6.9175)).abs() < 0.05);
+
+        // 3. /fly unknown street -> pending Nominatim geocode -> auto-fly on poll
+        let _ = sp.execute_spatial_input(
+            "/fly Jalan Braga UnknownXyz",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(sp.pending_fly_on_geocode);
+        // Drain native stub event pushed by geo_stream_geocode() before injecting synthetic reply
+        let _ = crate::core::web_bridge::geo_stream_poll_events();
+        push_geo_stream_event(GeoStreamEvent::Geocode {
+            request_id: 999,
+            ok: true,
+            query: "Jalan Braga UnknownXyz".to_string(),
+            json: r#"[{"display_name":"Jalan Braga, Yogyakarta, Indonesia","lat":"-7.7956","lon":"110.3695","type":"road"}]"#.to_string(),
+            error: None,
+        });
+        sp.poll_geo_stream_events(&mut canvas);
+        assert!(!sp.pending_fly_on_geocode);
+        assert!((canvas.ground_origin_lat_lon.0 - (-7.7956)).abs() < 0.001);
+        assert!((canvas.ground_origin_lat_lon.1 - 110.3695).abs() < 0.001);
+
+        // 4. Inline /fly autocomplete responsive zero-overflow (Desktop, Tablet <= 270px, Mobile)
+        for (win_w, win_h, check_tablet_h) in [
+            (1280.0_f32, 800.0_f32, false),
+            (768.0_f32, 900.0_f32, true),
+            (390.0_f32, 844.0_f32, false),
+        ] {
+            let mut sp2 = SpatialWorkspaceState::default();
+            sp2.command_input = "/fly band".to_string();
+            sp2.fly_geocode_last_query = "band".to_string(); // avoid dispatching live test query
+            let mut c2 = UniversalCanvasState::default();
+            let ctx = egui::Context::default();
+            for _ in 0..2 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, win_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let _ = sp2.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut c2,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(sp2.hud_rects.len(), 1);
+            let r = sp2.hud_rects[0];
+            assert!(
+                r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                "Dynamic Island /fly overflowed {win_w}x{win_h}: {r:?}"
+            );
+            if check_tablet_h {
+                assert!(
+                    r.height() <= 270.0,
+                    "Tablet 768x900 Dynamic Island exceeded 270px with /fly autocomplete: {}",
+                    r.height()
+                );
+            }
+        }
+    }

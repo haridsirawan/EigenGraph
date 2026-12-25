@@ -285,6 +285,12 @@ mod js_vault {
 
         #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = pollNextOsmTileJson)]
         pub fn osm_tile_poll_next_json() -> String;
+
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = getCacheStatsJson)]
+        pub fn earth_tile_cache_stats_json() -> String;
+
+        #[wasm_bindgen(js_namespace = EigenGraphTileBridge, js_name = clearPersistentCache)]
+        pub fn earth_tile_clear_persistent_cache() -> bool;
     }
 
     #[wasm_bindgen]
@@ -2902,6 +2908,85 @@ pub fn earth_osm_tile_poll_decoded(max_per_frame: usize) -> Vec<DecodedOsmTileEv
         }
     }
     out
+}
+
+/// Persistent browser IndexedDB Real Earth tile cache statistics (`Update 2/10 -> v1.0.6`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EarthTileCacheStats {
+    #[serde(default)]
+    pub supported: bool,
+    #[serde(default)]
+    pub imagery_tiles: usize,
+    #[serde(default)]
+    pub dem_tiles: usize,
+    #[serde(default)]
+    pub osm_tiles: usize,
+    #[serde(default)]
+    pub total_bytes: u64,
+    #[serde(default)]
+    pub cache_hits: u64,
+    #[serde(default)]
+    pub network_fetches: u64,
+}
+
+impl EarthTileCacheStats {
+    pub fn total_tiles(&self) -> usize {
+        self.imagery_tiles + self.dem_tiles + self.osm_tiles
+    }
+
+    pub fn formatted_size_mb(&self) -> f64 {
+        self.total_bytes as f64 / (1024.0 * 1024.0)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static NATIVE_TILE_CACHE_STATS: std::sync::Mutex<Option<EarthTileCacheStats>> =
+    std::sync::Mutex::new(None);
+
+/// Sets mock persistent tile cache statistics for deterministic native unit tests.
+pub fn set_earth_tile_cache_stats_for_test(stats: EarthTileCacheStats) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Ok(mut guard) = NATIVE_TILE_CACHE_STATS.lock() {
+            *guard = Some(stats);
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = stats;
+    }
+}
+
+/// Returns live persistent browser IndexedDB cache stats for Real Earth imagery, DEM, and OSM tiles.
+pub fn earth_tile_cache_stats() -> EarthTileCacheStats {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let raw = js_vault::earth_tile_cache_stats_json();
+        serde_json::from_str::<EarthTileCacheStats>(&raw).unwrap_or_default()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        NATIVE_TILE_CACHE_STATS
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// Clears all persistent IndexedDB cached imagery, DEM, and OSM tiles.
+pub fn earth_tile_clear_persistent_cache() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        js_vault::earth_tile_clear_persistent_cache()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Ok(mut guard) = NATIVE_TILE_CACHE_STATS.lock() {
+            *guard = Some(EarthTileCacheStats::default());
+        }
+        true
+    }
 }
 
 /// Fast client-side pixel summary extracted from uploaded building reference photos.

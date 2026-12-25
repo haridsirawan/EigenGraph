@@ -3621,6 +3621,12 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
         icon: AppIcon::Building,
     },
     SlashCommandSpec {
+        cmd: "/earth-cache",
+        category: "Canvas",
+        description: "Inspect or clear persistent Real Earth tile cache (`/earth-cache [status|clear]`)",
+        icon: AppIcon::Database,
+    },
+    SlashCommandSpec {
         cmd: "/site-parcel",
         category: "Canvas",
         description: "Pick/set project lot on Real Earth (`/site-parcel [pick|30x25@15|osm|grade [elev]|setback <m>|clear]`)",
