@@ -119,6 +119,7 @@ pub fn run_open_vv_suite(project: &BimProject) -> VvSuiteManifest {
         element_type: ElementType::Truss3D,
         material: mat.clone(),
         section: sec.clone(),
+        end_releases: crate::core::model::FrameEndRelease::FixedFixed,
     });
     bar.loads.push(NodalLoad {
         node_id: 2,
@@ -172,6 +173,7 @@ pub fn run_open_vv_suite(project: &BimProject) -> VvSuiteManifest {
         element_type: ElementType::Frame3D,
         material: mat.clone(),
         section: sec.clone(),
+        end_releases: crate::core::model::FrameEndRelease::FixedFixed,
     });
     cant.loads.push(NodalLoad {
         node_id: 2,

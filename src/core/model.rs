@@ -597,6 +597,16 @@ impl LoadCombinationPreset {
     }
 }
 
+/// Flexural end-moment release condition for 3D Euler-Bernoulli frame elements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FrameEndRelease {
+    #[default]
+    FixedFixed,
+    PinnedStart,
+    PinnedEnd,
+    PinnedBoth,
+}
+
 /// A 3D Structural Member (Element) connecting two Nodes
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Element3D {
@@ -607,6 +617,8 @@ pub struct Element3D {
     pub element_type: ElementType,
     pub material: Material,
     pub section: CrossSection,
+    #[serde(default)]
+    pub end_releases: FrameEndRelease,
 }
 
 impl Element3D {
@@ -619,6 +631,7 @@ impl Element3D {
             element_type: ElementType::Truss3D,
             material: Material::default(),
             section: CrossSection::default(),
+            end_releases: FrameEndRelease::FixedFixed,
         }
     }
 
@@ -634,6 +647,11 @@ impl Element3D {
 
     pub fn with_material(mut self, material: Material) -> Self {
         self.material = material;
+        self
+    }
+
+    pub fn with_end_releases(mut self, end_releases: FrameEndRelease) -> Self {
+        self.end_releases = end_releases;
         self
     }
 }

@@ -827,6 +827,7 @@ impl FireEngine {
                     element_type: ElementType::Frame3D,
                     material: mat_steel.clone(),
                     section: sec_col.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
                 elem_id += 1;
             }
@@ -843,6 +844,7 @@ impl FireEngine {
                     element_type: ElementType::Frame3D,
                     material: mat_steel.clone(),
                     section: sec_beam.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
                 elem_id += 1;
             }
@@ -859,6 +861,7 @@ impl FireEngine {
                     element_type: ElementType::Frame3D,
                     material: mat_steel.clone(),
                     section: sec_beam.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
                 elem_id += 1;
             }

@@ -6,10 +6,14 @@ use crate::core::geotech::SubsurfaceSsiConfig;
 use crate::core::{
     compute_boq_rab_report, evaluate_slab_audit, evaluate_sni1726_site_spectrum,
     evaluate_story_drift_and_irregularity, BimProject, DriftRiskCategory, EigenGateEngine,
-    FemSolver, LoadCombination, SiteEnvironmentalCoupling, SlabAuditConfig, SlabComplianceStatus,
-    Sni1726SiteSpectrum, StoryDriftConfig, StructuralModel,
+    FemSolver, FrameEndRelease, LoadCombination, SiteEnvironmentalCoupling, SlabAuditConfig,
+    SlabComplianceStatus, Sni1726SiteSpectrum, StoryDriftConfig, StructuralModel,
 };
 use serde::{Deserialize, Serialize};
+
+fn default_steel_fy_mpa() -> f64 {
+    355.0
+}
 
 /// Editable engineering load, seismic, material, and cracked-stiffness modifier overrides
 /// applied immediately prior to 6-DOF FEM envelope analysis & code audits.
@@ -25,6 +29,8 @@ pub struct StructuralDesignOverrides {
     pub beam_end_pin_release: bool,
     pub fc_mpa: f64,
     pub fy_mpa: f64,
+    #[serde(default = "default_steel_fy_mpa")]
+    pub steel_fy_mpa: f64,
 }
 
 impl Default for StructuralDesignOverrides {
@@ -40,6 +46,7 @@ impl Default for StructuralDesignOverrides {
             beam_end_pin_release: false,
             fc_mpa: 30.0,
             fy_mpa: 420.0,
+            steel_fy_mpa: default_steel_fy_mpa(),
         }
     }
 }
@@ -58,6 +65,7 @@ impl StructuralDesignOverrides {
             beam_end_pin_release: self.beam_end_pin_release,
             fc_mpa: self.fc_mpa.clamp(20.0, 60.0),
             fy_mpa: self.fy_mpa.clamp(280.0, 550.0),
+            steel_fy_mpa: self.steel_fy_mpa.clamp(235.0, 550.0),
         }
     }
 }
@@ -235,13 +243,32 @@ pub fn check_analysis_prerequisites(
     ]
 }
 
-/// Applies editable loads, concrete `fc'`/`fy`, cracked `Ig` modifiers, and beam end pin releases
-/// onto `model`, returning `(scaled_gravity_kn, scaled_seismic_kn)`.
+/// Applies editable loads, concrete `fc'`/`fy`, steel `Fy`, RC-only cracked `Ig` modifiers, and
+/// exact static-condensed beam end pin releases onto `model`, returning
+/// `(scaled_gravity_kn, scaled_seismic_kn)`.
 pub fn apply_design_overrides_to_model(
     model: &mut StructuralModel,
     overrides: &StructuralDesignOverrides,
     base_gravity_kn: f64,
     base_seismic_kn: f64,
+) -> (f64, f64) {
+    apply_design_overrides_to_model_with_context(
+        model,
+        overrides,
+        base_gravity_kn,
+        base_seismic_kn,
+        0.15,
+        0.15,
+    )
+}
+
+fn apply_design_overrides_to_model_with_context(
+    model: &mut StructuralModel,
+    overrides: &StructuralDesignOverrides,
+    base_gravity_kn: f64,
+    base_seismic_kn: f64,
+    avg_floor_slab_t_m: f64,
+    avg_roof_slab_t_m: f64,
 ) -> (f64, f64) {
     let ov = overrides.sanitized();
 
@@ -254,47 +281,99 @@ pub fn apply_design_overrides_to_model(
     let ec_pa = 4700.0 * ov.fc_mpa.sqrt() * 1.0e6;
     let fy_scale = (ov.fy_mpa / 420.0).clamp(0.6, 1.5);
     let col_i_scale = (ov.col_ig_modifier / 0.70).clamp(0.25, 2.0);
-    let beam_pin_factor = if ov.beam_end_pin_release { 0.35 } else { 1.0 };
-    let beam_i_scale = (ov.beam_ig_modifier / 0.35).clamp(0.25, 3.0) * beam_pin_factor;
+    let beam_i_scale = (ov.beam_ig_modifier / 0.35).clamp(0.25, 3.0);
 
     for elem in &mut model.elements {
         let is_rc = elem.material.name.to_ascii_lowercase().contains("concrete")
             || elem.material.name.to_ascii_lowercase().contains("rc")
             || elem.material.density < 3000.0;
-        if is_rc {
-            elem.material.elastic_modulus = ec_pa;
-            elem.material.yield_strength = ov.fc_mpa * 1.0e6 * (0.85 + 0.15 * fy_scale);
-        }
 
         let (dy, dxz) = match (node_pos.get(&elem.start_node), node_pos.get(&elem.end_node)) {
             (Some(a), Some(b)) => ((b[1] - a[1]).abs(), (b[0] - a[0]).hypot(b[2] - a[2])),
             _ => (1.0, 0.0),
         };
-        if dy > dxz * 1.5 {
-            // Vertical column
-            elem.section.iy *= col_i_scale;
-            elem.section.iz *= col_i_scale;
-        } else if dxz > dy * 1.5 {
-            // Horizontal beam
-            elem.section.iy *= beam_i_scale;
-            elem.section.iz *= beam_i_scale;
+        let is_column = dy > dxz * 1.5;
+        let is_beam = dxz > dy * 1.5;
+
+        if is_rc {
+            elem.material.elastic_modulus = ec_pa;
+            elem.material.yield_strength = ov.fc_mpa * 1.0e6 * (0.85 + 0.15 * fy_scale);
+            if is_column {
+                elem.section.iy *= col_i_scale;
+                elem.section.iz *= col_i_scale;
+            } else if is_beam {
+                elem.section.iy *= beam_i_scale;
+                elem.section.iz *= beam_i_scale;
+            }
+        } else {
+            // Preserve elastic steel E and gross section inertia; only apply steel Fy override.
+            elem.material.yield_strength = ov.steel_fy_mpa * 1.0e6;
+        }
+
+        if is_beam {
+            elem.end_releases = if ov.beam_end_pin_release {
+                FrameEndRelease::PinnedBoth
+            } else {
+                FrameEndRelease::FixedFixed
+            };
         }
     }
 
-    let base_slab_q = 24.0 * 0.15 + 1.5 + 2.5;
-    let new_slab_q = 24.0 * 0.15 + ov.floor_sdl_kpa + ov.floor_ll_kpa;
-    let gravity_scale = (new_slab_q / base_slab_q).clamp(0.4, 3.5);
-    let seismic_scale = ((8.0 / ov.seismic_r_factor) * ov.seismic_ie_factor * gravity_scale)
+    let t_floor = avg_floor_slab_t_m.clamp(0.10, 0.50);
+    let t_roof = avg_roof_slab_t_m.clamp(0.10, 0.50);
+    let base_floor_q = 24.0 * t_floor + 1.5 + 2.5;
+    let new_floor_q = 24.0 * t_floor + ov.floor_sdl_kpa + ov.floor_ll_kpa;
+    let floor_grav_scale = (new_floor_q / base_floor_q).clamp(0.4, 3.5);
+
+    let base_roof_q = 24.0 * t_roof + 1.0 + 1.0;
+    let new_roof_q = 24.0 * t_roof + 1.0 + ov.roof_ll_kpa;
+    let roof_grav_scale = (new_roof_q / base_roof_q).clamp(0.4, 3.5);
+
+    let max_y_m = model
+        .nodes
+        .iter()
+        .map(|n| n.y)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let min_y_m = model
+        .nodes
+        .iter()
+        .map(|n| n.y)
+        .fold(f64::INFINITY, f64::min);
+    let has_distinct_roof =
+        max_y_m.is_finite() && min_y_m.is_finite() && (max_y_m - min_y_m) > 2.5;
+
+    let mut sum_fy_before = 0.0_f64;
+    let mut sum_fy_after = 0.0_f64;
+    for load in &mut model.loads {
+        let is_roof_node = has_distinct_roof
+            && node_pos
+                .get(&load.node_id)
+                .is_some_and(|p| (p[1] - max_y_m).abs() <= 0.35);
+        let g_scale = if is_roof_node {
+            roof_grav_scale
+        } else {
+            floor_grav_scale
+        };
+        sum_fy_before += load.fy.abs();
+        load.fy *= g_scale;
+        sum_fy_after += load.fy.abs();
+    }
+
+    let effective_grav_scale = if sum_fy_before > 1e-6 {
+        (sum_fy_after / sum_fy_before).clamp(0.4, 3.5)
+    } else {
+        floor_grav_scale
+    };
+    let seismic_scale = ((8.0 / ov.seismic_r_factor) * ov.seismic_ie_factor * effective_grav_scale)
         .clamp(0.25, 8.0);
 
     for load in &mut model.loads {
-        load.fy *= gravity_scale;
         load.fx *= seismic_scale;
         load.fz *= seismic_scale;
     }
 
     (
-        (base_gravity_kn * gravity_scale).max(0.0),
+        (base_gravity_kn * effective_grav_scale).max(0.0),
         (base_seismic_kn * seismic_scale).max(0.0),
     )
 }
@@ -314,11 +393,36 @@ pub fn run_end_to_end_structural_audit(
     let site_spectrum = evaluate_sni1726_site_spectrum(site);
 
     let (mut model, _, load_sum) = project.to_structural_model_with_site_loads_and_ssi(site, ssi);
-    let (total_gravity_kn, seismic_base_shear_kn) = apply_design_overrides_to_model(
+    let floor_ts: Vec<f64> = project
+        .slabs
+        .iter()
+        .filter(|s| !s.is_roof)
+        .map(|s| (s.thickness_mm * 1e-3).clamp(0.10, 0.50))
+        .collect();
+    let roof_ts: Vec<f64> = project
+        .slabs
+        .iter()
+        .filter(|s| s.is_roof)
+        .map(|s| (s.thickness_mm * 1e-3).clamp(0.10, 0.50))
+        .collect();
+    let avg_floor_slab_t_m = if floor_ts.is_empty() {
+        0.15
+    } else {
+        floor_ts.iter().sum::<f64>() / floor_ts.len() as f64
+    };
+    let avg_roof_slab_t_m = if roof_ts.is_empty() {
+        avg_floor_slab_t_m
+    } else {
+        roof_ts.iter().sum::<f64>() / roof_ts.len() as f64
+    };
+    let has_steel = model.elements.iter().any(|e| e.material.density >= 3000.0);
+    let (total_gravity_kn, seismic_base_shear_kn) = apply_design_overrides_to_model_with_context(
         &mut model,
         &ov,
         load_sum.total_gravity_kn,
         load_sum.seismic_base_shear_kn,
+        avg_floor_slab_t_m,
+        avg_roof_slab_t_m,
     );
     let wind_base_shear_kn = load_sum.wind_base_shear_kn;
 
@@ -355,13 +459,18 @@ pub fn run_end_to_end_structural_audit(
         code_clause: "SNI 2847:2019 §6.6.3.1.1".to_string(),
         formula: "E_c = 4700*sqrt(f'_c) MPa ; I_eff = k*I_g".to_string(),
         substitution: format!(
-            "fc'={:.0} MPa, fy={:.0} MPa, Ig_col={:.2}, Ig_beam={:.2}{}",
+            "fc'={:.0} MPa, fy={:.0} MPa{}, Ig_col={:.2}, Ig_beam={:.2}{}",
             ov.fc_mpa,
             ov.fy_mpa,
+            if has_steel {
+                format!(", Fy_steel={:.0} MPa", ov.steel_fy_mpa)
+            } else {
+                String::new()
+            },
             ov.col_ig_modifier,
             ov.beam_ig_modifier,
             if ov.beam_end_pin_release {
-                " (Pinned End-Release 0.35x)"
+                " (Pinned End-Release M_end=0)"
             } else {
                 ""
             }
@@ -377,8 +486,13 @@ pub fn run_end_to_end_structural_audit(
         code_clause: "SNI 1726:2019 §7.8.1".to_string(),
         formula: "V = C_s*W ; C_s ~= S_DS / (R / I_e)".to_string(),
         substitution: format!(
-            "SDL={:.2} kPa, LL={:.2} kPa, W={:.0} kN, R={:.1}, Ie={:.2}",
-            ov.floor_sdl_kpa, ov.floor_ll_kpa, total_gravity_kn, ov.seismic_r_factor, ov.seismic_ie_factor
+            "SDL={:.2} kPa, LL={:.2} kPa, Lr={:.2} kPa, W={:.0} kN, R={:.1}, Ie={:.2}",
+            ov.floor_sdl_kpa,
+            ov.floor_ll_kpa,
+            ov.roof_ll_kpa,
+            total_gravity_kn,
+            ov.seismic_r_factor,
+            ov.seismic_ie_factor
         ),
         result_value: format!("V_seis={:.1} kN (V_wind={:.1} kN)", seismic_base_shear_kn, wind_base_shear_kn),
         limit_value: format!("V_gov={:.1} kN", seismic_base_shear_kn.max(wind_base_shear_kn)),
@@ -1018,4 +1132,312 @@ pub fn export_parcel_earthwork_json(parcel: &crate::core::gis::SiteParcelBoundar
         "parcel": parcel,
     });
     serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::geotech::{BoreholePreset, SubsurfaceSsiConfig};
+    use crate::core::gis::{
+        build_rectangular_site_parcel, build_site_fitted_bim_project_with_config,
+        PlanetaryWorldState, SiteFrameConfig, SiteFrameSystem,
+    };
+    use crate::core::{
+        assemble_sparse_system, compute_site_environmental_coupling_with_elevation,
+        solve_sparse_pcg, BoundaryFixity, CrossSection, Element3D, ElementType,
+        LoadCombinationPreset, Material, NodalLoad, Node3D, SparsePcgConfig,
+    };
+
+    #[test]
+    fn test_v107_u01_basement_supports_and_gravity_at_lowest_level() {
+        let parcel =
+            build_rectangular_site_parcel("Lot Bsmt", (-6.2088, 106.8456), 24.0, 18.0, 0.0, 3.0)
+                .expect("parcel");
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(20.0),
+            Some(&parcel.name),
+            &world,
+        );
+
+        for basements in [1usize, 2usize] {
+            let cfg = SiteFrameConfig {
+                stories: 3,
+                bay_span_m: 6.0,
+                story_height_m: 3.5,
+                system: SiteFrameSystem::RcMomentFrame,
+                basement_levels: basements,
+                align_to_parcel_edge: false,
+                auto_size_sections: true,
+            };
+            let (bim, _) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+            let min_elev_m = -(basements as f64) * 3.5;
+
+            // Fixed-base model
+            let (model, _, _) = bim.to_structural_model_with_site_loads_and_ssi(&site, None);
+            let base_nodes: Vec<_> = model
+                .nodes
+                .iter()
+                .filter(|n| (n.y - min_elev_m).abs() <= 0.05)
+                .collect();
+            let ground_nodes: Vec<_> = model.nodes.iter().filter(|n| n.y.abs() <= 0.05).collect();
+            assert!(!base_nodes.is_empty(), "basement base nodes must exist");
+            assert!(!ground_nodes.is_empty(), "ground floor nodes must exist");
+            assert!(
+                base_nodes.iter().all(|n| n.fixity.is_fixed()),
+                "lowest basement nodes must be fixed"
+            );
+            assert!(
+                ground_nodes.iter().all(|n| !n.fixity.uy),
+                "ground floor nodes must not be vertically fixed when basements exist"
+            );
+            let ground_has_gravity = ground_nodes.iter().any(|gn| {
+                model
+                    .loads
+                    .iter()
+                    .any(|ld| ld.node_id == gn.id && ld.fy < -1.0)
+            });
+            assert!(
+                ground_has_gravity,
+                "ground floor nodes must carry slab/self-weight gravity loads"
+            );
+
+            // SSI Winkler-spring model
+            let ssi = SubsurfaceSsiConfig {
+                ssi_coupling_enabled: true,
+                borehole_preset: BoreholePreset::StiffVolcanicAlluvium,
+                groundwater_depth_m: 3.0,
+                liquefaction_trigger_active: false,
+                ..SubsurfaceSsiConfig::default()
+            };
+            let (ssi_model, _, _) =
+                bim.to_structural_model_with_site_loads_and_ssi(&site, Some(&ssi));
+            let ssi_base_nodes: Vec<_> = ssi_model
+                .nodes
+                .iter()
+                .filter(|n| (n.y - min_elev_m).abs() <= 0.05)
+                .collect();
+            assert!(
+                !ssi_base_nodes.is_empty() && ssi_base_nodes.iter().all(|n| n.has_springs()),
+                "SSI Winkler springs must be placed at lowest basement elevation"
+            );
+
+            // End-to-end audit converges cleanly
+            let rep = run_end_to_end_structural_audit(
+                &bim,
+                &site,
+                true,
+                None,
+                &StructuralDesignOverrides::default(),
+            );
+            assert!(
+                rep.solver_converged,
+                "audit must converge for {basements}B building: {:?}",
+                rep.solver_error
+            );
+        }
+    }
+
+    #[test]
+    fn test_v107_u01_static_condensed_frame_end_releases() {
+        let mat = Material::steel_q355();
+        let col_sec = CrossSection::wf_300x150();
+        let beam_sec = CrossSection::wf_300x150();
+
+        let make_portal = |release: FrameEndRelease| {
+            let mut m = StructuralModel::new("portal_release_test");
+            m.add_node(Node3D::new(0, 0.0, 0.0, 0.0).with_fixity(BoundaryFixity::fixed()));
+            m.add_node(Node3D::new(1, 6.0, 0.0, 0.0).with_fixity(BoundaryFixity::fixed()));
+            m.add_node(Node3D::new(2, 0.0, 4.0, 0.0));
+            m.add_node(Node3D::new(3, 6.0, 4.0, 0.0));
+            m.add_element(
+                Element3D::new(1, "C1", 0, 2)
+                    .with_type(ElementType::Frame3D)
+                    .with_material(mat.clone())
+                    .with_section(col_sec.clone()),
+            );
+            m.add_element(
+                Element3D::new(2, "C2", 1, 3)
+                    .with_type(ElementType::Frame3D)
+                    .with_material(mat.clone())
+                    .with_section(col_sec.clone()),
+            );
+            m.add_element(
+                Element3D::new(3, "B1", 2, 3)
+                    .with_type(ElementType::Frame3D)
+                    .with_material(mat.clone())
+                    .with_section(beam_sec.clone())
+                    .with_end_releases(release),
+            );
+            m.add_load(NodalLoad::new(2, 20_000.0, -10_000.0, 0.0, 0.0, 0.0, 0.0));
+            m
+        };
+
+        let fixed_res = FemSolver::solve(&make_portal(FrameEndRelease::FixedFixed)).expect("fixed");
+        let ps_model = make_portal(FrameEndRelease::PinnedStart);
+        let ps_res = FemSolver::solve(&ps_model).expect("pinned start");
+        let pe_model = make_portal(FrameEndRelease::PinnedEnd);
+        let pe_res = FemSolver::solve(&pe_model).expect("pinned end");
+        let pb_model = make_portal(FrameEndRelease::PinnedBoth);
+        let pb_res = FemSolver::solve(&pb_model).expect("pinned both");
+
+        // Monotonic lateral softening as flexural end restraints are released.
+        assert!(
+            ps_res.max_displacement_mm > fixed_res.max_displacement_mm,
+            "PinnedStart must soften portal frame"
+        );
+        assert!(
+            pe_res.max_displacement_mm > fixed_res.max_displacement_mm,
+            "PinnedEnd must soften portal frame"
+        );
+        assert!(
+            pb_res.max_displacement_mm > ps_res.max_displacement_mm,
+            "PinnedBoth must be softer than PinnedStart"
+        );
+
+        // Released end moments must vanish in recovered force diagrams.
+        let ps_fd = FemSolver::solve_force_diagrams_for_combination(
+            &ps_model,
+            LoadCombinationPreset::Lc1_14D,
+        )
+        .expect("ps fd");
+        assert!(ps_fd.members[2].moment_start_nm.abs() < 1e-6);
+        let pe_fd = FemSolver::solve_force_diagrams_for_combination(
+            &pe_model,
+            LoadCombinationPreset::Lc1_14D,
+        )
+        .expect("pe fd");
+        assert!(pe_fd.members[2].moment_end_nm.abs() < 1e-6);
+        let pb_fd = FemSolver::solve_force_diagrams_for_combination(
+            &pb_model,
+            LoadCombinationPreset::Lc1_14D,
+        )
+        .expect("pb fd");
+        assert!(pb_fd.members[2].moment_start_nm.abs() < 1e-6);
+        assert!(pb_fd.members[2].moment_end_nm.abs() < 1e-6);
+        assert!(pb_res.member_bending_moments[2].1.abs() < 1e-6);
+
+        // Dense vs Sparse CSR PCG parity across every release condition.
+        for model in [ps_model, pe_model, pb_model] {
+            let dense = FemSolver::solve(&model).expect("dense");
+            let sparse = assemble_sparse_system(&model).expect("sparse sys");
+            let pcg = solve_sparse_pcg(
+                &sparse,
+                &SparsePcgConfig {
+                    tol: 1e-11,
+                    max_iter: 1000,
+                    use_block_jacobi: true,
+                },
+            )
+            .expect("pcg");
+            assert!(pcg.converged);
+            let u_full = sparse.scatter_displacements(&pcg.solution);
+            let mut max_err = 0.0_f64;
+            let mut max_ref = 1e-12_f64;
+            for n_idx in 0..model.nodes.len() {
+                for d in 0..6 {
+                    let r = dense.nodal_displacements[n_idx][d];
+                    max_err = max_err.max((u_full[n_idx * 6 + d] - r).abs());
+                    max_ref = max_ref.max(r.abs());
+                }
+            }
+            assert!(
+                max_err / max_ref < 1e-5,
+                "sparse vs dense parity mismatch: rel={:.3e}",
+                max_err / max_ref
+            );
+        }
+    }
+
+    #[test]
+    fn test_v107_u01_steel_wf_unmodified_by_rc_cracking_and_roof_ll_active() {
+        let parcel =
+            build_rectangular_site_parcel("Lot Steel", (-6.2088, 106.8456), 24.0, 18.0, 0.0, 3.0)
+                .expect("parcel");
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(20.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let cfg = SiteFrameConfig {
+            stories: 3,
+            bay_span_m: 6.0,
+            story_height_m: 3.5,
+            system: SiteFrameSystem::SteelWfFrame,
+            basement_levels: 0,
+            align_to_parcel_edge: false,
+            auto_size_sections: true,
+        };
+        let (bim, _) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+
+        let (mut m_base, _, lsum) = bim.to_structural_model_with_site_loads(&site);
+        let base_e = m_base.elements[0].material.elastic_modulus;
+        let base_iy = m_base.elements[0].section.iy;
+        let base_iz = m_base.elements[0].section.iz;
+        let steel_ov = StructuralDesignOverrides {
+            col_ig_modifier: 0.40,
+            beam_ig_modifier: 0.25,
+            fc_mpa: 45.0,
+            steel_fy_mpa: 250.0,
+            ..StructuralDesignOverrides::default()
+        };
+        apply_design_overrides_to_model(
+            &mut m_base,
+            &steel_ov,
+            lsum.total_gravity_kn,
+            lsum.seismic_base_shear_kn,
+        );
+        for el in &m_base.elements {
+            if el.material.density >= 3000.0 {
+                assert!(
+                    (el.material.elastic_modulus - base_e).abs() < 1.0,
+                    "Steel elastic modulus must not be overwritten by RC Ec"
+                );
+                assert!(
+                    (el.material.yield_strength - 250.0e6).abs() < 1.0,
+                    "Steel yield strength must follow steel_fy_mpa override"
+                );
+            }
+        }
+        assert!(
+            (m_base.elements[0].section.iy - base_iy).abs() < 1e-12
+                && (m_base.elements[0].section.iz - base_iz).abs() < 1e-12,
+            "Steel WF inertia must not be scaled by RC cracking modifiers"
+        );
+
+        // Verify roof_ll_kpa actively increases gravity and seismic base shear.
+        let r_low = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides {
+                roof_ll_kpa: 1.0,
+                ..StructuralDesignOverrides::default()
+            },
+        );
+        let r_high = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides {
+                roof_ll_kpa: 4.0,
+                ..StructuralDesignOverrides::default()
+            },
+        );
+        assert!(
+            r_high.total_gravity_kn > r_low.total_gravity_kn,
+            "Increasing roof_ll_kpa must increase total_gravity_kn"
+        );
+        assert!(
+            r_high.seismic_base_shear_kn > r_low.seismic_base_shear_kn,
+            "Increasing roof_ll_kpa must increase seismic_base_shear_kn"
+        );
+    }
 }

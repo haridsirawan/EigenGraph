@@ -308,6 +308,7 @@ fn benchmark_sparse_fem_closed_form_cantilever_and_axial_bar() {
         element_type: ElementType::Truss3D,
         material: mat.clone(),
         section: sec.clone(),
+        end_releases: crate::core::model::FrameEndRelease::FixedFixed,
     });
     bar.loads.push(NodalLoad {
         node_id: 2,
@@ -368,6 +369,7 @@ fn benchmark_sparse_fem_closed_form_cantilever_and_axial_bar() {
         element_type: ElementType::Frame3D,
         material: mat.clone(),
         section: sec.clone(),
+        end_releases: crate::core::model::FrameEndRelease::FixedFixed,
     });
     cant.loads.push(NodalLoad {
         node_id: 2,
@@ -472,6 +474,7 @@ fn benchmark_sparse_fem_multistory_compression_and_equilibrium() {
                         element_type: ElementType::Frame3D,
                         material: conc.clone(),
                         section: col_sec.clone(),
+                        end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                     });
                     eid += 1;
                 }
@@ -484,6 +487,7 @@ fn benchmark_sparse_fem_multistory_compression_and_equilibrium() {
                         element_type: ElementType::Frame3D,
                         material: conc.clone(),
                         section: beam_sec.clone(),
+                        end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                     });
                     eid += 1;
                 }
@@ -496,6 +500,7 @@ fn benchmark_sparse_fem_multistory_compression_and_equilibrium() {
                         element_type: ElementType::Frame3D,
                         material: conc.clone(),
                         section: beam_sec.clone(),
+                        end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                     });
                     eid += 1;
                 }
@@ -647,6 +652,7 @@ fn benchmark_sparse_fem_high_rise_15_and_30_story_stress() {
                             element_type: ElementType::Frame3D,
                             material: conc.clone(),
                             section: col_sec.clone(),
+                            end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                         });
                         eid += 1;
                     }
@@ -659,6 +665,7 @@ fn benchmark_sparse_fem_high_rise_15_and_30_story_stress() {
                             element_type: ElementType::Frame3D,
                             material: conc.clone(),
                             section: beam_sec.clone(),
+                            end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                         });
                         eid += 1;
                     }
@@ -671,6 +678,7 @@ fn benchmark_sparse_fem_high_rise_15_and_30_story_stress() {
                             element_type: ElementType::Frame3D,
                             material: conc.clone(),
                             section: beam_sec.clone(),
+                            end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                         });
                         eid += 1;
                     }

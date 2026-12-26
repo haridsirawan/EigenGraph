@@ -94,8 +94,9 @@ mod verification_benchmarks;
 
 pub use linalg::{CsrMatrix, Matrix};
 pub use model::{
-    BoundaryFixity, CrossSection, Element3D, ElementType, LoadCaseType, LoadCombination,
-    LoadCombinationPreset, Material, NodalLoad, Node3D, ShellElement4N, StructuralModel,
+    BoundaryFixity, CrossSection, Element3D, ElementType, FrameEndRelease, LoadCaseType,
+    LoadCombination, LoadCombinationPreset, Material, NodalLoad, Node3D, ShellElement4N,
+    StructuralModel,
 };
 pub use solver::{
     AnalysisResult, AppliedLoadArrow, AppliedLoadKind, EnvelopeAnalysisResult, FemSolver,

@@ -33,7 +33,7 @@ flowchart TB
         FEM["CSR Sparse FEM, @compute & EigenGate/Flow\n(sparse_fem/ · solver.rs · eigengate.rs · eigenflow.rs)"]
         CODES["Design Codes, Hazards & Digital Twin\n(story_drift.rs · slab_audit.rs · geotech.rs · fema_p58.rs)"]
         OUT["Pure-Vector Deliverables & Open V&V\n(ded_engine/ · vector_dossier/ · vv_suite/)"]
-        AGENT["Deterministic AI Tool Registry (37 Tools)\n(agent_tools/)"]
+        AGENT["Deterministic AI Tool Registry (42 Tools)\n(agent_tools/)"]
     end
 
     CFW -->|Serves static WASM/JS/HTML| PWA
@@ -70,7 +70,7 @@ Responsible solely for presentation, responsive viewport layout, user input, and
   - Zero WebGL/GLSL (`wgpu` + WGSL only).
   - Two-pass Z-buffered rendering: planetary Earth globe (`[0.50, 1.00]` depth) + floating-origin `f64 → f32` RTC engineering site (`[0.00, 0.499]` depth), 2048px PCF hardware shadows, `dpdx`/`dpdy` architectural outlines, and `@compute` hazard particle shaders (`compute_pass.rs`).
   - Direct-manipulation Ghost Preview, Floating Cursor HUD Pill, Smart Bulldoze banners, Live Info View heatmaps, spring camera, and `WASD` walkthrough overlays (`interaction.rs`).
-- **Legacy Pillar Views (`src/views/{planning,results,prediction,...}.rs`)**: Earlier standalone pillar views still instantiated in `src/app.rs`, scheduled for consolidation into the Spatial Workspace runtime in `v1.0.4`.
+- **Legacy Pillar Views (`src/views/{planning,results,prediction,...}.rs`)**: Earlier standalone pillar views still instantiated in `src/app.rs`, scheduled for Cargo feature-gating in `v1.0.7`.
 
 ### 2.2 Computational Core ("Local Backend", `src/core/`)
 100% deterministic, platform-agnostic Pure Rust (`wasm32` + Native safe) containing zero UI dependencies:
@@ -81,10 +81,10 @@ Responsible solely for presentation, responsive viewport layout, user input, and
   - **EigenGate**: `eigengate.rs` (3-channel ARI, $N-1$ Sherman–Morrison, $N-2$ Woodbury, SVD Spectral Kinematic Guard).
   - **EigenFlow**: `eigenflow.rs`, `nonlinear.rs`, `pushover.rs`, `cascade.rs`, `dynamics.rs`.
 - **Building Codes, Geotech, Hazards & MEP**: `story_drift.rs` (SNI 1726), `slab_audit.rs` (SNI 2847), `concrete.rs`, `shear_wall.rs`, `composite.rs`, `connection.rs`, `prestressed_concrete.rs`, `isolation.rs`, `geotech.rs`, `wind.rs`, `time_history.rs`, `fema_p58.rs`, `gpu_fragility_mc.rs`, `ground_motion_replay.rs`, `shm_twin.rs`, `shm_watchdog.rs`, `evacuation_routing.rs`, `blast.rs`, `fire.rs`, `mep_engine.rs`, `clash_engine.rs`, `gis/`.
-- **AI Design Agents & 37 Deterministic Tools**: `zoning_agent.rs`, `program_agent.rs`, `massing_agent.rs`, `design_agent.rs`, `agent_tools/` (37 typed tools callable by on-device `EigenThink 4B` or optional Gemini).
+- **AI Design Agents & 42 Deterministic Tools**: `zoning_agent.rs`, `program_agent.rs`, `massing_agent.rs`, `design_agent.rs`, `agent_tools/` (42 typed tools callable by on-device `EigenThink 4B` or optional Gemini).
 - **Pure-Vector Deliverables & Open V&V**:
   - `ded_engine/` (ISO 128 true-scale A3 construction drawings `S-200`–`S-205`, `1:20` rebar detailing, IFCX diff revision clouds).
-  - `vector_dossier/` (A3 calculation sheets `S-100`–`S-122`, Master Index `S-000`, Unified Binder).
+  - `vector_dossier/` (A3 calculation sheets `S-100`–`S-123`, Master Index `S-000`, Unified Binder — 32 total sheets including `S-099` and `S-200`–`S-205`).
   - `vv_suite/` (10 canonical checks cross-validated with `verification/opensees_ref/` + Sheet `S-099` V&V Certificate).
 
 ### 2.3 Platform Bridge (`src/core/web_bridge.rs`)
@@ -108,7 +108,7 @@ EigenGraph/
 ├── .github/workflows/      # CI/CD verification & Cloudflare Workers deploy pipeline
 ├── assets/                 # Static brand logos, favicons, and PWA icons
 ├── docs/                   # Architecture, Security, User Guide & Changelog
-├── ml/eigenthink/          # Out-of-app QLoRA training, 37-tool eval & MLC WebGPU scripts
+├── ml/eigenthink/          # Out-of-app QLoRA training, 42-tool eval & MLC WebGPU scripts
 ├── src/
 │   ├── app.rs              # Top-level eframe::App orchestration & viewport/export wiring
 │   ├── core/               # Pure-Rust computational core ("local backend") & web_bridge.rs

@@ -682,6 +682,7 @@ impl ShearWallEngine {
                 element_type: crate::core::ElementType::Frame3D,
                 material: mat_concrete.clone(),
                 section: sec_wall_pier.clone(),
+                end_releases: crate::core::model::FrameEndRelease::FixedFixed,
             });
             elem_id += 1;
 
@@ -693,6 +694,7 @@ impl ShearWallEngine {
                 element_type: crate::core::ElementType::Frame3D,
                 material: mat_concrete.clone(),
                 section: sec_wall_pier.clone(),
+                end_releases: crate::core::model::FrameEndRelease::FixedFixed,
             });
             elem_id += 1;
 
@@ -705,6 +707,7 @@ impl ShearWallEngine {
                 element_type: crate::core::ElementType::Frame3D,
                 material: mat_concrete.clone(),
                 section: sec_wall_pier.clone(),
+                end_releases: crate::core::model::FrameEndRelease::FixedFixed,
             });
             elem_id += 1;
 
@@ -716,6 +719,7 @@ impl ShearWallEngine {
                 element_type: crate::core::ElementType::Frame3D,
                 material: mat_concrete.clone(),
                 section: sec_wall_pier.clone(),
+                end_releases: crate::core::model::FrameEndRelease::FixedFixed,
             });
             elem_id += 1;
 
@@ -728,6 +732,7 @@ impl ShearWallEngine {
                 element_type: crate::core::ElementType::Frame3D,
                 material: mat_concrete.clone(),
                 section: sec_wall_pier.clone(),
+                end_releases: crate::core::model::FrameEndRelease::FixedFixed,
             });
             elem_id += 1;
 
@@ -740,6 +745,7 @@ impl ShearWallEngine {
                 element_type: crate::core::ElementType::Frame3D,
                 material: mat_concrete.clone(),
                 section: sec_coupling_beam.clone(),
+                end_releases: crate::core::model::FrameEndRelease::FixedFixed,
             });
             elem_id += 1;
 
@@ -752,6 +758,7 @@ impl ShearWallEngine {
                 element_type: crate::core::ElementType::Frame3D,
                 material: mat_concrete.clone(),
                 section: sec_wall_pier.clone(),
+                end_releases: crate::core::model::FrameEndRelease::FixedFixed,
             });
             elem_id += 1;
         }

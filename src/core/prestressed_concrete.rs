@@ -891,6 +891,7 @@ impl PrestressedConcreteEngine {
                     element_type: crate::core::ElementType::Frame3D,
                     material: mat_concrete.clone(),
                     section: sec_girder.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
 
                 // Tendon segment element
@@ -903,6 +904,7 @@ impl PrestressedConcreteEngine {
                     element_type: crate::core::ElementType::Truss3D,
                     material: mat_strand.clone(),
                     section: sec_tendon.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
             }
         }
@@ -922,6 +924,7 @@ impl PrestressedConcreteEngine {
                     element_type: crate::core::ElementType::Frame3D,
                     material: mat_concrete.clone(),
                     section: sec_diaph.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
             }
         }

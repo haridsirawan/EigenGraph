@@ -1067,6 +1067,7 @@ impl BlastEngine {
                     element_type: ElementType::Frame3D,
                     material: mat_rc.clone(),
                     section: sec_blast_wall.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
                 elem_id += 1;
             }
@@ -1083,6 +1084,7 @@ impl BlastEngine {
                     element_type: ElementType::Frame3D,
                     material: mat_rc.clone(),
                     section: sec_roof_girder.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
                 elem_id += 1;
             }
@@ -1099,6 +1101,7 @@ impl BlastEngine {
                     element_type: ElementType::Frame3D,
                     material: mat_rc.clone(),
                     section: sec_roof_girder.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
                 elem_id += 1;
             }
@@ -1146,6 +1149,7 @@ impl BlastEngine {
                 element_type: ElementType::Frame3D,
                 material: mat_steel.clone(),
                 section: sec_steel_barrier.clone(),
+                end_releases: crate::core::model::FrameEndRelease::FixedFixed,
             });
             elem_id += 1;
 
@@ -1159,6 +1163,7 @@ impl BlastEngine {
                     element_type: ElementType::Frame3D,
                     material: mat_steel.clone(),
                     section: sec_steel_barrier.clone(),
+                    end_releases: crate::core::model::FrameEndRelease::FixedFixed,
                 });
                 elem_id += 1;
             }

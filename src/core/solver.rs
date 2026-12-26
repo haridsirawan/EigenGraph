@@ -1,7 +1,9 @@
 //! solver.rs — Linear Elastic Finite Element Analysis (FEA) & Stiffness Assembly Engine.
 
 use crate::core::linalg::{CsrMatrix, Matrix};
-use crate::core::model::{ElementType, LoadCombination, LoadCombinationPreset, StructuralModel};
+use crate::core::model::{
+    ElementType, FrameEndRelease, LoadCombination, LoadCombinationPreset, StructuralModel,
+};
 use crate::core::sparse_fem::{
     assemble_sparse_system, solve_sparse_pcg, SparseAssemblyStats, SparsePcgConfig,
 };
@@ -123,14 +125,18 @@ impl FemSolver {
 
             let k_elem = match elem.element_type {
                 ElementType::Truss3D => Self::element_stiffness_truss(elem.section.area, elem.material.elastic_modulus, l, cx, cy, cz),
-                ElementType::Frame3D => Self::element_stiffness_frame(
+                ElementType::Frame3D => Self::element_stiffness_frame_with_releases(
                     elem.section.area,
                     elem.section.iy,
                     elem.section.iz,
                     elem.section.j_torsion,
                     elem.material.elastic_modulus,
                     elem.material.shear_modulus(),
-                    l, cx, cy, cz
+                    l,
+                    cx,
+                    cy,
+                    cz,
+                    elem.end_releases,
                 ),
             };
 
@@ -390,10 +396,27 @@ impl FemSolver {
                     let theta1z = r[2][0] * u1[3] + r[2][1] * u1[4] + r[2][2] * u1[5];
                     let theta2z = r[2][0] * u2[3] + r[2][1] * u2[4] + r[2][2] * u2[5];
 
-                    let mz1 = (2.0 * e * iz / l) * (2.0 * theta1z + theta2z - (3.0 * delta_vy / l));
-                    let mz2 = (2.0 * e * iz / l) * (theta1z + 2.0 * theta2z - (3.0 * delta_vy / l));
-                    let my1 = (2.0 * e * iy / l) * (2.0 * theta1y + theta2y + (3.0 * delta_vz / l));
-                    let my2 = (2.0 * e * iy / l) * (theta1y + 2.0 * theta2y + (3.0 * delta_vz / l));
+                    let (mz1, mz2, my1, my2) = match elem.end_releases {
+                        FrameEndRelease::FixedFixed => (
+                            (2.0 * e * iz / l) * (2.0 * theta1z + theta2z - (3.0 * delta_vy / l)),
+                            (2.0 * e * iz / l) * (theta1z + 2.0 * theta2z - (3.0 * delta_vy / l)),
+                            (2.0 * e * iy / l) * (2.0 * theta1y + theta2y + (3.0 * delta_vz / l)),
+                            (2.0 * e * iy / l) * (theta1y + 2.0 * theta2y + (3.0 * delta_vz / l)),
+                        ),
+                        FrameEndRelease::PinnedStart => (
+                            0.0,
+                            (3.0 * e * iz / l) * (theta2z - delta_vy / l),
+                            0.0,
+                            (3.0 * e * iy / l) * (theta2y + delta_vz / l),
+                        ),
+                        FrameEndRelease::PinnedEnd => (
+                            (3.0 * e * iz / l) * (theta1z - delta_vy / l),
+                            0.0,
+                            (3.0 * e * iy / l) * (theta1y + delta_vz / l),
+                            0.0,
+                        ),
+                        FrameEndRelease::PinnedBoth => (0.0, 0.0, 0.0, 0.0),
+                    };
 
                     let max_mz = mz1.abs().max(mz2.abs());
                     let max_my = my1.abs().max(my2.abs());
@@ -473,10 +496,40 @@ impl FemSolver {
         }
     }
 
+    #[allow(dead_code, clippy::too_many_arguments)]
     pub(crate) fn element_stiffness_frame(
         area: f64, iy: f64, iz: f64, j_tor: f64,
         e: f64, g: f64, l: f64,
         cx: f64, cy: f64, cz: f64
+    ) -> Matrix {
+        Self::element_stiffness_frame_with_releases(
+            area,
+            iy,
+            iz,
+            j_tor,
+            e,
+            g,
+            l,
+            cx,
+            cy,
+            cz,
+            FrameEndRelease::FixedFixed,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn element_stiffness_frame_with_releases(
+        area: f64,
+        iy: f64,
+        iz: f64,
+        j_tor: f64,
+        e: f64,
+        g: f64,
+        l: f64,
+        cx: f64,
+        cy: f64,
+        cz: f64,
+        releases: FrameEndRelease,
     ) -> Matrix {
         let mut k_local = Matrix::zeros(12, 12);
 
@@ -490,11 +543,17 @@ impl FemSolver {
         let k_6eiz = (6.0 * e * iz) / l2;
         let k_4eiz = (4.0 * e * iz) / l;
         let k_2eiz = (2.0 * e * iz) / l;
+        let k_3eiz_l3 = (3.0 * e * iz) / l3;
+        let k_3eiz_l2 = (3.0 * e * iz) / l2;
+        let k_3eiz_l = (3.0 * e * iz) / l;
 
         let k_12eiy = (12.0 * e * iy) / l3;
         let k_6eiy = (6.0 * e * iy) / l2;
         let k_4eiy = (4.0 * e * iy) / l;
         let k_2eiy = (2.0 * e * iy) / l;
+        let k_3eiy_l3 = (3.0 * e * iy) / l3;
+        let k_3eiy_l2 = (3.0 * e * iy) / l2;
+        let k_3eiy_l = (3.0 * e * iy) / l;
 
         // 1. Axial stiffness (u_x1, u_x2 -> indices 0, 6)
         k_local[(0, 0)] = k_ea;
@@ -511,47 +570,137 @@ impl FemSolver {
 
         // 3. Major-axis bending in local x-y plane (u_y1, theta_z1, u_y2, theta_z2 -> indices 1, 5, 7, 11)
         let reg_rz = k_4eiz * 1e-3;
-        k_local[(1, 1)] = k_12eiz;
-        k_local[(1, 5)] = k_6eiz;
-        k_local[(1, 7)] = -k_12eiz;
-        k_local[(1, 11)] = k_6eiz;
+        match releases {
+            FrameEndRelease::FixedFixed => {
+                k_local[(1, 1)] = k_12eiz;
+                k_local[(1, 5)] = k_6eiz;
+                k_local[(1, 7)] = -k_12eiz;
+                k_local[(1, 11)] = k_6eiz;
 
-        k_local[(5, 1)] = k_6eiz;
-        k_local[(5, 5)] = k_4eiz + reg_rz;
-        k_local[(5, 7)] = -k_6eiz;
-        k_local[(5, 11)] = k_2eiz;
+                k_local[(5, 1)] = k_6eiz;
+                k_local[(5, 5)] = k_4eiz + reg_rz;
+                k_local[(5, 7)] = -k_6eiz;
+                k_local[(5, 11)] = k_2eiz;
 
-        k_local[(7, 1)] = -k_12eiz;
-        k_local[(7, 5)] = -k_6eiz;
-        k_local[(7, 7)] = k_12eiz;
-        k_local[(7, 11)] = -k_6eiz;
+                k_local[(7, 1)] = -k_12eiz;
+                k_local[(7, 5)] = -k_6eiz;
+                k_local[(7, 7)] = k_12eiz;
+                k_local[(7, 11)] = -k_6eiz;
 
-        k_local[(11, 1)] = k_6eiz;
-        k_local[(11, 5)] = k_2eiz;
-        k_local[(11, 7)] = -k_6eiz;
-        k_local[(11, 11)] = k_4eiz + reg_rz;
+                k_local[(11, 1)] = k_6eiz;
+                k_local[(11, 5)] = k_2eiz;
+                k_local[(11, 7)] = -k_6eiz;
+                k_local[(11, 11)] = k_4eiz + reg_rz;
+            }
+            FrameEndRelease::PinnedStart => {
+                // Static condensation with M_z1 = 0
+                k_local[(1, 1)] = k_3eiz_l3;
+                k_local[(1, 7)] = -k_3eiz_l3;
+                k_local[(1, 11)] = k_3eiz_l2;
+
+                k_local[(5, 5)] = k_4eiz * 1e-6;
+
+                k_local[(7, 1)] = -k_3eiz_l3;
+                k_local[(7, 7)] = k_3eiz_l3;
+                k_local[(7, 11)] = -k_3eiz_l2;
+
+                k_local[(11, 1)] = k_3eiz_l2;
+                k_local[(11, 7)] = -k_3eiz_l2;
+                k_local[(11, 11)] = k_3eiz_l + reg_rz;
+            }
+            FrameEndRelease::PinnedEnd => {
+                // Static condensation with M_z2 = 0
+                k_local[(1, 1)] = k_3eiz_l3;
+                k_local[(1, 5)] = k_3eiz_l2;
+                k_local[(1, 7)] = -k_3eiz_l3;
+
+                k_local[(5, 1)] = k_3eiz_l2;
+                k_local[(5, 5)] = k_3eiz_l + reg_rz;
+                k_local[(5, 7)] = -k_3eiz_l2;
+
+                k_local[(7, 1)] = -k_3eiz_l3;
+                k_local[(7, 5)] = -k_3eiz_l2;
+                k_local[(7, 7)] = k_3eiz_l3;
+
+                k_local[(11, 11)] = k_4eiz * 1e-6;
+            }
+            FrameEndRelease::PinnedBoth => {
+                // Static condensation with M_z1 = M_z2 = 0 (tiny SPD stabilization only)
+                k_local[(1, 1)] = k_12eiz * 1e-5;
+                k_local[(1, 7)] = -k_12eiz * 1e-5;
+                k_local[(7, 1)] = -k_12eiz * 1e-5;
+                k_local[(7, 7)] = k_12eiz * 1e-5;
+                k_local[(5, 5)] = k_4eiz * 1e-5;
+                k_local[(11, 11)] = k_4eiz * 1e-5;
+            }
+        }
 
         // 4. Minor-axis bending in local x-z plane (u_z1, theta_y1, u_z2, theta_y2 -> indices 2, 4, 8, 10)
         let reg_ry = k_4eiy * 1e-3;
-        k_local[(2, 2)] = k_12eiy;
-        k_local[(2, 4)] = -k_6eiy;
-        k_local[(2, 8)] = -k_12eiy;
-        k_local[(2, 10)] = -k_6eiy;
+        match releases {
+            FrameEndRelease::FixedFixed => {
+                k_local[(2, 2)] = k_12eiy;
+                k_local[(2, 4)] = -k_6eiy;
+                k_local[(2, 8)] = -k_12eiy;
+                k_local[(2, 10)] = -k_6eiy;
 
-        k_local[(4, 2)] = -k_6eiy;
-        k_local[(4, 4)] = k_4eiy + reg_ry;
-        k_local[(4, 8)] = k_6eiy;
-        k_local[(4, 10)] = k_2eiy;
+                k_local[(4, 2)] = -k_6eiy;
+                k_local[(4, 4)] = k_4eiy + reg_ry;
+                k_local[(4, 8)] = k_6eiy;
+                k_local[(4, 10)] = k_2eiy;
 
-        k_local[(8, 2)] = -k_12eiy;
-        k_local[(8, 4)] = k_6eiy;
-        k_local[(8, 8)] = k_12eiy;
-        k_local[(8, 10)] = k_6eiy;
+                k_local[(8, 2)] = -k_12eiy;
+                k_local[(8, 4)] = k_6eiy;
+                k_local[(8, 8)] = k_12eiy;
+                k_local[(8, 10)] = k_6eiy;
 
-        k_local[(10, 2)] = -k_6eiy;
-        k_local[(10, 4)] = k_2eiy;
-        k_local[(10, 8)] = k_6eiy;
-        k_local[(10, 10)] = k_4eiy + reg_ry;
+                k_local[(10, 2)] = -k_6eiy;
+                k_local[(10, 4)] = k_2eiy;
+                k_local[(10, 8)] = k_6eiy;
+                k_local[(10, 10)] = k_4eiy + reg_ry;
+            }
+            FrameEndRelease::PinnedStart => {
+                // Static condensation with M_y1 = 0
+                k_local[(2, 2)] = k_3eiy_l3;
+                k_local[(2, 8)] = -k_3eiy_l3;
+                k_local[(2, 10)] = -k_3eiy_l2;
+
+                k_local[(4, 4)] = k_4eiy * 1e-6;
+
+                k_local[(8, 2)] = -k_3eiy_l3;
+                k_local[(8, 8)] = k_3eiy_l3;
+                k_local[(8, 10)] = k_3eiy_l2;
+
+                k_local[(10, 2)] = -k_3eiy_l2;
+                k_local[(10, 8)] = k_3eiy_l2;
+                k_local[(10, 10)] = k_3eiy_l + reg_ry;
+            }
+            FrameEndRelease::PinnedEnd => {
+                // Static condensation with M_y2 = 0
+                k_local[(2, 2)] = k_3eiy_l3;
+                k_local[(2, 4)] = -k_3eiy_l2;
+                k_local[(2, 8)] = -k_3eiy_l3;
+
+                k_local[(4, 2)] = -k_3eiy_l2;
+                k_local[(4, 4)] = k_3eiy_l + reg_ry;
+                k_local[(4, 8)] = k_3eiy_l2;
+
+                k_local[(8, 2)] = -k_3eiy_l3;
+                k_local[(8, 4)] = k_3eiy_l2;
+                k_local[(8, 8)] = k_3eiy_l3;
+
+                k_local[(10, 10)] = k_4eiy * 1e-6;
+            }
+            FrameEndRelease::PinnedBoth => {
+                // Static condensation with M_y1 = M_y2 = 0 (tiny SPD stabilization only)
+                k_local[(2, 2)] = k_12eiy * 1e-5;
+                k_local[(2, 8)] = -k_12eiy * 1e-5;
+                k_local[(8, 2)] = -k_12eiy * 1e-5;
+                k_local[(8, 8)] = k_12eiy * 1e-5;
+                k_local[(4, 4)] = k_4eiy * 1e-5;
+                k_local[(10, 10)] = k_4eiy * 1e-5;
+            }
+        }
 
         // 5. Orthogonal 3D transformation K_global = T^T * K_local * T
         let r = Self::frame_rotation_3x3(cx, cy, cz);
@@ -814,10 +963,27 @@ impl FemSolver {
                         let theta1z = r[2][0] * u1[3] + r[2][1] * u1[4] + r[2][2] * u1[5];
                         let theta2z = r[2][0] * u2[3] + r[2][1] * u2[4] + r[2][2] * u2[5];
 
-                        let mz1 = (2.0 * e * iz / l) * (2.0 * theta1z + theta2z - (3.0 * delta_vy / l));
-                        let mz2 = (2.0 * e * iz / l) * (theta1z + 2.0 * theta2z - (3.0 * delta_vy / l));
-                        let my1 = (2.0 * e * iy / l) * (2.0 * theta1y + theta2y + (3.0 * delta_vz / l));
-                        let my2 = (2.0 * e * iy / l) * (theta1y + 2.0 * theta2y + (3.0 * delta_vz / l));
+                        let (mz1, mz2, my1, my2) = match elem.end_releases {
+                            FrameEndRelease::FixedFixed => (
+                                (2.0 * e * iz / l) * (2.0 * theta1z + theta2z - (3.0 * delta_vy / l)),
+                                (2.0 * e * iz / l) * (theta1z + 2.0 * theta2z - (3.0 * delta_vy / l)),
+                                (2.0 * e * iy / l) * (2.0 * theta1y + theta2y + (3.0 * delta_vz / l)),
+                                (2.0 * e * iy / l) * (theta1y + 2.0 * theta2y + (3.0 * delta_vz / l)),
+                            ),
+                            FrameEndRelease::PinnedStart => (
+                                0.0,
+                                (3.0 * e * iz / l) * (theta2z - delta_vy / l),
+                                0.0,
+                                (3.0 * e * iy / l) * (theta2y + delta_vz / l),
+                            ),
+                            FrameEndRelease::PinnedEnd => (
+                                (3.0 * e * iz / l) * (theta1z - delta_vy / l),
+                                0.0,
+                                (3.0 * e * iy / l) * (theta1y + delta_vz / l),
+                                0.0,
+                            ),
+                            FrameEndRelease::PinnedBoth => (0.0, 0.0, 0.0, 0.0),
+                        };
 
                         let max_mz = mz1.abs().max(mz2.abs());
                         let max_my = my1.abs().max(my2.abs());
@@ -830,7 +996,12 @@ impl FemSolver {
                         };
                         let m_sag = if is_horizontal && n_horiz_beams >= 2 && total_grav_down_n > 1.0 {
                             let w_trib = (total_grav_down_n / n_horiz_beams as f64) / l;
-                            0.55 * (w_trib * l * l / 8.0)
+                            let sag_fac = if elem.end_releases == FrameEndRelease::PinnedBoth {
+                                1.0
+                            } else {
+                                0.55
+                            };
+                            sag_fac * (w_trib * l * l / 8.0)
                         } else {
                             0.0
                         };

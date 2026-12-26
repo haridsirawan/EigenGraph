@@ -522,6 +522,7 @@ mod tests {
             element_type: ElementType::Truss3D,
             material: Material::steel_a36(),
             section: CrossSection::h_200x200(),
+            end_releases: crate::core::model::FrameEndRelease::FixedFixed,
         });
         m.loads.push(NodalLoad {
             node_id: 2,

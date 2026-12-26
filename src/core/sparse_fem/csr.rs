@@ -160,7 +160,7 @@ pub fn assemble_sparse_system(model: &StructuralModel) -> Result<SparseLinearSys
                 cy,
                 cz,
             ),
-            ElementType::Frame3D => FemSolver::element_stiffness_frame(
+            ElementType::Frame3D => FemSolver::element_stiffness_frame_with_releases(
                 elem.section.area,
                 elem.section.iy,
                 elem.section.iz,
@@ -171,6 +171,7 @@ pub fn assemble_sparse_system(model: &StructuralModel) -> Result<SparseLinearSys
                 cx,
                 cy,
                 cz,
+                elem.end_releases,
             ),
         };
 
@@ -488,6 +489,7 @@ mod tests {
             element_type: ElementType::Truss3D,
             material: Material::steel_a36(),
             section: CrossSection::h_200x200(),
+            end_releases: crate::core::model::FrameEndRelease::FixedFixed,
         });
         truss.loads.push(NodalLoad {
             node_id: 2,

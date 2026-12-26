@@ -7,6 +7,27 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
+## [Unreleased — Next: v1.0.7 (1/10)]
+
+### Update 1/10 (`v1.0.6` -> `v1.0.7`) — Solver & Basement Correctness Hardening, Static-Condensed Pin Releases, Steel WF/Roof-LL Override Fixes & Docs Sync
+
+- **Exact Static-Condensed 3D Frame End Releases (`src/core/model.rs`, `src/core/mod.rs`, `src/core/solver.rs`, `src/core/sparse_fem/csr.rs`)**:
+  - Added `FrameEndRelease` (`FixedFixed`, `PinnedStart`, `PinnedEnd`, `PinnedBoth`) on `Element3D` (`#[serde(default)]`) with builder `Element3D::with_end_releases`, re-exported from `src/core/mod.rs`, and updated all struct-literal `Element3D` fixtures across `src/core/`.
+  - Implemented `FemSolver::element_stiffness_frame_with_releases` performing exact static condensation in local 12×12 coordinates for both major (`EI_z`) and minor (`EI_y`) bending planes (with `1e-5`/`1e-6` SPD stabilization) and wired it into both dense `FemSolver::solve` and sparse `assemble_sparse_system`.
+  - Updated moment recovery in `post_process_member_forces` and `solve_single_combo_force_diagrams` so released end moments vanish identically and simply-supported beams use full `wL²/8` sag factor.
+- **Basement Support Elevation & Subgrade Restraint Fix (`src/core/bim.rs`)**:
+  - Replaced hardcoded `y_m.abs() <= 0.05` support detection with lowest structural level elevation (`base_elev_m`) across both `to_structural_model_with_map` and `to_structural_model_with_site_loads_and_ssi`, ensuring `1B`/`2B` basement bases receive fixed/Winkler supports instead of artificially pinning Ground Floor.
+  - Added lateral soil subgrade springs (`kx = kz = 1.5e7 N/m`, `uy` free) on below-grade retaining wall nodes above the basement slab and separated gravity-lumping (`y > base_elev_m + 0.4`) from above-grade lateral ELF/wind nodes (`y > 0.4`).
+- **Steel WF vs RC Override Separation & Active `roof_ll_kpa` (`src/core/site_analysis_flow.rs`)**:
+  - Added `steel_fy_mpa` (`default 355.0 MPa`, `#[serde(default)]`) to `StructuralDesignOverrides`; kept Steel WF elastic modulus (`205 GPa`) and gross moments of inertia untouched by RC cracked `Ig` modifiers and `fc'` overrides.
+  - Replaced the `0.35x` `beam_pin_factor` hack with true `FrameEndRelease::PinnedBoth` static condensation on horizontal beams when `beam_end_pin_release` is enabled.
+  - Activated `roof_ll_kpa` with separate floor vs roof gravity scaling using actual slab thicknesses from `project.slabs` via `apply_design_overrides_to_model_with_context` (preserving `apply_design_overrides_to_model` API compatibility).
+- **Targeted Verification & Docs Sync (`docs/ARCHITECTURE.md`, `docs/UI_ARCHITECTURE.md`, `src/core/site_analysis_flow.rs`)**:
+  - Added 3 unit tests: `test_v107_u01_basement_supports_and_gravity_at_lowest_level`, `test_v107_u01_static_condensed_frame_end_releases`, and `test_v107_u01_steel_wf_unmodified_by_rc_cracking_and_roof_ll_active`.
+  - Synced `docs/ARCHITECTURE.md` and `docs/UI_ARCHITECTURE.md` to `42` deterministic tools, `S-100`–`S-123` (`32` total sheets), `v1.0.6` 4-Domain Layered Hub / middle-toolbox controls / top-docked Info & Parametric strips, and `v1.0.7` legacy Cargo feature-gating note.
+
+---
+
 ## [v1.0.6] - 2026-12-25
 
 ### Update 10/10 (`v1.0.6` Milestone Release — Phase 106) — Cached Real Earth, Terrain Analysis, OBB Multi-System Framing, 9-Step Audit, Interactive 2D, Sheet `S-123`, 42 AI Tools & Equation Cards

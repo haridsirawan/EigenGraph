@@ -2765,6 +2765,16 @@ impl BimProject {
         let mut model = StructuralModel::new(self.project_name.clone());
         let mut fem_map: Vec<(usize, BimElementKind, usize)> = Vec::new();
         let tol_m = 0.05; // 50 mm node merging tolerance
+        let base_elev_m = self
+            .levels
+            .iter()
+            .map(|l| l.elevation_mm * 1e-3)
+            .fold(f64::INFINITY, f64::min);
+        let base_elev_m = if base_elev_m.is_finite() {
+            base_elev_m
+        } else {
+            0.0
+        };
 
         let find_or_add_node = |m: &mut StructuralModel, x_m: f64, y_m: f64, z_m: f64| -> usize {
             if let Some(existing) = m.nodes.iter().find(|n| {
@@ -2774,7 +2784,7 @@ impl BimProject {
             }
             let id = m.nodes.len();
             let mut node = Node3D::new(id, x_m, y_m, z_m);
-            if y_m.abs() <= 0.05 {
+            if (y_m - base_elev_m).abs() <= 0.05 {
                 node.fixity = BoundaryFixity::fixed();
             }
             m.add_node(node);
@@ -2903,16 +2913,21 @@ impl BimProject {
         }
 
         // 4. Apply Gravity & Lateral Nodal Loads at Elevated Floor Nodes
-        let elevated_nodes: Vec<usize> = model
+        let elevated_nodes: Vec<(usize, f64)> = model
             .nodes
             .iter()
-            .filter(|n| n.y > 0.5)
-            .map(|n| n.id)
+            .filter(|n| n.y > base_elev_m + 0.5)
+            .map(|n| (n.id, n.y))
             .collect();
-        for nid in elevated_nodes {
+        for (nid, y_m) in elevated_nodes {
+            let fx = if base_elev_m < -0.05 && y_m <= 0.5 {
+                0.0
+            } else {
+                18_000.0 // 18 kN lateral seismic/wind shear
+            };
             model.add_load(NodalLoad {
                 node_id: nid,
-                fx: 18_000.0,   // 18 kN lateral seismic/wind shear
+                fx,
                 fy: -120_000.0, // -120 kN gravity dead+live load
                 fz: 0.0,
                 mx: 0.0,
@@ -3150,6 +3165,16 @@ impl BimProject {
         let mut model = StructuralModel::new(self.project_name.clone());
         let mut fem_map: Vec<(usize, BimElementKind, usize)> = Vec::new();
         let tol_m = 0.05; // 50 mm node merging tolerance
+        let base_elev_m = self
+            .levels
+            .iter()
+            .map(|l| l.elevation_mm * 1e-3)
+            .fold(f64::INFINITY, f64::min);
+        let base_elev_m = if base_elev_m.is_finite() {
+            base_elev_m
+        } else {
+            0.0
+        };
 
         let ssi_active = ssi.is_some_and(|c| c.ssi_coupling_enabled);
         let ssi_profile = ssi
@@ -3174,7 +3199,7 @@ impl BimProject {
             }
             let id = m.nodes.len();
             let mut node = Node3D::new(id, x_m, y_m, z_m);
-            if y_m.abs() <= 0.05 {
+            if (y_m - base_elev_m).abs() <= 0.05 {
                 if let Some((ref strata, _, rec_pile_m, liq_on)) = ssi_profile {
                     let matched_ftg = self.footings.iter().min_by(|a, b| {
                         let da = (a.pos.0 * 1e-3 - x_m).hypot(a.pos.1 * 1e-3 - z_m);
@@ -3382,6 +3407,21 @@ impl BimProject {
                     fem_map.push((elem_id, BimElementKind::Wall, w.id));
                     elem_id += 1;
                 }
+
+                // Below-grade basement retaining wall lateral soil subgrade springs (uy stays free).
+                if base_elev_m < -0.05 && z0_m < -0.05 {
+                    for &nid in &[n_bl, n_br, n_tl, n_tr] {
+                        if let Some(node) = model.nodes.iter_mut().find(|n| n.id == nid) {
+                            if node.y > base_elev_m + 0.05
+                                && node.y <= 0.05
+                                && !node.fixity.is_fixed()
+                            {
+                                node.spring_stiffness[0] = node.spring_stiffness[0].max(1.5e7);
+                                node.spring_stiffness[2] = node.spring_stiffness[2].max(1.5e7);
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -3424,7 +3464,7 @@ impl BimProject {
                 .nodes
                 .iter()
                 .enumerate()
-                .filter(|(_, n)| (n.y - z_m).abs() <= 0.35 && n.y > 0.4)
+                .filter(|(_, n)| (n.y - z_m).abs() <= 0.35 && n.y > base_elev_m + 0.4)
                 .map(|(idx, _)| idx)
                 .collect();
             if !level_nodes.is_empty() {
@@ -3436,26 +3476,38 @@ impl BimProject {
             }
         }
 
-        let elevated_indices: Vec<usize> = model
+        let gravity_indices: Vec<usize> = model
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.y > base_elev_m + 0.4)
+            .map(|(idx, _)| idx)
+            .collect();
+        let above_grade_indices: Vec<usize> = model
             .nodes
             .iter()
             .enumerate()
             .filter(|(_, n)| n.y > 0.4)
             .map(|(idx, _)| idx)
             .collect();
+        let lateral_indices: Vec<usize> = if above_grade_indices.is_empty() {
+            gravity_indices.clone()
+        } else {
+            above_grade_indices
+        };
 
         // Fallback tributary gravity load when floor slabs have not been drawn yet
         if !slab_gravity_applied {
-            for &idx in &elevated_indices {
+            for &idx in &gravity_indices {
                 node_weight_n[idx] += 85_000.0; // ~85 kN typical bay tributary gravity
             }
         } else {
-            for &idx in &elevated_indices {
+            for &idx in &gravity_indices {
                 node_weight_n[idx] = node_weight_n[idx].max(25_000.0);
             }
         }
 
-        let total_elev_weight_n: f64 = elevated_indices.iter().map(|&i| node_weight_n[i]).sum();
+        let total_elev_weight_n: f64 = gravity_indices.iter().map(|&i| node_weight_n[i]).sum();
         let total_gravity_kn = (total_elev_weight_n / 1000.0).max(0.0);
 
         // 5. Site-Coupled SNI 1726:2019 / ASCE 7-22 ELF Seismic & Wind Lateral Forces
@@ -3508,6 +3560,8 @@ impl BimProject {
         };
 
         // Vertical ELF distribution factor Cvx = (w_x * h_x^k) / sum(w_i * h_i^k)
+        // Applied to above-grade lateral nodes per SNI 1726 §7.8.3, while gravity acts on all
+        // elevated/suspended nodes above the lowest basement base level.
         let k_exp = if t_approx <= 0.5 {
             1.0
         } else if t_approx >= 2.5 {
@@ -3515,17 +3569,24 @@ impl BimProject {
         } else {
             1.0 + 0.5 * (t_approx - 0.5)
         };
-        let wh_sum: f64 = elevated_indices
+        let wh_sum: f64 = lateral_indices
             .iter()
             .map(|&i| node_weight_n[i] * model.nodes[i].y.max(0.5).powf(k_exp))
             .sum::<f64>()
             .max(1e-6);
 
-        for &idx in &elevated_indices {
+        let lateral_set: std::collections::HashSet<usize> =
+            lateral_indices.iter().copied().collect();
+        for &idx in &gravity_indices {
             let nid = model.nodes[idx].id;
-            let cvx = (node_weight_n[idx] * model.nodes[idx].y.max(0.5).powf(k_exp)) / wh_sum;
-            let lat_x = governing_lateral_n * cvx;
-            let lat_z = 0.30 * lat_x; // SNI 1726 orthogonal 100% + 30% seismic/wind combination
+            let (lat_x, lat_z) = if lateral_set.contains(&idx) {
+                let cvx =
+                    (node_weight_n[idx] * model.nodes[idx].y.max(0.5).powf(k_exp)) / wh_sum;
+                let lx = governing_lateral_n * cvx;
+                (lx, 0.30 * lx) // SNI 1726 orthogonal 100% + 30% seismic/wind combination
+            } else {
+                (0.0, 0.0)
+            };
             model.add_load(NodalLoad {
                 node_id: nid,
                 fx: lat_x,
