@@ -3707,13 +3707,29 @@ impl UniversalCanvasState {
         };
         let pin = crate::core::IfcxReviewPinBcf {
             id: next_id,
-            title: resolved_title,
+            title: resolved_title.clone(),
             comment: comment.into(),
-            author: "Structural Lead".to_string(),
+            author: if self.collab_state.config.default_author.trim().is_empty() {
+                "Structural Lead".to_string()
+            } else {
+                self.collab_state.config.default_author.clone()
+            },
             status: crate::core::IfcxReviewPinStatus::Open,
             severity,
             pos_enu_m,
             linked_element,
+            topic_guid: crate::core::deterministic_uuid_v5(&format!(
+                "eigengraph:bcf:topic:{next_id}:{resolved_title}"
+            )),
+            ifcx_uuid: self.highlighted_bim_element.map(|(k, id)| {
+                crate::core::IfcxReviewPinBcf::canonical_ifcx_uuid_for_element(k, id)
+            }),
+            discipline: self
+                .collab_state
+                .config
+                .active_discipline
+                .short_label()
+                .to_string(),
         };
         self.review_pins_bcf.push(pin.clone());
         self.show_review_pins_overlay = true;
@@ -3728,6 +3744,30 @@ impl UniversalCanvasState {
         } else {
             false
         }
+    }
+
+    /// Reopens a previously resolved 3D BCF review pin back to `Open`.
+    pub fn reopen_review_pin(&mut self, pin_id: u64) -> bool {
+        if let Some(pin) = self.review_pins_bcf.iter_mut().find(|p| p.id == pin_id) {
+            pin.status = crate::core::IfcxReviewPinStatus::Open;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Toggles a 3D BCF review pin between `Open` and `Resolved`.
+    pub fn toggle_review_pin_status(
+        &mut self,
+        pin_id: u64,
+    ) -> Option<crate::core::IfcxReviewPinStatus> {
+        let pin = self.review_pins_bcf.iter_mut().find(|p| p.id == pin_id)?;
+        pin.status = if pin.status == crate::core::IfcxReviewPinStatus::Resolved {
+            crate::core::IfcxReviewPinStatus::Open
+        } else {
+            crate::core::IfcxReviewPinStatus::Resolved
+        };
+        Some(pin.status)
     }
 
     /// Exports all 3D BCF review pins into a native `eigengraph::annotation::review_pins_bcf` IFCX overlay.
@@ -4959,6 +4999,51 @@ impl UniversalCanvasState {
         let msg = merge.summary.clone();
         self.collab_state.last_merge = Some(merge);
         msg
+    }
+
+    /// Commits the active resolved 3-way IFCX merge into the SHA-256 checkpoint chain.
+    pub fn commit_ifcx_merge_checkpoint(
+        &mut self,
+        _bim_project: &BimProject,
+        members: &[StructuralMember],
+        label: Option<&str>,
+    ) -> Result<String, String> {
+        let node_count = self
+            .collab_state
+            .last_merge
+            .as_ref()
+            .map(|m| m.merged_doc.data.len())
+            .unwrap_or(0);
+        let min_eigengate = members.iter().map(|m| m.eigengate).fold(1.0_f64, f64::min);
+        let max_dcr_pct = members
+            .iter()
+            .map(|m| m.utilization * 100.0)
+            .fold(0.0_f64, f64::max);
+        let atc20_placard = self
+            .last_shm_twin_report
+            .as_ref()
+            .map(|s| s.atc20_placard.short_label().to_string())
+            .unwrap_or_else(|| "GREEN".to_string());
+        let mc_pml90_usd = self
+            .last_monte_carlo_report
+            .as_ref()
+            .map(|m| m.p90_loss_usd)
+            .unwrap_or(0.0);
+        let evacuation_conn_pct = self
+            .last_evacuation_report
+            .as_ref()
+            .map(|e| e.network_connectivity_pct)
+            .unwrap_or(100.0);
+        let kpi = crate::core::ifcx_collab::IfcxCheckpointKpi {
+            min_eigengate,
+            max_dcr_pct,
+            atc20_placard,
+            mc_pml90_usd,
+            evacuation_conn_pct,
+            node_count,
+        };
+        self.collab_state
+            .commit_last_merge_as_checkpoint(label, kpi)
     }
 
     /// Evaluates the 6-scenario Parametric Trade-Study Matrix (`EigenGate`, DCR%, Drift, Cost, CO2, PML-90).

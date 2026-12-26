@@ -328,6 +328,8 @@ pub struct SpatialWorkspaceState {
     pub construction_lca_ribbon_layer: ConstructionLcaRibbonLayer,
     pub field_qaqc_ribbon_layer: FieldQaqcRibbonLayer,
     pub collab_ribbon_layer: CollabRibbonLayer,
+    pub bcf_pin_title_draft: String,
+    pub bcf_discipline_filter: Option<crate::core::ifcx_collab::CollabDiscipline>,
     pub vault_ribbon_path_input: String,
     pub vault_ribbon_new_name_input: String,
     // Update v0.9.1.6 (6/10 -> v0.9.2): EigenThink Autonomous 4-Stage Pipeline & Stepper Card
@@ -572,6 +574,8 @@ impl Default for SpatialWorkspaceState {
             construction_lca_ribbon_layer: ConstructionLcaRibbonLayer::default(),
             field_qaqc_ribbon_layer: FieldQaqcRibbonLayer::default(),
             collab_ribbon_layer: CollabRibbonLayer::default(),
+            bcf_pin_title_draft: String::new(),
+            bcf_discipline_filter: None,
             vault_ribbon_path_input: crate::core::InternalVault::default_vault_dir()
                 .to_string_lossy()
                 .to_string(),
@@ -888,6 +892,7 @@ impl SpatialWorkspaceState {
                 match self.collab_drawer_tab {
                     1 => CollabRibbonLayer::DistrictRiskField,
                     2 => CollabRibbonLayer::TradeStudyAndPermit,
+                    3 => CollabRibbonLayer::ReviewPinsBcf,
                     _ => CollabRibbonLayer::Root,
                 }
             } else {
@@ -1232,11 +1237,12 @@ impl SpatialWorkspaceState {
     /// Idempotently opens the Phase 80/81 Collaborative IFCX Governance, Risk & Trade-Study drawer.
     pub fn open_collab_drawer(&mut self, tab: usize) {
         self.toggle_exclusive_drawer("__none");
-        let clamped = tab.min(2);
+        let clamped = tab.min(3);
         self.collab_drawer_tab = clamped;
         self.collab_ribbon_layer = match clamped {
             1 => CollabRibbonLayer::DistrictRiskField,
             2 => CollabRibbonLayer::TradeStudyAndPermit,
+            3 => CollabRibbonLayer::ReviewPinsBcf,
             _ => CollabRibbonLayer::Root,
         };
         self.collab_drawer_open = true;

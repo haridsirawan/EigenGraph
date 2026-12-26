@@ -242,12 +242,12 @@ pub fn export_member_design_json(members: &[StructuralMember]) -> Result<String,
 /// Exports 3D BCF / Clash Issue Register pins to RFC-4180 CSV format.
 pub fn export_bcf_issue_register_csv(pins: &[IfcxReviewPinBcf]) -> String {
     let mut csv = String::from(
-        "PinID,Title,Severity,Status,Author,LinkedElement,East_m,North_m,Elev_m,Comment\r\n",
+        "PinID,Title,Severity,Status,Author,LinkedElement,East_m,North_m,Elev_m,Comment,TopicGUID,IfcxUUID,Discipline\r\n",
     );
     for p in pins {
         let _ = write!(
             csv,
-            "{},{},{:?},{:?},{},{},{:.2},{:.2},{:.2},{}\r\n",
+            "{},{},{:?},{:?},{},{},{:.2},{:.2},{:.2},{},{},{},{}\r\n",
             p.id,
             csv_escape_field(&p.title),
             p.severity,
@@ -258,9 +258,214 @@ pub fn export_bcf_issue_register_csv(pins: &[IfcxReviewPinBcf]) -> String {
             p.pos_enu_m[1],
             p.pos_enu_m[2],
             csv_escape_field(&p.comment),
+            csv_escape_field(&p.resolved_topic_guid()),
+            csv_escape_field(p.ifcx_uuid.as_deref().unwrap_or("")),
+            csv_escape_field(&p.discipline),
         );
     }
     csv
+}
+
+fn unescape_xml(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn extract_xml_attr(tag_head: &str, attr: &str) -> Option<String> {
+    let needle = format!("{attr}=\"");
+    let start = tag_head.find(&needle)? + needle.len();
+    let end = tag_head[start..].find('"')? + start;
+    Some(unescape_xml(&tag_head[start..end]))
+}
+
+fn extract_xml_tag_text(block: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let s = block.find(&open)? + open.len();
+    let e = block[s..].find(&close)? + s;
+    Some(unescape_xml(block[s..e].trim()))
+}
+
+/// Exports 3D BCF 2.1 XML markup bound to canonical IFCX element UUIDs and 3D ENU camera viewpoints.
+pub fn export_bcf_21_markup_xml(pins: &[IfcxReviewPinBcf], project_name: &str) -> String {
+    use crate::core::ifcx::{deterministic_uuid_v5, IfcxReviewPinSeverity, IfcxReviewPinStatus};
+    use crate::core::title_block::escape_xml;
+
+    let mut xml = String::with_capacity(pins.len() * 640 + 256);
+    xml.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+    let _ = writeln!(
+        xml,
+        "<Bcf21Exchange version=\"2.1\" project=\"{}\" count=\"{}\">",
+        escape_xml(project_name),
+        pins.len()
+    );
+    for p in pins {
+        let guid = p.resolved_topic_guid();
+        let comment_guid = deterministic_uuid_v5(&format!("eigengraph:bcf:comment:{guid}:1"));
+        let status_str = match p.status {
+            IfcxReviewPinStatus::Open => "Open",
+            IfcxReviewPinStatus::InReview => "InReview",
+            IfcxReviewPinStatus::Resolved => "Resolved",
+        };
+        let priority = match p.severity {
+            IfcxReviewPinSeverity::Info => "Low",
+            IfcxReviewPinSeverity::Warning => "Normal",
+            IfcxReviewPinSeverity::Critical => "High",
+        };
+        xml.push_str("  <Markup>\n");
+        let _ = writeln!(
+            xml,
+            "    <Topic Guid=\"{}\" TopicType=\"{}\" TopicStatus=\"{status_str}\">",
+            escape_xml(&guid),
+            escape_xml(&p.discipline)
+        );
+        let _ = writeln!(xml, "      <Title>{}</Title>", escape_xml(&p.title));
+        let _ = writeln!(xml, "      <Priority>{priority}</Priority>");
+        let _ = writeln!(xml, "      <AssignedTo>{}</AssignedTo>", escape_xml(&p.author));
+        let _ = writeln!(xml, "      <Description>{}</Description>", escape_xml(&p.comment));
+        if let Some(ref uid) = p.ifcx_uuid {
+            let _ = writeln!(xml, "      <ReferenceLink>{}</ReferenceLink>", escape_xml(uid));
+        }
+        if let Some(ref linked) = p.linked_element {
+            let _ = writeln!(
+                xml,
+                "      <LinkedElement>{}</LinkedElement>",
+                escape_xml(linked)
+            );
+        }
+        xml.push_str("    </Topic>\n");
+        let _ = writeln!(xml, "    <Comment Guid=\"{comment_guid}\">");
+        let _ = writeln!(xml, "      <Author>{}</Author>", escape_xml(&p.author));
+        let _ = writeln!(xml, "      <Comment>{}</Comment>", escape_xml(&p.comment));
+        xml.push_str("    </Comment>\n");
+        xml.push_str("    <VisualizationInfo>\n");
+        if let Some(ref uid) = p.ifcx_uuid {
+            xml.push_str("      <Components><Selection>");
+            let _ = write!(
+                xml,
+                "<Component OriginatingSystem=\"EigenGraph-IFCX\" IfcGuid=\"{}\" />",
+                escape_xml(uid)
+            );
+            xml.push_str("</Selection></Components>\n");
+        }
+        xml.push_str("      <PerspectiveCamera><CameraViewPoint>");
+        let _ = write!(
+            xml,
+            "<X>{:.3}</X><Y>{:.3}</Y><Z>{:.3}</Z>",
+            p.pos_enu_m[0], p.pos_enu_m[1], p.pos_enu_m[2]
+        );
+        xml.push_str("</CameraViewPoint></PerspectiveCamera>\n");
+        xml.push_str("    </VisualizationInfo>\n");
+        xml.push_str("  </Markup>\n");
+    }
+    xml.push_str("</Bcf21Exchange>\n");
+    xml
+}
+
+/// Parses a pure-Rust BCF 2.1 XML markup exchange back into typed `IfcxReviewPinBcf` records.
+pub fn parse_bcf_21_markup_xml(raw_xml: &str) -> Result<Vec<IfcxReviewPinBcf>, String> {
+    use crate::core::ifcx::{IfcxReviewPinSeverity, IfcxReviewPinStatus};
+
+    let mut blocks: Vec<&str> = Vec::new();
+    let mut cursor = raw_xml;
+    while let Some(s) = cursor.find("<Markup>") {
+        let rest = &cursor[s + "<Markup>".len()..];
+        let Some(e) = rest.find("</Markup>") else {
+            break;
+        };
+        blocks.push(&rest[..e]);
+        cursor = &rest[e + "</Markup>".len()..];
+    }
+    if blocks.is_empty() && raw_xml.contains("<Topic ") {
+        blocks.push(raw_xml);
+    }
+    if blocks.is_empty() {
+        return Err("No BCF 2.1 <Topic> entries found in XML payload.".to_string());
+    }
+
+    let mut out = Vec::with_capacity(blocks.len());
+    for (idx, blk) in blocks.iter().enumerate() {
+        let topic_start = blk
+            .find("<Topic ")
+            .ok_or_else(|| format!("Markup #{} is missing <Topic> element.", idx + 1))?;
+        let topic_tail = &blk[topic_start..];
+        let topic_end = topic_tail.find('>').unwrap_or(topic_tail.len());
+        let topic_head = &topic_tail[..topic_end];
+
+        let guid = extract_xml_attr(topic_head, "Guid").unwrap_or_default();
+        let discipline = extract_xml_attr(topic_head, "TopicType")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Structural".to_string());
+        let status = match extract_xml_attr(topic_head, "TopicStatus")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "resolved" | "closed" => IfcxReviewPinStatus::Resolved,
+            "inreview" | "in_review" | "inprogress" | "in_progress" | "active" => {
+                IfcxReviewPinStatus::InReview
+            }
+            _ => IfcxReviewPinStatus::Open,
+        };
+        let severity = match extract_xml_tag_text(blk, "Priority")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "low" | "info" => IfcxReviewPinSeverity::Info,
+            "high" | "critical" | "blocker" => IfcxReviewPinSeverity::Critical,
+            _ => IfcxReviewPinSeverity::Warning,
+        };
+        let title = extract_xml_tag_text(blk, "Title")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| format!("BCF Issue #{}", idx + 1));
+        let comment = extract_xml_tag_text(blk, "Comment")
+            .or_else(|| extract_xml_tag_text(blk, "Description"))
+            .unwrap_or_default();
+        let author = extract_xml_tag_text(blk, "Author")
+            .or_else(|| extract_xml_tag_text(blk, "AssignedTo"))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Peer Reviewer".to_string());
+        let linked_element = extract_xml_tag_text(blk, "LinkedElement").filter(|s| !s.is_empty());
+        let ifcx_uuid = extract_xml_attr(blk, "IfcGuid")
+            .or_else(|| extract_xml_tag_text(blk, "ReferenceLink"))
+            .filter(|s| !s.is_empty());
+
+        let vp_block = blk
+            .find("<CameraViewPoint>")
+            .and_then(|s| {
+                let r = &blk[s..];
+                r.find("</CameraViewPoint>").map(|e| &r[..e])
+            })
+            .unwrap_or(blk);
+        let px = extract_xml_tag_text(vp_block, "X")
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(0.0);
+        let py = extract_xml_tag_text(vp_block, "Y")
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(0.0);
+        let pz = extract_xml_tag_text(vp_block, "Z")
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(0.0);
+
+        out.push(IfcxReviewPinBcf {
+            id: (idx as u64) + 1,
+            title,
+            comment,
+            author,
+            status,
+            severity,
+            pos_enu_m: [px, py, pz],
+            linked_element,
+            topic_guid: guid,
+            ifcx_uuid,
+            discipline,
+        });
+    }
+    Ok(out)
 }
 
 /// Exports 3D BCF / Clash Issue Register pins to typed pretty-printed JSON.
@@ -344,14 +549,83 @@ mod tests {
             severity: IfcxReviewPinSeverity::Warning,
             pos_enu_m: [7.0, 14.0, 3.8],
             linked_element: Some("Slab:S2".to_string()),
+            topic_guid: String::new(),
+            ifcx_uuid: Some(IfcxReviewPinBcf::canonical_ifcx_uuid_for_element(
+                crate::core::BimElementKind::Slab,
+                2,
+            )),
+            discipline: "Structural".to_string(),
         }];
         let p_csv = export_bcf_issue_register_csv(&pins);
         assert!(p_csv.contains("\"Check punching, Grid B2\""));
+        assert!(p_csv.contains("TopicGUID,IfcxUUID,Discipline"));
         assert!(export_bcf_issue_register_json(&pins).unwrap().contains("Slab:S2"));
 
         let html = inject_print_toolbar_into_binder_html("<html><body><section/></body></html>", "Office 6F");
         assert!(html.contains("eg-print-toolbar"));
         assert!(html.contains("window.print()"));
         assert!(html.contains("@media print"));
+    }
+
+    #[test]
+    fn test_v107_u06_bcf_21_xml_roundtrip_with_ifcx_uuids() {
+        let uid_col = IfcxReviewPinBcf::canonical_ifcx_uuid_for_element(
+            crate::core::BimElementKind::Column,
+            12,
+        );
+        let uid_wall = IfcxReviewPinBcf::canonical_ifcx_uuid_for_element(
+            crate::core::BimElementKind::Wall,
+            4,
+        );
+        let pins = vec![
+            IfcxReviewPinBcf {
+                id: 1,
+                title: "Check C12 lap splice & <confinement>".to_string(),
+                comment: "Increase hoop spacing at plastic hinge zone".to_string(),
+                author: "Lead Structural".to_string(),
+                status: IfcxReviewPinStatus::Open,
+                severity: IfcxReviewPinSeverity::Critical,
+                pos_enu_m: [6.0, 12.5, 3.5],
+                linked_element: Some("Column #12".to_string()),
+                topic_guid: String::new(),
+                ifcx_uuid: Some(uid_col.clone()),
+                discipline: "Structural".to_string(),
+            },
+            IfcxReviewPinBcf {
+                id: 2,
+                title: "Shear wall W4 coupling clearance".to_string(),
+                comment: "Verified by peer team".to_string(),
+                author: "Peer Reviewer".to_string(),
+                status: IfcxReviewPinStatus::Resolved,
+                severity: IfcxReviewPinSeverity::Warning,
+                pos_enu_m: [-3.25, 4.0, 7.0],
+                linked_element: Some("Wall #4".to_string()),
+                topic_guid: String::new(),
+                ifcx_uuid: Some(uid_wall.clone()),
+                discipline: "PeerReview".to_string(),
+            },
+        ];
+
+        let xml = export_bcf_21_markup_xml(&pins, "Tower Alpha");
+        assert!(xml.contains("version=\"2.1\""));
+        assert!(xml.contains("OriginatingSystem=\"EigenGraph-IFCX\""));
+        assert!(xml.contains(&format!("IfcGuid=\"{uid_col}\"")));
+        assert!(xml.contains("<CameraViewPoint>"));
+
+        let parsed = parse_bcf_21_markup_xml(&xml).expect("parse BCF 2.1 XML");
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].title, pins[0].title);
+        assert_eq!(parsed[0].resolved_topic_guid(), pins[0].resolved_topic_guid());
+        assert_eq!(parsed[0].ifcx_uuid.as_deref(), Some(uid_col.as_str()));
+        assert_eq!(parsed[0].severity, IfcxReviewPinSeverity::Critical);
+        assert_eq!(parsed[0].status, IfcxReviewPinStatus::Open);
+        assert_eq!(parsed[0].discipline, "Structural");
+        assert!((parsed[0].pos_enu_m[1] - 12.5).abs() < 1e-3);
+
+        assert_eq!(parsed[1].status, IfcxReviewPinStatus::Resolved);
+        assert_eq!(parsed[1].severity, IfcxReviewPinSeverity::Warning);
+        assert_eq!(parsed[1].ifcx_uuid.as_deref(), Some(uid_wall.as_str()));
+        assert_eq!(parsed[1].discipline, "PeerReview");
+        assert!((parsed[1].pos_enu_m[0] + 3.25).abs() < 1e-3);
     }
 }

@@ -24,7 +24,7 @@ use crate::core::gis::map_widget::SlippyMapState;
 use crate::core::gis::tin_surface::TinSurfaceMesh;
 use crate::core::gis::world_index::WorldSpatialIndex;
 use crate::core::gpu_fragility_mc::MonteCarloFragilityReport;
-use crate::core::ifcx::{ns, IfcxDocument, IfcxNode};
+use crate::core::ifcx::{ns, IfcxDocument, IfcxNode, IfcxReviewPinBcf};
 use crate::core::interop::Sha256Hasher;
 use crate::core::shm_twin::{Atc20Placard, ShmDigitalTwinReport};
 use crate::models::StructuralMember;
@@ -397,12 +397,17 @@ pub struct IfcxThreeWayMergeResult {
 /// Supported `.ifcx-bundle.json` team handover package schema version.
 pub const COLLAB_BUNDLE_FORMAT_VERSION: &str = "EIGEN-IFCX-COLLAB-1.0";
 
-/// Signed `.ifcx-bundle.json` team handover package encapsulating full checkpoint provenance.
+/// Signed `.ifcx-bundle.json` team handover package encapsulating full checkpoint provenance
+/// and optional SHA-256-sealed BCF 2.1 review pins.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct IfcxCollabBundle {
     pub format_version: String,
     pub project_name: String,
     pub checkpoints: Vec<IfcxCheckpointRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub review_pins: Vec<IfcxReviewPinBcf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handover_note: Option<String>,
     pub bundle_sha256: String,
 }
 
@@ -411,19 +416,40 @@ impl IfcxCollabBundle {
         format_version: &str,
         project_name: &str,
         checkpoints: &[IfcxCheckpointRecord],
+        review_pins: &[IfcxReviewPinBcf],
+        handover_note: Option<&str>,
     ) -> Result<String, String> {
-        #[derive(Serialize)]
-        struct CanonicalBundle<'a> {
-            format_version: &'a str,
-            project_name: &'a str,
-            checkpoints: &'a [IfcxCheckpointRecord],
+        if review_pins.is_empty() && handover_note.is_none() {
+            #[derive(Serialize)]
+            struct CanonicalBundle<'a> {
+                format_version: &'a str,
+                project_name: &'a str,
+                checkpoints: &'a [IfcxCheckpointRecord],
+            }
+            canonical_sha256_of_serializable(&CanonicalBundle {
+                format_version,
+                project_name,
+                checkpoints,
+            })
+            .map_err(|e| format!("Bundle serialization failed: {e}"))
+        } else {
+            #[derive(Serialize)]
+            struct CanonicalBundleWithPins<'a> {
+                format_version: &'a str,
+                project_name: &'a str,
+                checkpoints: &'a [IfcxCheckpointRecord],
+                review_pins: &'a [IfcxReviewPinBcf],
+                handover_note: Option<&'a str>,
+            }
+            canonical_sha256_of_serializable(&CanonicalBundleWithPins {
+                format_version,
+                project_name,
+                checkpoints,
+                review_pins,
+                handover_note,
+            })
+            .map_err(|e| format!("Bundle serialization failed: {e}"))
         }
-        canonical_sha256_of_serializable(&CanonicalBundle {
-            format_version,
-            project_name,
-            checkpoints,
-        })
-        .map_err(|e| format!("Bundle serialization failed: {e}"))
     }
 
     /// Serializes a signed checkpoint chain bundle into verified pretty JSON.
@@ -433,6 +459,8 @@ impl IfcxCollabBundle {
             &copy.format_version,
             &copy.project_name,
             &copy.checkpoints,
+            &copy.review_pins,
+            copy.handover_note.as_deref(),
         )?;
         serde_json::to_string_pretty(&copy).map_err(|e| format!("Bundle JSON write failed: {e}"))
     }
@@ -451,6 +479,8 @@ impl IfcxCollabBundle {
             &bundle.format_version,
             &bundle.project_name,
             &bundle.checkpoints,
+            &bundle.review_pins,
+            bundle.handover_note.as_deref(),
         )?;
         if expected != bundle.bundle_sha256 {
             return Err("Bundle SHA-256 seal mismatch: handover package was altered.".to_string());
@@ -723,10 +753,26 @@ impl IfcxCollabState {
 
     /// Exports all checkpoints into a verified `.ifcx-bundle.json` team handover package.
     pub fn export_bundle_json(&self, project_name: &str) -> Result<String, String> {
+        self.export_bundle_json_with_pins(project_name, &[], None)
+    }
+
+    /// Exports all checkpoints together with SHA-256-sealed BCF 2.1 review pins and an optional
+    /// handover note into a verified `.ifcx-bundle.json` team package.
+    pub fn export_bundle_json_with_pins(
+        &self,
+        project_name: &str,
+        review_pins: &[IfcxReviewPinBcf],
+        handover_note: Option<&str>,
+    ) -> Result<String, String> {
         let bundle = IfcxCollabBundle {
             format_version: COLLAB_BUNDLE_FORMAT_VERSION.to_string(),
             project_name: project_name.to_string(),
             checkpoints: self.checkpoints.clone(),
+            review_pins: review_pins.to_vec(),
+            handover_note: handover_note
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from),
             bundle_sha256: String::new(),
         };
         bundle.to_pretty_json()
@@ -734,11 +780,49 @@ impl IfcxCollabState {
 
     /// Imports and cryptographically verifies a `.ifcx-bundle.json` team handover package.
     pub fn import_bundle_json(&mut self, json: &str) -> Result<usize, String> {
+        let (count, _) = self.import_bundle_json_with_pins(json)?;
+        Ok(count)
+    }
+
+    /// Imports and cryptographically verifies a `.ifcx-bundle.json` team handover package,
+    /// returning `(checkpoint_count, sealed_bcf_review_pins)`.
+    pub fn import_bundle_json_with_pins(
+        &mut self,
+        json: &str,
+    ) -> Result<(usize, Vec<IfcxReviewPinBcf>), String> {
         let bundle = IfcxCollabBundle::from_verified_json(json)?;
         let count = bundle.checkpoints.len();
         self.checkpoints = bundle.checkpoints;
         self.active_checkpoint_idx = count.checked_sub(1);
-        Ok(count)
+        Ok((count, bundle.review_pins))
+    }
+
+    /// Seals the currently active resolved 3-way merge result into the SHA-256 checkpoint chain.
+    pub fn commit_last_merge_as_checkpoint(
+        &mut self,
+        label: Option<&str>,
+        kpi: IfcxCheckpointKpi,
+    ) -> Result<String, String> {
+        let Some(merge) = self.last_merge.clone() else {
+            return Err(
+                "No active 3-way IFCX merge result to commit. Run /merge-ifcx first.".to_string(),
+            );
+        };
+        let final_label = label
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .unwrap_or_else(|| format!("Merged {} + {}", merge.local_label, merge.incoming_label));
+        let conflict_count = merge.conflicts.len();
+        let disc = self.config.active_discipline;
+        let cp = self.create_checkpoint(&final_label, disc, merge.merged_doc, kpi);
+        Ok(format!(
+            "Committed 3-way merge as {} '{}' • {} conflict(s) resolved • Chain SHA {}",
+            cp.checkpoint_id,
+            cp.label,
+            conflict_count,
+            cp.short_sha256()
+        ))
     }
 
     /// Reconciles an incoming peer `.ifcx` delta received from the Collaborative Sync Relay
@@ -1066,6 +1150,68 @@ pub fn apply_conflict_resolution(
         merge.conflicts.len(),
         &merge.merged_sha256[..12.min(merge.merged_sha256.len())]
     );
+}
+
+/// Batch-applies `resolution` across every conflict in an `IfcxThreeWayMergeResult` and returns
+/// the number of conflicts updated.
+pub fn resolve_all_conflicts(
+    merge: &mut IfcxThreeWayMergeResult,
+    resolution: ConflictResolution,
+) -> usize {
+    let count = merge.conflicts.len();
+    for ci in 0..count {
+        apply_conflict_resolution(merge, ci, resolution);
+    }
+    count
+}
+
+/// Formats a compact, UTF-8-safe human-readable preview of a 3-way merge conflict value.
+pub fn format_conflict_value_preview(val: Option<&Value>, max_chars: usize) -> String {
+    let raw = match val {
+        None => "<removed>".to_string(),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Null) => "null".to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Array(arr)) => format!("[{} items]", arr.len()),
+        Some(Value::Object(map)) => {
+            let preferred = ["discipline_revision", "peer_review_note", "name", "status"];
+            let mut parts: Vec<String> = Vec::new();
+            for k in preferred {
+                if let Some(v) = map.get(k) {
+                    let vs = match v {
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    };
+                    parts.push(format!("{k}={vs}"));
+                    if parts.len() >= 2 {
+                        break;
+                    }
+                }
+            }
+            if parts.is_empty() {
+                for (k, v) in map.iter().take(2) {
+                    let vs = match v {
+                        Value::String(s) => s.clone(),
+                        other => other.to_string(),
+                    };
+                    parts.push(format!("{k}={vs}"));
+                }
+            }
+            if parts.is_empty() {
+                "{}".to_string()
+            } else {
+                parts.join(", ")
+            }
+        }
+    };
+    let limit = max_chars.max(4);
+    if raw.chars().count() <= limit {
+        raw
+    } else {
+        let head: String = raw.chars().take(limit.saturating_sub(3)).collect();
+        format!("{head}...")
+    }
 }
 
 /// Synthesizes a realistic multi-discipline peer `.ifcx` branch revision from a base document,
@@ -1745,11 +1891,114 @@ mod tests {
             format_version: "EIGEN-IFCX-COLLAB-9.9".to_string(),
             project_name: "SchemaTest".to_string(),
             checkpoints: Vec::new(),
+            review_pins: Vec::new(),
+            handover_note: None,
             bundle_sha256: String::new(),
         };
         let bad_json = bad_bundle.to_pretty_json().expect("serialize test bundle");
         let err = IfcxCollabBundle::from_verified_json(&bad_json)
             .expect_err("Unsupported format_version must be rejected");
         assert!(err.contains("Unsupported .ifcx-bundle.json format_version"));
+    }
+
+    #[test]
+    fn test_v107_u06_signed_bundle_with_bcf_pins_tamper_and_merge_commit() {
+        use crate::core::ifcx::{IfcxReviewPinSeverity, IfcxReviewPinStatus};
+
+        let mut collab = IfcxCollabState::default();
+        let mut base = IfcxDocument::new("collab_u06");
+        base.data.push(IfcxNode {
+            path: "/earth/site/tower".to_string(),
+            children: BTreeMap::new(),
+            inherits: BTreeMap::new(),
+            attributes: BTreeMap::from([(
+                ns::BSI_PROP.to_string(),
+                json!({ "name": "Tower A", "discipline_revision": "R0" }),
+            )]),
+        });
+        collab.create_checkpoint(
+            "Baseline",
+            CollabDiscipline::Structural,
+            base.clone(),
+            IfcxCheckpointKpi {
+                node_count: 1,
+                ..Default::default()
+            },
+        );
+        let pins = vec![
+            IfcxReviewPinBcf {
+                id: 1,
+                title: "Verify C1 rebar lap splice".to_string(),
+                comment: "Check SNI 2847 §18.7".to_string(),
+                author: "Lead Struct".to_string(),
+                status: IfcxReviewPinStatus::Open,
+                severity: IfcxReviewPinSeverity::Critical,
+                pos_enu_m: [0.0, 0.0, 3.5],
+                linked_element: Some("Column #1".to_string()),
+                topic_guid: String::new(),
+                ifcx_uuid: Some(IfcxReviewPinBcf::canonical_ifcx_uuid_for_element(
+                    crate::core::BimElementKind::Column,
+                    1,
+                )),
+                discipline: "Structural".to_string(),
+            },
+            IfcxReviewPinBcf {
+                id: 2,
+                title: "Confirm borehole BH-2 depth".to_string(),
+                comment: "Geotech review".to_string(),
+                author: "Geotech Team".to_string(),
+                status: IfcxReviewPinStatus::InReview,
+                severity: IfcxReviewPinSeverity::Warning,
+                pos_enu_m: [12.0, 6.0, 0.0],
+                linked_element: None,
+                topic_guid: String::new(),
+                ifcx_uuid: None,
+                discipline: "Geotech".to_string(),
+            },
+        ];
+
+        let bundle_json = collab
+            .export_bundle_json_with_pins("Tower A", &pins, Some("Peer review handover"))
+            .expect("export bundle with BCF pins");
+        let mut restored = IfcxCollabState::default();
+        let (cnt, restored_pins) = restored
+            .import_bundle_json_with_pins(&bundle_json)
+            .expect("verified import with pins");
+        assert_eq!(cnt, 1);
+        assert_eq!(restored_pins, pins);
+
+        // Tampering with a single pin character must break the bundle SHA-256 seal
+        let tampered = bundle_json.replace("Verify C1 rebar lap splice", "Verify C1 rebar LAP splice");
+        let mut bad_restored = IfcxCollabState::default();
+        assert!(bad_restored.import_bundle_json_with_pins(&tampered).is_err());
+
+        // 3-way merge batch resolve + preview + commit as chained checkpoint
+        let mut local = base.clone();
+        local.data[0]
+            .attributes
+            .insert(ns::BSI_PROP.to_string(), json!({ "name": "Tower A", "discipline_revision": "STRUCT-R2" }));
+        let mut incoming = base.clone();
+        incoming.data[0]
+            .attributes
+            .insert(ns::BSI_PROP.to_string(), json!({ "name": "Tower A", "discipline_revision": "PEER-R2" }));
+        let mut merge = three_way_merge_ifcx(&base, &local, &incoming, "CP-001", "Local", "Peer");
+        assert_eq!(merge.conflicts.len(), 1);
+        let preview = format_conflict_value_preview(merge.conflicts[0].local_val.as_ref(), 40);
+        assert!(preview.contains("STRUCT-R2"));
+        assert_eq!(resolve_all_conflicts(&mut merge, ConflictResolution::KeepBothLayered), 1);
+        assert_eq!(merge.conflicts[0].resolution, ConflictResolution::KeepBothLayered);
+        restored.last_merge = Some(merge);
+        let msg = restored
+            .commit_last_merge_as_checkpoint(
+                Some("Peer Merged"),
+                IfcxCheckpointKpi {
+                    node_count: 1,
+                    ..Default::default()
+                },
+            )
+            .expect("commit merge checkpoint");
+        assert!(msg.contains("CP-002"));
+        assert_eq!(restored.checkpoints.len(), 2);
+        assert_eq!(restored.verify_chain(), (true, 0));
     }
 }

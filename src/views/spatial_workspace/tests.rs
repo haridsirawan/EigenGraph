@@ -20801,3 +20801,155 @@ use crate::theme::MacTheme;
             assert!(html.contains(tok), "index.html missing '{tok}'");
         }
     }
+
+    #[test]
+    fn test_v107_u06_collab_merge_commit_bcf_commands_and_review_hub_ui() {
+        let mut sp = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        // Bind a selected column so `/pin add` captures its canonical IFCX UUID
+        let col_id = build.bim_bus.project.columns[0].id;
+        canvas.highlighted_bim_element = Some((crate::core::BimElementKind::Column, col_id));
+
+        let _ = sp.execute_spatial_input(
+            "/pin add Check shear wall",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(canvas.review_pins_bcf.len(), 1);
+        assert!(canvas.review_pins_bcf[0].ifcx_uuid.is_some());
+        assert!(!canvas.review_pins_bcf[0].topic_guid.is_empty());
+
+        let _ = sp.execute_spatial_input(
+            "/pin resolve 1",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(
+            canvas.review_pins_bcf[0].status,
+            crate::core::IfcxReviewPinStatus::Resolved
+        );
+        let _ = sp.execute_spatial_input(
+            "/pin reopen 1",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(
+            canvas.review_pins_bcf[0].status,
+            crate::core::IfcxReviewPinStatus::Open
+        );
+        let act_xml = sp.execute_spatial_input(
+            "/pin bcf",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(act_xml.export_bcf_21_xml);
+
+        let _ = sp.execute_spatial_input(
+            "/pin panel",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert_eq!(sp.collab_ribbon_layer, CollabRibbonLayer::ReviewPinsBcf);
+
+        // Run peer 3-way merge -> batch resolve -> commit into SHA-256 chain -> verify
+        let _ = canvas.run_peer_three_way_ifcx_merge(&build.bim_bus.project, &members);
+        let _ = sp.execute_spatial_input(
+            "/merge-ifcx resolve all incoming",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        let _ = sp.execute_spatial_input(
+            "/merge-ifcx commit Peer Approved",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.collab_state.checkpoints.len() >= 2);
+        assert_eq!(canvas.collab_state.verify_chain(), (true, 0));
+
+        let _ = sp.execute_spatial_input(
+            "/collab-ifcx verify",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+
+        // Verify responsive single Dynamic Island across Desktop, Tablet, and Mobile
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        for layer in [
+            CollabRibbonLayer::PeerRelayAndMerge,
+            CollabRibbonLayer::ReviewPinsBcf,
+        ] {
+            for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+                let ctx = egui::Context::default();
+                sp.open_collab_drawer(0);
+                sp.collab_ribbon_layer = layer.clone();
+                for _ in 0..2 {
+                    let raw = egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(win_w, win_h),
+                        )),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(raw, |ui| {
+                        let _ = sp.render_hud_overlays(
+                            ui.ctx(),
+                            &theme,
+                            &mut canvas,
+                            &mut build,
+                            &mut ai,
+                            &members,
+                            &projects,
+                            &mut db_components,
+                        );
+                    });
+                    out.textures_delta.clear();
+                }
+                assert_eq!(sp.hud_rects.len(), 1);
+                let r = sp.hud_rects[0];
+                assert!(
+                    r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                    "Collab {layer:?} overflowed {win_w}: {r:?}"
+                );
+            }
+        }
+    }

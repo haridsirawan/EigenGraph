@@ -4928,7 +4928,11 @@ impl SpatialWorkspaceState {
                     }
                 }
                 "/export-bcf" => {
-                    if arg.trim().eq_ignore_ascii_case("json") {
+                    let fmt = arg.trim().to_ascii_lowercase();
+                    if fmt == "xml" || fmt == "bcf" {
+                        actions.export_bcf_21_xml = true;
+                        self.push_trace("BCF 2.1 XML markup export queued", true);
+                    } else if fmt == "json" {
                         actions.export_bcf_register_json = true;
                         self.push_trace("3D BCF Issue Register JSON export queued", true);
                     } else {
@@ -5004,6 +5008,38 @@ impl SpatialWorkspaceState {
                             } else {
                                 self.push_trace(format!("3D BCF Pin #{id} not found"), false);
                             }
+                        }
+                        "reopen" => {
+                            let id = rest.parse::<u64>().unwrap_or(1);
+                            if universal_canvas.reopen_review_pin(id) {
+                                self.push_trace(format!("Reopened 3D BCF Pin #{id}"), true);
+                            } else {
+                                self.push_trace(format!("3D BCF Pin #{id} not found"), false);
+                            }
+                        }
+                        "bcf" | "xml" => {
+                            let xml = crate::core::export_bcf_21_markup_xml(
+                                &universal_canvas.review_pins_bcf,
+                                &build_view.bim_bus.project.project_name,
+                            );
+                            let fname = "eigengraph_review_pins.bcf.xml";
+                            let _ = crate::core::web_bridge::save_text_file(
+                                fname,
+                                &xml,
+                                "application/xml;charset=utf-8",
+                            );
+                            actions.export_bcf_21_xml = true;
+                            self.push_trace(
+                                format!(
+                                    "Exported BCF 2.1 XML ({fname}, {} pins)",
+                                    universal_canvas.review_pins_bcf.len()
+                                ),
+                                true,
+                            );
+                        }
+                        "panel" | "ui" => {
+                            self.open_collab_drawer(3);
+                            self.push_trace("Opened BCF 2.1 Review Pins Hub", true);
                         }
                         "clear" => {
                             let cnt = universal_canvas.review_pins_bcf.len();
@@ -6617,9 +6653,112 @@ impl SpatialWorkspaceState {
                     self.push_trace("Signing off active IFCX governance checkpoint...", true);
                 }
                 "/merge-ifcx" => {
-                    self.open_collab_drawer(0);
-                    actions.run_ifcx_three_way_merge = true;
-                    self.push_trace("Running deterministic 3-way IFCX peer merge...", true);
+                    let parts: Vec<&str> = arg.trim().split_whitespace().collect();
+                    let sub = parts.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    match sub.as_str() {
+                        "" => {
+                            self.open_collab_drawer(0);
+                            actions.run_ifcx_three_way_merge = true;
+                            self.push_trace("Running deterministic 3-way IFCX peer merge...", true);
+                        }
+                        "resolve" => {
+                            let target_tok =
+                                parts.get(1).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                            let strat_tok =
+                                parts.get(2).map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                            let res = match strat_tok.as_str() {
+                                "incoming" | "peer" => {
+                                    crate::core::ifcx_collab::ConflictResolution::KeepIncoming
+                                }
+                                "layered" | "both" => {
+                                    crate::core::ifcx_collab::ConflictResolution::KeepBothLayered
+                                }
+                                "local" => crate::core::ifcx_collab::ConflictResolution::KeepLocal,
+                                _ => {
+                                    self.push_trace(
+                                        "Usage: /merge-ifcx resolve <idx|all> <local|incoming|layered>",
+                                        false,
+                                    );
+                                    return actions;
+                                }
+                            };
+                            if let Some(ref mut merge) = universal_canvas.collab_state.last_merge {
+                                if target_tok == "all" {
+                                    let cnt =
+                                        crate::core::ifcx_collab::resolve_all_conflicts(merge, res);
+                                    self.push_trace(
+                                        format!(
+                                            "Batch-resolved {cnt} conflict(s) -> {} • SHA {}",
+                                            res.label(),
+                                            &merge.merged_sha256[..12.min(merge.merged_sha256.len())]
+                                        ),
+                                        true,
+                                    );
+                                } else if let Ok(raw_idx) = target_tok.parse::<usize>() {
+                                    let ci = if raw_idx == 0 {
+                                        0
+                                    } else {
+                                        raw_idx - 1
+                                    };
+                                    if ci < merge.conflicts.len() {
+                                        crate::core::ifcx_collab::apply_conflict_resolution(
+                                            merge, ci, res,
+                                        );
+                                        self.push_trace(
+                                            format!(
+                                                "Resolved conflict #{} -> {}",
+                                                ci + 1,
+                                                res.label()
+                                            ),
+                                            true,
+                                        );
+                                    } else {
+                                        self.push_trace(
+                                            format!(
+                                                "Conflict #{raw_idx} out of range (1..={})",
+                                                merge.conflicts.len()
+                                            ),
+                                            false,
+                                        );
+                                    }
+                                } else {
+                                    self.push_trace(
+                                        "Usage: /merge-ifcx resolve <idx|all> <local|incoming|layered>",
+                                        false,
+                                    );
+                                }
+                            } else {
+                                self.push_trace(
+                                    "No active 3-way merge yet — run /merge-ifcx first",
+                                    false,
+                                );
+                            }
+                        }
+                        "commit" => {
+                            let label_rest = arg
+                                .trim()
+                                .split_once(char::is_whitespace)
+                                .map(|(_, r)| r.trim())
+                                .filter(|s| !s.is_empty());
+                            match universal_canvas.commit_ifcx_merge_checkpoint(
+                                &build_view.bim_bus.project,
+                                members,
+                                label_rest,
+                            ) {
+                                Ok(msg) => {
+                                    self.open_collab_drawer(0);
+                                    self.push_trace(msg, true);
+                                }
+                                Err(err) => self.push_trace(err, false),
+                            }
+                        }
+                        _ => {
+                            self.push_trace(
+                                "Usage: /merge-ifcx [resolve <idx|all> <local|incoming|layered>|commit [label]]",
+                                false,
+                            );
+                        }
+                    }
                 }
                 "/risk-map" => {
                     let low = arg.trim().to_ascii_lowercase();
@@ -6660,8 +6799,27 @@ impl SpatialWorkspaceState {
                     );
                 }
                 "/collab-ifcx" => {
-                    self.open_collab_drawer(0);
-                    actions.export_collab_bundle_ifcx = true;
+                    if arg.trim().eq_ignore_ascii_case("verify") {
+                        let (ok, invalid) = universal_canvas.collab_state.verify_chain();
+                        let sha = universal_canvas
+                            .collab_state
+                            .active_checkpoint()
+                            .map(|c| c.short_sha256().to_string())
+                            .unwrap_or_else(|| "NONE".to_string());
+                        self.push_trace(
+                            format!(
+                                "Collab chain {}: {} checkpoint(s), {} invalid link(s), {} BCF pin(s) • Head SHA {sha}",
+                                if ok { "VERIFIED" } else { "TAMPERED" },
+                                universal_canvas.collab_state.checkpoints.len(),
+                                invalid,
+                                universal_canvas.review_pins_bcf.len()
+                            ),
+                            ok,
+                        );
+                    } else {
+                        self.open_collab_drawer(0);
+                        actions.export_collab_bundle_ifcx = true;
+                    }
                 }
                 "/trade-study" => {
                     let low = arg.trim().to_ascii_lowercase();

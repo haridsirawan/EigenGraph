@@ -15,7 +15,8 @@ use egui::{Color32, CornerRadius, DragValue, Margin, Pos2, RichText, TextEdit, U
 
 use crate::core::construction_lca_studio::{ConcreteMixGrade, SteelSmeltingRoute};
 use crate::core::ifcx_collab::{
-    apply_conflict_resolution, ConflictResolution, DistrictRiskMetric,
+    apply_conflict_resolution, format_conflict_value_preview, resolve_all_conflicts,
+    CollabDiscipline, ConflictResolution, DistrictRiskMetric,
 };
 use crate::core::mep_engine::{FireHazardClass, HvacSystemPreset};
 use crate::core::trade_study::{PermitClauseStatus, TradeStudyObjective};
@@ -3071,6 +3072,24 @@ impl SpatialWorkspaceState {
                             }
                             next_layer = Some(CollabRibbonLayer::TradeStudyAndPermit);
                         }
+                        let open_bcf_cnt = universal_canvas
+                            .review_pins_bcf
+                            .iter()
+                            .filter(|p| p.status != crate::core::IfcxReviewPinStatus::Resolved)
+                            .count();
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::Target,
+                            &format!("BCF ({open_bcf_cnt})"),
+                            false,
+                            theme.accent_blue,
+                            "BCF 2.1 Review Pins bound to IFCX UUIDs & XML export",
+                        )
+                        .clicked()
+                        {
+                            next_layer = Some(CollabRibbonLayer::ReviewPinsBcf);
+                        }
                     });
 
                     Self::ribbon_group(ui, theme, "Checkpoints", |ui| {
@@ -3218,19 +3237,74 @@ impl SpatialWorkspaceState {
                         }
 
                         if let Some(ref mut merge) = universal_canvas.collab_state.last_merge {
+                            let mut batch_res: Option<ConflictResolution> = None;
                             theme
                                 .glass_subpill_frame(7, Margin::symmetric(7, 4))
                                 .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(truncate_ribbon_text(&merge.summary, 28))
-                                            .size(8.1)
-                                            .monospace()
-                                            .color(theme.accent_green),
-                                    );
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        ui.label(
+                                            RichText::new(truncate_ribbon_text(&merge.summary, 30))
+                                                .size(8.0)
+                                                .monospace()
+                                                .color(theme.accent_green),
+                                        );
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 3.0;
+                                            if !merge.conflicts.is_empty() {
+                                                for (lbl, res) in [
+                                                    ("All Local", ConflictResolution::KeepLocal),
+                                                    ("All Peer", ConflictResolution::KeepIncoming),
+                                                    ("All Layer", ConflictResolution::KeepBothLayered),
+                                                ] {
+                                                    if Self::glass_pill_button(
+                                                        ui,
+                                                        theme,
+                                                        None,
+                                                        lbl,
+                                                        false,
+                                                        theme.accent_orange,
+                                                        "Batch-resolve all merge conflicts",
+                                                    )
+                                                    .clicked()
+                                                    {
+                                                        batch_res = Some(res);
+                                                    }
+                                                }
+                                            }
+                                            if Self::glass_pill_button(
+                                                ui,
+                                                theme,
+                                                Some(AppIcon::Shield),
+                                                "Commit CP",
+                                                true,
+                                                theme.accent_green,
+                                                "Seal resolved 3-way merge into SHA-256 checkpoint chain",
+                                            )
+                                            .clicked()
+                                            {
+                                                actions.commit_ifcx_merge_checkpoint = Some(format!(
+                                                    "Merged {} + {}",
+                                                    merge.local_label, merge.incoming_label
+                                                ));
+                                            }
+                                        });
+                                    });
                                 });
+                            if let Some(res) = batch_res {
+                                resolve_all_conflicts(merge, res);
+                            }
                             let mut pending_res: Option<(usize, ConflictResolution)> = None;
                             for (ci, c) in merge.conflicts.iter().enumerate() {
                                 let short_path = c.path.rsplit('/').next().unwrap_or(&c.path);
+                                let b_prev = format_conflict_value_preview(c.base_val.as_ref(), 32);
+                                let l_prev = format_conflict_value_preview(c.local_val.as_ref(), 16);
+                                let p_prev = format_conflict_value_preview(c.incoming_val.as_ref(), 16);
+                                let hover_diff = format!(
+                                    "Base: {b_prev}\nLocal: {}\nIncoming: {}",
+                                    format_conflict_value_preview(c.local_val.as_ref(), 48),
+                                    format_conflict_value_preview(c.incoming_val.as_ref(), 48),
+                                );
                                 theme
                                     .glass_subpill_frame(7, Margin::symmetric(7, 4))
                                     .show(ui, |ui| {
@@ -3245,7 +3319,15 @@ impl SpatialWorkspaceState {
                                                 .size(7.9)
                                                 .monospace()
                                                 .color(theme.text_primary),
-                                            );
+                                            )
+                                            .on_hover_text(&hover_diff);
+                                            ui.label(
+                                                RichText::new(format!("L:{l_prev} | P:{p_prev}"))
+                                                    .size(7.2)
+                                                    .monospace()
+                                                    .color(theme.text_muted),
+                                            )
+                                            .on_hover_text(&hover_diff);
                                             ui.horizontal(|ui| {
                                                 for res in [
                                                     ConflictResolution::KeepLocal,
@@ -3273,6 +3355,221 @@ impl SpatialWorkspaceState {
                             if let Some((ci, res)) = pending_res {
                                 apply_conflict_resolution(merge, ci, res);
                             }
+                        }
+                    });
+                }
+
+                CollabRibbonLayer::ReviewPinsBcf => {
+                    self.collab_drawer_tab = 3;
+                    Self::ribbon_group(ui, theme, "BCF 2.1 Pins", |ui| {
+                        theme
+                            .glass_subpill_frame(7, Margin::symmetric(7, 4))
+                            .show(ui, |ui| {
+                                ui.vertical(|ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.horizontal(|ui| {
+                                        ui.add(
+                                            TextEdit::singleline(&mut self.bcf_pin_title_draft)
+                                                .desired_width(115.0)
+                                                .hint_text("Issue title..."),
+                                        );
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            Some(AppIcon::Plus),
+                                            "+ Pin",
+                                            true,
+                                            theme.accent_blue,
+                                            "Create BCF 2.1 review pin bound to selected BIM element's IFCX UUID",
+                                        )
+                                        .clicked()
+                                        {
+                                            let title = if self.bcf_pin_title_draft.trim().is_empty() {
+                                                "Coordination Issue".to_string()
+                                            } else {
+                                                self.bcf_pin_title_draft.trim().to_string()
+                                            };
+                                            let linked = universal_canvas
+                                                .highlighted_bim_element
+                                                .map(|(k, id)| format!("{k:?} #{id}"));
+                                            let pin = universal_canvas.add_review_pin(
+                                                title,
+                                                "Logged via IFCX Review Hub",
+                                                [0.0, 0.0, 4.0],
+                                                crate::core::IfcxReviewPinSeverity::Warning,
+                                                linked,
+                                            );
+                                            self.bcf_pin_title_draft.clear();
+                                            self.push_trace(
+                                                format!("Added BCF Pin #{} '{}'", pin.id, pin.title),
+                                                true,
+                                            );
+                                        }
+                                    });
+                                    let filter_lbl = match self.bcf_discipline_filter {
+                                        Some(d) => format!("Filter: {}", d.short_label()),
+                                        None => "Filter: All".to_string(),
+                                    };
+                                    if Self::glass_pill_button(
+                                        ui,
+                                        theme,
+                                        None,
+                                        filter_lbl,
+                                        self.bcf_discipline_filter.is_some(),
+                                        theme.accent_orange,
+                                        "Cycle BCF discipline filter",
+                                    )
+                                    .clicked()
+                                    {
+                                        self.bcf_discipline_filter = match self.bcf_discipline_filter
+                                        {
+                                            None => Some(CollabDiscipline::Structural),
+                                            Some(CollabDiscipline::Structural) => {
+                                                Some(CollabDiscipline::Geotechnical)
+                                            }
+                                            Some(CollabDiscipline::Geotechnical) => {
+                                                Some(CollabDiscipline::Architecture)
+                                            }
+                                            Some(CollabDiscipline::Architecture) => {
+                                                Some(CollabDiscipline::EmergencyOps)
+                                            }
+                                            Some(CollabDiscipline::EmergencyOps) => {
+                                                Some(CollabDiscipline::PeerReview)
+                                            }
+                                            Some(CollabDiscipline::PeerReview) => None,
+                                        };
+                                    }
+                                });
+                            });
+                        let overlay_on = universal_canvas.show_review_pins_overlay;
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::Target,
+                            if overlay_on { "3D ON" } else { "3D Pins" },
+                            overlay_on,
+                            theme.accent_blue,
+                            "Toggle 3D BCF review pin markers over viewport",
+                        )
+                        .clicked()
+                        {
+                            universal_canvas.show_review_pins_overlay = !overlay_on;
+                        }
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::Document,
+                            "BCF XML",
+                            false,
+                            theme.accent_green,
+                            "Export BCF 2.1 XML markup bound to IFCX element UUIDs",
+                        )
+                        .clicked()
+                        {
+                            actions.export_bcf_21_xml = true;
+                        }
+                        if Self::ribbon_tool_tile(
+                            ui,
+                            theme,
+                            AppIcon::Layers,
+                            "IFCX Pins",
+                            false,
+                            theme.accent_orange,
+                            "Export native IFCX review_pins_bcf overlay (.ifcx)",
+                        )
+                        .clicked()
+                        {
+                            actions.export_review_pins_ifcx = true;
+                        }
+                    });
+
+                    Self::ribbon_group(ui, theme, "Active Issues", |ui| {
+                        let disc_filter = self.bcf_discipline_filter.map(|d| d.short_label());
+                        let mut toggle_id: Option<u64> = None;
+                        let mut shown = 0usize;
+                        for pin in &universal_canvas.review_pins_bcf {
+                            if let Some(fl) = disc_filter {
+                                if !pin.discipline.eq_ignore_ascii_case(fl) {
+                                    continue;
+                                }
+                            }
+                            if shown >= 8 {
+                                break;
+                            }
+                            shown += 1;
+                            let resolved =
+                                pin.status == crate::core::IfcxReviewPinStatus::Resolved;
+                            let sc = if resolved {
+                                theme.accent_green
+                            } else if pin.severity == crate::core::IfcxReviewPinSeverity::Critical {
+                                theme.accent_red
+                            } else {
+                                theme.accent_orange
+                            };
+                            theme
+                                .glass_subpill_frame(7, Margin::symmetric(7, 4))
+                                .show(ui, |ui| {
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 1.5;
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "#{} [{}]",
+                                                    pin.id,
+                                                    if resolved { "DONE" } else { "OPEN" }
+                                                ))
+                                                .size(7.8)
+                                                .strong()
+                                                .color(sc),
+                                            );
+                                            if Self::glass_pill_button(
+                                                ui,
+                                                theme,
+                                                None,
+                                                if resolved { "Reopen" } else { "Resolve" },
+                                                resolved,
+                                                sc,
+                                                "Toggle BCF issue status",
+                                            )
+                                            .clicked()
+                                            {
+                                                toggle_id = Some(pin.id);
+                                            }
+                                        });
+                                        ui.label(
+                                            RichText::new(truncate_ribbon_text(&pin.title, 18))
+                                                .size(8.0)
+                                                .color(theme.text_primary),
+                                        );
+                                        let meta = if let Some(u) = pin.short_ifcx_uuid() {
+                                            format!("{} · {u}", pin.discipline)
+                                        } else {
+                                            pin.discipline.clone()
+                                        };
+                                        ui.label(
+                                            RichText::new(meta)
+                                                .size(7.2)
+                                                .monospace()
+                                                .color(theme.text_muted),
+                                        );
+                                    });
+                                });
+                        }
+                        if shown == 0 {
+                            theme
+                                .glass_subpill_frame(7, Margin::symmetric(8, 4))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(
+                                            "No matching BCF pins — type a title and click + Pin.",
+                                        )
+                                        .size(8.2)
+                                        .color(theme.text_muted),
+                                    );
+                                });
+                        }
+                        if let Some(id) = toggle_id {
+                            let _ = universal_canvas.toggle_review_pin_status(id);
                         }
                     });
                 }

@@ -7,7 +7,22 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.7 (5/10)]
+## [Unreleased — Next: v1.0.7 (6/10)]
+
+### Update 6/10 (`v1.0.6` -> `v1.0.7`) — Collaborative IFCX Review Hub, Signed Handover Bundle w/ BCF 2.1 Pins & Interactive 3-Way Merge Commit
+
+- **BCF 2.1 IFCX UUID Binding & Pure-Rust XML Codec (`src/core/ifcx.rs`, `src/core/tabular_exports.rs`, `src/core/mod.rs`)**:
+  - Added `deterministic_uuid_v5` and backward-compatible `#[serde(default)]` fields (`topic_guid`, `ifcx_uuid`, `discipline`) on `IfcxReviewPinBcf`, binding every newly created review pin to its selected BIM element's canonical IFCX UUID (`IfcxReviewPinBcf::canonical_ifcx_uuid_for_element`).
+  - Added zero-dependency `export_bcf_21_markup_xml` and `parse_bcf_21_markup_xml` round-trip BCF 2.1 XML codec (`<Topic>`, `<Component OriginatingSystem="EigenGraph-IFCX" IfcGuid="...">`, `<CameraViewPoint>`), extended RFC-4180 CSV export with `TopicGUID,IfcxUUID,Discipline`, and persisted UUID/discipline metadata in `eigengraph::annotation::review_pins_bcf`.
+- **Signed `.ifcx-bundle.json` Handover w/ BCF 2.1 Pins & 3-Way Merge Commit (`src/core/ifcx_collab.rs`, `src/views/universal_canvas/mod.rs`, `src/app.rs`)**:
+  - Extended `IfcxCollabBundle` with `review_pins` and `handover_note`, preserving byte-identical legacy SHA-256 verification when empty while cryptographically sealing BCF pins against tampering when present.
+  - Added `export_bundle_json_with_pins`, `import_bundle_json_with_pins`, `resolve_all_conflicts`, `format_conflict_value_preview`, `commit_last_merge_as_checkpoint`, `UniversalCanvasState::commit_ifcx_merge_checkpoint`, `reopen_review_pin`, and `toggle_review_pin_status`.
+- **Interactive Collab Ribbon UX & Slash Commands (`src/views/spatial_workspace/{types.rs, mod.rs, infra_ops_ribbon_decks.rs, commands.rs}`)**:
+  - Added **`CollabRibbonLayer::ReviewPinsBcf`** horizontal-slide sub-view (zero new `egui::Area`) with UUID-bound `+ Pin` creation, discipline filter, `3D Pins` toggle, `Resolve`/`Reopen` per issue, and `BCF XML` / `IFCX Pins` export.
+  - Upgraded **`CollabRibbonLayer::PeerRelayAndMerge`** with batch conflict resolvers (`All Local`, `All Peer`, `All Layer`), compact live diff previews (`Base` / `Local` / `Incoming`), and 1-click **`Commit CP`**.
+  - Extended `/merge-ifcx` (`resolve <idx|all> <local|incoming|layered>`, `commit [label]`), `/pin` (`reopen <id>`, `bcf`/`xml`, `panel`), `/export-bcf xml`, and `/collab-ifcx verify`.
+- **Targeted Verification (`src/core/ifcx_collab.rs`, `src/core/tabular_exports.rs`, `src/views/spatial_workspace/tests.rs`)**:
+  - Added `test_v107_u06_signed_bundle_with_bcf_pins_tamper_and_merge_commit`, `test_v107_u06_bcf_21_xml_roundtrip_with_ifcx_uuids`, and `test_v107_u06_collab_merge_commit_bcf_commands_and_review_hub_ui`.
 
 ### Update 5/10 (`v1.0.6` -> `v1.0.7`) — Parcel-Aligned 2D Ortho (`U-V`), Live Section Line Drag, Direct 2D Quick Edit, 7-Sheet Pure-Vector SVG Pack & Natural Loading Horse Gallop
 

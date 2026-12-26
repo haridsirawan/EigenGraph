@@ -3181,6 +3181,39 @@ impl EigenGraphApp {
                 .run_peer_three_way_ifcx_merge(&self.build_view.bim_bus.project, &self.members);
             self.spatial_workspace.push_trace(msg, true);
         }
+        if let Some(lbl) = hud_actions.commit_ifcx_merge_checkpoint {
+            match self.universal_canvas.commit_ifcx_merge_checkpoint(
+                &self.build_view.bim_bus.project,
+                &self.members,
+                Some(&lbl),
+            ) {
+                Ok(msg) => self.spatial_workspace.push_trace(msg, true),
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
+        if hud_actions.export_bcf_21_xml {
+            let xml = crate::core::export_bcf_21_markup_xml(
+                &self.universal_canvas.review_pins_bcf,
+                &self.build_view.bim_bus.project.project_name,
+            );
+            let raw_name =
+                Self::safe_ifcx_project_stem(&self.build_view.bim_bus.project.project_name);
+            let fname = format!("{raw_name}_review_pins.bcf.xml");
+            match crate::core::web_bridge::save_text_file(
+                &fname,
+                &xml,
+                "application/xml;charset=utf-8",
+            ) {
+                Ok(_) => self.spatial_workspace.push_trace(
+                    format!(
+                        "Exported BCF 2.1 XML ({fname}, {} pins)",
+                        self.universal_canvas.review_pins_bcf.len()
+                    ),
+                    true,
+                ),
+                Err(err) => self.spatial_workspace.push_trace(err, false),
+            }
+        }
         if hud_actions.refresh_district_risk_field {
             let rep = self
                 .universal_canvas
@@ -3198,7 +3231,11 @@ impl EigenGraphApp {
             match self
                 .universal_canvas
                 .collab_state
-                .export_bundle_json(&self.build_view.bim_bus.project.project_name)
+                .export_bundle_json_with_pins(
+                    &self.build_view.bim_bus.project.project_name,
+                    &self.universal_canvas.review_pins_bcf,
+                    Some("EigenGraph Signed IFCX + BCF 2.1 Handover"),
+                )
             {
                 Ok(json) => {
                     let raw_name =
@@ -3212,8 +3249,9 @@ impl EigenGraphApp {
                         Ok(_) => {
                             self.spatial_workspace.push_trace(
                                 format!(
-                                    "Exported signed IFCX Collab Bundle ({fname}, {} checkpoints)",
-                                    self.universal_canvas.collab_state.checkpoints.len()
+                                    "Exported signed IFCX Collab Bundle ({fname}, {} checkpoints, {} BCF pins)",
+                                    self.universal_canvas.collab_state.checkpoints.len(),
+                                    self.universal_canvas.review_pins_bcf.len()
                                 ),
                                 true,
                             );
@@ -8682,12 +8720,21 @@ impl EigenGraphApp {
         if lower.ends_with(".ifcx-bundle.json")
             || trimmed.contains("\"EIGEN-IFCX-COLLAB-1.0\"")
         {
-            match self.universal_canvas.collab_state.import_bundle_json(trimmed) {
-                Ok(cnt) => {
+            match self
+                .universal_canvas
+                .collab_state
+                .import_bundle_json_with_pins(trimmed)
+            {
+                Ok((cnt, pins)) => {
+                    let pin_cnt = pins.len();
+                    if !pins.is_empty() {
+                        self.universal_canvas.review_pins_bcf = pins;
+                        self.universal_canvas.show_review_pins_overlay = true;
+                    }
                     self.spatial_workspace.open_collab_drawer(0);
                     self.spatial_workspace.push_trace(
                         format!(
-                            "Imported & SHA-256 verified '{}' ({cnt} IFCX checkpoints)",
+                            "Imported & SHA-256 verified '{}' ({cnt} IFCX checkpoints, {pin_cnt} BCF pins)",
                             payload.filename
                         ),
                         true,

@@ -934,6 +934,25 @@ impl IfcxReviewPinSeverity {
     }
 }
 
+/// Generates a deterministic RFC-4122 UUID-v5 identifier from a canonical seed string using SHA-256.
+pub fn deterministic_uuid_v5(seed: &str) -> String {
+    let mut d = crate::core::interop::Sha256Hasher::digest(seed.as_bytes());
+    d[6] = (d[6] & 0x0f) | 0x50;
+    d[8] = (d[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        d[0], d[1], d[2], d[3],
+        d[4], d[5],
+        d[6], d[7],
+        d[8], d[9],
+        d[10], d[11], d[12], d[13], d[14], d[15]
+    )
+}
+
+fn default_pin_discipline() -> String {
+    "Structural".to_string()
+}
+
 /// Single 3D ENU-anchored BCF review comment pin serialized inside `eigengraph::annotation::review_pins_bcf`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct IfcxReviewPinBcf {
@@ -945,6 +964,36 @@ pub struct IfcxReviewPinBcf {
     pub severity: IfcxReviewPinSeverity,
     pub pos_enu_m: [f32; 3],
     pub linked_element: Option<String>,
+    #[serde(default)]
+    pub topic_guid: String,
+    #[serde(default)]
+    pub ifcx_uuid: Option<String>,
+    #[serde(default = "default_pin_discipline")]
+    pub discipline: String,
+}
+
+impl IfcxReviewPinBcf {
+    /// Returns the deterministic canonical IFCX UUID bound to a BIM element `(kind, id)`.
+    pub fn canonical_ifcx_uuid_for_element(kind: BimElementKind, id: usize) -> String {
+        deterministic_uuid_v5(&format!("eigengraph:ifcx:{kind:?}:{id}"))
+    }
+
+    /// Returns this pin's BCF 2.1 topic GUID, deriving a deterministic UUID-v5 if empty.
+    pub fn resolved_topic_guid(&self) -> String {
+        if !self.topic_guid.trim().is_empty() {
+            self.topic_guid.clone()
+        } else {
+            deterministic_uuid_v5(&format!("eigengraph:bcf:topic:{}:{}", self.id, self.title))
+        }
+    }
+
+    /// Returns the short 8-character prefix of the bound IFCX UUID for compact HUD cards.
+    pub fn short_ifcx_uuid(&self) -> Option<&str> {
+        self.ifcx_uuid
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(|s| &s[..s.len().min(8)])
+    }
 }
 
 /// Non-destructive 3D BCF review pin overlay persisted inside native `.ifcx` documents.
@@ -4056,6 +4105,9 @@ impl IfcxStage {
                     "severity": pin.severity.label(),
                     "posEnuM": pin.pos_enu_m,
                     "linkedElement": pin.linked_element,
+                    "topicGuid": pin.resolved_topic_guid(),
+                    "ifcxUuid": pin.ifcx_uuid,
+                    "discipline": pin.discipline,
                 }),
             );
             ov_doc.data.push(IfcxNode {

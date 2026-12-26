@@ -256,6 +256,7 @@ pub use ifcx::{
     IfcxClashItem, IfcxClashReport, IfcxClashSeverity, IfcxDiffKind, IfcxDiffLayerFilter,
     IfcxDiffReport, IfcxDocument, IfcxEditSession, IfcxGeoWgs84, IfcxHeader, IfcxHealthReport,
     IfcxImport, IfcxMeasurementAnnotation, IfcxMeasurementOverlay, IfcxNode, IfcxNodeDiff,
+    deterministic_uuid_v5,
     IfcxReviewPinBcf, IfcxReviewPinSeverity, IfcxReviewPinStatus, IfcxReviewPinsOverlay,
     IfcxStage, IfcxUnits, IfcxVisualDiffEntry, IfcxVisualDiffReport, UsdGeomMesh,
     IFCX_DATA_VERSION, IFCX_SCHEMA_VERSION,
@@ -354,7 +355,8 @@ pub use gpu_fragility_mc::{
     NS_EG_GPU_MONTE_CARLO_LOSS,
 };
 pub use ifcx_collab::{
-    apply_conflict_resolution, evaluate_district_risk_field, synthesize_peer_branch_doc,
+    apply_conflict_resolution, evaluate_district_risk_field, format_conflict_value_preview,
+    resolve_all_conflicts, synthesize_peer_branch_doc,
     three_way_merge_ifcx, verify_checkpoint_chain, CheckpointApprovalStatus, CollabDiscipline,
     ConflictResolution, DistrictRiskFieldReport, DistrictRiskGridCell, DistrictRiskHotspot,
     DistrictRiskMetric, IfcxCheckpointKpi, IfcxCheckpointRecord, IfcxCollabBundle,
@@ -555,7 +557,8 @@ pub use starter_templates::{
     StarterTemplateId, StarterTemplateSpec, STARTER_TEMPLATES,
 };
 pub use tabular_exports::{
-    compute_boq_rab_report, csv_escape_field, export_bcf_issue_register_csv,
+    compute_boq_rab_report, csv_escape_field, export_bcf_21_markup_xml,
+    export_bcf_issue_register_csv, parse_bcf_21_markup_xml,
     export_bcf_issue_register_json, export_boq_rab_csv, export_boq_rab_json,
     export_member_design_csv, export_member_design_json, inject_print_toolbar_into_binder_html,
     BoqLineItem as RabBoqLineItem, BoqRabReport,

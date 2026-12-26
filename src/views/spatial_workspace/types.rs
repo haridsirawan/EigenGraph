@@ -1572,15 +1572,17 @@ pub enum CollabRibbonLayer {
     PeerRelayAndMerge,
     DistrictRiskField,
     TradeStudyAndPermit,
+    ReviewPinsBcf,
 }
 
 impl CollabRibbonLayer {
     pub fn parent(&self) -> Option<Self> {
         match self {
             Self::Root => None,
-            Self::PeerRelayAndMerge | Self::DistrictRiskField | Self::TradeStudyAndPermit => {
-                Some(Self::Root)
-            }
+            Self::PeerRelayAndMerge
+            | Self::DistrictRiskField
+            | Self::TradeStudyAndPermit
+            | Self::ReviewPinsBcf => Some(Self::Root),
         }
     }
 
@@ -1590,6 +1592,7 @@ impl CollabRibbonLayer {
             Self::PeerRelayAndMerge => "IFCX Collab · Peer 3-Way & Relay".to_string(),
             Self::DistrictRiskField => "District Risk Field Heatmap".to_string(),
             Self::TradeStudyAndPermit => "Trade-Study & Permit Compliance".to_string(),
+            Self::ReviewPinsBcf => "BCF 2.1 Review Pins & IFCX UUIDs".to_string(),
         }
     }
 
@@ -1599,6 +1602,7 @@ impl CollabRibbonLayer {
             Self::PeerRelayAndMerge => AppIcon::Layers,
             Self::DistrictRiskField => AppIcon::Flame,
             Self::TradeStudyAndPermit => AppIcon::CheckCircle,
+            Self::ReviewPinsBcf => AppIcon::Target,
         }
     }
 }
@@ -4325,7 +4329,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/pin",
         category: "Collaborate",
-        description: "Add, list, resolve, or export 3D BCF Review Pins [add <title>|critical <title>|list|resolve <id>|clear|ifcx]",
+        description: "Add, list, resolve, reopen, or export UUID-bound 3D BCF 2.1 Review Pins [add <title>|critical <title>|list|resolve <id>|reopen <id>|panel|bcf|xml|clear|ifcx]",
         icon: AppIcon::MapPin,
     },
     SlashCommandSpec {
@@ -5045,7 +5049,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/export-bcf",
         category: "Export",
-        description: "Export 3D BCF / Clash Issue Register [csv|json]",
+        description: "Export 3D BCF / Clash Issue Register [csv|json|xml]",
         icon: AppIcon::AlertTriangle,
     },
     SlashCommandSpec {
@@ -5249,7 +5253,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/merge-ifcx",
         category: "Collab",
-        description: "Run deterministic 3-way IFCX merge against peer branch & resolve conflicts",
+        description: "Run deterministic 3-way IFCX merge, batch resolve (`resolve <idx|all> <local|incoming|layered>`), or commit checkpoint (`commit [label]`)",
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {
@@ -5261,7 +5265,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/collab-ifcx",
         category: "Export",
-        description: "Export signed .ifcx-bundle.json multi-discipline governance checkpoint chain",
+        description: "Export or verify signed .ifcx-bundle.json handover package with sealed BCF 2.1 review pins (`/collab-ifcx [verify]`)",
         icon: AppIcon::SaveDisk,
     },
     SlashCommandSpec {
@@ -6205,6 +6209,8 @@ pub struct SpatialHudActions {
     pub create_checkpoint_label: Option<String>,
     pub approve_checkpoint: bool,
     pub run_ifcx_three_way_merge: bool,
+    pub commit_ifcx_merge_checkpoint: Option<String>,
+    pub export_bcf_21_xml: bool,
     pub refresh_district_risk_field: bool,
     pub export_collab_bundle_ifcx: bool,
     pub run_trade_study: Option<crate::core::trade_study::TradeStudyObjective>,
@@ -6776,6 +6782,10 @@ impl SpatialHudActions {
         }
         self.approve_checkpoint |= other.approve_checkpoint;
         self.run_ifcx_three_way_merge |= other.run_ifcx_three_way_merge;
+        if other.commit_ifcx_merge_checkpoint.is_some() {
+            self.commit_ifcx_merge_checkpoint = other.commit_ifcx_merge_checkpoint;
+        }
+        self.export_bcf_21_xml |= other.export_bcf_21_xml;
         self.refresh_district_risk_field |= other.refresh_district_risk_field;
         self.export_collab_bundle_ifcx |= other.export_collab_bundle_ifcx;
         if other.run_trade_study.is_some() {
