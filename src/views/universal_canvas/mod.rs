@@ -22,9 +22,12 @@ mod render_layers;
 mod toolbars;
 mod types;
 pub use ortho_2d_view::{
-    pick_bim_element_in_ortho_2d, project_bim_elevation_or_section, render_ortho_2d_sheet_svg,
-    Ortho2DViewMode, Ortho2DViewState, OrthoProjectedDatumLine, OrthoProjectedGridAxis,
-    OrthoProjectedRect, OrthoSectionProjection,
+    pick_bim_element_in_ortho_2d, project_bim_elevation_or_section,
+    project_bim_elevation_or_section_aligned, quick_resize_bim_element_mm,
+    render_ortho_2d_sheet_pack_html, render_ortho_2d_sheet_svg, resolve_ortho_alignment_frame,
+    set_bim_element_dimensions_mm, sheet_uv_to_world_xy, world_xy_to_sheet_uv, Ortho2DViewMode,
+    Ortho2DViewState, OrthoProjectedDatumLine, OrthoProjectedGridAxis, OrthoProjectedRect,
+    OrthoSectionProjection,
 };
 pub use types::*;
 
@@ -746,6 +749,9 @@ impl UniversalCanvasState {
     /// Switches cleanly between 3D Real Earth and dedicated orthographic 2D Plan/Elevation/Section views.
     pub fn set_ortho_2d_view(&mut self, mode: Ortho2DViewMode, bim_project: &BimProject) {
         self.ortho_2d.mode = mode;
+        if mode.is_section() {
+            self.ortho_2d.section_line_axis = mode;
+        }
         if mode.is_active() {
             self.globe_mode = false;
             self.parcel_pick_active = false;
@@ -7642,7 +7648,7 @@ impl UniversalCanvasState {
             self.paint_ortho_2d_sheet(&painter, rect, theme, bim_project, members, active_pillar);
             self.paint_entities(&painter, rect, theme, active_pillar, &world_to_screen);
             self.paint_live_preview(&painter, rect, theme, &world_to_screen);
-            self.paint_ortho_2d_nav_hud(&painter, rect, theme);
+            self.paint_ortho_2d_nav_hud(&painter, rect, theme, bim_project);
             if show_freeze_pill {
                 Self::paint_floating_freeze_pill(
                     &painter,

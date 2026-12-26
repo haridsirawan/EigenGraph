@@ -1654,6 +1654,7 @@ impl SpatialWorkspaceState {
                                         off_m * 1000.0;
                                 }
                             }
+                            universal_canvas.ortho_2d.section_line_axis = mode;
                             universal_canvas.set_ortho_2d_view(mode, &build_view.bim_bus.project);
                             self.push_trace(
                                 format!(
@@ -1724,6 +1725,105 @@ impl SpatialWorkspaceState {
                                 self.push_trace("No SectionMark line found on canvas to sync", false);
                             }
                         }
+                        "align" | "uv" | "parcel" => {
+                            let val = match tokens.get(1).map(String::as_str) {
+                                Some("on") | Some("true") | Some("1") => true,
+                                Some("off") | Some("false") | Some("0") => false,
+                                _ => !universal_canvas.ortho_2d.align_to_parcel,
+                            };
+                            universal_canvas.ortho_2d.align_to_parcel = val;
+                            if universal_canvas.ortho_2d.is_active() {
+                                universal_canvas
+                                    .fit_active_ortho_2d_view(&build_view.bim_bus.project);
+                            }
+                            let (_, az_rad) =
+                                crate::views::universal_canvas::resolve_ortho_alignment_frame(
+                                    val,
+                                    &build_view.bim_bus.project,
+                                    universal_canvas.active_site_parcel.as_ref(),
+                                );
+                            self.push_trace(
+                                if val {
+                                    format!(
+                                        "2D Ortho Parcel U-V alignment: ON ({:+.1}°)",
+                                        az_rad.to_degrees()
+                                    )
+                                } else {
+                                    "2D Ortho Parcel U-V alignment: OFF (World ENU)".to_string()
+                                },
+                                true,
+                            );
+                        }
+                        "edit" | "resize" => {
+                            if let Some(target) = universal_canvas.highlighted_bim_element {
+                                match tokens.get(1).and_then(|s| s.parse::<f64>().ok()) {
+                                    Some(w_mm) if w_mm.is_finite() && w_mm > 0.0 => {
+                                        let d_mm = tokens
+                                            .get(2)
+                                            .and_then(|s| s.parse::<f64>().ok())
+                                            .filter(|v| v.is_finite() && *v > 0.0);
+                                        if let Some(msg) =
+                                            crate::views::universal_canvas::set_bim_element_dimensions_mm(
+                                                &mut build_view.bim_bus.project,
+                                                target,
+                                                w_mm,
+                                                d_mm,
+                                            )
+                                        {
+                                            universal_canvas
+                                                .webgpu_earth
+                                                .bim_dirty_cache
+                                                .invalidate_all();
+                                            universal_canvas.earth_fem_cache.clear();
+                                            self.push_trace(msg, true);
+                                        } else {
+                                            self.push_trace(
+                                                "Selected BIM element not found in active project",
+                                                false,
+                                            );
+                                        }
+                                    }
+                                    _ => {
+                                        self.push_trace(
+                                            "Usage: /view2d edit <width_mm> [depth_mm]",
+                                            false,
+                                        );
+                                    }
+                                }
+                            } else {
+                                self.push_trace(
+                                    "Select a BIM element in 2D first before /view2d edit <w_mm> [d_mm]",
+                                    false,
+                                );
+                            }
+                        }
+                        "pack" | "svg-pack" | "batch" => {
+                            let html =
+                                crate::views::universal_canvas::render_ortho_2d_sheet_pack_html(
+                                    &build_view.bim_bus.project,
+                                    &universal_canvas.ortho_2d,
+                                    members,
+                                    universal_canvas.active_site_parcel.as_ref(),
+                                    &universal_canvas.entities,
+                                );
+                            let fname = "eigengraph_2d_pack_a3.html";
+                            match crate::core::web_bridge::save_text_file(
+                                fname,
+                                &html,
+                                "text/html",
+                            ) {
+                                Ok(_) => self.push_trace(
+                                    format!(
+                                        "Exported 7-sheet pure-vector A3 2D Pack: {fname} ({} bytes)",
+                                        html.len()
+                                    ),
+                                    true,
+                                ),
+                                Err(e) => {
+                                    self.push_trace(format!("2D pack export failed: {e}"), false)
+                                }
+                            }
+                        }
                         "svg" => {
                             let svg = crate::views::universal_canvas::render_ortho_2d_sheet_svg(
                                 &build_view.bim_bus.project,
@@ -1753,7 +1853,7 @@ impl SpatialWorkspaceState {
                         }
                         _ => {
                             self.push_trace(
-                                "Usage: /view2d [earth|plan [lvl]|elev s|n|e|w|sec x|y [m]|dcr|tags|dims|sync|svg|fit]",
+                                "Usage: /view2d [earth|plan [lvl]|elev s|n|e|w|sec x|y [m]|align [on|off]|edit <w> [d]|dcr|tags|dims|sync|svg|pack|fit]",
                                 false,
                             );
                         }

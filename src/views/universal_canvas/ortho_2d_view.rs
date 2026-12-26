@@ -136,13 +136,105 @@ pub struct OrthoSectionProjection {
     pub rects: Vec<OrthoProjectedRect>,
 }
 
-/// Projects 3D BIM structural geometry onto an orthographic Elevation or Section sheet.
+/// Resolves the active orthographic alignment frame `(origin_mm, azimuth_rad)`.
+/// When `align_to_parcel` is enabled, prefers the site parcel's principal OBB edge azimuth
+/// (`compute_parcel_principal_azimuth_deg`), falling back to the longest structural grid angle.
+pub fn resolve_ortho_alignment_frame(
+    align_to_parcel: bool,
+    bim: &BimProject,
+    parcel: Option<&SiteParcelBoundary>,
+) -> ([f64; 2], f64) {
+    if !align_to_parcel {
+        return ([0.0, 0.0], 0.0);
+    }
+    if let Some(p) = parcel {
+        if p.local_enu_m.len() >= 3 {
+            let az_deg = crate::core::gis::compute_parcel_principal_azimuth_deg(&p.local_enu_m);
+            let n = p.local_enu_m.len() as f64;
+            let cx = p.local_enu_m.iter().map(|pt| pt[0]).sum::<f64>() / n * 1000.0;
+            let cy = p.local_enu_m.iter().map(|pt| pt[1]).sum::<f64>() / n * 1000.0;
+            return ([cx, cy], az_deg.to_radians());
+        }
+    }
+    if let Some(g) = bim.grids.iter().max_by(|a, b| {
+        let la = (a.end.0 - a.start.0).hypot(a.end.1 - a.start.1);
+        let lb = (b.end.0 - b.start.0).hypot(b.end.1 - b.start.1);
+        la.total_cmp(&lb)
+    }) {
+        let dx = g.end.0 - g.start.0;
+        let dy = g.end.1 - g.start.1;
+        if dx.hypot(dy) > 1.0 {
+            let mut norm = dy.atan2(dx).to_degrees().rem_euclid(90.0);
+            if norm > 45.0 {
+                norm -= 90.0;
+            }
+            let az_deg = if norm.abs() < 0.25 { 0.0 } else { norm };
+            let origin = bim
+                .plan_extents_mm()
+                .map(|(lo, hi)| [0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1])])
+                .unwrap_or([0.0, 0.0]);
+            return (origin, az_deg.to_radians());
+        }
+    }
+    ([0.0, 0.0], 0.0)
+}
+
+/// Rotates world XY millimeters into parcel/grid-aligned sheet coordinates `(u_mm, v_mm)`.
+#[inline]
+pub fn world_xy_to_sheet_uv(pt_mm: [f64; 2], origin_mm: [f64; 2], az_rad: f64) -> [f64; 2] {
+    if az_rad.abs() < 1e-6 {
+        return pt_mm;
+    }
+    let c = az_rad.cos();
+    let s = az_rad.sin();
+    let dx = pt_mm[0] - origin_mm[0];
+    let dy = pt_mm[1] - origin_mm[1];
+    [dx * c + dy * s, -dx * s + dy * c]
+}
+
+/// Exact inverse transform from parcel/grid-aligned sheet coordinates `(u_mm, v_mm)` to world XY millimeters.
+#[inline]
+pub fn sheet_uv_to_world_xy(uv_mm: [f64; 2], origin_mm: [f64; 2], az_rad: f64) -> [f64; 2] {
+    if az_rad.abs() < 1e-6 {
+        return uv_mm;
+    }
+    let c = az_rad.cos();
+    let s = az_rad.sin();
+    [
+        origin_mm[0] + uv_mm[0] * c - uv_mm[1] * s,
+        origin_mm[1] + uv_mm[0] * s + uv_mm[1] * c,
+    ]
+}
+
+/// Projects 3D BIM structural geometry onto an orthographic Elevation or Section sheet
+/// in world XY coordinates (backward-compatible 5-argument wrapper).
 pub fn project_bim_elevation_or_section(
     bim: &BimProject,
     mode: Ortho2DViewMode,
     cut_offset_mm: f64,
     section_depth_mm: f64,
-    _parcel: Option<&SiteParcelBoundary>,
+    parcel: Option<&SiteParcelBoundary>,
+) -> OrthoSectionProjection {
+    project_bim_elevation_or_section_aligned(
+        bim,
+        mode,
+        cut_offset_mm,
+        section_depth_mm,
+        parcel,
+        false,
+    )
+}
+
+/// Projects 3D BIM structural geometry onto an orthographic Elevation or Section sheet,
+/// optionally rotating into the parcel/grid principal `U-V` frame so skewed lots keep orthogonal
+/// grid axes, elevation bubbles, and bay dimensions intact.
+pub fn project_bim_elevation_or_section_aligned(
+    bim: &BimProject,
+    mode: Ortho2DViewMode,
+    cut_offset_mm: f64,
+    section_depth_mm: f64,
+    parcel: Option<&SiteParcelBoundary>,
+    align_to_parcel: bool,
 ) -> OrthoSectionProjection {
     let mut out = OrthoSectionProjection {
         mode,
@@ -153,15 +245,17 @@ pub fn project_bim_elevation_or_section(
         return out;
     }
 
+    let (origin_mm, az_rad) = resolve_ortho_alignment_frame(align_to_parcel, bim, parcel);
     let map_xy = |x: f64, y: f64| -> (f64, f64) {
+        let [u, v] = world_xy_to_sheet_uv([x, y], origin_mm, az_rad);
         match mode {
-            Ortho2DViewMode::ElevationSouth => (x, y),
-            Ortho2DViewMode::ElevationNorth => (-x, -y),
-            Ortho2DViewMode::ElevationEast => (y, -x),
-            Ortho2DViewMode::ElevationWest => (-y, x),
-            Ortho2DViewMode::SectionX => (x, y - cut_offset_mm),
-            Ortho2DViewMode::SectionY => (y, x - cut_offset_mm),
-            _ => (x, y),
+            Ortho2DViewMode::ElevationSouth => (u, v),
+            Ortho2DViewMode::ElevationNorth => (-u, -v),
+            Ortho2DViewMode::ElevationEast => (v, -u),
+            Ortho2DViewMode::ElevationWest => (-v, u),
+            Ortho2DViewMode::SectionX => (u, v - cut_offset_mm),
+            Ortho2DViewMode::SectionY => (v, u - cut_offset_mm),
+            _ => (u, v),
         }
     };
 
@@ -191,12 +285,12 @@ pub fn project_bim_elevation_or_section(
 
     // 2. Vertical structural grid axes perpendicular to the sheet view direction
     for g in &bim.grids {
+        let [u0, v0] = world_xy_to_sheet_uv([g.start.0, g.start.1], origin_mm, az_rad);
+        let [u1, v1] = world_xy_to_sheet_uv([g.end.0, g.end.1], origin_mm, az_rad);
         let (h0, _) = map_xy(g.start.0, g.start.1);
         let (h1, _) = map_xy(g.end.0, g.end.1);
         let dh = (h1 - h0).abs();
-        let dx = (g.end.0 - g.start.0).abs();
-        let dy = (g.end.1 - g.start.1).abs();
-        let total = dx.hypot(dy).max(1.0);
+        let total = (u1 - u0).hypot(v1 - v0).max(1.0);
         if dh / total < 0.25 {
             out.grid_axes.push(OrthoProjectedGridAxis {
                 label: g.label.clone(),
@@ -397,6 +491,10 @@ fn default_px_per_mm() -> f64 {
     0.032
 }
 
+fn default_section_line_axis() -> Ortho2DViewMode {
+    Ortho2DViewMode::SectionX
+}
+
 /// Persistent state for dedicated orthographic 2D Floor Plan, Elevation & Section sheets.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Ortho2DViewState {
@@ -410,6 +508,14 @@ pub struct Ortho2DViewState {
     pub show_member_tags: bool,
     #[serde(default = "default_true_ortho")]
     pub show_auto_dimensions: bool,
+    #[serde(default)]
+    pub align_to_parcel: bool,
+    #[serde(default = "default_section_line_axis")]
+    pub section_line_axis: Ortho2DViewMode,
+    #[serde(default = "default_true_ortho")]
+    pub show_section_line_in_plan: bool,
+    #[serde(skip)]
+    pub dragging_section_line: bool,
     #[serde(default)]
     pub section_cut_offset_mm: f64,
     #[serde(default = "default_section_depth_mm")]
@@ -431,6 +537,10 @@ impl Default for Ortho2DViewState {
             show_dcr_colors: false,
             show_member_tags: true,
             show_auto_dimensions: true,
+            align_to_parcel: false,
+            section_line_axis: Ortho2DViewMode::SectionX,
+            show_section_line_in_plan: true,
+            dragging_section_line: false,
             section_cut_offset_mm: 0.0,
             section_depth_mm: default_section_depth_mm(),
             pan_mm: [0.0, 0.0],
@@ -531,12 +641,13 @@ impl Ortho2DViewState {
             (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
 
         if self.mode.is_elevation() || self.mode.is_section() {
-            let proj = project_bim_elevation_or_section(
+            let proj = project_bim_elevation_or_section_aligned(
                 bim,
                 self.mode,
                 self.section_cut_offset_mm,
                 self.section_depth_mm,
                 parcel,
+                self.align_to_parcel,
             );
             for r in &proj.rects {
                 min_x = min_x.min(r.min_h_mm);
@@ -553,18 +664,29 @@ impl Ortho2DViewState {
                 max_x = max_x.max(g.coord_mm);
             }
         } else {
+            let (origin_mm, az_rad) =
+                resolve_ortho_alignment_frame(self.align_to_parcel, bim, parcel);
             if let Some((lo, hi)) = bim.plan_extents_mm() {
-                min_x = lo[0];
-                min_y = lo[1];
-                max_x = hi[0];
-                max_y = hi[1];
+                for corner in [
+                    [lo[0], lo[1]],
+                    [hi[0], lo[1]],
+                    [hi[0], hi[1]],
+                    [lo[0], hi[1]],
+                ] {
+                    let uv = world_xy_to_sheet_uv(corner, origin_mm, az_rad);
+                    min_x = min_x.min(uv[0]);
+                    max_x = max_x.max(uv[0]);
+                    min_y = min_y.min(uv[1]);
+                    max_y = max_y.max(uv[1]);
+                }
             }
             if let Some(p) = parcel {
                 for &[ex, ey] in &p.local_enu_m {
-                    min_x = min_x.min(ex * 1000.0);
-                    max_x = max_x.max(ex * 1000.0);
-                    min_y = min_y.min(ey * 1000.0);
-                    max_y = max_y.max(ey * 1000.0);
+                    let uv = world_xy_to_sheet_uv([ex * 1000.0, ey * 1000.0], origin_mm, az_rad);
+                    min_x = min_x.min(uv[0]);
+                    max_x = max_x.max(uv[0]);
+                    min_y = min_y.min(uv[1]);
+                    max_y = max_y.max(uv[1]);
                 }
             }
         }
@@ -696,7 +818,10 @@ pub fn pick_bim_element_in_ortho_2d(
     parcel: Option<&SiteParcelBoundary>,
 ) -> Option<(BimElementKind, usize)> {
     let tol = tol_mm.max(60.0);
+    let (origin_mm, az_rad) =
+        resolve_ortho_alignment_frame(ortho.align_to_parcel, bim, parcel);
     if ortho.mode == Ortho2DViewMode::FloorPlan {
+        let world_mm = sheet_uv_to_world_xy(world_mm, origin_mm, az_rad);
         let mut sorted_lvls = bim.levels.clone();
         sorted_lvls.sort_by(|a, b| a.elevation_mm.total_cmp(&b.elevation_mm));
         let (lvl_id, _, lvl_elev) = ortho.resolved_active_level(bim);
@@ -774,12 +899,13 @@ pub fn pick_bim_element_in_ortho_2d(
         }
         None
     } else if ortho.mode.is_elevation() || ortho.mode.is_section() {
-        let proj = project_bim_elevation_or_section(
+        let proj = project_bim_elevation_or_section_aligned(
             bim,
             ortho.mode,
             ortho.section_cut_offset_mm,
             ortho.section_depth_mm,
             parcel,
+            ortho.align_to_parcel,
         );
         for r in proj.rects.iter().rev() {
             if world_mm[0] >= r.min_h_mm - tol
@@ -822,14 +948,21 @@ pub fn render_ortho_2d_sheet_svg(
     let mut max_x = f64::NEG_INFINITY;
     let mut min_y = f64::INFINITY;
     let mut max_y = f64::NEG_INFINITY;
+    let (origin_mm, az_rad) =
+        resolve_ortho_alignment_frame(ortho.align_to_parcel, bim, parcel);
+    let to_uv = |x: f64, y: f64| -> (f64, f64) {
+        let uv = world_xy_to_sheet_uv([x, y], origin_mm, az_rad);
+        (uv[0], uv[1])
+    };
 
     let elev_proj = if effective_mode.is_elevation() || effective_mode.is_section() {
-        let p = project_bim_elevation_or_section(
+        let p = project_bim_elevation_or_section_aligned(
             bim,
             effective_mode,
             ortho.section_cut_offset_mm,
             ortho.section_depth_mm,
             parcel,
+            ortho.align_to_parcel,
         );
         for r in &p.rects {
             min_x = min_x.min(r.min_h_mm);
@@ -848,17 +981,26 @@ pub fn render_ortho_2d_sheet_svg(
         Some(p)
     } else {
         if let Some((lo, hi)) = bim.plan_extents_mm() {
-            min_x = lo[0];
-            min_y = lo[1];
-            max_x = hi[0];
-            max_y = hi[1];
+            for corner in [
+                [lo[0], lo[1]],
+                [hi[0], lo[1]],
+                [hi[0], hi[1]],
+                [lo[0], hi[1]],
+            ] {
+                let (u, v) = to_uv(corner[0], corner[1]);
+                min_x = min_x.min(u);
+                max_x = max_x.max(u);
+                min_y = min_y.min(v);
+                max_y = max_y.max(v);
+            }
         }
         if let Some(p) = parcel {
             for &[ex, ey] in &p.local_enu_m {
-                min_x = min_x.min(ex * 1000.0);
-                max_x = max_x.max(ex * 1000.0);
-                min_y = min_y.min(ey * 1000.0);
-                max_y = max_y.max(ey * 1000.0);
+                let (u, v) = to_uv(ex * 1000.0, ey * 1000.0);
+                min_x = min_x.min(u);
+                max_x = max_x.max(u);
+                min_y = min_y.min(v);
+                max_y = max_y.max(v);
             }
         }
         None
@@ -884,7 +1026,7 @@ pub fn render_ortho_2d_sheet_svg(
 
     let scale_denom = ((0.001 / scale.max(1e-6)) * 96.0 / 25.4 * 1000.0).max(1.0);
     let (_, lvl_name, lvl_elev) = ortho.resolved_active_level(bim);
-    let subtitle = match effective_mode {
+    let base_subtitle = match effective_mode {
         Ortho2DViewMode::FloorPlan => {
             format!("{} · EL {:+.2} m", lvl_name, lvl_elev * 0.001)
         }
@@ -895,6 +1037,11 @@ pub fn render_ortho_2d_sheet_svg(
             format!("CUT X = {:+.1} m", ortho.section_cut_offset_mm * 0.001)
         }
         other => other.display_name().to_string(),
+    };
+    let subtitle = if ortho.align_to_parcel && az_rad.abs() >= 1e-6 {
+        format!("{base_subtitle} · PARCEL U-V {:+.1}°", az_rad.to_degrees())
+    } else {
+        base_subtitle
     };
 
     let mut s = String::with_capacity(8192);
@@ -1031,9 +1178,30 @@ pub fn render_ortho_2d_sheet_svg(
             }
         }
     } else {
-        // 2D Floor Plan
+        // 2D Floor Plan (in optional parcel/grid-aligned U-V frame)
         let (lvl_id, _, _) = ortho.resolved_active_level(bim);
         let cut_z = lvl_elev + 1200.0;
+        let map_plan = |x: f64, y: f64| -> (f64, f64) {
+            let (u, v) = to_uv(x, y);
+            map(u, v)
+        };
+
+        // True-North compass indicator when aligned to rotated parcel/grid
+        if ortho.align_to_parcel && az_rad.abs() >= 1e-6 {
+            let cx_n = 76.0_f64;
+            let cy_n = 86.0_f64;
+            let r_n = 20.0_f64;
+            let nx = cx_n + az_rad.sin() * (r_n - 4.0);
+            let ny = cy_n - az_rad.cos() * (r_n - 4.0);
+            s.push_str(&format!(
+                r###"<circle cx="{cx_n:.1}" cy="{cy_n:.1}" r="{r_n:.1}" fill="#F8FAFC" stroke="#334155" stroke-width="1.2"/>
+<line x1="{cx_n:.1}" y1="{cy_n:.1}" x2="{nx:.1}" y2="{ny:.1}" stroke="#DC2626" stroke-width="2.0"/>
+<circle cx="{nx:.1}" cy="{ny:.1}" r="2.6" fill="#DC2626"/>
+<text x="{cx_n:.1}" y="{:.1}" text-anchor="middle" font-family="monospace" font-size="9" font-weight="bold" fill="#0F172A">N ({:+.1}°)</text>"###,
+                cy_n + r_n + 12.0,
+                az_rad.to_degrees()
+            ));
+        }
 
         // Site parcel boundary
         if let Some(p) = parcel {
@@ -1042,7 +1210,7 @@ pub fn render_ortho_2d_sheet_svg(
                     .local_enu_m
                     .iter()
                     .map(|&[ex, ey]| {
-                        let (px, py) = map(ex * 1000.0, ey * 1000.0);
+                        let (px, py) = map_plan(ex * 1000.0, ey * 1000.0);
                         format!("{px:.1},{py:.1}")
                     })
                     .collect::<Vec<_>>()
@@ -1057,8 +1225,10 @@ pub fn render_ortho_2d_sheet_svg(
         let mut grid_xs = Vec::new();
         let mut grid_ys = Vec::new();
         for g in &bim.grids {
-            let (x0, y0) = map(g.start.0, g.start.1);
-            let (x1, y1) = map(g.end.0, g.end.1);
+            let (u0, v0) = to_uv(g.start.0, g.start.1);
+            let (u1, v1) = to_uv(g.end.0, g.end.1);
+            let (x0, y0) = map(u0, v0);
+            let (x1, y1) = map(u1, v1);
             s.push_str(&format!(
                 r###"<line x1="{x0:.1}" y1="{y0:.1}" x2="{x1:.1}" y2="{y1:.1}" stroke="#2563EB" stroke-opacity="0.45" stroke-width="0.9" stroke-dasharray="10,5"/>
 <circle cx="{x1:.1}" cy="{y1:.1}" r="13" fill="#FFFFFF" stroke="#2563EB" stroke-width="1.3"/>
@@ -1066,10 +1236,10 @@ pub fn render_ortho_2d_sheet_svg(
                 y1 + 3.5,
                 xml_esc(&g.label)
             ));
-            if (g.end.0 - g.start.0).abs() < (g.end.1 - g.start.1).abs() * 0.25 {
-                grid_xs.push(0.5 * (g.start.0 + g.end.0));
-            } else if (g.end.1 - g.start.1).abs() < (g.end.0 - g.start.0).abs() * 0.25 {
-                grid_ys.push(0.5 * (g.start.1 + g.end.1));
+            if (u1 - u0).abs() < (v1 - v0).abs() * 0.25 {
+                grid_xs.push(0.5 * (u0 + u1));
+            } else if (v1 - v0).abs() < (u1 - u0).abs() * 0.25 {
+                grid_ys.push(0.5 * (v0 + v1));
             }
         }
 
@@ -1082,7 +1252,7 @@ pub fn render_ortho_2d_sheet_svg(
                 .boundary
                 .iter()
                 .map(|p| {
-                    let (px, py) = map(p.0, p.1);
+                    let (px, py) = map_plan(p.0, p.1);
                     format!("{px:.1},{py:.1}")
                 })
                 .collect::<Vec<_>>()
@@ -1099,7 +1269,7 @@ pub fn render_ortho_2d_sheet_svg(
                     .footprint_ring()
                     .into_iter()
                     .map(|p| {
-                        let (px, py) = map(p.0, p.1);
+                        let (px, py) = map_plan(p.0, p.1);
                         format!("{px:.1},{py:.1}")
                     })
                     .collect::<Vec<_>>()
@@ -1115,8 +1285,8 @@ pub fn render_ortho_2d_sheet_svg(
             if r.level_id != lvl_id {
                 continue;
             }
-            let (x0, y0) = map(r.start.0, r.start.1);
-            let (x1, y1) = map(r.end.0, r.end.1);
+            let (x0, y0) = map_plan(r.start.0, r.start.1);
+            let (x1, y1) = map_plan(r.end.0, r.end.1);
             let col = if ortho.show_dcr_colors {
                 let u = member_dcr_for_label(members, &r.name).unwrap_or(0.45);
                 dcr_color_hex(u)
@@ -1152,7 +1322,7 @@ pub fn render_ortho_2d_sheet_svg(
                 .footprint_ring()
                 .into_iter()
                 .map(|p| {
-                    let (px, py) = map(p.0, p.1);
+                    let (px, py) = map_plan(p.0, p.1);
                     format!("{px:.1},{py:.1}")
                 })
                 .collect::<Vec<_>>()
@@ -1173,7 +1343,7 @@ pub fn render_ortho_2d_sheet_svg(
                 .footprint_ring()
                 .into_iter()
                 .map(|p| {
-                    let (px, py) = map(p.0, p.1);
+                    let (px, py) = map_plan(p.0, p.1);
                     format!("{px:.1},{py:.1}")
                 })
                 .collect::<Vec<_>>()
@@ -1188,7 +1358,7 @@ pub fn render_ortho_2d_sheet_svg(
                 r###"<polygon points="{pts}" fill="{fill}" stroke="#0F172A" stroke-width="1.3"/>"###
             ));
             if ortho.show_member_tags {
-                let (cxp, cyp) = map(col.pos.0, col.pos.1);
+                let (cxp, cyp) = map_plan(col.pos.0, col.pos.1);
                 s.push_str(&format!(
                     r###"<text x="{cxp:.1}" y="{:.1}" text-anchor="middle" font-family="monospace" font-size="8.5" fill="#0F172A">{} ({:.0}x{:.0})</text>"###,
                     cyp - 10.0,
@@ -1202,10 +1372,18 @@ pub fn render_ortho_2d_sheet_svg(
         // Auto exterior dimensions
         if ortho.show_auto_dimensions {
             if grid_xs.is_empty() {
-                grid_xs = bim.columns.iter().map(|c| c.pos.0).collect();
+                grid_xs = bim
+                    .columns
+                    .iter()
+                    .map(|c| to_uv(c.pos.0, c.pos.1).0)
+                    .collect();
             }
             if grid_ys.is_empty() {
-                grid_ys = bim.columns.iter().map(|c| c.pos.1).collect();
+                grid_ys = bim
+                    .columns
+                    .iter()
+                    .map(|c| to_uv(c.pos.0, c.pos.1).1)
+                    .collect();
             }
             let xs = cluster_coords_mm(&grid_xs, 250.0);
             let ys = cluster_coords_mm(&grid_ys, 250.0);
@@ -1270,7 +1448,7 @@ pub fn render_ortho_2d_sheet_svg(
             continue;
         }
         let stroke = format!(
-            "##{:02X}{:02X}{:02X}",
+            "#{:02X}{:02X}{:02X}",
             ent.color_rgb[0], ent.color_rgb[1], ent.color_rgb[2]
         );
         match &ent.kind {
@@ -1352,6 +1530,291 @@ pub fn render_ortho_2d_sheet_svg(
     s
 }
 
+/// Generates a tamper-evident, self-contained HTML5 pure-vector A3 print pack containing all
+/// 7 orthographic 2D sheets (`FloorPlan` + `Elevation S/N/E/W` + `Section X-X / Y-Y`, 0% raster).
+pub fn render_ortho_2d_sheet_pack_html(
+    bim: &BimProject,
+    ortho: &Ortho2DViewState,
+    members: &[StructuralMember],
+    parcel: Option<&SiteParcelBoundary>,
+    entities: &[CanvasEntity],
+) -> String {
+    let mut sheets: Vec<(Ortho2DViewMode, String)> = Vec::with_capacity(Ortho2DViewMode::ALL_2D.len());
+    let mut canonical = String::new();
+    for mode in Ortho2DViewMode::ALL_2D {
+        let mut sheet_ortho = ortho.clone();
+        sheet_ortho.mode = mode;
+        let svg = render_ortho_2d_sheet_svg(bim, &sheet_ortho, members, parcel, entities);
+        canonical.push_str(mode.display_name());
+        canonical.push(':');
+        canonical.push_str(&svg);
+        canonical.push('\n');
+        sheets.push((mode, svg));
+    }
+    let digest = crate::core::Sha256Hasher::digest(canonical.as_bytes());
+    let sha256_hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let (_, az_rad) = resolve_ortho_alignment_frame(ortho.align_to_parcel, bim, parcel);
+    let align_label = if ortho.align_to_parcel && az_rad.abs() >= 1e-6 {
+        format!("PARCEL U-V ({:+.1}°)", az_rad.to_degrees())
+    } else if ortho.align_to_parcel {
+        "PARCEL U-V (0.0°)".to_string()
+    } else {
+        "WORLD ENU (0.0°)".to_string()
+    };
+
+    let mut html = String::with_capacity(canonical.len() + 4096);
+    html.push_str(
+        r###"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<title>EigenGraph 2D Orthographic Pure-Vector Sheet Pack (A3)</title>
+<style>
+  @page { size: A3 landscape; margin: 0; }
+  body { margin: 0; padding: 0; background: #0f172a; font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; color: #0f172a; }
+  .sheet { background: #ffffff; width: 1600px; min-height: 1131px; margin: 16px auto; page-break-after: always; box-shadow: 0 12px 32px rgba(0,0,0,0.35); overflow: hidden; }
+  .cover { padding: 72px 88px; box-sizing: border-box; height: 1131px; display: flex; flex-direction: column; justify-content: space-between; }
+  table { width: 100%; border-collapse: collapse; margin-top: 28px; font-size: 14px; }
+  th, td { border: 1px solid #cbd5e1; padding: 10px 14px; text-align: left; }
+  th { background: #f1f5f9; font-family: monospace; font-size: 12px; letter-spacing: 0.04em; }
+  .seal { font-family: monospace; font-size: 12px; background: #f8fafc; border: 1px solid #94a3b8; padding: 12px 16px; word-break: break-all; }
+  svg { display: block; width: 1600px; height: 1131px; }
+  @media print { body { background: #ffffff; } .sheet { margin: 0; box-shadow: none; width: 100%; height: auto; } svg { width: 100%; height: auto; } }
+</style>
+</head>
+<body>
+<section class="sheet cover">
+  <div>
+    <div style="font-family:monospace;font-size:13px;color:#2563eb;font-weight:700;letter-spacing:0.08em;">EIGENGRAPH · 100% PURE-VECTOR A3 DOCUMENTATION PACK</div>
+    <h1 style="margin:12px 0 6px;font-size:42px;color:#0f172a;">"###,
+    );
+    html.push_str(&xml_esc(&bim.project_name));
+    html.push_str(&format!(
+        r###"</h1>
+    <p style="margin:0;color:#475569;font-size:16px;">7 Orthographic Architectural &amp; Structural Sheets · Alignment: <strong>{}</strong> · Zero Raster Content</p>
+    <table>
+      <thead><tr><th>SHEET</th><th>VIEW TITLE</th><th>PROJECTION MODE</th><th>DCR OVERLAY</th><th>AUTO-DIMS</th></tr></thead>
+      <tbody>"###,
+        xml_esc(&align_label)
+    ));
+    for (idx, (mode, _)) in sheets.iter().enumerate() {
+        html.push_str(&format!(
+            r###"<tr><td><code>A3-{:02}</code></td><td>{}</td><td><code>{}</code></td><td>{}</td><td>{}</td></tr>"###,
+            idx + 1,
+            xml_esc(mode.display_name()),
+            xml_esc(mode.short_label()),
+            if ortho.show_dcr_colors { "ON" } else { "OFF" },
+            if ortho.show_auto_dimensions { "ON" } else { "OFF" },
+        ));
+    }
+    html.push_str(&format!(
+        r###"</tbody>
+    </table>
+  </div>
+  <div>
+    <div class="seal"><strong>SHA-256 SEAL:</strong> {sha256_hex}</div>
+    <div style="margin-top:10px;font-family:monospace;font-size:11px;color:#64748b;">DETERMINISTIC PURE-VECTOR EXPORT · 0% RASTER · GENERATED FROM NATIVE IFCX / BIM MODEL</div>
+  </div>
+</section>
+"###
+    ));
+    for (idx, (mode, svg)) in sheets.iter().enumerate() {
+        html.push_str(&format!(
+            r###"<section class="sheet" data-sheet="A3-{:02}" data-view="{}">{}</section>
+"###,
+            idx + 1,
+            xml_esc(mode.short_label()),
+            svg
+        ));
+    }
+    html.push_str("</body>\n</html>\n");
+    html
+}
+
+/// Applies an incremental direct-2D quick resize delta `(dw_mm, dd_mm)` to the selected BIM element
+/// and refreshes its profile label / default compound layers.
+pub fn quick_resize_bim_element_mm(
+    bim: &mut BimProject,
+    target: (BimElementKind, usize),
+    dw_mm: f64,
+    dd_mm: f64,
+) -> Option<String> {
+    let (kind, id) = target;
+    match kind {
+        BimElementKind::Column => {
+            let col = bim.columns.iter_mut().find(|c| c.id == id)?;
+            col.width_mm = (col.width_mm + dw_mm).clamp(200.0, 2000.0);
+            col.depth_mm = (col.depth_mm + dd_mm).clamp(200.0, 2000.0);
+            col.profile_name = if col.is_wf_profile {
+                format!("H {:.0}x{:.0}", col.depth_mm, col.width_mm)
+            } else {
+                format!("C{:.0}x{:.0}", col.width_mm, col.depth_mm)
+            };
+            Some(format!(
+                "Resized {} -> {:.0}x{:.0} mm",
+                col.name, col.width_mm, col.depth_mm
+            ))
+        }
+        BimElementKind::Run => {
+            let run = bim.runs.iter_mut().find(|r| r.id == id)?;
+            run.width_mm = (run.width_mm + dw_mm).clamp(150.0, 1200.0);
+            run.depth_mm = (run.depth_mm + dd_mm).clamp(200.0, 2000.0);
+            run.profile_name = if run.is_wf_profile {
+                format!("WF {:.0}x{:.0}", run.depth_mm, run.width_mm)
+            } else {
+                format!("B{:.0}x{:.0}", run.width_mm, run.depth_mm)
+            };
+            Some(format!(
+                "Resized {} -> {:.0}x{:.0} mm",
+                run.name, run.width_mm, run.depth_mm
+            ))
+        }
+        BimElementKind::Wall => {
+            let w = bim.walls.iter_mut().find(|w| w.id == id)?;
+            w.thickness_mm = (w.thickness_mm + dw_mm).clamp(100.0, 1000.0);
+            w.layers = crate::core::BimWall::default_compound_layers(w.thickness_mm);
+            Some(format!("Resized {} -> t={:.0} mm", w.name, w.thickness_mm))
+        }
+        BimElementKind::Slab => {
+            let sl = bim.slabs.iter_mut().find(|s| s.id == id)?;
+            sl.thickness_mm = (sl.thickness_mm + dw_mm).clamp(80.0, 600.0);
+            Some(format!("Resized {} -> t={:.0} mm", sl.name, sl.thickness_mm))
+        }
+        BimElementKind::Footing => {
+            let ft = bim.footings.iter_mut().find(|f| f.id == id)?;
+            ft.width_mm = (ft.width_mm + dw_mm).clamp(600.0, 6000.0);
+            ft.length_mm = (ft.length_mm + dd_mm).clamp(600.0, 6000.0);
+            Some(format!(
+                "Resized {} -> {:.0}x{:.0} mm",
+                ft.name, ft.width_mm, ft.length_mm
+            ))
+        }
+    }
+}
+
+/// Sets exact section dimensions in millimeters on the selected BIM element (`/view2d edit`).
+pub fn set_bim_element_dimensions_mm(
+    bim: &mut BimProject,
+    target: (BimElementKind, usize),
+    w_mm: f64,
+    d_mm: Option<f64>,
+) -> Option<String> {
+    let (kind, id) = target;
+    match kind {
+        BimElementKind::Column => {
+            let col = bim.columns.iter_mut().find(|c| c.id == id)?;
+            col.width_mm = w_mm.clamp(200.0, 2000.0);
+            col.depth_mm = d_mm.unwrap_or(w_mm).clamp(200.0, 2000.0);
+            col.profile_name = if col.is_wf_profile {
+                format!("H {:.0}x{:.0}", col.depth_mm, col.width_mm)
+            } else {
+                format!("C{:.0}x{:.0}", col.width_mm, col.depth_mm)
+            };
+            Some(format!(
+                "Set {} -> {:.0}x{:.0} mm ({})",
+                col.name, col.width_mm, col.depth_mm, col.profile_name
+            ))
+        }
+        BimElementKind::Run => {
+            let run = bim.runs.iter_mut().find(|r| r.id == id)?;
+            run.width_mm = w_mm.clamp(150.0, 1200.0);
+            let default_d = if run.depth_mm > 150.0 {
+                run.depth_mm
+            } else {
+                (w_mm * 1.6).clamp(250.0, 2000.0)
+            };
+            run.depth_mm = d_mm.unwrap_or(default_d).clamp(200.0, 2000.0);
+            run.profile_name = if run.is_wf_profile {
+                format!("WF {:.0}x{:.0}", run.depth_mm, run.width_mm)
+            } else {
+                format!("B{:.0}x{:.0}", run.width_mm, run.depth_mm)
+            };
+            Some(format!(
+                "Set {} -> {:.0}x{:.0} mm ({})",
+                run.name, run.width_mm, run.depth_mm, run.profile_name
+            ))
+        }
+        BimElementKind::Wall => {
+            let w = bim.walls.iter_mut().find(|w| w.id == id)?;
+            w.thickness_mm = w_mm.clamp(100.0, 1000.0);
+            w.layers = crate::core::BimWall::default_compound_layers(w.thickness_mm);
+            Some(format!("Set {} -> t={:.0} mm", w.name, w.thickness_mm))
+        }
+        BimElementKind::Slab => {
+            let sl = bim.slabs.iter_mut().find(|s| s.id == id)?;
+            sl.thickness_mm = w_mm.clamp(80.0, 600.0);
+            Some(format!("Set {} -> t={:.0} mm", sl.name, sl.thickness_mm))
+        }
+        BimElementKind::Footing => {
+            let ft = bim.footings.iter_mut().find(|f| f.id == id)?;
+            ft.width_mm = w_mm.clamp(600.0, 6000.0);
+            ft.length_mm = d_mm.unwrap_or(w_mm).clamp(600.0, 6000.0);
+            Some(format!(
+                "Set {} -> {:.0}x{:.0} mm",
+                ft.name, ft.width_mm, ft.length_mm
+            ))
+        }
+    }
+}
+
+fn describe_selected_bim_element(
+    bim: &BimProject,
+    target: (BimElementKind, usize),
+) -> Option<(String, f64, f64)> {
+    let (kind, id) = target;
+    match kind {
+        BimElementKind::Column => bim
+            .columns
+            .iter()
+            .find(|c| c.id == id)
+            .map(|c| (format!("{} · {:.0}x{:.0}", c.name, c.width_mm, c.depth_mm), 50.0, 50.0)),
+        BimElementKind::Run => bim
+            .runs
+            .iter()
+            .find(|r| r.id == id)
+            .map(|r| (format!("{} · {:.0}x{:.0}", r.name, r.width_mm, r.depth_mm), 0.0, 50.0)),
+        BimElementKind::Wall => bim
+            .walls
+            .iter()
+            .find(|w| w.id == id)
+            .map(|w| (format!("{} · t{:.0}", w.name, w.thickness_mm), 25.0, 0.0)),
+        BimElementKind::Slab => bim
+            .slabs
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| (format!("{} · t{:.0}", s.name, s.thickness_mm), 25.0, 0.0)),
+        BimElementKind::Footing => bim
+            .footings
+            .iter()
+            .find(|f| f.id == id)
+            .map(|f| (format!("{} · {:.0}x{:.0}", f.name, f.width_mm, f.length_mm), 100.0, 100.0)),
+    }
+}
+
+fn ortho_quick_edit_rects(rect: Rect) -> Option<(Rect, Rect, Rect, Rect)> {
+    if rect.width() < 280.0 || rect.height() < 200.0 {
+        return None;
+    }
+    let bar_w = (rect.width() - 28.0).min(248.0);
+    let container = Rect::from_min_size(
+        Pos2::new(rect.left() + 14.0, rect.bottom() - 40.0),
+        Vec2::new(bar_w, 26.0),
+    );
+    let clear_r = Rect::from_min_size(
+        Pos2::new(container.right() - 26.0, container.top() + 3.0),
+        Vec2::new(22.0, 20.0),
+    );
+    let plus_r = Rect::from_min_size(
+        Pos2::new(clear_r.left() - 26.0, container.top() + 3.0),
+        Vec2::new(22.0, 20.0),
+    );
+    let minus_r = Rect::from_min_size(
+        Pos2::new(plus_r.left() - 26.0, container.top() + 3.0),
+        Vec2::new(22.0, 20.0),
+    );
+    Some((container, minus_r, plus_r, clear_r))
+}
+
 fn ortho_nav_button_rects(rect: Rect, mode: Ortho2DViewMode) -> Vec<(String, &'static str, Rect)> {
     let mut items: Vec<(String, &'static str, f32)> = vec![
         ("earth".to_string(), "Earth 3D", 64.0),
@@ -1359,9 +1822,11 @@ fn ortho_nav_button_rects(rect: Rect, mode: Ortho2DViewMode) -> Vec<(String, &'s
         ("elev_s".to_string(), "Elev S", 48.0),
         ("sec_x".to_string(), "Sec X", 44.0),
         ("sec_y".to_string(), "Sec Y", 44.0),
+        ("uv".to_string(), "U-V", 32.0),
         ("dcr".to_string(), "DCR", 34.0),
         ("dims".to_string(), "Dims", 38.0),
         ("svg".to_string(), "SVG", 34.0),
+        ("pack".to_string(), "Pack", 38.0),
         ("fit".to_string(), "Fit", 30.0),
     ];
     if mode == Ortho2DViewMode::FloorPlan {
@@ -1416,12 +1881,103 @@ impl UniversalCanvasState {
         None
     }
 
-    /// Handles clicks on the canvas-native top-right 2D View Switcher strip (zero `egui::Area`).
+    /// Computes the `(a_uv, b_uv, axis)` endpoints of the interactive section cut line shown in
+    /// 2D `FloorPlan` mode in sheet-aligned `U-V` millimeters.
+    pub(super) fn ortho_plan_section_line_endpoints_uv(
+        &self,
+        bim: &BimProject,
+    ) -> ([f64; 2], [f64; 2], Ortho2DViewMode) {
+        let (origin_mm, az_rad) = resolve_ortho_alignment_frame(
+            self.ortho_2d.align_to_parcel,
+            bim,
+            self.active_site_parcel.as_ref(),
+        );
+        let mut min_u = f64::INFINITY;
+        let mut max_u = f64::NEG_INFINITY;
+        let mut min_v = f64::INFINITY;
+        let mut max_v = f64::NEG_INFINITY;
+        if let Some((lo, hi)) = bim.plan_extents_mm() {
+            for corner in [
+                [lo[0], lo[1]],
+                [hi[0], lo[1]],
+                [hi[0], hi[1]],
+                [lo[0], hi[1]],
+            ] {
+                let uv = world_xy_to_sheet_uv(corner, origin_mm, az_rad);
+                min_u = min_u.min(uv[0]);
+                max_u = max_u.max(uv[0]);
+                min_v = min_v.min(uv[1]);
+                max_v = max_v.max(uv[1]);
+            }
+        }
+        if let Some(p) = self.active_site_parcel.as_ref() {
+            for &[ex, ey] in &p.local_enu_m {
+                let uv = world_xy_to_sheet_uv([ex * 1000.0, ey * 1000.0], origin_mm, az_rad);
+                min_u = min_u.min(uv[0]);
+                max_u = max_u.max(uv[0]);
+                min_v = min_v.min(uv[1]);
+                max_v = max_v.max(uv[1]);
+            }
+        }
+        if !min_u.is_finite() || !min_v.is_finite() {
+            min_u = -6000.0;
+            max_u = 12000.0;
+            min_v = -6000.0;
+            max_v = 12000.0;
+        }
+        let pad = 2500.0;
+        let axis = if self.ortho_2d.section_line_axis == Ortho2DViewMode::SectionY {
+            Ortho2DViewMode::SectionY
+        } else {
+            Ortho2DViewMode::SectionX
+        };
+        let off = self.ortho_2d.section_cut_offset_mm;
+        if axis == Ortho2DViewMode::SectionY {
+            ([off, min_v - pad], [off, max_v + pad], axis)
+        } else {
+            ([min_u - pad, off], [max_u + pad, off], axis)
+        }
+    }
+
+    /// Hit-tests the interactive section cut line in 2D `FloorPlan` mode.
+    /// Returns `Some(true)` when hitting either circular end handle, `Some(false)` when hitting
+    /// the cut line shaft, or `None` when outside tolerance.
+    pub(super) fn hit_test_ortho_section_line(
+        &self,
+        screen_pos: Pos2,
+        rect: Rect,
+        bim: &BimProject,
+    ) -> Option<bool> {
+        if self.ortho_2d.mode != Ortho2DViewMode::FloorPlan
+            || !self.ortho_2d.show_section_line_in_plan
+        {
+            return None;
+        }
+        let (a_uv, b_uv, _) = self.ortho_plan_section_line_endpoints_uv(bim);
+        let sa = self.ortho_2d.world_to_screen(rect, a_uv);
+        let sb = self.ortho_2d.world_to_screen(rect, b_uv);
+        if (screen_pos - sa).length() <= 15.0 || (screen_pos - sb).length() <= 15.0 {
+            return Some(true);
+        }
+        let d = point_to_seg_dist_2d(
+            [screen_pos.x as f64, screen_pos.y as f64],
+            [sa.x as f64, sa.y as f64],
+            [sb.x as f64, sb.y as f64],
+        );
+        if d <= 10.0 {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// Handles clicks on the canvas-native top-right 2D View Switcher strip and bottom-left
+    /// direct 2D Quick Edit capsule (zero `egui::Area`).
     pub(super) fn interact_ortho_2d_nav_hud(
         &mut self,
         ui: &Ui,
         rect: Rect,
-        bim: &BimProject,
+        bim: &mut BimProject,
         members: &[StructuralMember],
     ) -> bool {
         if !self.ortho_2d.is_active() || rect.width() < 260.0 || rect.height() < 180.0 {
@@ -1447,6 +2003,24 @@ impl UniversalCanvasState {
                     "elev_s" => self.set_ortho_2d_view(Ortho2DViewMode::ElevationSouth, bim),
                     "sec_x" => self.set_ortho_2d_view(Ortho2DViewMode::SectionX, bim),
                     "sec_y" => self.set_ortho_2d_view(Ortho2DViewMode::SectionY, bim),
+                    "uv" => {
+                        self.ortho_2d.align_to_parcel = !self.ortho_2d.align_to_parcel;
+                        self.ortho_2d
+                            .fit_to_bim(bim, self.active_site_parcel.as_ref(), rect);
+                        let (_, az_rad) = resolve_ortho_alignment_frame(
+                            self.ortho_2d.align_to_parcel,
+                            bim,
+                            self.active_site_parcel.as_ref(),
+                        );
+                        self.status_message = Some(if self.ortho_2d.align_to_parcel {
+                            format!(
+                                "Parcel U-V ortho alignment ON ({:+.1}°)",
+                                az_rad.to_degrees()
+                            )
+                        } else {
+                            "Parcel U-V ortho alignment OFF (World ENU)".to_string()
+                        });
+                    }
                     "dcr" => self.ortho_2d.show_dcr_colors = !self.ortho_2d.show_dcr_colors,
                     "dims" => {
                         self.ortho_2d.show_auto_dimensions = !self.ortho_2d.show_auto_dimensions;
@@ -1464,6 +2038,21 @@ impl UniversalCanvasState {
                         let _ = crate::core::web_bridge::save_text_file(&fname, &svg, "image/svg+xml");
                         self.status_message = Some(format!("Exported pure-vector A3 SVG: {fname}"));
                     }
+                    "pack" => {
+                        let html = render_ortho_2d_sheet_pack_html(
+                            bim,
+                            &self.ortho_2d,
+                            members,
+                            self.active_site_parcel.as_ref(),
+                            &self.entities,
+                        );
+                        let fname = "eigengraph_2d_pack_a3.html";
+                        let _ = crate::core::web_bridge::save_text_file(fname, &html, "text/html");
+                        self.status_message = Some(format!(
+                            "Exported 7-sheet pure-vector A3 Pack: {fname} ({} bytes)",
+                            html.len()
+                        ));
+                    }
                     "fit" => {
                         self.ortho_2d
                             .fit_to_bim(bim, self.active_site_parcel.as_ref(), rect);
@@ -1479,6 +2068,57 @@ impl UniversalCanvasState {
                     "cut_prev" => self.ortho_2d.section_cut_offset_mm -= 1000.0,
                     "cut_next" => self.ortho_2d.section_cut_offset_mm += 1000.0,
                     _ => {}
+                }
+            }
+        }
+
+        // Bottom-left direct 2D quick-edit strip when a BIM element is selected
+        if let Some(target) = self.highlighted_bim_element {
+            if let Some((_, step_w, step_d)) = describe_selected_bim_element(bim, target) {
+                if let Some((bar_r, minus_r, plus_r, clear_r)) = ortho_quick_edit_rects(rect) {
+                    if ui.rect_contains_pointer(bar_r) {
+                        pointer_in = true;
+                    }
+                    let r_minus = ui.interact(
+                        minus_r,
+                        egui::Id::new("eg_ortho_quick_edit_minus"),
+                        egui::Sense::click(),
+                    );
+                    let r_plus = ui.interact(
+                        plus_r,
+                        egui::Id::new("eg_ortho_quick_edit_plus"),
+                        egui::Sense::click(),
+                    );
+                    let r_clear = ui.interact(
+                        clear_r,
+                        egui::Id::new("eg_ortho_quick_edit_clear"),
+                        egui::Sense::click(),
+                    );
+                    if r_minus.hovered() || r_plus.hovered() || r_clear.hovered() {
+                        pointer_in = true;
+                    }
+                    if r_minus.clicked() {
+                        pointer_in = true;
+                        if let Some(msg) =
+                            quick_resize_bim_element_mm(bim, target, -step_w, -step_d)
+                        {
+                            self.webgpu_earth.bim_dirty_cache.invalidate_all();
+                            self.earth_fem_cache.clear();
+                            self.status_message = Some(msg);
+                        }
+                    } else if r_plus.clicked() {
+                        pointer_in = true;
+                        if let Some(msg) =
+                            quick_resize_bim_element_mm(bim, target, step_w, step_d)
+                        {
+                            self.webgpu_earth.bim_dirty_cache.invalidate_all();
+                            self.earth_fem_cache.clear();
+                            self.status_message = Some(msg);
+                        }
+                    } else if r_clear.clicked() {
+                        pointer_in = true;
+                        self.clear_bim_selection();
+                    }
                 }
             }
         }
@@ -1558,27 +2198,37 @@ impl UniversalCanvasState {
         }
 
         // Top-left Sheet Header Badge + Metric Scale Bar
+        let (_, az_rad) = resolve_ortho_alignment_frame(
+            self.ortho_2d.align_to_parcel,
+            bim,
+            self.active_site_parcel.as_ref(),
+        );
+        let align_suffix = if self.ortho_2d.align_to_parcel && az_rad.abs() >= 1e-6 {
+            format!(" · U-V {:+.1}°", az_rad.to_degrees())
+        } else {
+            String::new()
+        };
         let header_txt = match self.ortho_2d.mode {
             Ortho2DViewMode::FloorPlan => {
                 let (_, lname, elev) = self.ortho_2d.resolved_active_level(bim);
                 format!(
-                    "{} · {} ({:+.2} m)",
+                    "{} · {} ({:+.2} m){align_suffix}",
                     self.ortho_2d.mode.display_name(),
                     lname,
                     elev * 0.001
                 )
             }
             Ortho2DViewMode::SectionX => format!(
-                "{} · Y = {:+.1} m",
+                "{} · Y = {:+.1} m{align_suffix}",
                 self.ortho_2d.mode.display_name(),
                 self.ortho_2d.section_cut_offset_mm * 0.001
             ),
             Ortho2DViewMode::SectionY => format!(
-                "{} · X = {:+.1} m",
+                "{} · X = {:+.1} m{align_suffix}",
                 self.ortho_2d.mode.display_name(),
                 self.ortho_2d.section_cut_offset_mm * 0.001
             ),
-            other => other.display_name().to_string(),
+            other => format!("{}{align_suffix}", other.display_name()),
         };
         let mpp = (0.001 / self.ortho_2d.px_per_mm.max(1e-4)).max(1e-4);
         let (_, bar_px, scale_lbl) = crate::core::gis::nice_metric_scale_bar(mpp, 100.0);
@@ -1634,6 +2284,13 @@ impl UniversalCanvasState {
             .iter()
             .position(|l| l.id == lvl_id)
             .unwrap_or(0);
+        let (origin_mm, az_rad) = resolve_ortho_alignment_frame(
+            self.ortho_2d.align_to_parcel,
+            bim,
+            self.active_site_parcel.as_ref(),
+        );
+        let to_uv = |pt: [f64; 2]| world_xy_to_sheet_uv(pt, origin_mm, az_rad);
+        let to_sheet = |pt: [f64; 2]| to_screen(to_uv(pt));
 
         // Site Parcel property boundary & buildable setback
         if let Some(ref parcel) = self.active_site_parcel {
@@ -1641,7 +2298,7 @@ impl UniversalCanvasState {
                 let pts: Vec<Pos2> = parcel
                     .local_enu_m
                     .iter()
-                    .map(|&[ex, ey]| to_screen([ex * 1000.0, ey * 1000.0]))
+                    .map(|&[ex, ey]| to_sheet([ex * 1000.0, ey * 1000.0]))
                     .collect();
                 for i in 0..pts.len() {
                     clip.line_segment(
@@ -1656,7 +2313,7 @@ impl UniversalCanvasState {
                     .iter()
                     .map(|&(la, lo)| {
                         let mm = SlippyMapState::lat_lon_to_world_mm(parcel.anchor_lat_lon, la, lo);
-                        to_screen(mm)
+                        to_sheet(mm)
                     })
                     .collect();
                 for i in 0..sb.len() {
@@ -1675,7 +2332,7 @@ impl UniversalCanvasState {
             for r in &bim.runs {
                 if r.level_id == below_id {
                     clip.line_segment(
-                        [to_screen([r.start.0, r.start.1]), to_screen([r.end.0, r.end.1])],
+                        [to_sheet([r.start.0, r.start.1]), to_sheet([r.end.0, r.end.1])],
                         Stroke::new(1.0, below_col),
                     );
                 }
@@ -1683,7 +2340,7 @@ impl UniversalCanvasState {
             for w in &bim.walls {
                 if w.base_level_id == below_id {
                     clip.line_segment(
-                        [to_screen([w.start.0, w.start.1]), to_screen([w.end.0, w.end.1])],
+                        [to_sheet([w.start.0, w.start.1]), to_sheet([w.end.0, w.end.1])],
                         Stroke::new(1.2, below_col),
                     );
                 }
@@ -1692,8 +2349,8 @@ impl UniversalCanvasState {
 
         // Structural Grid axes & bubbles
         for g in &bim.grids {
-            let s0 = to_screen([g.start.0, g.start.1]);
-            let s1 = to_screen([g.end.0, g.end.1]);
+            let s0 = to_sheet([g.start.0, g.start.1]);
+            let s1 = to_sheet([g.end.0, g.end.1]);
             clip.line_segment([s0, s1], Stroke::new(1.0, theme.accent_blue.gamma_multiply(0.45)));
             clip.circle_filled(s1, 9.5, theme.bg_card);
             clip.circle_stroke(s1, 9.5, Stroke::new(1.2, theme.accent_blue));
@@ -1705,7 +2362,7 @@ impl UniversalCanvasState {
             if rm.level_id != lvl_id {
                 continue;
             }
-            let pts: Vec<Pos2> = rm.outer_ring.iter().map(|p| to_screen([p.0, p.1])).collect();
+            let pts: Vec<Pos2> = rm.outer_ring.iter().map(|p| to_sheet([p.0, p.1])).collect();
             if pts.len() >= 3 {
                 clip.add(egui::Shape::convex_polygon(
                     pts,
@@ -1713,7 +2370,7 @@ impl UniversalCanvasState {
                     Stroke::NONE,
                 ));
             }
-            let c = to_screen([rm.seed_point.0, rm.seed_point.1]);
+            let c = to_sheet([rm.seed_point.0, rm.seed_point.1]);
             clip.text(
                 c,
                 Align2::CENTER_CENTER,
@@ -1726,7 +2383,7 @@ impl UniversalCanvasState {
         // Footings (visible on foundation / lowest level)
         if active_idx == 0 {
             for ft in &bim.footings {
-                let ring: Vec<Pos2> = ft.footprint_ring().into_iter().map(|p| to_screen([p.0, p.1])).collect();
+                let ring: Vec<Pos2> = ft.footprint_ring().into_iter().map(|p| to_sheet([p.0, p.1])).collect();
                 clip.add(egui::Shape::convex_polygon(
                     ring,
                     theme.accent_orange.gamma_multiply(0.14),
@@ -1740,7 +2397,7 @@ impl UniversalCanvasState {
             if sl.level_id != lvl_id || sl.boundary.len() < 3 {
                 continue;
             }
-            let pts: Vec<Pos2> = sl.boundary.iter().map(|p| to_screen([p.0, p.1])).collect();
+            let pts: Vec<Pos2> = sl.boundary.iter().map(|p| to_sheet([p.0, p.1])).collect();
             clip.add(egui::Shape::convex_polygon(
                 pts,
                 theme.accent_blue.gamma_multiply(0.06),
@@ -1768,8 +2425,8 @@ impl UniversalCanvasState {
             } else {
                 theme.accent_green.gamma_multiply(0.75)
             };
-            let s0 = to_screen([r.start.0, r.start.1]);
-            let s1 = to_screen([r.end.0, r.end.1]);
+            let s0 = to_sheet([r.start.0, r.start.1]);
+            let s1 = to_sheet([r.end.0, r.end.1]);
             clip.line_segment([s0, s1], Stroke::new(if is_sel { 4.2 } else { 2.0 }, col));
             if self.ortho_2d.show_member_tags && (s1 - s0).length() >= 48.0 {
                 let mid = s0.lerp(s1, 0.5);
@@ -1794,7 +2451,7 @@ impl UniversalCanvasState {
                 continue;
             }
             let is_sel = self.highlighted_bim_element == Some((BimElementKind::Wall, w.id));
-            let ring: Vec<Pos2> = w.footprint_ring().into_iter().map(|p| to_screen([p.0, p.1])).collect();
+            let ring: Vec<Pos2> = w.footprint_ring().into_iter().map(|p| to_sheet([p.0, p.1])).collect();
             let fill = if is_sel {
                 Color32::from_rgb(56, 189, 248).gamma_multiply(0.6)
             } else if show_dcr {
@@ -1824,7 +2481,7 @@ impl UniversalCanvasState {
                 continue;
             }
             let is_sel = self.highlighted_bim_element == Some((BimElementKind::Column, col.id));
-            let ring: Vec<Pos2> = col.footprint_ring().into_iter().map(|p| to_screen([p.0, p.1])).collect();
+            let ring: Vec<Pos2> = col.footprint_ring().into_iter().map(|p| to_sheet([p.0, p.1])).collect();
             let fill = if is_sel {
                 Color32::from_rgb(56, 189, 248)
             } else if show_dcr {
@@ -1842,7 +2499,7 @@ impl UniversalCanvasState {
                 fill,
                 Stroke::new(if is_sel { 2.2 } else { 1.4 }, theme.text_primary),
             ));
-            let cp = to_screen([col.pos.0, col.pos.1]);
+            let cp = to_sheet([col.pos.0, col.pos.1]);
             if self.ortho_2d.show_member_tags && rect.expand(12.0).contains(cp) {
                 let lbl = if self.ortho_2d.px_per_mm >= 0.014 {
                     format!("{} ({:.0}×{:.0})", col.name, col.width_mm, col.depth_mm)
@@ -1859,22 +2516,106 @@ impl UniversalCanvasState {
             }
         }
 
-        // Automatic exterior bay & overall span dimensions (Plan)
+        // Rotated True-North compass indicator when aligned to parcel/grid U-V frame
+        if self.ortho_2d.align_to_parcel && az_rad.abs() >= 1e-6 {
+            let nc = Pos2::new(rect.left() + 30.0, rect.top() + 104.0);
+            let nr = 14.0_f32;
+            clip.circle_filled(nc, nr, theme.bg_card.gamma_multiply(0.88));
+            clip.circle_stroke(nc, nr, Stroke::new(1.0, theme.border_subtle));
+            let ndir = Vec2::new(az_rad.sin() as f32, -(az_rad.cos() as f32));
+            let tip = nc + ndir * (nr - 2.5);
+            clip.line_segment([nc, tip], Stroke::new(1.8, theme.accent_red));
+            clip.circle_filled(tip, 2.2, theme.accent_red);
+            clip.text(
+                nc + Vec2::new(0.0, nr + 7.5),
+                Align2::CENTER_CENTER,
+                format!("N {:+.1}°", az_rad.to_degrees()),
+                egui::FontId::monospace(7.6),
+                theme.text_secondary,
+            );
+        }
+
+        // Interactive live section cut line (`X-X` or `Y-Y`) in 2D Floor Plan
+        if self.ortho_2d.show_section_line_in_plan {
+            let (a_uv, b_uv, axis) = self.ortho_plan_section_line_endpoints_uv(bim);
+            let sa = to_screen(a_uv);
+            let sb = to_screen(b_uv);
+            let sec_col = if self.ortho_2d.dragging_section_line {
+                Color32::from_rgb(245, 158, 11)
+            } else {
+                Color32::from_rgb(14, 165, 233)
+            };
+            let total_len = (sb - sa).length();
+            if total_len > 8.0 {
+                let dir = (sb - sa) / total_len;
+                let mut pos_d = 0.0_f32;
+                while pos_d < total_len {
+                    let end_d = (pos_d + 10.0).min(total_len);
+                    clip.line_segment(
+                        [sa + dir * pos_d, sa + dir * end_d],
+                        Stroke::new(2.0, sec_col),
+                    );
+                    pos_d += 16.0;
+                }
+            }
+            let handle_lbl = if axis == Ortho2DViewMode::SectionY { "Y" } else { "X" };
+            for h_pt in [sa, sb] {
+                clip.circle_filled(h_pt, 10.5, theme.bg_card);
+                clip.circle_stroke(h_pt, 10.5, Stroke::new(1.8, sec_col));
+                clip.text(
+                    h_pt,
+                    Align2::CENTER_CENTER,
+                    handle_lbl,
+                    egui::FontId::monospace(9.0),
+                    sec_col,
+                );
+            }
+            let view_n = if axis == Ortho2DViewMode::SectionY {
+                Vec2::new(1.0, 0.0)
+            } else {
+                Vec2::new(0.0, -1.0)
+            };
+            for h_pt in [sa, sb] {
+                let tri = vec![
+                    h_pt + view_n * 15.0,
+                    h_pt + view_n * 10.0 + Vec2::new(-view_n.y, view_n.x) * 4.5,
+                    h_pt + view_n * 10.0 - Vec2::new(-view_n.y, view_n.x) * 4.5,
+                ];
+                clip.add(egui::Shape::convex_polygon(tri, sec_col, Stroke::NONE));
+            }
+            let mid = sa.lerp(sb, 0.5);
+            let tag = if axis == Ortho2DViewMode::SectionY {
+                format!("Y-Y · X={:+.1}m", self.ortho_2d.section_cut_offset_mm * 0.001)
+            } else {
+                format!("X-X · Y={:+.1}m", self.ortho_2d.section_cut_offset_mm * 0.001)
+            };
+            clip.text(
+                mid + view_n * 9.0,
+                Align2::CENTER_BOTTOM,
+                tag,
+                egui::FontId::monospace(8.2),
+                sec_col,
+            );
+        }
+
+        // Automatic exterior bay & overall span dimensions (Plan, in aligned U-V frame)
         if self.ortho_2d.show_auto_dimensions {
             let mut gxs: Vec<f64> = Vec::new();
             let mut gys: Vec<f64> = Vec::new();
             for g in &bim.grids {
-                if (g.end.0 - g.start.0).abs() < (g.end.1 - g.start.1).abs() * 0.25 {
-                    gxs.push(0.5 * (g.start.0 + g.end.0));
-                } else if (g.end.1 - g.start.1).abs() < (g.end.0 - g.start.0).abs() * 0.25 {
-                    gys.push(0.5 * (g.start.1 + g.end.1));
+                let g0 = to_uv([g.start.0, g.start.1]);
+                let g1 = to_uv([g.end.0, g.end.1]);
+                if (g1[0] - g0[0]).abs() < (g1[1] - g0[1]).abs() * 0.25 {
+                    gxs.push(0.5 * (g0[0] + g1[0]));
+                } else if (g1[1] - g0[1]).abs() < (g1[0] - g0[0]).abs() * 0.25 {
+                    gys.push(0.5 * (g0[1] + g1[1]));
                 }
             }
             if gxs.is_empty() {
-                gxs = bim.columns.iter().map(|c| c.pos.0).collect();
+                gxs = bim.columns.iter().map(|c| to_uv([c.pos.0, c.pos.1])[0]).collect();
             }
             if gys.is_empty() {
-                gys = bim.columns.iter().map(|c| c.pos.1).collect();
+                gys = bim.columns.iter().map(|c| to_uv([c.pos.0, c.pos.1])[1]).collect();
             }
             let xs = cluster_coords_mm(&gxs, 250.0);
             let ys = cluster_coords_mm(&gys, 250.0);
@@ -1940,12 +2681,13 @@ impl UniversalCanvasState {
         active_pillar: NavigationPillar,
         to_screen: &impl Fn([f64; 2]) -> Pos2,
     ) {
-        let proj = project_bim_elevation_or_section(
+        let proj = project_bim_elevation_or_section_aligned(
             bim,
             self.ortho_2d.mode,
             self.ortho_2d.section_cut_offset_mm,
             self.ortho_2d.section_depth_mm,
             self.active_site_parcel.as_ref(),
+            self.ortho_2d.align_to_parcel,
         );
 
         // Ground grade line + hatch ticks
@@ -2141,12 +2883,14 @@ impl UniversalCanvasState {
         }
     }
 
-    /// Renders the canvas-native top-right 2D View Switcher strip (zero `egui::Area`).
+    /// Renders the canvas-native top-right 2D View Switcher strip and bottom-left direct 2D
+    /// Quick Edit capsule (zero `egui::Area`).
     pub(super) fn paint_ortho_2d_nav_hud(
         &self,
         painter: &egui::Painter,
         rect: Rect,
         theme: &MacTheme,
+        bim: &BimProject,
     ) {
         if !self.ortho_2d.is_active() || rect.width() < 260.0 || rect.height() < 180.0 {
             return;
@@ -2158,6 +2902,7 @@ impl UniversalCanvasState {
                 "elev_s" => self.ortho_2d.mode == Ortho2DViewMode::ElevationSouth,
                 "sec_x" => self.ortho_2d.mode == Ortho2DViewMode::SectionX,
                 "sec_y" => self.ortho_2d.mode == Ortho2DViewMode::SectionY,
+                "uv" => self.ortho_2d.align_to_parcel,
                 "dcr" => self.ortho_2d.show_dcr_colors,
                 "dims" => self.ortho_2d.show_auto_dimensions,
                 _ => false,
@@ -2187,6 +2932,53 @@ impl UniversalCanvasState {
             clip.rect_filled(br, CornerRadius::same(6), bg);
             clip.rect_stroke(br, CornerRadius::same(6), Stroke::new(1.0, stroke_col), StrokeKind::Inside);
             clip.text(br.center(), Align2::CENTER_CENTER, label, egui::FontId::monospace(8.8), fg);
+        }
+
+        // Bottom-left direct 2D Quick Edit strip when a BIM element is selected
+        if let Some(target) = self.highlighted_bim_element {
+            if let Some((desc, step_w, step_d)) = describe_selected_bim_element(bim, target) {
+                if let Some((bar_r, minus_r, plus_r, clear_r)) = ortho_quick_edit_rects(rect) {
+                    let step_lbl = step_w.max(step_d);
+                    clip.rect_filled(
+                        bar_r,
+                        CornerRadius::same(7),
+                        theme.bg_card.gamma_multiply(0.94),
+                    );
+                    clip.rect_stroke(
+                        bar_r,
+                        CornerRadius::same(7),
+                        Stroke::new(1.1, Color32::from_rgb(56, 189, 248)),
+                        StrokeKind::Inside,
+                    );
+                    clip.text(
+                        Pos2::new(bar_r.left() + 8.0, bar_r.center().y),
+                        Align2::LEFT_CENTER,
+                        format!("{desc} (±{step_lbl:.0})"),
+                        egui::FontId::monospace(8.6),
+                        theme.text_primary,
+                    );
+                    for (br, sym, col) in [
+                        (minus_r, "-", theme.accent_orange),
+                        (plus_r, "+", theme.accent_green),
+                        (clear_r, "×", theme.text_muted),
+                    ] {
+                        clip.rect_filled(br, CornerRadius::same(5), col.gamma_multiply(0.18));
+                        clip.rect_stroke(
+                            br,
+                            CornerRadius::same(5),
+                            Stroke::new(0.9, col),
+                            StrokeKind::Inside,
+                        );
+                        clip.text(
+                            br.center(),
+                            Align2::CENTER_CENTER,
+                            sym,
+                            egui::FontId::monospace(10.5),
+                            col,
+                        );
+                    }
+                }
+            }
         }
     }
 }

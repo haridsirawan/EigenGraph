@@ -1424,6 +1424,17 @@ impl UniversalCanvasState {
                         self.marquee_current_screen = Some(pos);
                     }
                 }
+            } else if response.drag_started_by(egui::PointerButton::Primary)
+                && self.ortho_2d.mode == Ortho2DViewMode::FloorPlan
+            {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    if self
+                        .hit_test_ortho_section_line(pos, rect, bim_project)
+                        .is_some()
+                    {
+                        self.ortho_2d.dragging_section_line = true;
+                    }
+                }
             }
             if response.dragged_by(egui::PointerButton::Primary) {
                 if self.section_box_active_face != SectionBoxFaceHandle::None {
@@ -1475,6 +1486,28 @@ impl UniversalCanvasState {
                     {
                         self.marquee_current_screen = Some(cur_pos);
                     }
+                } else if self.ortho_2d.dragging_section_line {
+                    if let Some(cur_pos) =
+                        response.interact_pointer_pos().or_else(|| ui.ctx().pointer_latest_pos())
+                    {
+                        let uv = self.ortho_2d.screen_to_world(rect, cur_pos);
+                        let snap = if shift_held { 10.0 } else { 100.0 };
+                        let raw_off = if self.ortho_2d.section_line_axis == Ortho2DViewMode::SectionY {
+                            uv[0]
+                        } else {
+                            uv[1]
+                        };
+                        self.ortho_2d.section_cut_offset_mm = (raw_off / snap).round() * snap;
+                        let lbl = if self.ortho_2d.section_line_axis == Ortho2DViewMode::SectionY {
+                            "Y-Y"
+                        } else {
+                            "X-X"
+                        };
+                        self.status_message = Some(format!(
+                            "Section {lbl} cut @ {:+.2} m (double-click handle to open)",
+                            self.ortho_2d.section_cut_offset_mm * 0.001
+                        ));
+                    }
                 } else {
                     let delta = response.drag_delta();
                     if self.ortho_2d.is_active() {
@@ -1485,6 +1518,10 @@ impl UniversalCanvasState {
                         self.world_map.pan_by_pixels(delta.x, delta.y);
                     }
                 }
+            } else if response.drag_stopped_by(egui::PointerButton::Primary)
+                && self.ortho_2d.dragging_section_line
+            {
+                self.ortho_2d.dragging_section_line = false;
             } else if response.drag_stopped_by(egui::PointerButton::Primary)
                 && self.section_box_active_face != SectionBoxFaceHandle::None
             {
@@ -1527,6 +1564,23 @@ impl UniversalCanvasState {
                         self.spatial_pick_seq = self.spatial_pick_seq.wrapping_add(1);
                     }
                     self.box_select_mode = false;
+                }
+            } else if self.ortho_2d.mode == Ortho2DViewMode::FloorPlan
+                && response.double_clicked_by(egui::PointerButton::Primary)
+            {
+                if let Some(pos) = response.interact_pointer_pos() {
+                    if self
+                        .hit_test_ortho_section_line(pos, rect, bim_project)
+                        .is_some()
+                    {
+                        let target_mode =
+                            if self.ortho_2d.section_line_axis == Ortho2DViewMode::SectionY {
+                                Ortho2DViewMode::SectionY
+                            } else {
+                                Ortho2DViewMode::SectionX
+                            };
+                        self.set_ortho_2d_view(target_mode, bim_project);
+                    }
                 }
             } else if self.globe_mode
                 && !self.parcel_pick_active

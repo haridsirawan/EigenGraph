@@ -3749,7 +3749,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/view2d",
         category: "Canvas",
-        description: "Switch to dedicated pure-vector 2D Plan/Elevation/Section sheet (`/view2d [earth|plan [lvl]|elev s|n|e|w|sec x|y [m]|fit]`)",
+        description: "Switch to dedicated pure-vector 2D Plan/Elevation/Section sheet (`/view2d [earth|plan [lvl]|elev s|n|e|w|sec x|y [m]|align [on|off]|edit <w> [d]|svg|pack|fit]`)",
         icon: AppIcon::Layers,
     },
     SlashCommandSpec {

@@ -7,7 +7,27 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.7 (4/10)]
+## [Unreleased — Next: v1.0.7 (5/10)]
+
+### Update 5/10 (`v1.0.6` -> `v1.0.7`) — Parcel-Aligned 2D Ortho (`U-V`), Live Section Line Drag, Direct 2D Quick Edit, 7-Sheet Pure-Vector SVG Pack & Natural Loading Horse Gallop
+
+- **Parcel/Grid-Aligned 2D Orthographic Frame (`src/views/universal_canvas/ortho_2d_view.rs`, `src/views/universal_canvas/mod.rs`)**:
+  - Added `resolve_ortho_alignment_frame`, `world_xy_to_sheet_uv`, `sheet_uv_to_world_xy`, and `project_bim_elevation_or_section_aligned` (keeping the 5-argument `project_bim_elevation_or_section` wrapper intact) so rotated OBB parcel buildings keep orthogonal vertical grid axes, elevation bubbles, and bay dimensions across Plan, Elevation, Section, `fit_to_bim`, `pick_bim_element_in_ortho_2d`, and SVG exports.
+  - Added `align_to_parcel` (`U-V` toggle pill + rotated True-North compass indicator) on `Ortho2DViewState` (`#[serde(default)]`).
+- **Interactive Live Section Cut Line in 2D Floor Plan (`src/views/universal_canvas/{ortho_2d_view.rs, interaction.rs}`)**:
+  - Rendered draggable dashed `X-X` / `Y-Y` section cut lines with circular end handles, viewing-direction pointers, and offset tags directly inside 2D `FloorPlan`.
+  - Enabled pointer drag to move `section_cut_offset_mm` in real time (`100 mm` snap, `10 mm` with `Shift`) and double-click to open the corresponding Section sheet.
+- **Direct 2D Quick Edit & `/view2d` Extensions (`src/views/universal_canvas/ortho_2d_view.rs`, `src/views/spatial_workspace/{commands.rs, types.rs}`)**:
+  - Added `quick_resize_bim_element_mm`, `set_bim_element_dimensions_mm`, and a canvas-native bottom-left Quick Edit capsule (zero `egui::Area`) with `-` / `+` resize steppers and deselect button whenever a BIM element is selected in 2D.
+  - Added `/view2d align [on|off]`, `/view2d edit <w_mm> [d_mm]`, and `/view2d pack` slash subcommands.
+- **Batch 7-Sheet Pure-Vector A3 SVG Pack & Stroke Fix (`src/views/universal_canvas/ortho_2d_view.rs`)**:
+  - Fixed invalid double-hash SVG entity stroke formatting (`##RRGGBB` -> `#RRGGBB`).
+  - Added `render_ortho_2d_sheet_pack_html` producing a deterministic, SHA-256-sealed self-contained HTML5 A3 print pack containing all 7 orthographic pure-vector `<svg>` sheets (`Plan + 4 Elev + 2 Sec`, `0%` raster, zero `<image>` tags), wired to the **`Pack`** HUD pill and `/view2d pack`.
+- **Natural Loading Page Horse Gallop Kinematics (`index.html`)**:
+  - Fixed unnatural wireframe stretching by skipping animated cross-front-leg bridge edges (`isAnimatedBridgeEdge`, keeping `ICON_GRAPH_NODES`/`ICON_GRAPH_EDGES` verbatim).
+  - Upgraded `artFront` and `artHind` to 2D quadrature elliptical kinematics on a true 4-beat Muybridge transverse gallop cycle (`Far Hind` -> `Near Hind` -> `Far Front` -> `Near Front` -> `Suspension`), leveled spine posture (`basePitch = +0.20 rad`), added exact hoof-to-road grounding (`groundAdjustY`) with brief gathered airborne suspension (`suspensionLift`) and dynamic shadow scaling, counter-phase head/neck stabilization, traveling tail/mane waves, and road-synced cadence (`strideRate = 7.2 rad/s`).
+- **Targeted Verification (`src/views/universal_canvas/tests.rs`, `src/views/spatial_workspace/tests.rs`)**:
+  - Added `test_v107_u05_parcel_aligned_rotated_2d_grids_quick_edit_and_batch_svg_pack` and `test_v107_u05_view2d_align_edit_pack_and_horse_kinematics`.
 
 ### Update 4/10 (`v1.0.6` -> `v1.0.7`) — Multi-Code Design Standard Switcher (`SNI`, `ASCE 7-22 / ACI 318-19 / AISC 360`, `Eurocode 2/3/8`)
 

@@ -1239,3 +1239,136 @@ use crate::theme::ThemeMode;
         assert!((restored.design_overrides.floor_ll_kpa - 4.5).abs() < 1e-4);
         assert!((restored.design_overrides.seismic_r_factor - 6.0).abs() < 1e-4);
     }
+
+    #[test]
+    fn test_v107_u05_parcel_aligned_rotated_2d_grids_quick_edit_and_batch_svg_pack() {
+        use crate::core::gis::{
+            build_rectangular_site_parcel, build_site_fitted_bim_project_with_config,
+            SiteFrameConfig, SiteFrameSystem,
+        };
+        use crate::core::BimElementKind;
+
+        let parcel = build_rectangular_site_parcel(
+            "Rotated 25 deg Lot",
+            (-6.2088, 106.8456),
+            24.0,
+            18.0,
+            25.0,
+            2.0,
+        )
+        .expect("rotated 25 deg parcel");
+        let cfg = SiteFrameConfig {
+            stories: 2,
+            basement_levels: 0,
+            bay_span_m: 6.0,
+            story_height_m: 3.5,
+            system: SiteFrameSystem::RcMomentFrame,
+            align_to_parcel_edge: true,
+            auto_size_sections: false,
+        };
+        let (mut bim, _gen) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+
+        // Unaligned world projection loses vertical grid axes on a 25° rotated building
+        let unaligned_s = project_bim_elevation_or_section_aligned(
+            &bim,
+            Ortho2DViewMode::ElevationSouth,
+            0.0,
+            6000.0,
+            Some(&parcel),
+            false,
+        );
+        assert!(
+            unaligned_s.grid_axes.is_empty(),
+            "expected world-axis ElevationSouth on 25° rotated frame to drop grids, got {:?}",
+            unaligned_s.grid_axes
+        );
+
+        // Parcel U-V aligned projection recovers orthogonal grid axes cleanly on S & E elevations
+        let aligned_s = project_bim_elevation_or_section_aligned(
+            &bim,
+            Ortho2DViewMode::ElevationSouth,
+            0.0,
+            6000.0,
+            Some(&parcel),
+            true,
+        );
+        let aligned_e = project_bim_elevation_or_section_aligned(
+            &bim,
+            Ortho2DViewMode::ElevationEast,
+            0.0,
+            6000.0,
+            Some(&parcel),
+            true,
+        );
+        assert!(
+            aligned_s.grid_axes.len() >= 3,
+            "expected >= 3 aligned South grid axes, got {}",
+            aligned_s.grid_axes.len()
+        );
+        assert!(
+            aligned_e.grid_axes.len() >= 3,
+            "expected >= 3 aligned East grid axes, got {}",
+            aligned_e.grid_axes.len()
+        );
+
+        // Exact round-trip between world XY and sheet U-V coordinates + rotated column picking
+        let (origin_mm, az_rad) = resolve_ortho_alignment_frame(true, &bim, Some(&parcel));
+        let col0 = bim.columns[0].clone();
+        let uv = world_xy_to_sheet_uv([col0.pos.0, col0.pos.1], origin_mm, az_rad);
+        let xy_back = sheet_uv_to_world_xy(uv, origin_mm, az_rad);
+        assert!((xy_back[0] - col0.pos.0).abs() < 1e-6);
+        assert!((xy_back[1] - col0.pos.1).abs() < 1e-6);
+
+        let mut ortho = Ortho2DViewState::default();
+        ortho.mode = Ortho2DViewMode::FloorPlan;
+        ortho.align_to_parcel = true;
+        ortho.active_level_idx = 0;
+        let picked = pick_bim_element_in_ortho_2d(&bim, &ortho, uv, 200.0, Some(&parcel));
+        assert_eq!(picked, Some((BimElementKind::Column, col0.id)));
+
+        // Direct 2D quick resize & exact dimension setter across all 5 BIM categories
+        let c_id = bim.columns[0].id;
+        let cw0 = bim.columns[0].width_mm;
+        assert!(quick_resize_bim_element_mm(&mut bim, (BimElementKind::Column, c_id), 50.0, 50.0).is_some());
+        assert!((bim.columns[0].width_mm - (cw0 + 50.0)).abs() < 1e-6);
+        assert!(set_bim_element_dimensions_mm(&mut bim, (BimElementKind::Column, c_id), 600.0, Some(500.0)).is_some());
+        assert_eq!(bim.columns[0].profile_name, "C600x500");
+
+        if let Some(r_id) = bim.runs.first().map(|r| r.id) {
+            assert!(quick_resize_bim_element_mm(&mut bim, (BimElementKind::Run, r_id), 0.0, 50.0).is_some());
+            assert!(set_bim_element_dimensions_mm(&mut bim, (BimElementKind::Run, r_id), 350.0, Some(650.0)).is_some());
+            assert_eq!(bim.runs[0].profile_name, "B350x650");
+        }
+        if let Some(s_id) = bim.slabs.first().map(|s| s.id) {
+            assert!(set_bim_element_dimensions_mm(&mut bim, (BimElementKind::Slab, s_id), 180.0, None).is_some());
+            assert!((bim.slabs[0].thickness_mm - 180.0).abs() < 1e-6);
+        }
+        if let Some(f_id) = bim.footings.first().map(|f| f.id) {
+            assert!(set_bim_element_dimensions_mm(&mut bim, (BimElementKind::Footing, f_id), 2000.0, Some(1800.0)).is_some());
+            assert!((bim.footings[0].width_mm - 2000.0).abs() < 1e-6);
+            assert!((bim.footings[0].length_mm - 1800.0).abs() < 1e-6);
+        }
+
+        // Batch 7-sheet pure-vector HTML5/SVG pack (0% raster, no double-hash strokes, deterministic SHA-256)
+        let entities = vec![CanvasEntity {
+            id: 901,
+            pillar_badge: "DED".to_string(),
+            pillar_name: "Drafting".to_string(),
+            color_rgb: [244, 129, 32],
+            stroke_width: 1.5,
+            layer_id: String::new(),
+            kind: CanvasShapeKind::Line {
+                start_mm: [0.0, 0.0],
+                end_mm: [4000.0, 0.0],
+            },
+        }];
+        let pack_a = render_ortho_2d_sheet_pack_html(&bim, &ortho, &[], Some(&parcel), &entities);
+        let pack_b = render_ortho_2d_sheet_pack_html(&bim, &ortho, &[], Some(&parcel), &entities);
+        assert_eq!(pack_a, pack_b, "batch 2D SVG pack must be byte-deterministic");
+        assert_eq!(pack_a.matches("<svg ").count(), 7, "expected 7 embedded A3 SVG sheets");
+        assert!(!pack_a.contains("<image"), "2D SVG pack must remain 0% raster");
+        assert!(!pack_a.contains("stroke=\"##"), "double-hash SVG stroke bug must be fixed");
+        assert!(pack_a.contains("PARCEL U-V"));
+        assert!(pack_a.contains("SHA-256 SEAL:"));
+        assert!(pack_a.contains("stroke=\"#F48120\""));
+    }

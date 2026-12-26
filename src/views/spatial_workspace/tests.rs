@@ -20716,3 +20716,88 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v107_u05_view2d_align_edit_pack_and_horse_kinematics() {
+        let mut sp = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let parcel = crate::core::gis::build_rectangular_site_parcel(
+            "Rotated 25 deg Lot",
+            (-6.2088, 106.8456),
+            24.0,
+            18.0,
+            25.0,
+            2.0,
+        )
+        .expect("rotated 25 deg parcel");
+        let cfg = crate::core::gis::SiteFrameConfig {
+            stories: 2,
+            basement_levels: 0,
+            bay_span_m: 6.0,
+            story_height_m: 3.5,
+            system: crate::core::gis::SiteFrameSystem::RcMomentFrame,
+            align_to_parcel_edge: true,
+            auto_size_sections: false,
+        };
+        let (bim, _) = crate::core::gis::build_site_fitted_bim_project_with_config(&parcel, &cfg);
+        canvas.active_site_parcel = Some(parcel);
+        build.bim_bus = crate::core::BimCommandBus::from_project(bim);
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for cmd in ["/view2d plan", "/view2d align on", "/view2d sec x 2.0", "/view2d pack"] {
+            let _ = sp.execute_spatial_input(
+                cmd,
+                &mut canvas,
+                &mut build,
+                &mut ai,
+                &members,
+                &projects,
+                &mut db_components,
+            );
+        }
+        assert!(canvas.ortho_2d.align_to_parcel);
+        assert_eq!(
+            canvas.ortho_2d.section_line_axis,
+            crate::views::universal_canvas::Ortho2DViewMode::SectionX
+        );
+        assert!((canvas.ortho_2d.section_cut_offset_mm - 2000.0).abs() < 1e-6);
+
+        // Select first column and resize via /view2d edit 550 550
+        let col_id = build.bim_bus.project.columns[0].id;
+        canvas.highlighted_bim_element = Some((crate::core::BimElementKind::Column, col_id));
+        let _ = sp.execute_spatial_input(
+            "/view2d edit 550 550",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!((build.bim_bus.project.columns[0].width_mm - 550.0).abs() < 1e-6);
+        assert!((build.bim_bus.project.columns[0].depth_mm - 550.0).abs() < 1e-6);
+        assert_eq!(build.bim_bus.project.columns[0].profile_name, "C550x550");
+
+        // Verify loading page preserves all legacy tokens AND contains natural horse gallop fixes
+        let html = include_str!("../../../index.html");
+        for tok in [
+            "ICON_GRAPH_NODES",
+            "ICON_GRAPH_EDGES",
+            "ICON_NEAR_FRONT_SET",
+            "ICON_FAR_FRONT_SET",
+            "isAnimatedBridgeEdge",
+            "artFront",
+            "artHind",
+            "suspensionLift",
+            "groundAdjustY",
+            "#F48120",
+            "#FAAD3F",
+            "#404041",
+        ] {
+            assert!(html.contains(tok), "index.html missing '{tok}'");
+        }
+    }
