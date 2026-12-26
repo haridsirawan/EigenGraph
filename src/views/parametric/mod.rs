@@ -1238,13 +1238,18 @@ mod tests {
 
         for win_w in [1000.0_f32, 700.0, 390.0] {
             let mut analyze = crate::views::AnalyzeView::default();
+            #[cfg(feature = "legacy-pillars")]
             let mut sust = crate::views::SustainabilityView::default();
+            #[cfg(feature = "legacy-pillars")]
             let mut planning = crate::views::PlanningView::default();
+            #[cfg(feature = "legacy-pillars")]
             let mut pillar_cost = NavigationPillar::CostBudgeting;
             let ctx = egui::Context::default();
             let mut canvas_w = 0.0_f32;
             let mut analyze_w = 0.0_f32;
+            #[cfg(feature = "legacy-pillars")]
             let mut sust_w = 0.0_f32;
+            #[cfg(feature = "legacy-pillars")]
             let mut plan_w = 0.0_f32;
 
             for _ in 0..2 {
@@ -1280,23 +1285,26 @@ mod tests {
                             });
                             analyze_w = a_resp.response.rect.width();
 
-                            let s_resp = ui.vertical(|ui| {
-                                sust.show(ui, &theme, &members, &bim_proj, &mut features);
-                            });
-                            sust_w = s_resp.response.rect.width();
+                            #[cfg(feature = "legacy-pillars")]
+                            {
+                                let s_resp = ui.vertical(|ui| {
+                                    sust.show(ui, &theme, &members, &bim_proj, &mut features);
+                                });
+                                sust_w = s_resp.response.rect.width();
 
-                            let p_resp = ui.vertical(|ui| {
-                                planning.show(
-                                    ui,
-                                    &theme,
-                                    &vars,
-                                    &members,
-                                    &bim_proj,
-                                    &mut features,
-                                    &mut pillar_cost,
-                                );
-                            });
-                            plan_w = p_resp.response.rect.width();
+                                let p_resp = ui.vertical(|ui| {
+                                    planning.show(
+                                        ui,
+                                        &theme,
+                                        &vars,
+                                        &members,
+                                        &bim_proj,
+                                        &mut features,
+                                        &mut pillar_cost,
+                                    );
+                                });
+                                plan_w = p_resp.response.rect.width();
+                            }
                         });
                     });
                 });
@@ -1307,57 +1315,60 @@ mod tests {
                 (canvas_w - analyze_w).abs() <= 2.0,
                 "Analyze width mismatch @ {win_w}: canvas={canvas_w:.1}, analyze={analyze_w:.1}"
             );
-            assert!(
-                (canvas_w - sust_w).abs() <= 2.0,
-                "Sustainability width mismatch @ {win_w}: canvas={canvas_w:.1}, sust={sust_w:.1}"
-            );
-            assert!(
-                (canvas_w - plan_w).abs() <= 2.0,
-                "Planning width mismatch @ {win_w}: canvas={canvas_w:.1}, planning={plan_w:.1}"
-            );
+            #[cfg(feature = "legacy-pillars")]
+            {
+                assert!(
+                    (canvas_w - sust_w).abs() <= 2.0,
+                    "Sustainability width mismatch @ {win_w}: canvas={canvas_w:.1}, sust={sust_w:.1}"
+                );
+                assert!(
+                    (canvas_w - plan_w).abs() <= 2.0,
+                    "Planning width mismatch @ {win_w}: canvas={canvas_w:.1}, planning={plan_w:.1}"
+                );
 
-            // Verify all 7 Lean Construction subtabs (including CuttingStock & Phase 45 QA/QC Lab) match canvas_w without overflowing right edge
-            for tab in [
-                crate::views::lean::LeanSubTab::CuttingStock,
-                crate::views::lean::LeanSubTab::LastPlanner,
-                crate::views::lean::LeanSubTab::ValueStream,
-                crate::views::lean::LeanSubTab::JitDelivery,
-                crate::views::lean::LeanSubTab::TaktConcreteDispatch,
-                crate::views::lean::LeanSubTab::RfiSubmittalTracker,
-                crate::views::lean::LeanSubTab::QaQcLabAndCommissioning,
-            ] {
-                let mut lean = crate::views::LeanView::default();
-                lean.active_subtab = tab;
-                let lean_ctx = egui::Context::default();
-                let mut lean_w = 0.0_f32;
-                let mut lean_max_x = 0.0_f32;
-                let mut lean_left = 0.0_f32;
-                for _ in 0..2 {
-                    let input = egui::RawInput {
-                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(win_w, 1200.0))),
-                        ..Default::default()
-                    };
-                    let mut output = lean_ctx.run_ui(input, |ui| {
-                        egui::CentralPanel::default().show(ui, |ui| {
-                            Frame::new().inner_margin(Margin::symmetric(14, 12)).show(ui, |ui| {
-                                let content_w = ui.available_width().max(160.0);
-                                ui.set_width(content_w);
-                                ui.set_max_width(content_w);
-                                let l_resp = ui.vertical(|ui| {
-                                    lean.show(ui, &theme, &members, &bim_proj, &mut features);
+                // Verify all 7 Lean Construction subtabs (including CuttingStock & Phase 45 QA/QC Lab) match canvas_w without overflowing right edge
+                for tab in [
+                    crate::views::lean::LeanSubTab::CuttingStock,
+                    crate::views::lean::LeanSubTab::LastPlanner,
+                    crate::views::lean::LeanSubTab::ValueStream,
+                    crate::views::lean::LeanSubTab::JitDelivery,
+                    crate::views::lean::LeanSubTab::TaktConcreteDispatch,
+                    crate::views::lean::LeanSubTab::RfiSubmittalTracker,
+                    crate::views::lean::LeanSubTab::QaQcLabAndCommissioning,
+                ] {
+                    let mut lean = crate::views::LeanView::default();
+                    lean.active_subtab = tab;
+                    let lean_ctx = egui::Context::default();
+                    let mut lean_w = 0.0_f32;
+                    let mut lean_max_x = 0.0_f32;
+                    let mut lean_left = 0.0_f32;
+                    for _ in 0..2 {
+                        let input = egui::RawInput {
+                            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(win_w, 1200.0))),
+                            ..Default::default()
+                        };
+                        let mut output = lean_ctx.run_ui(input, |ui| {
+                            egui::CentralPanel::default().show(ui, |ui| {
+                                Frame::new().inner_margin(Margin::symmetric(14, 12)).show(ui, |ui| {
+                                    let content_w = ui.available_width().max(160.0);
+                                    ui.set_width(content_w);
+                                    ui.set_max_width(content_w);
+                                    let l_resp = ui.vertical(|ui| {
+                                        lean.show(ui, &theme, &members, &bim_proj, &mut features);
+                                    });
+                                    lean_w = l_resp.response.rect.width();
+                                    lean_max_x = l_resp.response.rect.max.x;
+                                    lean_left = l_resp.response.rect.min.x;
                                 });
-                                lean_w = l_resp.response.rect.width();
-                                lean_max_x = l_resp.response.rect.max.x;
-                                lean_left = l_resp.response.rect.min.x;
                             });
                         });
-                    });
-                    output.textures_delta.clear();
+                        output.textures_delta.clear();
+                    }
+                    assert!(
+                        (canvas_w - lean_w).abs() <= 2.0,
+                        "Lean ({tab:?}) width mismatch @ {win_w}: canvas={canvas_w:.1}, lean={lean_w:.1}, span=[{lean_left:.1}..{lean_max_x:.1}]"
+                    );
                 }
-                assert!(
-                    (canvas_w - lean_w).abs() <= 2.0,
-                    "Lean ({tab:?}) width mismatch @ {win_w}: canvas={canvas_w:.1}, lean={lean_w:.1}, span=[{lean_left:.1}..{lean_max_x:.1}]"
-                );
             }
         }
     }

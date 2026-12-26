@@ -10,11 +10,14 @@ use crate::features::FeatureRegistry;
 use crate::icons::{self, AppIcon};
 use crate::models::{DatabaseComponent, NavigationPillar, ProjectItem, StructuralMember};
 use crate::theme::MacTheme;
+#[cfg(feature = "legacy-pillars")]
 use crate::views::{
-    AiAssistantView, AiFirmView, AnalyzeView, BuildView, FacilityView,
-    IndustrializedView, LeanView, MyProjectView, ParametricView, PlanningView, PredictionView,
-    ResearchConceptView, ResultsView, SafetyView, SettingsView, SpatialWorkspaceState,
-    SustainabilityView, UniversalCanvasState,
+    AiFirmView, FacilityView, IndustrializedView, LeanView, PlanningView, PredictionView,
+    ResearchConceptView, ResultsView, SafetyView, SustainabilityView,
+};
+use crate::views::{
+    AiAssistantView, AnalyzeView, BuildView, MyProjectView, ParametricView, SettingsView,
+    SpatialWorkspaceState, UniversalCanvasState,
 };
 
 pub struct EigenGraphApp {
@@ -32,18 +35,28 @@ pub struct EigenGraphApp {
 
     // 15-Pillar Master Shell High-Fidelity Views
     pub my_project_view: MyProjectView,         // Pillar 1: My Library (Obsidian-Style Vault)
+    #[cfg(feature = "legacy-pillars")]
     pub ai_firm_view: AiFirmView,               // Pillar 2: AI Agent (Virtual Engineering Firm)
+    #[cfg(feature = "legacy-pillars")]
     pub research_view: ResearchConceptView,     // Pillar 3: Research (GIS, CRS & DEM TIN Mesh)
     pub parametric_view: ParametricView,        // Pillar 4: Parametric (2D CAD & 3D Companion)
     pub build_view: BuildView,                  // Pillar 5: Geometry (Clean BIM Spatial Assembly)
     pub analyze_view: AnalyzeView,              // Pillar 6: Analysis (3D Geo-Structural Solver)
+    #[cfg(feature = "legacy-pillars")]
     pub planning_view: PlanningView,            // Pillars 7 & 8: Time (4D) & Cost (5D Heatmap)
+    #[cfg(feature = "legacy-pillars")]
     pub sustainability_view: SustainabilityView,// Pillar 9: Sustainability (6D Solar Heliodon)
+    #[cfg(feature = "legacy-pillars")]
     pub facility_view: FacilityView,            // Pillar 10: Facility Management (7D Digital Twin)
+    #[cfg(feature = "legacy-pillars")]
     pub safety_view: SafetyView,                // Pillar 11: Safety & Health (8D Crane & Fall Risk)
+    #[cfg(feature = "legacy-pillars")]
     pub lean_view: LeanView,                    // Pillar 12: Lean Construction (9D Staging)
+    #[cfg(feature = "legacy-pillars")]
     pub industrialized_view: IndustrializedView,// Pillar 13: Industrialized & Automation (10D DfMA)
+    #[cfg(feature = "legacy-pillars")]
     pub prediction_view: PredictionView,        // Pillar 14: Prediction (AI Aging & Drift)
+    #[cfg(feature = "legacy-pillars")]
     pub results_view: ResultsView,              // Pillar 15: Report (Living Docs, Sheets, Slides)
     pub settings_view: SettingsView,
     pub universal_canvas: UniversalCanvasState,
@@ -67,7 +80,9 @@ pub struct EigenGraphApp {
     last_autosave_hash: u64,
     last_bim_hash: u64,
     last_uc_earth: (f64, f64, f32, crate::core::gis::TileSource),
+    #[cfg(feature = "legacy-pillars")]
     last_res_earth: (f64, f64, f32, crate::core::gis::TileSource),
+    #[cfg(feature = "legacy-pillars")]
     last_planning_sim_day: u32,
     pending_lazy_vault_entry: Option<crate::core::vault::PersonalVaultProjectEntry>,
 }
@@ -90,6 +105,7 @@ impl Default for EigenGraphApp {
             // Spatial full-viewport mode has no outer vertical page scroll conflict.
             universal_canvas.is_frozen = false;
         }
+        #[cfg(feature = "legacy-pillars")]
         let research_view = ResearchConceptView::default();
         let uc_earth = (
             universal_canvas.world_map.center_lat_lon.0,
@@ -97,6 +113,7 @@ impl Default for EigenGraphApp {
             universal_canvas.world_map.zoom_level,
             universal_canvas.world_map.tile_provider,
         );
+        #[cfg(feature = "legacy-pillars")]
         let res_earth = (
             research_view.slippy_map.center_lat_lon.0,
             research_view.slippy_map.center_lat_lon.1,
@@ -127,18 +144,28 @@ impl Default for EigenGraphApp {
             feature_registry: FeatureRegistry::default(),
 
             my_project_view: MyProjectView::default(),
+            #[cfg(feature = "legacy-pillars")]
             ai_firm_view: AiFirmView::default(),
+            #[cfg(feature = "legacy-pillars")]
             research_view,
             parametric_view: ParametricView::default(),
             build_view: BuildView::default(),
             analyze_view: AnalyzeView::default(),
+            #[cfg(feature = "legacy-pillars")]
             planning_view: PlanningView::default(),
+            #[cfg(feature = "legacy-pillars")]
             sustainability_view: SustainabilityView::default(),
+            #[cfg(feature = "legacy-pillars")]
             facility_view: FacilityView::default(),
+            #[cfg(feature = "legacy-pillars")]
             safety_view: SafetyView::default(),
+            #[cfg(feature = "legacy-pillars")]
             lean_view: LeanView::default(),
+            #[cfg(feature = "legacy-pillars")]
             industrialized_view: IndustrializedView::default(),
+            #[cfg(feature = "legacy-pillars")]
             prediction_view: PredictionView::default(),
+            #[cfg(feature = "legacy-pillars")]
             results_view: ResultsView::default(),
             settings_view,
             universal_canvas,
@@ -162,7 +189,9 @@ impl Default for EigenGraphApp {
             last_autosave_hash: 0,
             last_bim_hash: 0,
             last_uc_earth: uc_earth,
+            #[cfg(feature = "legacy-pillars")]
             last_res_earth: res_earth,
+            #[cfg(feature = "legacy-pillars")]
             last_planning_sim_day: 0,
             pending_lazy_vault_entry: None,
         }
@@ -770,6 +799,7 @@ impl App for EigenGraphApp {
                     time: crate::core::web_bridge::unix_timestamp_label(),
                 });
         }
+        #[cfg(feature = "legacy-pillars")]
         if let Some(cmd) = self.ai_firm_view.pending_bim_nl_command.take() {
             match self.build_view.bim_bus.execute_natural_language(&cmd) {
                 Ok(msg) => {
@@ -1062,6 +1092,7 @@ impl App for EigenGraphApp {
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
         }
+        #[cfg(feature = "legacy-pillars")]
         if self.planning_view.simulation_day != self.last_planning_sim_day {
             self.last_planning_sim_day = self.planning_view.simulation_day;
             if self.planning_view.simulation_day > 0 {
@@ -7157,6 +7188,7 @@ impl EigenGraphApp {
                         self.universal_canvas.status_message.clone();
                 }
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::AiAgent => {
                 self.ai_firm_view.show(
                     ui,
@@ -7168,6 +7200,7 @@ impl EigenGraphApp {
                     &mut self.feature_registry,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::ResearchConcept => {
                 self.research_view.show(
                     ui,
@@ -7211,6 +7244,7 @@ impl EigenGraphApp {
                     &mut self.feature_registry,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::TimeScheduling => {
                 if !matches!(
                     self.planning_view.active_subtab,
@@ -7233,6 +7267,7 @@ impl EigenGraphApp {
                     &mut self.active_pillar,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::CostBudgeting => {
                 if !matches!(
                     self.planning_view.active_subtab,
@@ -7257,6 +7292,7 @@ impl EigenGraphApp {
                     &mut self.active_pillar,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::SustainabilityEnergy => {
                 self.sustainability_view.show(
                     ui,
@@ -7266,6 +7302,7 @@ impl EigenGraphApp {
                     &mut self.feature_registry,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::FacilityManagement => {
                 self.facility_view.show(
                     ui,
@@ -7275,6 +7312,7 @@ impl EigenGraphApp {
                     &mut self.feature_registry,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::SafetyHealth => {
                 self.safety_view.show(
                     ui,
@@ -7284,6 +7322,7 @@ impl EigenGraphApp {
                     &mut self.feature_registry,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::LeanConstruction => {
                 self.lean_view.show(
                     ui,
@@ -7293,6 +7332,7 @@ impl EigenGraphApp {
                     &mut self.feature_registry,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::IndustrializedAutomation => {
                 self.industrialized_view.show(
                     ui,
@@ -7302,6 +7342,7 @@ impl EigenGraphApp {
                     &mut self.feature_registry,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::Prediction => {
                 let shm_feed = crate::views::prediction::ShmPredictionFeed {
                     strain_micro: self.facility_view.simulated_strain_micro,
@@ -7318,6 +7359,7 @@ impl EigenGraphApp {
                     &mut self.feature_registry,
                 );
             }
+            #[cfg(feature = "legacy-pillars")]
             NavigationPillar::ReportPublishing => {
                 self.results_view.show(
                     ui,
@@ -7326,6 +7368,33 @@ impl EigenGraphApp {
                     &self.build_view.bim_bus.project,
                     &mut self.feature_registry,
                 );
+            }
+            #[cfg(not(feature = "legacy-pillars"))]
+            other => {
+                Frame::new()
+                    .fill(self.theme.bg_card)
+                    .corner_radius(CornerRadius::same(12))
+                    .inner_margin(Margin::same(16))
+                    .stroke(Stroke::new(1.0, self.theme.border_subtle))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "{} — Spatial Workspace Mode Only",
+                                other.title()
+                            ))
+                            .strong()
+                            .size(14.0)
+                            .color(self.theme.text_primary),
+                        );
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(
+                                "This build was compiled without the `legacy-pillars` Cargo feature for a slimmer WebAssembly footprint. Use the 3D Spatial Workspace Dynamic Island and ribbon decks to access this discipline.",
+                            )
+                            .size(12.0)
+                            .color(self.theme.text_secondary),
+                        );
+                    });
             }
         }
     }
@@ -7346,6 +7415,7 @@ impl EigenGraphApp {
         if let Some(entry) = self.my_project_view.pending_open_vault_project.take() {
             self.open_vault_project_entry(entry);
         }
+        #[cfg(feature = "legacy-pillars")]
         if let Some(proj) = self.industrialized_view.request_apply_bim_project.take() {
             let el_cnt = proj.element_count();
             let pname = proj.project_name.clone();
@@ -8373,6 +8443,7 @@ impl EigenGraphApp {
             self.build_view.simulated_eliminated_ids.clear();
             self.analyze_view.synced_bim_element_count = 0;
             self.analyze_view.last_bim_sync_label = "Idle (0 BIM elements)".to_string();
+            #[cfg(feature = "legacy-pillars")]
             self.planning_view.sync_from_bim(&self.build_view.bim_bus.project, &self.members);
             return;
         }
@@ -8407,6 +8478,7 @@ impl EigenGraphApp {
             self.members.clear();
             self.analyze_view.synced_bim_element_count = 0;
             self.analyze_view.last_bim_sync_label = "Waiting for frame/wall FEM elements".to_string();
+            #[cfg(feature = "legacy-pillars")]
             self.planning_view.sync_from_bim(&self.build_view.bim_bus.project, &self.members);
             return;
         }
@@ -8620,6 +8692,7 @@ impl EigenGraphApp {
                 .refresh_ifcx_visual_diff(&self.build_view.bim_bus.project, &self.members);
         }
 
+        #[cfg(feature = "legacy-pillars")]
         self.planning_view
             .sync_from_bim(&self.build_view.bim_bus.project, &self.members);
     }
@@ -8645,33 +8718,36 @@ impl EigenGraphApp {
     }
 
     fn sync_earth_maps(&mut self) {
-        let cur_uc = (
-            self.universal_canvas.world_map.center_lat_lon.0,
-            self.universal_canvas.world_map.center_lat_lon.1,
-            self.universal_canvas.world_map.zoom_level,
-            self.universal_canvas.world_map.tile_provider,
-        );
-        let cur_res = (
-            self.research_view.slippy_map.center_lat_lon.0,
-            self.research_view.slippy_map.center_lat_lon.1,
-            self.research_view.slippy_map.zoom_level,
-            self.research_view.slippy_map.tile_provider,
-        );
-        let differs = |a: (f64, f64, f32, crate::core::gis::TileSource),
-                       b: (f64, f64, f32, crate::core::gis::TileSource)| -> bool {
-            (a.0 - b.0).abs() > 1e-5
-                || (a.1 - b.1).abs() > 1e-5
-                || (a.2 - b.2).abs() > 1e-3
-                || a.3 != b.3
-        };
-        if differs(cur_uc, self.last_uc_earth) {
-            self.research_view.slippy_map.set_center(cur_uc.0, cur_uc.1);
-            self.research_view.slippy_map.zoom_level = cur_uc.2;
-            self.research_view.slippy_map.tile_provider = cur_uc.3;
-        } else if differs(cur_res, self.last_res_earth) {
-            self.universal_canvas.world_map.set_center(cur_res.0, cur_res.1);
-            self.universal_canvas.world_map.zoom_level = cur_res.2;
-            self.universal_canvas.world_map.tile_provider = cur_res.3;
+        #[cfg(feature = "legacy-pillars")]
+        {
+            let cur_uc = (
+                self.universal_canvas.world_map.center_lat_lon.0,
+                self.universal_canvas.world_map.center_lat_lon.1,
+                self.universal_canvas.world_map.zoom_level,
+                self.universal_canvas.world_map.tile_provider,
+            );
+            let cur_res = (
+                self.research_view.slippy_map.center_lat_lon.0,
+                self.research_view.slippy_map.center_lat_lon.1,
+                self.research_view.slippy_map.zoom_level,
+                self.research_view.slippy_map.tile_provider,
+            );
+            let differs = |a: (f64, f64, f32, crate::core::gis::TileSource),
+                           b: (f64, f64, f32, crate::core::gis::TileSource)| -> bool {
+                (a.0 - b.0).abs() > 1e-5
+                    || (a.1 - b.1).abs() > 1e-5
+                    || (a.2 - b.2).abs() > 1e-3
+                    || a.3 != b.3
+            };
+            if differs(cur_uc, self.last_uc_earth) {
+                self.research_view.slippy_map.set_center(cur_uc.0, cur_uc.1);
+                self.research_view.slippy_map.zoom_level = cur_uc.2;
+                self.research_view.slippy_map.tile_provider = cur_uc.3;
+            } else if differs(cur_res, self.last_res_earth) {
+                self.universal_canvas.world_map.set_center(cur_res.0, cur_res.1);
+                self.universal_canvas.world_map.zoom_level = cur_res.2;
+                self.universal_canvas.world_map.tile_provider = cur_res.3;
+            }
         }
         let synced = (
             self.universal_canvas.world_map.center_lat_lon.0,
@@ -8680,7 +8756,10 @@ impl EigenGraphApp {
             self.universal_canvas.world_map.tile_provider,
         );
         self.last_uc_earth = synced;
-        self.last_res_earth = synced;
+        #[cfg(feature = "legacy-pillars")]
+        {
+            self.last_res_earth = synced;
+        }
         self.sync_site_coupling();
         if self.universal_canvas.district_hazard.any_active() {
             self.universal_canvas
@@ -8692,21 +8771,32 @@ impl EigenGraphApp {
         let coupling = self.universal_canvas.active_site_coupling();
         self.universal_canvas.lifecycle_ops.site_coupling = coupling.clone();
         self.analyze_view.site_coupling = coupling.clone();
-        self.planning_view.site_coupling = coupling.clone();
-        self.lean_view.site_coupling = coupling;
+        #[cfg(feature = "legacy-pillars")]
+        {
+            self.planning_view.site_coupling = coupling.clone();
+            self.lean_view.site_coupling = coupling;
+        }
+        #[cfg(not(feature = "legacy-pillars"))]
+        let _ = coupling;
     }
 
     fn sync_lifecycle_to_canvas(&mut self) {
         self.sync_site_coupling();
-        self.universal_canvas.lifecycle_ops.procurement = self.planning_view.procurement.clone();
-        self.universal_canvas.lifecycle_ops.daily_diary = self.planning_view.daily_diary.clone();
-        self.universal_canvas.lifecycle_ops.qa_qc = self.lean_view.qa_qc.clone();
+        #[cfg(feature = "legacy-pillars")]
+        {
+            self.universal_canvas.lifecycle_ops.procurement = self.planning_view.procurement.clone();
+            self.universal_canvas.lifecycle_ops.daily_diary = self.planning_view.daily_diary.clone();
+            self.universal_canvas.lifecycle_ops.qa_qc = self.lean_view.qa_qc.clone();
+        }
     }
 
     fn sync_lifecycle_from_canvas(&mut self) {
-        self.planning_view.procurement = self.universal_canvas.lifecycle_ops.procurement.clone();
-        self.planning_view.daily_diary = self.universal_canvas.lifecycle_ops.daily_diary.clone();
-        self.lean_view.qa_qc = self.universal_canvas.lifecycle_ops.qa_qc.clone();
+        #[cfg(feature = "legacy-pillars")]
+        {
+            self.planning_view.procurement = self.universal_canvas.lifecycle_ops.procurement.clone();
+            self.planning_view.daily_diary = self.universal_canvas.lifecycle_ops.daily_diary.clone();
+            self.lean_view.qa_qc = self.universal_canvas.lifecycle_ops.qa_qc.clone();
+        }
         self.sync_site_coupling();
         if self.universal_canvas.district_hazard.any_active() {
             self.universal_canvas
@@ -8751,6 +8841,7 @@ impl EigenGraphApp {
                 self.import_ifcx_raw_onto_earth(&payload.filename, &payload.filename, &import_rel, clean_raw);
                 return;
             }
+            #[cfg(feature = "legacy-pillars")]
             match crate::core::ifcx::IfcxDocument::parse(clean_raw) {
                 Ok(doc) => {
                     self.industrialized_view.load_ifcx_document(doc, &payload.filename);
@@ -8762,6 +8853,14 @@ impl EigenGraphApp {
                     self.industrialized_view.export_status =
                         Some(format!("IFCX parse error for '{}': {}", payload.filename, e));
                 }
+            }
+            #[cfg(not(feature = "legacy-pillars"))]
+            {
+                let _ = clean_raw;
+                self.universal_canvas.status_message = Some(format!(
+                    "Imported '{}' requires Spatial Mode when built without `legacy-pillars`.",
+                    payload.filename
+                ));
             }
             return;
         }
@@ -8863,12 +8962,14 @@ impl EigenGraphApp {
         }
 
         if self.ingest_geojson_or_survey_onto_earth(&payload.filename, payload.content.trim_start_matches('\u{FEFF}')) {
+            #[cfg(feature = "legacy-pillars")]
             if lower.ends_with(".xyz") || lower.ends_with(".pts") {
                 let _ = self.research_view.import_survey_points_csv_xyz(&payload.content);
             }
             return;
         }
         if lower.ends_with(".csv") || lower.ends_with(".xyz") || lower.ends_with(".pts") {
+            #[cfg(feature = "legacy-pillars")]
             match self.research_view.import_survey_points_csv_xyz(&payload.content) {
                 Ok(cnt) => {
                     if let Ok(tin) = crate::core::gis::parse_survey_xyz_to_tin(&payload.content) {
@@ -8883,6 +8984,29 @@ impl EigenGraphApp {
                     if !self.spatial_workspace.spatial_mode_enabled {
                         self.active_pillar = NavigationPillar::ResearchConcept;
                     } else {
+                        self.spatial_workspace.push_trace(
+                            format!("Loaded {cnt} survey terrain points onto Earth 3D"),
+                            true,
+                        );
+                    }
+                }
+                Err(e) => {
+                    self.universal_canvas.status_message =
+                        Some(format!("Survey import error '{}': {}", payload.filename, e));
+                }
+            }
+            #[cfg(not(feature = "legacy-pillars"))]
+            match crate::core::gis::parse_survey_xyz_to_tin(&payload.content) {
+                Ok(tin) => {
+                    let cnt = tin.points.len();
+                    self.universal_canvas.active_site_tin = Some(tin);
+                    self.universal_canvas.site_tin_from_ifc = false;
+                    self.universal_canvas.show_terrain_contours = true;
+                    self.universal_canvas.status_message = Some(format!(
+                        "Imported {} survey points from '{}' into Earth 3D TIN terrain.",
+                        cnt, payload.filename
+                    ));
+                    if self.spatial_workspace.spatial_mode_enabled {
                         self.spatial_workspace.push_trace(
                             format!("Loaded {cnt} survey terrain points onto Earth 3D"),
                             true,

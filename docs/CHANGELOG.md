@@ -7,7 +7,25 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.7 (7/10)]
+## [Unreleased — Next: v1.0.7 (8/10)]
+
+### Update 8/10 (`v1.0.6` -> `v1.0.7`) — WASM Bundle Size Optimization, `legacy-pillars` Feature Gate, Modular `/js/*.js` Bridges & Split `spatial_workspace` Test Suite
+
+- **WASM Release Profile & Native-Only Backend Scoping (`Cargo.toml`)**:
+  - Updated `[profile.release]` to `opt-level = "s"` with `panic = "abort"` (retaining `lto = "thin"`, `codegen-units = 1`, `strip = true`) to shrink release WebAssembly binaries under the Cloudflare Workers budget.
+  - Moved native-only windowing/GPU backend features (`eframe`: `wayland`, `x11`; `wgpu`: `metal`, `vulkan`, `dx12`) under `[target.'cfg(not(target_arch = "wasm32"))'.dependencies]` so `wasm32-unknown-unknown` builds exclude dead desktop backends.
+- **`legacy-pillars` Cargo Feature Gate (`Cargo.toml`, `src/views/mod.rs`, `src/app.rs`, `src/views/parametric/mod.rs`)**:
+  - Added `[features] default = ["legacy-pillars"]; legacy-pillars = []` gating the 10 standalone non-spatial pillar views (`ai_firm`, `research`, `planning`, `sustainability`, `facility`, `safety`, `lean`, `industrialized`, `prediction`, `results`).
+  - Both default builds and slim `--no-default-features` builds compile cleanly; slim builds display a clear Spatial Workspace fallback card when a classic standalone pillar is selected and parse survey XYZ/CSV points directly into Earth 3D TIN terrain.
+- **Modularized `index.html` JS Bridges & Service Worker Precache (`index.html`, `js/*.js`, `sw.js`, `src/views/webgpu_earth/tests.rs`)**:
+  - Extracted the 3,050-line inline bridge script into three clean, precached external modules loaded via Trunk `copy-file`:
+    - `js/vault_bridge.js` (`EigenGraphVaultBridge`, OPFS/IDB storage, streaming import, `EigenGraphImageRefBridge`, drag-and-drop startup hydration).
+    - `js/worker_webllm_bridge.js` (`EigenGraphWorkerBridge`, `EigenGraphWebLlmBridge` / EigenThink 4B R2 weights).
+    - `js/earth_tiles_bridge.js` (`EigenGraphGeoStreamBridge`, `EigenGraphTileBridge` persistent IndexedDB cache).
+  - Reduced `index.html` from 189,060 bytes (4,487 lines) to 60,116 bytes (1,442 lines) and registered all three `/js/*.js` modules in `sw.js` `PRECACHE_URLS` (preserving `CACHE_NAME = 'eigengraph-pwa-v1.0.6-cf1'`).
+- **Modularized `spatial_workspace` Unit Test Suite (`src/views/spatial_workspace/tests/`)**:
+  - Split the monolithic 21,065-line `src/views/spatial_workspace/tests.rs` into `mod.rs` (shared imports & `theme_helper_for_test`), `core_phases_tests.rs` (66 tests), `studios_v08x_tests.rs` (26 tests), `ribbon_v09x_tests.rs` (56 tests), and `v10x_releases_tests.rs` (37 + 1 new test), maintaining exact test parity while rewriting relative `include_str!` paths for the new directory depth.
+  - Added `test_v107_u08_modular_js_bridges_sw_precache_cargo_wasm_and_split_tests` validating slim `index.html`, `/js/*.js` Trunk/SW parity, JS namespace & R2-only invariants, `Cargo.toml` feature/profile hygiene, and split test layout.
 
 ### Update 7/10 (`v1.0.6` -> `v1.0.7`) — Interactive 3D Engineering ViewCube, Real Earth `D8` Drainage Flow & Site Borehole (`BH-1..BH-n`) Spatial SSI
 

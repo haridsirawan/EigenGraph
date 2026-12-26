@@ -6351,10 +6351,10 @@ use crate::core::ifcx::IfcxDocument;
         assert_eq!(canvas.earth_osm_cache.loaded_tile_count(), 0);
         assert_eq!(earth_tile_cache_stats().total_tiles(), 0);
 
-        let html = include_str!("../../../index.html");
-        assert!(html.contains("eigengraph-earth-cache-v1"));
-        assert!(html.contains("getCacheStatsJson"));
-        assert!(html.contains("clearPersistentCache"));
+        let earth_js = include_str!("../../../js/earth_tiles_bridge.js");
+        assert!(earth_js.contains("eigengraph-earth-cache-v1"));
+        assert!(earth_js.contains("getCacheStatsJson"));
+        assert!(earth_js.contains("clearPersistentCache"));
     }
 
     #[test]

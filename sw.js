@@ -3,6 +3,9 @@ const CACHE_NAME = 'eigengraph-pwa-v1.0.6-cf1';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
+  '/js/vault_bridge.js',
+  '/js/worker_webllm_bridge.js',
+  '/js/earth_tiles_bridge.js',
   '/favicon.ico',
   '/manifest.webmanifest',
   '/assets/icon.png',
