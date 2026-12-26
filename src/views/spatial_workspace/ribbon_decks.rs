@@ -4807,6 +4807,21 @@ impl SpatialWorkspaceState {
             if Self::glass_pill_button(
                 ui,
                 theme,
+                Some(AppIcon::Target),
+                "Pareto 3x",
+                false,
+                theme.accent_blue,
+                "Compare Min Cost, Min Carbon & Max Safety Margin design variants with 1-click Apply",
+            )
+            .clicked()
+            {
+                let p_rep =
+                    universal_canvas.run_pareto_value_engineering(&build_view.bim_bus.project);
+                self.push_trace(p_rep.summary, true);
+            }
+            if Self::glass_pill_button(
+                ui,
+                theme,
                 Some(AppIcon::Printer),
                 "S-123 SVG",
                 false,
@@ -4840,6 +4855,7 @@ impl SpatialWorkspaceState {
         ui.add_space(4.0);
 
         // 3. Verdict, Critical Members & Scrollable Step-by-Step Calculation Trace
+        let mut apply_pareto_obj: Option<crate::core::ParetoObjective> = None;
         if let Some(ref rep) = universal_canvas.last_e2e_audit {
             let vcol = if rep.overall_passed {
                 theme.accent_green
@@ -4863,7 +4879,96 @@ impl SpatialWorkspaceState {
                         }),
                 );
             }
-
+            if let Some(ref prep) = universal_canvas.last_pareto_report {
+                ui.add_space(2.0);
+                let card_w = ((max_w - 24.0) / 3.0).clamp(112.0, 220.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
+                    for v in &prep.variants {
+                        let is_rec = v.objective == prep.recommended_objective;
+                        let border_col = if is_rec {
+                            theme.accent_orange
+                        } else if v.audit.overall_passed {
+                            theme.accent_green.gamma_multiply(0.75)
+                        } else {
+                            theme.border_subtle
+                        };
+                        egui::Frame::new()
+                            .fill(theme.bg_card.gamma_multiply(0.92))
+                            .stroke(egui::Stroke::new(if is_rec { 1.3 } else { 0.9 }, border_col))
+                            .corner_radius(egui::CornerRadius::same(6))
+                            .inner_margin(egui::Margin::symmetric(6, 4))
+                            .show(ui, |ui| {
+                                ui.set_width(card_w);
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(v.objective.short_label())
+                                            .size(9.6)
+                                            .strong()
+                                            .color(if is_rec {
+                                                theme.accent_orange
+                                            } else {
+                                                theme.text_primary
+                                            }),
+                                    );
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        let badge = if v.audit.overall_passed { "PASS" } else { "WARN" };
+                                        let bcol = if v.audit.overall_passed {
+                                            theme.accent_green
+                                        } else {
+                                            theme.accent_orange
+                                        };
+                                        ui.label(
+                                            RichText::new(badge).size(8.4).strong().color(bcol),
+                                        );
+                                    });
+                                });
+                                ui.label(
+                                    RichText::new(format!(
+                                        "DCR {:.1}% • IDR {:.1}M ({:+.0}%)",
+                                        v.audit.max_dcr * 100.0,
+                                        v.audit.total_cost_idr * 1e-6,
+                                        v.cost_delta_pct,
+                                    ))
+                                    .size(8.6)
+                                    .monospace()
+                                    .color(theme.text_secondary),
+                                );
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{:.1} tCO2e ({:+.0}%)",
+                                            v.audit.total_carbon_kgco2e * 1e-3,
+                                            v.carbon_delta_pct,
+                                        ))
+                                        .size(8.4)
+                                        .monospace()
+                                        .color(theme.text_secondary),
+                                    );
+                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                        if Self::glass_pill_button(
+                                            ui,
+                                            theme,
+                                            None,
+                                            "Apply",
+                                            is_rec,
+                                            if is_rec {
+                                                theme.accent_orange
+                                            } else {
+                                                theme.accent_blue
+                                            },
+                                            "Apply this Pareto design variant to the active BIM model",
+                                        )
+                                        .clicked()
+                                        {
+                                            apply_pareto_obj = Some(v.objective);
+                                        }
+                                    });
+                                });
+                            });
+                    }
+                });
+            }
             ScrollArea::vertical()
                 .id_salt("eg_calc_trace_scroll")
                 .max_height(240.0)
@@ -4926,6 +5031,14 @@ impl SpatialWorkspaceState {
                     .size(9.2)
                     .color(theme.text_muted),
             );
+        }
+        if let Some(obj) = apply_pareto_obj {
+            if let Some(msg) =
+                universal_canvas.apply_pareto_variant(&mut build_view.bim_bus.project, obj)
+            {
+                actions.sync_fem_and_earth = true;
+                self.push_trace(msg, true);
+            }
         }
     }
 }

@@ -7,7 +7,21 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.7 (2/10)]
+## [Unreleased — Next: v1.0.7 (3/10)]
+
+### Update 3/10 (`v1.0.6` -> `v1.0.7`) — Targeted Auto-Size Optimizer & 3-Variant Pareto Value-Engineering (`Min Cost`, `Min Carbon`, `Max Safety Margin`)
+
+- **Exact Failing-Element Targeting (`src/core/site_analysis_flow.rs`, `src/core/mod.rs`)**:
+  - Extended `EndToEndStructuralAuditReport` with `#[serde(default)]` ID lists (`failing_column_ids`, `failing_beam_ids`, `failing_footing_ids`, `failing_slab_ids`, `critical_drift_level_ids`) mapped directly from `fem_map`, drift stories, slab panels, and Step 7 footing evaluations with zero extra solves.
+  - Added `auto_size_bim_to_pass_targeted` (and kept `auto_size_bim_to_pass` API signature unchanged) to upsize **only** failing or critical-story columns, beams, slabs, footings, and basement retaining walls, plus `targeted_elements_touched` tracking on `AutoSizeToPassReport`.
+- **3-Variant Pareto Value-Engineering Study (`src/core/site_analysis_flow.rs`, `src/views/universal_canvas/mod.rs`)**:
+  - Added `ParetoObjective` (`MinCost`, `MinCarbon`, `MaxSafetyMargin`), `ParetoDesignVariant`, `ParetoValueEngineeringReport`, and `evaluate_pareto_value_engineering` comparing economical minimum-compliant sizing, upper-story-trimmed low-carbon sizing, and high-grade safety-reserve sizing (`DCR <= 0.78`) with cost/carbon deltas vs baseline.
+  - Added `last_pareto_report`, `run_pareto_value_engineering`, and `apply_pareto_variant` on `UniversalCanvasState`.
+- **Calc Trace Drawer Cards & `/solve-audit pareto` (`src/views/spatial_workspace/{ribbon_decks.rs, commands.rs, types.rs}`)**:
+  - Added **`Pareto 3x`** button and responsive wrapped 3-card comparison strip (`Min Cost`, `Min Carbon`, `Max Margin`) with 1-click **`Apply`** directly inside the Calc Trace drawer.
+  - Added `/solve-audit pareto [cost|carbon|margin]` slash subcommand (`/solve-audit ve`, `/solve-audit value`).
+- **Targeted Verification (`src/core/site_analysis_flow.rs`, `src/views/spatial_workspace/tests.rs`)**:
+  - Added 3 unit tests: `test_v107_u03_targeted_auto_size_spares_passing_upper_columns`, `test_v107_u03_pareto_value_engineering_three_variants_and_apply`, and `test_v107_u03_slash_solve_audit_pareto_and_apply_command`.
 
 ### Update 2/10 (`v1.0.6` -> `v1.0.7`) — 11-Step High-Fidelity Code Audit (FEM Foundation Reactions, Fast Modal T1, P-Delta & SCWB, System-Specific Step 11 & Sheet `S-123`)
 

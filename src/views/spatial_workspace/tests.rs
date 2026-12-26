@@ -20166,6 +20166,58 @@ use crate::theme::MacTheme;
     }
 
     #[test]
+    fn test_v107_u03_slash_solve_audit_pareto_and_apply_command() {
+        let mut sp = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        let parcel = crate::core::gis::build_rectangular_site_parcel(
+            "Lot Cmd",
+            (-6.2088, 106.8456),
+            18.0,
+            12.0,
+            0.0,
+            3.0,
+        )
+        .expect("parcel");
+        let (proj, _) = crate::core::gis::build_site_fitted_bim_project_with_config(
+            &parcel,
+            &crate::core::gis::SiteFrameConfig {
+                stories: 2,
+                bay_span_m: 6.0,
+                story_height_m: 3.5,
+                system: crate::core::gis::SiteFrameSystem::RcMomentFrame,
+                basement_levels: 0,
+                align_to_parcel_edge: false,
+                auto_size_sections: true,
+            },
+        );
+        build.bim_bus = crate::core::BimCommandBus::from_project(proj);
+        let mut ai = AiAssistantView::default();
+        let members: Vec<StructuralMember> = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        let _ = sp.execute_spatial_input(
+            "/solve-audit pareto carbon",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(sp.calc_trace_drawer_open);
+        assert!(canvas
+            .last_pareto_report
+            .as_ref()
+            .is_some_and(|r| r.variants.len() == 3));
+        assert!(canvas
+            .last_e2e_audit
+            .as_ref()
+            .is_some_and(|r| r.calc_trace.len() == 11));
+    }
+
+    #[test]
     fn test_v106_update06_layered_domain_hub_no_welcome_banner_and_view2d_commands() {
         // 1. Ensure "Welcome to EigenGraph" copy is completely removed from startup UI.
         let lp_src = include_str!("launchpad_ui.rs");

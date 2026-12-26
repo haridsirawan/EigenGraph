@@ -407,6 +407,8 @@ pub struct UniversalCanvasState {
     pub last_site_frame_report: Option<crate::core::gis::SiteFrameGenerationReport>,
     // Update v1.0.6 (5/10): Closed-loop Auto-Size to PASS before/after summary
     pub last_auto_size_report: Option<crate::core::AutoSizeToPassReport>,
+    // Update v1.0.7 (3/10): 3-variant Pareto value-engineering study report
+    pub last_pareto_report: Option<crate::core::ParetoValueEngineeringReport>,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -726,6 +728,7 @@ impl Default for UniversalCanvasState {
             site_frame_config: crate::core::gis::SiteFrameConfig::default(),
             last_site_frame_report: None,
             last_auto_size_report: None,
+            last_pareto_report: None,
         }
     }
 }
@@ -1083,6 +1086,54 @@ impl UniversalCanvasState {
         self.last_auto_size_report = Some(rep.clone());
         self.status_message = Some(rep.summary.clone());
         rep
+    }
+
+    /// Evaluates 3 Pareto value-engineering variants (`Min Cost`, `Min Carbon`, `Max Safety Margin`).
+    pub fn run_pareto_value_engineering(
+        &mut self,
+        project: &BimProject,
+    ) -> crate::core::ParetoValueEngineeringReport {
+        let site = self.active_site_coupling();
+        let rep = crate::core::evaluate_pareto_value_engineering(
+            project,
+            &site,
+            self.ground_origin_anchored,
+            Some(&self.subsurface_ssi),
+            &self.design_overrides,
+        );
+        self.last_pareto_report = Some(rep.clone());
+        self.status_message = Some(rep.summary.clone());
+        rep
+    }
+
+    /// Applies a selected Pareto design variant directly onto `project`, overrides, and active audit.
+    pub fn apply_pareto_variant(
+        &mut self,
+        project: &mut BimProject,
+        objective: crate::core::ParetoObjective,
+    ) -> Option<String> {
+        let variant = self
+            .last_pareto_report
+            .as_ref()?
+            .variants
+            .iter()
+            .find(|v| v.objective == objective)?
+            .clone();
+        *project = variant.project;
+        self.design_overrides = variant.overrides;
+        self.last_e2e_audit = Some(variant.audit.clone());
+        self.last_auto_size_report = None;
+        let msg = format!(
+            "Applied Pareto {} • DCR {:.1}% • Cost IDR {:.1}M ({:+.1}%) • Carbon {:.1} tCO2e ({:+.1}%)",
+            variant.label,
+            variant.audit.max_dcr * 100.0,
+            variant.audit.total_cost_idr * 1e-6,
+            variant.cost_delta_pct,
+            variant.audit.total_carbon_kgco2e * 1e-3,
+            variant.carbon_delta_pct,
+        );
+        self.status_message = Some(msg.clone());
+        Some(msg)
     }
 
     /// Generates (or updates) the active cut/fill terrain elevation section profile.

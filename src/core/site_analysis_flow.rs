@@ -178,6 +178,16 @@ pub struct EndToEndStructuralAuditReport {
     pub total_cost_idr: f64,
     #[serde(default)]
     pub total_carbon_kgco2e: f64,
+    #[serde(default)]
+    pub failing_column_ids: Vec<usize>,
+    #[serde(default)]
+    pub failing_beam_ids: Vec<usize>,
+    #[serde(default)]
+    pub failing_footing_ids: Vec<usize>,
+    #[serde(default)]
+    pub failing_slab_ids: Vec<usize>,
+    #[serde(default)]
+    pub critical_drift_level_ids: Vec<usize>,
     pub top_critical_members: Vec<CriticalMemberTraceRow>,
     pub calc_trace: Vec<CalcTraceStep>,
 }
@@ -191,6 +201,8 @@ pub struct AutoSizeToPassReport {
     pub beams_upsized: usize,
     pub footings_upsized: usize,
     pub slabs_thickened: usize,
+    #[serde(default)]
+    pub targeted_elements_touched: usize,
     pub before_max_dcr: f64,
     pub after_max_dcr: f64,
     pub before_cost_idr: f64,
@@ -198,6 +210,69 @@ pub struct AutoSizeToPassReport {
     pub before_carbon_kgco2e: f64,
     pub after_carbon_kgco2e: f64,
     pub final_audit: EndToEndStructuralAuditReport,
+    pub summary: String,
+}
+
+/// Value-engineering optimization objective for the 3-variant Pareto trade study.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ParetoObjective {
+    MinCost,
+    MinCarbon,
+    MaxSafetyMargin,
+}
+
+impl ParetoObjective {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::MinCost => "Min Cost",
+            Self::MinCarbon => "Min Carbon",
+            Self::MaxSafetyMargin => "Max Safety Margin",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            Self::MinCost => "Min Cost",
+            Self::MinCarbon => "Min Carbon",
+            Self::MaxSafetyMargin => "Max Margin",
+        }
+    }
+
+    pub fn from_arg(raw: &str) -> Option<Self> {
+        let t = raw.trim().to_ascii_lowercase();
+        if t.contains("cost") || t.contains("rab") || t.contains("min-cost") {
+            Some(Self::MinCost)
+        } else if t.contains("carbon") || t.contains("co2") || t.contains("lca") {
+            Some(Self::MinCarbon)
+        } else if t.contains("margin") || t.contains("safe") || t.contains("dcr") {
+            Some(Self::MaxSafetyMargin)
+        } else {
+            None
+        }
+    }
+}
+
+/// Single evaluated design candidate in a 3-variant Pareto value-engineering study.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParetoDesignVariant {
+    pub objective: ParetoObjective,
+    pub label: String,
+    pub project: BimProject,
+    pub overrides: StructuralDesignOverrides,
+    pub audit: EndToEndStructuralAuditReport,
+    pub cost_delta_pct: f64,
+    pub carbon_delta_pct: f64,
+    pub targeted_elements_touched: usize,
+}
+
+/// Complete 3-variant Pareto value-engineering trade-off report.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ParetoValueEngineeringReport {
+    pub baseline_cost_idr: f64,
+    pub baseline_carbon_kgco2e: f64,
+    pub baseline_max_dcr: f64,
+    pub variants: Vec<ParetoDesignVariant>,
+    pub recommended_objective: ParetoObjective,
     pub summary: String,
 }
 
@@ -410,7 +485,7 @@ pub fn run_end_to_end_structural_audit(
     let all_prerequisites_met = prerequisites.iter().all(|p| p.ready);
     let site_spectrum = evaluate_sni1726_site_spectrum(site);
 
-    let (mut model, _, load_sum) = project.to_structural_model_with_site_loads_and_ssi(site, ssi);
+    let (mut model, fem_map, load_sum) = project.to_structural_model_with_site_loads_and_ssi(site, ssi);
     let floor_ts: Vec<f64> = project
         .slabs
         .iter()
@@ -557,6 +632,11 @@ pub fn run_end_to_end_structural_audit(
             system_check_passed: false,
             total_cost_idr: 0.0,
             total_carbon_kgco2e: 0.0,
+            failing_column_ids: Vec::new(),
+            failing_beam_ids: Vec::new(),
+            failing_footing_ids: Vec::new(),
+            failing_slab_ids: Vec::new(),
+            critical_drift_level_ids: Vec::new(),
             top_critical_members: Vec::new(),
             calc_trace,
         };
@@ -615,6 +695,11 @@ pub fn run_end_to_end_structural_audit(
                 system_check_passed: false,
                 total_cost_idr: 0.0,
                 total_carbon_kgco2e: 0.0,
+                failing_column_ids: Vec::new(),
+                failing_beam_ids: Vec::new(),
+                failing_footing_ids: Vec::new(),
+                failing_slab_ids: Vec::new(),
+                critical_drift_level_ids: Vec::new(),
                 top_critical_members: Vec::new(),
                 calc_trace,
             };
@@ -644,6 +729,30 @@ pub fn run_end_to_end_structural_audit(
         .unwrap_or_else(|| "-".to_string());
     let failing_member_count = rows.iter().filter(|r| !r.passed).count();
     rows.truncate(8);
+
+    // Map failing analytical members back to exact BIM Column / Beam IDs for targeted auto-sizing.
+    let fem_to_bim: std::collections::HashMap<usize, (crate::core::BimElementKind, usize)> =
+        fem_map
+            .iter()
+            .map(|&(fem_id, kind, bim_id)| (fem_id, (kind, bim_id)))
+            .collect();
+    let mut failing_column_ids: Vec<usize> = Vec::new();
+    let mut failing_beam_ids: Vec<usize> = Vec::new();
+    for me in &env.member_envelopes {
+        if me.governing_dcr > 1.0 {
+            if let Some(&(kind, bim_id)) = fem_to_bim.get(&me.member_id) {
+                match kind {
+                    crate::core::BimElementKind::Column => failing_column_ids.push(bim_id),
+                    crate::core::BimElementKind::Run => failing_beam_ids.push(bim_id),
+                    _ => {}
+                }
+            }
+        }
+    }
+    failing_column_ids.sort_unstable();
+    failing_column_ids.dedup();
+    failing_beam_ids.sort_unstable();
+    failing_beam_ids.dedup();
 
     let dcr_status = if max_dcr <= 0.90 {
         CalcTraceStatus::Pass
@@ -687,8 +796,20 @@ pub fn run_end_to_end_structural_audit(
     };
     let drift_report_opt =
         evaluate_story_drift_and_irregularity(&model, Some(project), drift_cfg).ok();
+    let mut critical_drift_level_ids: Vec<usize> = Vec::new();
     let (max_story_drift_ratio, drift_passed) = match drift_report_opt {
         Some(ref dr) => {
+            for s in &dr.stories {
+                if s.drift_ratio > s.allowable_drift_ratio || s.pdelta_theta > s.pdelta_theta_max {
+                    for lvl in &project.levels {
+                        if (lvl.elevation_mm * 0.001 - s.base_elev_m).abs() <= 0.40 {
+                            critical_drift_level_ids.push(lvl.id);
+                        }
+                    }
+                }
+            }
+            critical_drift_level_ids.sort_unstable();
+            critical_drift_level_ids.dedup();
             calc_trace.push(CalcTraceStep {
                 step_index: 5,
                 title: "Inelastic Story Drift".to_string(),
@@ -724,6 +845,14 @@ pub fn run_end_to_end_structural_audit(
         ..SlabAuditConfig::default()
     };
     let slab_rep = evaluate_slab_audit(project, slab_cfg);
+    let mut failing_slab_ids: Vec<usize> = slab_rep
+        .panels
+        .iter()
+        .filter(|p| p.status == SlabComplianceStatus::Fail)
+        .map(|p| p.slab_id)
+        .collect();
+    failing_slab_ids.sort_unstable();
+    failing_slab_ids.dedup();
     let slab_passed = slab_rep.governing_status != SlabComplianceStatus::Fail;
     calc_trace.push(CalcTraceStep {
         step_index: 6,
@@ -786,6 +915,7 @@ pub fn run_end_to_end_structural_audit(
     let mut min_q_edge_kpa = f64::INFINITY;
     let mut gov_ftg_desc = "1.4×1.4×0.45m".to_string();
     let mut foundation_uplift_detected = false;
+    let mut failing_footing_ids: Vec<usize> = Vec::new();
 
     if !project.footings.is_empty() {
         for ftg in &project.footings {
@@ -820,7 +950,8 @@ pub fn run_end_to_end_structural_audit(
             let q_ecc = (6.0 * mx_knm) / (b_m * l_m * l_m) + (6.0 * mz_knm) / (b_m * b_m * l_m);
             let q_max = q_avg + q_ecc;
             let q_min = q_avg - q_ecc;
-            if net_tension || (q_avg > 1.0 && q_min < -0.5 * q_avg) {
+            let ftg_uplift = net_tension || (q_avg > 1.0 && q_min < -0.5 * q_avg);
+            if ftg_uplift {
                 foundation_uplift_detected = true;
             }
             let b_dcr = q_max / qa_kpa.max(1.0);
@@ -838,6 +969,9 @@ pub fn run_end_to_end_structural_audit(
             let b0_m = 2.0 * (cx_m + d_m) + 2.0 * (cz_m + d_m);
             let phi_vc_kn = 0.75 * 0.33 * ov.fc_mpa.sqrt() * 1000.0 * b0_m * d_m;
             let p_dcr = (1.35 * p_vert_kn) / phi_vc_kn.max(1.0);
+            if b_dcr > 1.0 || p_dcr > 1.0 || ftg_uplift {
+                failing_footing_ids.push(ftg.id);
+            }
 
             if b_dcr.max(p_dcr) >= max_bearing_dcr.max(max_punch_dcr) {
                 gov_ftg_desc = format!("{b_m:.1}×{l_m:.1}×{h_m:.2}m");
@@ -1006,8 +1140,17 @@ pub fn run_end_to_end_structural_audit(
         .iter()
         .map(|l| l.elevation_mm)
         .fold(f64::INFINITY, f64::min);
+    let max_level_elev_mm = project
+        .levels
+        .iter()
+        .map(|l| l.elevation_mm)
+        .fold(f64::NEG_INFINITY, f64::max);
     for lvl in &project.levels {
-        if lvl.elevation_mm <= min_level_elev_mm + 200.0 {
+        // SNI 2847 / ACI 318 §18.7.3.2 exempts foundation and top-story (roof) joints from SCWB.
+        if lvl.elevation_mm <= min_level_elev_mm + 200.0
+            || (max_level_elev_mm - min_level_elev_mm > 3000.0
+                && lvl.elevation_mm >= max_level_elev_mm - 200.0)
+        {
             continue;
         }
         let lvl_beams: Vec<_> = project
@@ -1322,13 +1465,18 @@ pub fn run_end_to_end_structural_audit(
         system_check_passed,
         total_cost_idr,
         total_carbon_kgco2e,
+        failing_column_ids,
+        failing_beam_ids,
+        failing_footing_ids,
+        failing_slab_ids,
+        critical_drift_level_ids,
         top_critical_members: rows,
         calc_trace,
     }
 }
 
-/// Closed-loop 1-click Auto-Size to PASS optimizer iteratively upsizing columns, beams,
-/// slabs, and footings until all 11 code checks pass (or `max_iters` is reached).
+/// Closed-loop 1-click Auto-Size to PASS optimizer iteratively upsizing ONLY failing or
+/// critical-story columns, beams, slabs, footings, and basement retaining walls.
 pub fn auto_size_bim_to_pass(
     project: &mut BimProject,
     site: &SiteEnvironmentalCoupling,
@@ -1337,10 +1485,27 @@ pub fn auto_size_bim_to_pass(
     overrides: &StructuralDesignOverrides,
     max_iters: usize,
 ) -> AutoSizeToPassReport {
+    auto_size_bim_to_pass_targeted(project, site, site_anchored, ssi, overrides, max_iters, 0.999)
+}
+
+/// Targeted member-group auto-sizing optimizer parameterized by a target utilization ceiling
+/// `target_dcr` (e.g., `0.999` for minimum compliant sections or `0.78` for safety reserve).
+pub fn auto_size_bim_to_pass_targeted(
+    project: &mut BimProject,
+    site: &SiteEnvironmentalCoupling,
+    site_anchored: bool,
+    ssi: Option<&SubsurfaceSsiConfig>,
+    overrides: &StructuralDesignOverrides,
+    max_iters: usize,
+    target_dcr: f64,
+) -> AutoSizeToPassReport {
+    use std::collections::HashSet;
+
     let base = run_end_to_end_structural_audit(project, site, site_anchored, ssi, overrides);
     let before_max_dcr = base.max_dcr;
     let before_cost_idr = base.total_cost_idr;
     let before_carbon_kgco2e = base.total_carbon_kgco2e;
+    let dcr_cap = target_dcr.clamp(0.50, 1.00);
 
     let mut cur = base;
     let mut iterations = 0usize;
@@ -1350,44 +1515,150 @@ pub fn auto_size_bim_to_pass(
     let mut slabs_thickened = 0usize;
 
     for _ in 0..max_iters.clamp(1, 6) {
-        if cur.overall_passed || !cur.solver_converged {
+        if cur.overall_passed && cur.max_dcr <= dcr_cap {
+            break;
+        }
+        if !cur.solver_converged {
             break;
         }
         let mut changed = false;
-        if cur.failing_member_count > 0 || !cur.drift_passed {
-            for col in &mut project.columns {
-                let nw = (col.width_mm + 50.0).min(950.0);
-                let nd = (col.depth_mm + 50.0).min(950.0);
-                if nw > col.width_mm + 1.0 || nd > col.depth_mm + 1.0 {
-                    col.width_mm = nw;
-                    col.depth_mm = nd;
-                    col.profile_name = if col.is_wf_profile {
-                        format!("H {nw:.0}x{nd:.0}")
-                    } else {
-                        format!("C{nw:.0}x{nd:.0}")
-                    };
-                    columns_upsized += 1;
-                    changed = true;
-                }
+
+        let min_level_elev_mm = project
+            .levels
+            .iter()
+            .map(|l| l.elevation_mm)
+            .fold(f64::INFINITY, f64::min);
+        let drift_lvl_set: HashSet<usize> = cur.critical_drift_level_ids.iter().copied().collect();
+
+        // 1. Targeted columns (failing DCR, critical drift levels, SCWB deficits, SRPMK min dim)
+        let mut target_cols: HashSet<usize> = cur.failing_column_ids.iter().copied().collect();
+        for col in &project.columns {
+            if drift_lvl_set.contains(&col.base_level_id) {
+                target_cols.insert(col.id);
             }
-            for run in &mut project.runs {
-                let nw = (run.width_mm + 25.0).min(500.0);
-                let nd = (run.depth_mm + 50.0).min(900.0);
-                if nw > run.width_mm + 1.0 || nd > run.depth_mm + 1.0 {
-                    run.width_mm = nw;
-                    run.depth_mm = nd;
-                    run.profile_name = if run.is_wf_profile {
-                        format!("WF {nd:.0}x{nw:.0}")
-                    } else {
-                        format!("B{nw:.0}x{nd:.0}")
-                    };
-                    beams_upsized += 1;
-                    changed = true;
+            if !cur.system_check_passed
+                && !col.is_wf_profile
+                && col.width_mm.min(col.depth_mm) < 300.0
+            {
+                target_cols.insert(col.id);
+            }
+        }
+        if cur.max_dcr > dcr_cap {
+            for row in &cur.top_critical_members {
+                if row.dcr > dcr_cap {
+                    for col in &project.columns {
+                        if col.name == row.member_name {
+                            target_cols.insert(col.id);
+                        }
+                    }
                 }
             }
         }
+        if cur.min_scwb_ratio < 1.00 {
+            // Only upsize columns at non-roof levels when SCWB fails (< 1.00).
+            let max_level_elev_mm = project
+                .levels
+                .iter()
+                .map(|l| l.elevation_mm)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let max_beam_d = project
+                .runs
+                .iter()
+                .map(|r| r.depth_mm)
+                .fold(0.0_f64, f64::max);
+            for col in &project.columns {
+                let top_elev = project.level_elevation(col.top_level_id);
+                if top_elev < max_level_elev_mm - 200.0
+                    && (col.depth_mm < max_beam_d || col.width_mm < 400.0)
+                {
+                    target_cols.insert(col.id);
+                }
+            }
+        }
+        if target_cols.is_empty()
+            && (cur.failing_member_count > 0
+                || !cur.drift_passed
+                || !cur.pdelta_passed
+                || cur.max_dcr > dcr_cap)
+        {
+            for col in &project.columns {
+                let elev = project.level_elevation(col.base_level_id);
+                if project.levels.len() <= 2 || elev <= min_level_elev_mm + 200.0 {
+                    target_cols.insert(col.id);
+                }
+            }
+        }
+        for col in &mut project.columns {
+            if !target_cols.contains(&col.id) {
+                continue;
+            }
+            let nw = (col.width_mm + 50.0).min(950.0);
+            let nd = (col.depth_mm + 50.0).min(950.0);
+            if nw > col.width_mm + 1.0 || nd > col.depth_mm + 1.0 {
+                col.width_mm = nw;
+                col.depth_mm = nd;
+                col.profile_name = if col.is_wf_profile {
+                    format!("H {nw:.0}x{nd:.0}")
+                } else {
+                    format!("C{nw:.0}x{nd:.0}")
+                };
+                columns_upsized += 1;
+                changed = true;
+            }
+        }
+
+        // 2. Targeted beams (failing DCR or beams on critical drift levels)
+        let mut target_beams: HashSet<usize> = cur.failing_beam_ids.iter().copied().collect();
+        for run in &project.runs {
+            if drift_lvl_set.contains(&run.level_id) {
+                target_beams.insert(run.id);
+            }
+        }
+        if cur.max_dcr > dcr_cap {
+            for row in &cur.top_critical_members {
+                if row.dcr > dcr_cap {
+                    for run in &project.runs {
+                        if run.name == row.member_name {
+                            target_beams.insert(run.id);
+                        }
+                    }
+                }
+            }
+        }
+        if target_beams.is_empty() && cur.max_dcr > dcr_cap && cur.governing_member_name != "-" {
+            for run in &project.runs {
+                if run.name == cur.governing_member_name {
+                    target_beams.insert(run.id);
+                }
+            }
+        }
+        for run in &mut project.runs {
+            if !target_beams.contains(&run.id) {
+                continue;
+            }
+            let nw = (run.width_mm + 25.0).min(500.0);
+            let nd = (run.depth_mm + 50.0).min(900.0);
+            if nw > run.width_mm + 1.0 || nd > run.depth_mm + 1.0 {
+                run.width_mm = nw;
+                run.depth_mm = nd;
+                run.profile_name = if run.is_wf_profile {
+                    format!("WF {nd:.0}x{nw:.0}")
+                } else {
+                    format!("B{nw:.0}x{nd:.0}")
+                };
+                beams_upsized += 1;
+                changed = true;
+            }
+        }
+
+        // 3. Targeted slabs
         if !cur.slab_passed {
+            let target_slabs: HashSet<usize> = cur.failing_slab_ids.iter().copied().collect();
+            let all_fallback = target_slabs.is_empty();
             for slab in &mut project.slabs {
+                if !all_fallback && !target_slabs.contains(&slab.id) {
+                    continue;
+                }
                 let nt = (slab.thickness_mm + 20.0).min(280.0);
                 if nt > slab.thickness_mm + 1.0 {
                     slab.thickness_mm = nt;
@@ -1396,12 +1667,20 @@ pub fn auto_size_bim_to_pass(
                 }
             }
         }
+
+        // 4. Targeted footings
         if !cur.foundation_passed {
+            let target_ftgs: HashSet<usize> = cur.failing_footing_ids.iter().copied().collect();
+            let all_fallback = target_ftgs.is_empty();
             for ftg in &mut project.footings {
+                if !all_fallback && !target_ftgs.contains(&ftg.id) {
+                    continue;
+                }
                 let nw = (ftg.width_mm + 200.0).min(3800.0);
                 let nl = (ftg.length_mm + 200.0).min(3800.0);
                 let nt = (ftg.thickness_mm + 50.0).min(950.0);
-                if nw > ftg.width_mm + 1.0 || nl > ftg.length_mm + 1.0 || nt > ftg.thickness_mm + 1.0 {
+                if nw > ftg.width_mm + 1.0 || nl > ftg.length_mm + 1.0 || nt > ftg.thickness_mm + 1.0
+                {
                     ftg.width_mm = nw;
                     ftg.length_mm = nl;
                     ftg.thickness_mm = nt;
@@ -1410,6 +1689,26 @@ pub fn auto_size_bim_to_pass(
                 }
             }
         }
+
+        // 5. Targeted basement retaining walls if Step 11 fails below grade
+        if !cur.system_check_passed && min_level_elev_mm.is_finite() && min_level_elev_mm < -50.0 {
+            let bsmt_wall_ids: HashSet<usize> = project
+                .walls
+                .iter()
+                .filter(|w| w.is_structural && project.level_elevation(w.base_level_id) < -50.0)
+                .map(|w| w.id)
+                .collect();
+            for wall in &mut project.walls {
+                if bsmt_wall_ids.contains(&wall.id) {
+                    let nt = (wall.thickness_mm + 50.0).min(600.0);
+                    if nt > wall.thickness_mm + 1.0 {
+                        wall.thickness_mm = nt;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
         if !changed {
             break;
         }
@@ -1417,10 +1716,12 @@ pub fn auto_size_bim_to_pass(
         cur = run_end_to_end_structural_audit(project, site, site_anchored, ssi, overrides);
     }
 
+    let targeted_elements_touched =
+        columns_upsized + beams_upsized + footings_upsized + slabs_thickened;
     let converged_pass = cur.overall_passed;
     let status_lbl = if converged_pass { "PASS" } else { "WARN" };
     let summary = format!(
-        "Auto-Size ({iterations} iters, {status_lbl}): DCR {:.1}% -> {:.1}% • Cost IDR {:.1}M -> {:.1}M • Carbon {:.1} -> {:.1} tCO2e",
+        "Auto-Size ({iterations} iters, {targeted_elements_touched} elems, {status_lbl}): DCR {:.1}% -> {:.1}% • Cost IDR {:.1}M -> {:.1}M • Carbon {:.1} -> {:.1} tCO2e",
         before_max_dcr * 100.0,
         cur.max_dcr * 100.0,
         before_cost_idr * 1e-6,
@@ -1436,6 +1737,7 @@ pub fn auto_size_bim_to_pass(
         beams_upsized,
         footings_upsized,
         slabs_thickened,
+        targeted_elements_touched,
         before_max_dcr,
         after_max_dcr: cur.max_dcr,
         before_cost_idr,
@@ -1443,6 +1745,170 @@ pub fn auto_size_bim_to_pass(
         before_carbon_kgco2e,
         after_carbon_kgco2e: cur.total_carbon_kgco2e,
         final_audit: cur,
+        summary,
+    }
+}
+
+/// Evaluates 3 distinct Pareto value-engineering design variants (`MinCost`, `MinCarbon`,
+/// `MaxSafetyMargin`) using targeted auto-sizing with fast `max_iters = 2` sweeps.
+pub fn evaluate_pareto_value_engineering(
+    project: &BimProject,
+    site: &SiteEnvironmentalCoupling,
+    site_anchored: bool,
+    ssi: Option<&SubsurfaceSsiConfig>,
+    overrides: &StructuralDesignOverrides,
+) -> ParetoValueEngineeringReport {
+    use std::collections::HashSet;
+
+    let baseline = run_end_to_end_structural_audit(project, site, site_anchored, ssi, overrides);
+    let base_cost = baseline.total_cost_idr.max(1.0);
+    let base_carbon = baseline.total_carbon_kgco2e.max(1.0);
+
+    let delta_pct = |val: f64, base: f64| -> f64 { ((val - base) / base) * 100.0 };
+
+    // 1. Min Cost variant (economical grade, targeted minimum compliant sizing)
+    let mut cost_proj = project.clone();
+    let cost_ov = StructuralDesignOverrides {
+        fc_mpa: overrides.fc_mpa.min(30.0),
+        ..overrides.clone()
+    };
+    let cost_rep =
+        auto_size_bim_to_pass_targeted(&mut cost_proj, site, site_anchored, ssi, &cost_ov, 2, 0.99);
+
+    // 2. Min Carbon variant (trim healthy upper-story columns before targeted repair)
+    let mut carb_proj = project.clone();
+    let carb_ov = StructuralDesignOverrides {
+        fc_mpa: overrides.fc_mpa.min(30.0),
+        ..overrides.clone()
+    };
+    let fail_cols: HashSet<usize> = baseline.failing_column_ids.iter().copied().collect();
+    let drift_lvls: HashSet<usize> = baseline.critical_drift_level_ids.iter().copied().collect();
+    let min_elev = carb_proj
+        .levels
+        .iter()
+        .map(|l| l.elevation_mm)
+        .fold(f64::INFINITY, f64::min);
+    let trim_col_ids: HashSet<usize> = carb_proj
+        .columns
+        .iter()
+        .filter(|col| {
+            let elev = carb_proj.level_elevation(col.base_level_id);
+            elev > min_elev + 200.0
+                && !fail_cols.contains(&col.id)
+                && !drift_lvls.contains(&col.base_level_id)
+                && col.width_mm > 350.0
+                && col.depth_mm > 350.0
+        })
+        .map(|col| col.id)
+        .collect();
+    let mut trimmed_any = false;
+    for col in &mut carb_proj.columns {
+        if trim_col_ids.contains(&col.id) {
+            col.width_mm = (col.width_mm - 50.0).max(300.0);
+            col.depth_mm = (col.depth_mm - 50.0).max(300.0);
+            col.profile_name = if col.is_wf_profile {
+                format!("H {:.0}x{:.0}", col.width_mm, col.depth_mm)
+            } else {
+                format!("C{:.0}x{:.0}", col.width_mm, col.depth_mm)
+            };
+            trimmed_any = true;
+        }
+    }
+    let carb_rep = if trimmed_any {
+        let candidate = auto_size_bim_to_pass_targeted(
+            &mut carb_proj,
+            site,
+            site_anchored,
+            ssi,
+            &carb_ov,
+            2,
+            0.99,
+        );
+        if !candidate.converged_pass && cost_rep.converged_pass {
+            carb_proj = cost_proj.clone();
+            cost_rep.clone()
+        } else if candidate.final_audit.total_carbon_kgco2e > cost_rep.final_audit.total_carbon_kgco2e
+            && cost_rep.converged_pass
+        {
+            carb_proj = cost_proj.clone();
+            cost_rep.clone()
+        } else {
+            candidate
+        }
+    } else {
+        carb_proj = cost_proj.clone();
+        cost_rep.clone()
+    };
+
+    // 3. Max Safety Margin variant (higher RC grade, tighter DCR ceiling 0.78)
+    let mut safe_proj = project.clone();
+    let safe_ov = StructuralDesignOverrides {
+        fc_mpa: overrides.fc_mpa.max(35.0),
+        ..overrides.clone()
+    };
+    let safe_rep =
+        auto_size_bim_to_pass_targeted(&mut safe_proj, site, site_anchored, ssi, &safe_ov, 2, 0.78);
+
+    let variants = vec![
+        ParetoDesignVariant {
+            objective: ParetoObjective::MinCost,
+            label: ParetoObjective::MinCost.label().to_string(),
+            project: cost_proj,
+            overrides: cost_ov,
+            cost_delta_pct: delta_pct(cost_rep.final_audit.total_cost_idr, base_cost),
+            carbon_delta_pct: delta_pct(cost_rep.final_audit.total_carbon_kgco2e, base_carbon),
+            targeted_elements_touched: cost_rep.targeted_elements_touched,
+            audit: cost_rep.final_audit,
+        },
+        ParetoDesignVariant {
+            objective: ParetoObjective::MinCarbon,
+            label: ParetoObjective::MinCarbon.label().to_string(),
+            project: carb_proj,
+            overrides: carb_ov,
+            cost_delta_pct: delta_pct(carb_rep.final_audit.total_cost_idr, base_cost),
+            carbon_delta_pct: delta_pct(carb_rep.final_audit.total_carbon_kgco2e, base_carbon),
+            targeted_elements_touched: carb_rep.targeted_elements_touched,
+            audit: carb_rep.final_audit,
+        },
+        ParetoDesignVariant {
+            objective: ParetoObjective::MaxSafetyMargin,
+            label: ParetoObjective::MaxSafetyMargin.label().to_string(),
+            project: safe_proj,
+            overrides: safe_ov,
+            cost_delta_pct: delta_pct(safe_rep.final_audit.total_cost_idr, base_cost),
+            carbon_delta_pct: delta_pct(safe_rep.final_audit.total_carbon_kgco2e, base_carbon),
+            targeted_elements_touched: safe_rep.targeted_elements_touched,
+            audit: safe_rep.final_audit,
+        },
+    ];
+
+    let recommended_objective = variants
+        .iter()
+        .filter(|v| v.audit.overall_passed)
+        .min_by(|a, b| {
+            let sa = (a.cost_delta_pct + a.carbon_delta_pct) * 0.5 + a.audit.max_dcr * 25.0;
+            let sb = (b.cost_delta_pct + b.carbon_delta_pct) * 0.5 + b.audit.max_dcr * 25.0;
+            sa.total_cmp(&sb)
+        })
+        .map(|v| v.objective)
+        .unwrap_or(ParetoObjective::MinCost);
+
+    let summary = format!(
+        "Pareto 3x ({} rec.): Cost IDR {:.1}M ({:+.1}%) • Carbon {:.1} tCO2e ({:+.1}%) • Margin DCR {:.1}%",
+        recommended_objective.short_label(),
+        variants[0].audit.total_cost_idr * 1e-6,
+        variants[0].cost_delta_pct,
+        variants[1].audit.total_carbon_kgco2e * 1e-3,
+        variants[1].carbon_delta_pct,
+        variants[2].audit.max_dcr * 100.0,
+    );
+
+    ParetoValueEngineeringReport {
+        baseline_cost_idr: baseline.total_cost_idr,
+        baseline_carbon_kgco2e: baseline.total_carbon_kgco2e,
+        baseline_max_dcr: baseline.max_dcr,
+        variants,
+        recommended_objective,
         summary,
     }
 }
@@ -2061,5 +2527,140 @@ mod tests {
             assert_eq!(rep.system_check_label, expected_label);
             assert_eq!(rep.calc_trace[10].title, expected_label);
         }
+    }
+
+    #[test]
+    fn test_v107_u03_targeted_auto_size_spares_passing_upper_columns() {
+        let parcel =
+            build_rectangular_site_parcel("Lot Targ", (-6.2088, 106.8456), 18.0, 12.0, 0.0, 3.0)
+                .expect("parcel");
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(12.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let cfg = SiteFrameConfig {
+            stories: 3,
+            bay_span_m: 6.0,
+            story_height_m: 3.5,
+            system: SiteFrameSystem::RcMomentFrame,
+            basement_levels: 0,
+            align_to_parcel_edge: false,
+            auto_size_sections: false,
+        };
+        let (mut bim, _) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+        let min_elev = bim
+            .levels
+            .iter()
+            .map(|l| l.elevation_mm)
+            .fold(f64::INFINITY, f64::min);
+        let max_elev = bim
+            .levels
+            .iter()
+            .map(|l| l.elevation_mm)
+            .fold(f64::NEG_INFINITY, f64::max);
+
+        // Make all columns healthy (450x450) except one intentionally undersized ground column (200x200).
+        for c in &mut bim.columns {
+            c.width_mm = 450.0;
+            c.depth_mm = 450.0;
+            c.profile_name = "C450x450".to_string();
+        }
+        let target_col_id = bim
+            .columns
+            .iter()
+            .find(|c| bim.level_elevation(c.base_level_id) <= min_elev + 100.0)
+            .map(|c| c.id);
+        if let Some(tid) = target_col_id {
+            if let Some(c) = bim.columns.iter_mut().find(|c| c.id == tid) {
+                c.width_mm = 200.0;
+                c.depth_mm = 200.0;
+                c.profile_name = "C200x200".to_string();
+            }
+        }
+        let target_id = target_col_id.expect("ground column");
+        let ov = StructuralDesignOverrides {
+            floor_ll_kpa: 3.0,
+            ..StructuralDesignOverrides::default()
+        };
+        let as_rep = auto_size_bim_to_pass(&mut bim, &site, true, None, &ov, 4);
+        assert!(as_rep.targeted_elements_touched >= 1);
+        let target_col = bim.columns.iter().find(|c| c.id == target_id).unwrap();
+        assert!(
+            target_col.width_mm > 200.0,
+            "undersized ground column must be upsized"
+        );
+        let touched_top: Vec<(usize, String, f64)> = bim
+            .columns
+            .iter()
+            .filter(|c| bim.level_elevation(c.top_level_id) >= max_elev - 100.0 && c.id != target_id)
+            .filter(|c| (c.width_mm - 450.0).abs() >= 1e-3)
+            .map(|c| (c.id, c.name.clone(), c.width_mm))
+            .collect();
+        assert!(
+            touched_top.is_empty(),
+            "healthy upper-story columns must be spared by targeted auto-size; touched={touched_top:?}, fail_cols={:?}, drift_lvls={:?}, scwb={:.2}",
+            as_rep.final_audit.failing_column_ids,
+            as_rep.final_audit.critical_drift_level_ids,
+            as_rep.final_audit.min_scwb_ratio,
+        );
+        assert!(as_rep.after_max_dcr <= as_rep.before_max_dcr);
+    }
+
+    #[test]
+    fn test_v107_u03_pareto_value_engineering_three_variants_and_apply() {
+        let parcel =
+            build_rectangular_site_parcel("Lot Par", (-6.2088, 106.8456), 18.0, 12.0, 0.0, 3.0)
+                .expect("parcel");
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(12.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let cfg = SiteFrameConfig {
+            stories: 2,
+            bay_span_m: 6.0,
+            story_height_m: 3.5,
+            system: SiteFrameSystem::RcMomentFrame,
+            basement_levels: 0,
+            align_to_parcel_edge: false,
+            auto_size_sections: true,
+        };
+        let (bim, _) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+        let rep = evaluate_pareto_value_engineering(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides::default(),
+        );
+        assert_eq!(rep.variants.len(), 3);
+        assert_eq!(rep.variants[0].objective, ParetoObjective::MinCost);
+        assert_eq!(rep.variants[1].objective, ParetoObjective::MinCarbon);
+        assert_eq!(rep.variants[2].objective, ParetoObjective::MaxSafetyMargin);
+        for v in &rep.variants {
+            assert!(v.audit.total_cost_idr.is_finite() && v.audit.total_cost_idr > 0.0);
+            assert!(v.audit.total_carbon_kgco2e.is_finite() && v.audit.total_carbon_kgco2e > 0.0);
+            assert_eq!(v.audit.calc_trace.len(), 11);
+        }
+        assert!(
+            rep.variants[2].audit.max_dcr <= rep.variants[0].audit.max_dcr + 0.05,
+            "MaxSafetyMargin DCR ({:.3}) should be <= MinCost ({:.3}) + 0.05",
+            rep.variants[2].audit.max_dcr,
+            rep.variants[0].audit.max_dcr
+        );
+        assert!(
+            rep.variants[1].audit.total_carbon_kgco2e
+                <= rep.variants[2].audit.total_carbon_kgco2e + 1.0,
+            "MinCarbon ({:.1}) should be <= MaxSafetyMargin ({:.1})",
+            rep.variants[1].audit.total_carbon_kgco2e,
+            rep.variants[2].audit.total_carbon_kgco2e
+        );
     }
 }

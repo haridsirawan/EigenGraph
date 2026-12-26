@@ -518,11 +518,13 @@ pub use math_equation::{
     parse_equation_runs, EquationRun, EquationRunKind,
 };
 pub use site_analysis_flow::{
-    apply_design_overrides_to_model, auto_size_bim_to_pass, check_analysis_prerequisites,
-    export_audit_report_csv, export_audit_report_json, export_parcel_earthwork_csv,
-    export_parcel_earthwork_json, run_end_to_end_structural_audit, AnalysisPrerequisiteCheck,
-    AutoSizeToPassReport, CalcTraceStatus, CalcTraceStep, CriticalMemberTraceRow,
-    EndToEndStructuralAuditReport, StructuralDesignOverrides,
+    apply_design_overrides_to_model, auto_size_bim_to_pass, auto_size_bim_to_pass_targeted,
+    check_analysis_prerequisites, evaluate_pareto_value_engineering, export_audit_report_csv,
+    export_audit_report_json, export_parcel_earthwork_csv, export_parcel_earthwork_json,
+    run_end_to_end_structural_audit, AnalysisPrerequisiteCheck, AutoSizeToPassReport,
+    CalcTraceStatus, CalcTraceStep, CriticalMemberTraceRow, EndToEndStructuralAuditReport,
+    ParetoDesignVariant, ParetoObjective, ParetoValueEngineeringReport,
+    StructuralDesignOverrides,
 };
 pub use gis::site_parcel::{
     build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_fitted_bim_project,

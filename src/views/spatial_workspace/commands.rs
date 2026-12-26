@@ -1312,6 +1312,30 @@ impl SpatialWorkspaceState {
                             actions.sync_fem_and_earth = true;
                             self.push_trace(rep.summary, rep.converged_pass);
                         }
+                        "pareto" | "ve" | "value" => {
+                            let p_rep = universal_canvas
+                                .run_pareto_value_engineering(&build_view.bim_bus.project);
+                            self.calc_trace_drawer_open = true;
+                            if let Some(obj_tok) = toks.get(1) {
+                                if let Some(obj) = crate::core::ParetoObjective::from_arg(obj_tok) {
+                                    if let Some(msg) = universal_canvas
+                                        .apply_pareto_variant(&mut build_view.bim_bus.project, obj)
+                                    {
+                                        actions.sync_fem_and_earth = true;
+                                        self.push_trace(msg, true);
+                                    } else {
+                                        self.push_trace(p_rep.summary, true);
+                                    }
+                                } else {
+                                    self.push_trace(
+                                        "Usage: /solve-audit pareto [cost|carbon|margin]",
+                                        false,
+                                    );
+                                }
+                            } else {
+                                self.push_trace(p_rep.summary, true);
+                            }
+                        }
                         "ll" | "sdl" | "r" | "ie" | "fc" | "ig-col" | "ig-beam" | "pin" => {
                             let val_opt = toks.get(1).map(String::as_str).unwrap_or("");
                             let mut ok = true;
@@ -1385,14 +1409,14 @@ impl SpatialWorkspaceState {
                                 self.push_trace(rep.summary_verdict, rep.overall_passed);
                             } else {
                                 self.push_trace(
-                                    "Usage: /solve-audit [run|trace|ll <kPa>|sdl <kPa>|r <val>|ie <val>|fc <MPa>|ig-col <k>|ig-beam <k>|pin on|off]",
+                                    "Usage: /solve-audit [run|trace|fix|pareto [cost|carbon|margin]|ll <kPa>|sdl <kPa>|r <val>|ie <val>|fc <MPa>|ig-col <k>|ig-beam <k>|pin on|off]",
                                     false,
                                 );
                             }
                         }
                         _ => {
                             self.push_trace(
-                                "Usage: /solve-audit [run|trace|ll <kPa>|sdl <kPa>|r <val>|ie <val>|fc <MPa>|ig-col <k>|ig-beam <k>|pin on|off]",
+                                "Usage: /solve-audit [run|trace|fix|pareto [cost|carbon|margin]|ll <kPa>|sdl <kPa>|r <val>|ie <val>|fc <MPa>|ig-col <k>|ig-beam <k>|pin on|off]",
                                 false,
                             );
                         }
