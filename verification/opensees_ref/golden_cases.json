@@ -21,6 +21,20 @@
       "expected_rx_n": -6048000.0,
       "expected_rz_n": 6240000.0,
       "tolerance_rel": 0.0001
+    },
+    {
+      "id": "OPENSEES-PINNED-BEAM-6M",
+      "description": "3D simply-supported vs fixed-fixed WF300x150 steel beam L=6m, midspan Pz=-40kN, E=200GPa, Iy=5.08e-6m4",
+      "expected_disp_m": -0.1771654,
+      "expected_fixed_disp_m": -0.0442913,
+      "expected_pin_to_fix_ratio": 4.0,
+      "tolerance_rel": 0.005
+    },
+    {
+      "id": "OPENSEES-MODAL-COL-4M",
+      "description": "Vertical Y-up WF300x150 steel cantilever column H=4m, top gravity load Fy=-98.1kN (10t lumped + half self-weight)",
+      "expected_t1_s": 2.8897,
+      "tolerance_rel": 0.02
     }
   ]
 }

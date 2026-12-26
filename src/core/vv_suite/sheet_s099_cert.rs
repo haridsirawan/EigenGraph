@@ -52,38 +52,40 @@ pub fn build_vv_certificate_sheet_s099(
         ty + 5.4,
     );
 
-    let mut ry = ty + 18.0;
+    let row_step = (182.0 / manifest.cases.len().max(1) as f64).min(17.8);
+    let band_h = (row_step - 0.3).max(10.0);
+    let mut ry = ty + 15.0;
     for (i, c) in manifest.cases.iter().enumerate() {
         if i % 2 == 1 {
             let _ = writeln!(
                 svg,
-                r##"  <rect x="20.2" y="{:.1}" width="297.6" height="17.5" fill="#f1f5f9"/>"##,
-                ry - 8.5,
+                r##"  <rect x="20.2" y="{:.1}" width="297.6" height="{band_h:.1}" fill="#f1f5f9"/>"##,
+                ry - band_h * 0.48,
             );
         }
         let badge_col = if c.passed { "#059669" } else { "#dc2626" };
         let badge_lbl = if c.passed { "PASS" } else { "FAIL" };
         let _ = writeln!(
             svg,
-            r##"  <text x="24.0" y="{ry:.1}" font-size="2.2" font-weight="bold" fill="#0b1427">{}</text>
-  <text x="41.0" y="{ry:.1}" font-size="2.0" fill="#475569">{}</text>
-  <text x="77.0" y="{ry:.1}" font-size="2.1" font-weight="bold" fill="#0f172a">{}</text>
-  <text x="77.0" y="{:.1}" font-size="1.7" fill="#64748b">Ref: {}</text>
-  <text x="172.0" y="{ry:.1}" font-size="2.0" fill="#334155">{}</text>
-  <text x="230.0" y="{ry:.1}" font-size="2.0" fill="#0c4a6e">{}</text>
-  <rect x="284.0" y="{:.1}" width="24.0" height="6.2" rx="1.0" fill="{badge_col}"/>
-  <text x="296.0" y="{:.1}" font-size="2.0" font-weight="bold" text-anchor="middle" fill="#ffffff">{badge_lbl}</text>"##,
+            r##"  <text x="24.0" y="{ry:.1}" font-size="2.1" font-weight="bold" fill="#0b1427">{}</text>
+  <text x="41.0" y="{ry:.1}" font-size="1.9" fill="#475569">{}</text>
+  <text x="77.0" y="{ry:.1}" font-size="2.0" font-weight="bold" fill="#0f172a">{}</text>
+  <text x="77.0" y="{:.1}" font-size="1.6" fill="#64748b">Ref: {}</text>
+  <text x="172.0" y="{ry:.1}" font-size="1.9" fill="#334155">{}</text>
+  <text x="230.0" y="{ry:.1}" font-size="1.9" fill="#0c4a6e">{}</text>
+  <rect x="284.0" y="{:.1}" width="24.0" height="6.0" rx="1.0" fill="{badge_col}"/>
+  <text x="296.0" y="{:.1}" font-size="1.9" font-weight="bold" text-anchor="middle" fill="#ffffff">{badge_lbl}</text>"##,
             escape_xml(&c.id),
             escape_xml(c.category.label()),
             escape_xml(&c.title),
-            ry + 4.0,
+            ry + 3.8,
             escape_xml(&c.reference_source),
             escape_xml(&c.expected_summary),
             escape_xml(&c.measured_summary),
-            ry - 4.4,
+            ry - 4.2,
             ry - 0.5,
         );
-        ry += 17.8;
+        ry += row_step;
     }
 
     // Bottom provenance summary band

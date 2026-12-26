@@ -64,7 +64,11 @@ def evaluate_self_test(eval_path: Path) -> None:
                     f"Expected tool {expected_tool!r}, got {calls!r}"
                 )
 
-    assert len(REGISTERED_TOOLS) == 42, f"Expected 42 registered tools, got {len(REGISTERED_TOOLS)}"
+    assert len(REGISTERED_TOOLS) == 46, f"Expected 46 registered tools, got {len(REGISTERED_TOOLS)}"
+    assert "run_pareto_value_engineering" in ALLOWED_TOOLS
+    assert "manage_ifcx_collab_and_bcf" in ALLOWED_TOOLS
+    assert "run_site_drainage_analysis" in ALLOWED_TOOLS
+    assert "manage_site_boreholes_and_viewcube" in ALLOWED_TOOLS
     assert "control_real_earth" in ALLOWED_TOOLS
     assert "manage_site_parcel_and_frame" in ALLOWED_TOOLS
     assert "control_ortho_2d_view" in ALLOWED_TOOLS
@@ -149,6 +153,34 @@ def evaluate_self_test(eval_path: Path) -> None:
     assert cam_prose == "", f"Unexpected cam prose: {cam_prose!r}"
     assert cam_parsed[0]["name"] == "control_camera_and_sun"
     assert cam_parsed[0]["arguments"]["timelapse"] is True
+
+    pareto_sample = (
+        '<think>Evaluating 3 Pareto variants under Eurocode 2023.</think>'
+        '<tool_call>{"name":"run_pareto_value_engineering","arguments":{"design_code":"eurocode","apply_variant":"recommended"}}</tool_call>'
+    )
+    _, pareto_parsed = extract_tool_calls(pareto_sample)
+    assert pareto_parsed[0]["name"] == "run_pareto_value_engineering"
+
+    collab_sample = (
+        '<think>Creating UUID-bound BCF 2.1 issue pin.</think>'
+        '<tool_call>{"name":"manage_ifcx_collab_and_bcf","arguments":{"action":"create_pin","title":"Rebar clearance","discipline":"STRUCT"}}</tool_call>'
+    )
+    _, collab_parsed = extract_tool_calls(collab_sample)
+    assert collab_parsed[0]["name"] == "manage_ifcx_collab_and_bcf"
+
+    drain_sample = (
+        '<think>Running D8 drainage at 150 mm/hr.</think>'
+        '<tool_call>{"name":"run_site_drainage_analysis","arguments":{"rainfall_mm_hr":150,"runoff_coeff_c":0.65,"show_overlay":true}}</tool_call>'
+    )
+    _, drain_parsed = extract_tool_calls(drain_sample)
+    assert drain_parsed[0]["name"] == "run_site_drainage_analysis"
+
+    bh_sample = (
+        '<think>Seeding site boreholes and rotating ViewCube.</think>'
+        '<tool_call>{"name":"manage_site_boreholes_and_viewcube","arguments":{"borehole_action":"grid","viewcube_preset":"iso_ne"}}</tool_call>'
+    )
+    _, bh_parsed = extract_tool_calls(bh_sample)
+    assert bh_parsed[0]["name"] == "manage_site_boreholes_and_viewcube"
 
     print(
         f"Self-test PASSED: {total} eval rows ({tool_rows} tool-call rows, "

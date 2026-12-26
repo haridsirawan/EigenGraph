@@ -743,6 +743,9 @@ impl SpatialWorkspaceState {
             if let Some(dims) = o2_cmd.show_auto_dimensions {
                 universal_canvas.ortho_2d.show_auto_dimensions = dims;
             }
+            if let Some(aligned) = o2_cmd.parcel_aligned {
+                universal_canvas.ortho_2d.align_to_parcel = aligned;
+            }
             if let Some(ref m) = o2_cmd.mode {
                 let mode = match m.as_str() {
                     "earth" | "3d" => Ortho2DViewMode::Earth3D,
@@ -779,6 +782,20 @@ impl SpatialWorkspaceState {
                 let fname = format!("eigengraph_{slug}_a3.svg");
                 let _ = crate::core::web_bridge::save_text_file(&fname, &svg, "image/svg+xml");
             }
+            if o2_cmd.export_sheet_pack {
+                let pack_html = crate::views::universal_canvas::render_ortho_2d_sheet_pack_html(
+                    &build_view.bim_bus.project,
+                    &universal_canvas.ortho_2d,
+                    &[],
+                    universal_canvas.active_site_parcel.as_ref(),
+                    &universal_canvas.entities,
+                );
+                let _ = crate::core::web_bridge::save_text_file(
+                    "eigengraph_ortho_2d_sheet_pack.html",
+                    &pack_html,
+                    "text/html",
+                );
+            }
         }
         if let Some(sa_cmd) = outcome.site_audit_command.clone() {
             if let Some(ov) = sa_cmd.overrides {
@@ -814,7 +831,225 @@ impl SpatialWorkspaceState {
                         "image/svg+xml",
                     );
                 }
+                "ortho_pack_html" => {
+                    let pack_html = crate::views::universal_canvas::render_ortho_2d_sheet_pack_html(
+                        &build_view.bim_bus.project,
+                        &universal_canvas.ortho_2d,
+                        &[],
+                        universal_canvas.active_site_parcel.as_ref(),
+                        &universal_canvas.entities,
+                    );
+                    let _ = crate::core::web_bridge::save_text_file(
+                        "eigengraph_ortho_2d_sheet_pack.html",
+                        &pack_html,
+                        "text/html",
+                    );
+                }
+                "bcf_xml" => out.export_bcf_21_xml = true,
                 _ => {}
+            }
+        }
+        if let Some(pc_cmd) = outcome.pareto_code_command.clone() {
+            if let Some(code) = pc_cmd.design_code {
+                universal_canvas.design_overrides.design_code = code;
+            }
+            let _ = universal_canvas.run_pareto_value_engineering(&build_view.bim_bus.project);
+            if let Some(obj) = pc_cmd.apply_objective {
+                if universal_canvas
+                    .apply_pareto_variant(&mut build_view.bim_bus.project, obj)
+                    .is_some()
+                {
+                    out.sync_fem_and_earth = true;
+                }
+            }
+            if pc_cmd.open_calc_trace {
+                self.toggle_exclusive_drawer("calc_trace");
+            }
+        }
+        if let Some(cb_cmd) = outcome.collab_bcf_command.clone() {
+            match cb_cmd.action.as_str() {
+                "create_pin" => {
+                    let sev = match cb_cmd
+                        .severity
+                        .as_deref()
+                        .unwrap_or("warning")
+                        .to_ascii_lowercase()
+                        .as_str()
+                    {
+                        "critical" | "high" => crate::core::IfcxReviewPinSeverity::Critical,
+                        "info" | "low" => crate::core::IfcxReviewPinSeverity::Info,
+                        _ => crate::core::IfcxReviewPinSeverity::Warning,
+                    };
+                    let mut pin = universal_canvas.add_review_pin(
+                        cb_cmd.title.unwrap_or_else(|| "Review Issue".to_string()),
+                        cb_cmd.note.unwrap_or_default(),
+                        cb_cmd.pos_enu_m.unwrap_or([0.0, 0.0, 3.0]),
+                        sev,
+                        None,
+                    );
+                    if let Some(disc) = cb_cmd.discipline {
+                        if let Some(stored) = universal_canvas
+                            .review_pins_bcf
+                            .iter_mut()
+                            .find(|p| p.id == pin.id)
+                        {
+                            stored.discipline = disc.clone();
+                            pin.discipline = disc;
+                        }
+                    }
+                    self.push_trace(format!("Pinned BCF issue #{}: {}", pin.id, pin.title), true);
+                }
+                "resolve_pin" => {
+                    if let Some(id) = cb_cmd.pin_id {
+                        let _ = universal_canvas.resolve_review_pin(id);
+                    }
+                }
+                "reopen_pin" => {
+                    if let Some(id) = cb_cmd.pin_id {
+                        let _ = universal_canvas.reopen_review_pin(id);
+                    }
+                }
+                "export_bcf_xml" => {
+                    out.export_bcf_21_xml = true;
+                }
+                "export_signed_bundle" => {
+                    if let Ok(json) = universal_canvas.collab_state.export_bundle_json_with_pins(
+                        &build_view.bim_bus.project.project_name,
+                        &universal_canvas.review_pins_bcf,
+                        cb_cmd.handover_note.as_deref(),
+                    ) {
+                        let _ = crate::core::web_bridge::save_text_file(
+                            "eigengraph_handover.ifcx-bundle.json",
+                            &json,
+                            "application/json",
+                        );
+                    }
+                }
+                "verify_chain" => {
+                    let (ok, count) = universal_canvas.collab_state.verify_chain();
+                    self.push_trace(
+                        format!(
+                            "IFCX checkpoint chain: {} ({count} checkpoint(s))",
+                            if ok { "VERIFIED" } else { "INTEGRITY ERROR" }
+                        ),
+                        ok,
+                    );
+                }
+                "resolve_merge_conflicts" => {
+                    let res = match cb_cmd
+                        .resolution
+                        .as_deref()
+                        .unwrap_or("layered")
+                        .to_ascii_lowercase()
+                        .as_str()
+                    {
+                        "local" => crate::core::ifcx_collab::ConflictResolution::KeepLocal,
+                        "incoming" | "peer" => {
+                            crate::core::ifcx_collab::ConflictResolution::KeepIncoming
+                        }
+                        _ => crate::core::ifcx_collab::ConflictResolution::KeepBothLayered,
+                    };
+                    if let Some(ref mut merge) = universal_canvas.collab_state.last_merge {
+                        let n = crate::core::ifcx_collab::resolve_all_conflicts(merge, res);
+                        self.push_trace(
+                            format!("Resolved {n} IFCX merge conflict(s) ({})", res.label()),
+                            true,
+                        );
+                    }
+                }
+                "commit_merge_checkpoint" => {
+                    let _ = universal_canvas.commit_ifcx_merge_checkpoint(
+                        &build_view.bim_bus.project,
+                        &[],
+                        cb_cmd.label.as_deref(),
+                    );
+                }
+                _ => {}
+            }
+        }
+        if let Some(dr_cmd) = outcome.drainage_command.clone() {
+            if let Some(r) = dr_cmd.rainfall_mm_hr {
+                universal_canvas.drainage_rainfall_mm_hr = r.clamp(10.0, 400.0);
+            }
+            if dr_cmd.clear {
+                universal_canvas.show_drainage_overlay = false;
+                universal_canvas.cached_drainage_report = None;
+            } else {
+                let _ = universal_canvas.refresh_site_drainage();
+                if let Some(vis) = dr_cmd.show_overlay {
+                    universal_canvas.show_drainage_overlay = vis;
+                }
+            }
+        }
+        if let Some(bv_cmd) = outcome.borehole_viewcube_command.clone() {
+            if let Some(ref act) = bv_cmd.borehole_action {
+                match act.as_str() {
+                    "add" => {
+                        let preset = bv_cmd
+                            .preset
+                            .as_deref()
+                            .map(crate::core::geotech::BoreholePreset::from_arg)
+                            .unwrap_or(universal_canvas.subsurface_ssi.borehole_preset);
+                        let _ = universal_canvas.add_site_borehole(
+                            bv_cmd.east_m.unwrap_or(0.0),
+                            bv_cmd.north_m.unwrap_or(0.0),
+                            preset,
+                            bv_cmd.allowable_bearing_kpa,
+                            bv_cmd.groundwater_depth_m,
+                        );
+                    }
+                    "grid" => {
+                        let _ = universal_canvas.seed_parcel_corner_boreholes();
+                    }
+                    "clear" => {
+                        universal_canvas.subsurface_ssi.site_boreholes.clear();
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(ref vc) = bv_cmd.viewcube_preset {
+                match vc.as_str() {
+                    "top" | "nadir" | "2d" => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(None, Some(0.0)),
+                    "front" | "south" => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(Some(0.0), Some(60.0)),
+                    "back" | "north" => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(Some(180.0), Some(60.0)),
+                    "left" | "west" => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(Some(90.0), Some(60.0)),
+                    "right" | "east" => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(Some(270.0), Some(60.0)),
+                    "iso_ne" => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(Some(225.0), Some(42.0)),
+                    "iso_nw" => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(Some(135.0), Some(42.0)),
+                    "iso_se" => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(Some(315.0), Some(42.0)),
+                    "iso_sw" => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(Some(45.0), Some(42.0)),
+                    _ => universal_canvas
+                        .earth_world
+                        .camera
+                        .set_orientation_smooth(Some(35.0), Some(38.0)),
+                }
             }
         }
     }
@@ -2654,8 +2889,12 @@ impl SpatialWorkspaceState {
                  • Real Earth tiles, DEM contours & slope map: <tool_call>{{\"name\":\"control_real_earth\",\"arguments\":{{\"basemap\":\"hybrid\",\"contours_enabled\":true,\"slope_hazard_enabled\":true}}}}</tool_call>.\n\
                  • Site parcel & aligned BIM framing: <tool_call>{{\"name\":\"manage_site_parcel_and_frame\",\"arguments\":{{\"name\":\"Main Lot\",\"width_m\":24,\"depth_m\":18,\"stories\":5,\"system\":\"dual\",\"basement_levels\":1}}}}</tool_call>.\n\
                  • Interactive 2D Ortho sheet & SVG: <tool_call>{{\"name\":\"control_ortho_2d_view\",\"arguments\":{{\"mode\":\"plan\",\"show_dcr_colors\":true,\"show_auto_dimensions\":true,\"export_svg\":true}}}}</tool_call>.\n\
-                 • 11-step site-to-code audit & Auto-Size: <tool_call>{{\"name\":\"run_site_code_audit\",\"arguments\":{{\"auto_size_to_pass\":true,\"open_calc_trace\":true,\"export_sheet_s123\":true}}}}</tool_call>.\n\
-                 • Export S-123 / binder / CSV / JSON: <tool_call>{{\"name\":\"export_site_deliverables\",\"arguments\":{{\"kind\":\"audit_csv\"}}}}</tool_call>.\n\
+                 • 11-step site-to-code audit & Auto-Size: <tool_call>{{\"name\":\"run_site_code_audit\",\"arguments\":{{\"design_code\":\"sni\",\"auto_size_to_pass\":true,\"open_calc_trace\":true,\"export_sheet_s123\":true}}}}</tool_call>.\n\
+                 • Export S-123 / binder / CSV / JSON / sheet pack / BCF XML: <tool_call>{{\"name\":\"export_site_deliverables\",\"arguments\":{{\"kind\":\"audit_csv\"}}}}</tool_call>.\n\
+                 • Pareto value-engineering (Min Cost / Min Carbon / Max Margin): <tool_call>{{\"name\":\"run_pareto_value_engineering\",\"arguments\":{{\"design_code\":\"eurocode\",\"apply_variant\":\"recommended\",\"open_calc_trace\":true}}}}</tool_call>.\n\
+                 • Collaborative IFCX & BCF 2.1 handover: <tool_call>{{\"name\":\"manage_ifcx_collab_and_bcf\",\"arguments\":{{\"action\":\"create_pin\",\"title\":\"Column rebar check\",\"discipline\":\"STRUCT\",\"severity\":\"warning\"}}}}</tool_call>.\n\
+                 • D8 surface drainage & runoff: <tool_call>{{\"name\":\"run_site_drainage_analysis\",\"arguments\":{{\"rainfall_mm_hr\":120,\"runoff_coeff_c\":0.65,\"show_overlay\":true}}}}</tool_call>.\n\
+                 • Site boreholes & 3D ViewCube: <tool_call>{{\"name\":\"manage_site_boreholes_and_viewcube\",\"arguments\":{{\"borehole_action\":\"grid\",\"viewcube_preset\":\"iso_ne\"}}}}</tool_call>.\n\
                  Registered tools: {tool_list}.",
                 Self::WEBLLM_MAX_TOOL_LOOP_DEPTH
             )

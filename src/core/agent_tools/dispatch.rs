@@ -218,6 +218,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "run_structural_audit" => {
@@ -295,6 +299,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -368,6 +376,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "run_daylight_analysis" => {
@@ -432,6 +444,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "run_mep_systems" => {
@@ -499,6 +515,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "run_clash_detection" => {
@@ -577,6 +597,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "run_urban_utilities" => {
@@ -647,6 +671,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "evaluate_road_intersections" => {
@@ -715,6 +743,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "promote_city_building_to_bim" => {
@@ -791,6 +823,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "resize_column" => {
@@ -851,6 +887,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -905,6 +945,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -954,6 +998,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -993,6 +1041,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             },
             Err(err) => ToolExecutionOutcome::err(name, err),
         },
@@ -1076,6 +1128,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "fly_to_location" => {
@@ -1119,6 +1175,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "set_visibility_graphics" => {
@@ -1231,6 +1291,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "manage_cad_layers" => {
@@ -1414,6 +1478,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "run_eigengate_n2_sensitivity" => {
@@ -1485,6 +1553,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -1564,6 +1636,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "query_ifcx_graph" => {
@@ -1640,6 +1716,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "manage_ifcx_stack" => {
@@ -1702,6 +1782,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "manage_ifcx_variants" => {
@@ -1780,6 +1864,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "run_parametric_sweep" => {
@@ -1887,6 +1975,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "create_building" => {
@@ -2017,6 +2109,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2328,6 +2424,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -2604,6 +2704,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2723,6 +2827,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -2839,6 +2947,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -2973,6 +3085,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                 },
                 Err(err) => ToolExecutionOutcome::err(name, err),
             }
@@ -3134,6 +3250,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -3292,6 +3412,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "run_what_if_branch" => {
@@ -3447,6 +3571,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "query_force_diagrams" => {
@@ -3566,6 +3694,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
                     }
                 }
                 Err(err) => ToolExecutionOutcome::err(name, err),
@@ -3802,6 +3934,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "query_story_drift_irregularity" => {
@@ -3989,6 +4125,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "manage_loads_and_grids" => {
@@ -4471,6 +4611,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "control_camera_and_sun" => {
@@ -4635,6 +4779,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "control_real_earth" => {
@@ -4731,6 +4879,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "manage_site_parcel_and_frame" => {
@@ -4909,6 +5061,10 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "control_ortho_2d_view" => {
@@ -4930,6 +5086,7 @@ pub fn execute_headless_tool_with_city(
                 .args
                 .get("show_auto_dimensions")
                 .and_then(|v| v.as_bool());
+            let parcel_aligned = call.args.get("parcel_aligned").and_then(|v| v.as_bool());
             let fit_view = call
                 .args
                 .get("fit_view")
@@ -4945,16 +5102,23 @@ pub fn execute_headless_tool_with_city(
                 .get("export_svg")
                 .and_then(|v| v.as_bool())
                 .unwrap_or(false);
+            let export_sheet_pack = call
+                .args
+                .get("export_sheet_pack")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
 
             ToolExecutionOutcome {
                 name: name.to_string(),
                 ok: true,
                 summary: format!(
-                    "2D Ortho updated (mode={}, dcr={:?}, dims={:?}, svg={})",
+                    "2D Ortho updated (mode={}, dcr={:?}, dims={:?}, aligned={:?}, svg={}, pack={})",
                     mode.as_deref().unwrap_or("keep"),
                     show_dcr_colors,
                     show_auto_dimensions,
-                    export_svg
+                    parcel_aligned,
+                    export_svg,
+                    export_sheet_pack
                 ),
                 result_json: json!({
                     "ok": true,
@@ -4964,9 +5128,11 @@ pub fn execute_headless_tool_with_city(
                     "show_dcr_colors": show_dcr_colors,
                     "show_member_tags": show_member_tags,
                     "show_auto_dimensions": show_auto_dimensions,
+                    "parcel_aligned": parcel_aligned,
                     "fit_view": fit_view,
                     "sync_section_mark": sync_section_mark,
                     "export_svg": export_svg,
+                    "export_sheet_pack": export_sheet_pack,
                 }),
                 mutated_bim: false,
                 sync_fem_and_earth: false,
@@ -4991,23 +5157,39 @@ pub fn execute_headless_tool_with_city(
                     show_dcr_colors,
                     show_member_tags,
                     show_auto_dimensions,
+                    parcel_aligned,
                     fit_view,
                     sync_section_mark,
                     export_svg,
+                    export_sheet_pack,
                 }),
                 site_audit_command: None,
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "run_site_code_audit" => {
             let mut ov = crate::core::StructuralDesignOverrides::default();
             let mut has_ov = false;
+            if let Some(raw_code) = call.args.get("design_code").and_then(|v| v.as_str()) {
+                if let Some(code) = crate::core::DesignCodeStandard::from_arg(raw_code) {
+                    ov.design_code = code;
+                    has_ov = true;
+                }
+            }
             if let Some(v) = call.args.get("floor_sdl_kpa").and_then(|v| v.as_f64()) {
                 ov.floor_sdl_kpa = v;
                 has_ov = true;
             }
             if let Some(v) = call.args.get("floor_ll_kpa").and_then(|v| v.as_f64()) {
                 ov.floor_ll_kpa = v;
+                has_ov = true;
+            }
+            if let Some(v) = call.args.get("roof_ll_kpa").and_then(|v| v.as_f64()) {
+                ov.roof_ll_kpa = v;
                 has_ov = true;
             }
             if let Some(v) = call.args.get("seismic_r_factor").and_then(|v| v.as_f64()) {
@@ -5070,11 +5252,14 @@ pub fn execute_headless_tool_with_city(
                 summary,
                 result_json: json!({
                     "ok": rep.solver_converged,
+                    "design_code": ov.design_code.short_badge(),
                     "overall_passed": rep.overall_passed,
                     "max_dcr": rep.max_dcr,
                     "governing_member": rep.governing_member_name,
                     "fundamental_period_t1_s": rep.fundamental_period_t1_s,
                     "min_eigengate_ari": rep.min_eigengate_ari,
+                    "pdelta_max_theta": rep.max_pdelta_theta,
+                    "scwb_min_ratio": rep.min_scwb_ratio,
                     "foundation_max_bearing_dcr": rep.foundation_max_bearing_dcr,
                     "total_cost_idr": rep.total_cost_idr,
                     "total_carbon_kgco2e": rep.total_carbon_kgco2e,
@@ -5106,6 +5291,10 @@ pub fn execute_headless_tool_with_city(
                     export_sheet_s123,
                 }),
                 deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
             }
         }
         "export_site_deliverables" => {
@@ -5125,12 +5314,14 @@ pub fn execute_headless_tool_with_city(
                     | "earthwork_csv"
                     | "earthwork_json"
                     | "ortho_svg"
+                    | "ortho_pack_html"
+                    | "bcf_xml"
             );
             if !valid {
                 return ToolExecutionOutcome::err(
                     name,
                     format!(
-                        "Unsupported deliverable kind '{kind}'. Expected one of s123, binder, audit_csv, audit_json, earthwork_csv, earthwork_json, ortho_svg."
+                        "Unsupported deliverable kind '{kind}'. Expected one of s123, binder, audit_csv, audit_json, earthwork_csv, earthwork_json, ortho_svg, ortho_pack_html, bcf_xml."
                     ),
                 );
             }
@@ -5161,6 +5352,480 @@ pub fn execute_headless_tool_with_city(
                 ortho_2d_command: None,
                 site_audit_command: None,
                 deliverable_export_command: Some(ToolDeliverableExportCommand { kind }),
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
+            }
+        }
+        "run_pareto_value_engineering" => {
+            let mut ov = crate::core::StructuralDesignOverrides::default();
+            let design_code = call
+                .args
+                .get("design_code")
+                .and_then(|v| v.as_str())
+                .and_then(crate::core::DesignCodeStandard::from_arg);
+            if let Some(code) = design_code {
+                ov.design_code = code;
+            }
+            let open_calc_trace = call
+                .args
+                .get("open_calc_trace")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let pareto = crate::core::evaluate_pareto_value_engineering(
+                &bim_bus.project,
+                site,
+                true,
+                None,
+                &ov,
+            );
+            let apply_raw = call
+                .args
+                .get("apply_variant")
+                .and_then(|v| v.as_str())
+                .unwrap_or("none")
+                .trim()
+                .to_ascii_lowercase();
+            let apply_objective = if apply_raw == "recommended" || apply_raw == "auto" {
+                Some(pareto.recommended_objective)
+            } else if apply_raw == "none" || apply_raw.is_empty() {
+                None
+            } else {
+                crate::core::ParetoObjective::from_arg(&apply_raw)
+            };
+            let mut mutated_bim = false;
+            if let Some(obj) = apply_objective {
+                if let Some(var) = pareto.variants.iter().find(|v| v.objective == obj) {
+                    bim_bus.project = var.project.clone();
+                    mutated_bim = true;
+                }
+            }
+            let variants_json: Vec<Value> = pareto
+                .variants
+                .iter()
+                .map(|v| {
+                    json!({
+                        "objective": v.objective.short_label(),
+                        "label": v.label,
+                        "overall_passed": v.audit.overall_passed,
+                        "max_dcr": v.audit.max_dcr,
+                        "total_cost_idr": v.audit.total_cost_idr,
+                        "cost_delta_pct": v.cost_delta_pct,
+                        "total_carbon_kgco2e": v.audit.total_carbon_kgco2e,
+                        "carbon_delta_pct": v.carbon_delta_pct,
+                        "targeted_elements_touched": v.targeted_elements_touched,
+                    })
+                })
+                .collect();
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary: pareto.summary.clone(),
+                result_json: json!({
+                    "ok": true,
+                    "design_code": ov.design_code.short_badge(),
+                    "baseline_cost_idr": pareto.baseline_cost_idr,
+                    "baseline_carbon_kgco2e": pareto.baseline_carbon_kgco2e,
+                    "baseline_max_dcr": pareto.baseline_max_dcr,
+                    "recommended_objective": pareto.recommended_objective.short_label(),
+                    "applied_variant": apply_objective.map(|o| o.short_label()),
+                    "variants": variants_json,
+                }),
+                mutated_bim,
+                sync_fem_and_earth: mutated_bim,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
+                pareto_code_command: Some(ToolParetoCodeCommand {
+                    design_code,
+                    apply_objective,
+                    open_calc_trace,
+                }),
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: None,
+            }
+        }
+        "manage_ifcx_collab_and_bcf" => {
+            let action = call
+                .args
+                .get("action")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            let valid = matches!(
+                action.as_str(),
+                "create_pin"
+                    | "resolve_pin"
+                    | "reopen_pin"
+                    | "export_bcf_xml"
+                    | "export_signed_bundle"
+                    | "verify_chain"
+                    | "resolve_merge_conflicts"
+                    | "commit_merge_checkpoint"
+            );
+            if !valid {
+                return ToolExecutionOutcome::err(
+                    name,
+                    format!("Unsupported collab/BCF action '{action}'."),
+                );
+            }
+            let title = call
+                .args
+                .get("title")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+            let note = call
+                .args
+                .get("note")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let discipline = call
+                .args
+                .get("discipline")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_uppercase());
+            let severity = call
+                .args
+                .get("severity")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase());
+            let pos_enu_m = call.args.get("pos_enu_m").and_then(|v| v.as_array()).and_then(|arr| {
+                if arr.len() >= 3 {
+                    Some([
+                        arr[0].as_f64()? as f32,
+                        arr[1].as_f64()? as f32,
+                        arr[2].as_f64()? as f32,
+                    ])
+                } else {
+                    None
+                }
+            });
+            let pin_id = call.args.get("pin_id").and_then(|v| v.as_u64());
+            let resolution = call
+                .args
+                .get("resolution")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase());
+            let label = call
+                .args
+                .get("label")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string());
+            let handover_note = call
+                .args
+                .get("handover_note")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            let preview_uuid = if action == "create_pin" {
+                let t = title.as_deref().unwrap_or("Review Issue");
+                Some(crate::core::deterministic_uuid_v5(&format!(
+                    "eigengraph:bcf:topic:{}:{}",
+                    bim_bus.project.project_name, t
+                )))
+            } else {
+                None
+            };
+            let xml_bytes = if action == "export_bcf_xml" {
+                let xml = crate::core::export_bcf_21_markup_xml(&[], &bim_bus.project.project_name);
+                Some(xml.len())
+            } else {
+                None
+            };
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary: format!("Queued IFCX collaboration/BCF action: {action}"),
+                result_json: json!({
+                    "ok": true,
+                    "action": action,
+                    "topic_guid_preview": preview_uuid,
+                    "bcf_xml_preview_bytes": xml_bytes,
+                    "discipline": discipline,
+                    "resolution": resolution,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: Some(ToolCollabBcfCommand {
+                    action,
+                    title,
+                    note,
+                    discipline,
+                    severity,
+                    pos_enu_m,
+                    pin_id,
+                    resolution,
+                    label,
+                    handover_note,
+                }),
+                drainage_command: None,
+                borehole_viewcube_command: None,
+            }
+        }
+        "run_site_drainage_analysis" => {
+            let clear = call
+                .args
+                .get("clear")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let rainfall_mm_hr = call
+                .args
+                .get("rainfall_mm_hr")
+                .and_then(|v| v.as_f64())
+                .map(|r| r.clamp(10.0, 400.0));
+            let runoff_coeff_c = call
+                .args
+                .get("runoff_coeff_c")
+                .and_then(|v| v.as_f64())
+                .map(|c| c.clamp(0.10, 0.98));
+            let show_overlay = call.args.get("show_overlay").and_then(|v| v.as_bool());
+            let (summary, result_json) = if clear {
+                (
+                    "Cleared Real Earth D8 drainage overlay.".to_string(),
+                    json!({ "ok": true, "cleared": true }),
+                )
+            } else {
+                let rain = rainfall_mm_hr.unwrap_or(120.0);
+                let coeff = runoff_coeff_c.unwrap_or(0.65);
+                let tin = crate::core::gis::TinSurfaceMesh::generate_from_dem_preset(
+                    crate::core::gis::DemTerrainPreset::VolcanicFoothillsRidge,
+                    120.0,
+                    120.0,
+                    20,
+                    20,
+                    1.0,
+                );
+                let rep = tin.compute_d8_drainage(rain, coeff, None);
+                (
+                    rep.summary.clone(),
+                    json!({
+                        "ok": true,
+                        "rainfall_mm_hr": rep.rainfall_intensity_mm_hr,
+                        "runoff_coeff_c": rep.runoff_coeff_c,
+                        "peak_discharge_l_s": rep.peak_runoff_l_s,
+                        "max_contributing_area_m2": rep.max_contributing_area_m2,
+                        "streamline_count": rep.flow_paths.len(),
+                        "ponding_sink_count": rep.ponding_sinks.len(),
+                        "parcel_ponding_risk": rep.parcel_ponding_risk,
+                    }),
+                )
+            };
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary,
+                result_json,
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: Some(ToolDrainageCommand {
+                    rainfall_mm_hr,
+                    runoff_coeff_c,
+                    show_overlay,
+                    clear,
+                }),
+                borehole_viewcube_command: None,
+            }
+        }
+        "manage_site_boreholes_and_viewcube" => {
+            let borehole_action = call
+                .args
+                .get("borehole_action")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty());
+            if let Some(ref act) = borehole_action {
+                if !matches!(act.as_str(), "add" | "grid" | "list" | "clear") {
+                    return ToolExecutionOutcome::err(
+                        name,
+                        format!("Unsupported borehole_action '{act}'. Expected add, grid, list, or clear."),
+                    );
+                }
+            }
+            let viewcube_preset = call
+                .args
+                .get("viewcube_preset")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty());
+            if let Some(ref vc) = viewcube_preset {
+                if !matches!(
+                    vc.as_str(),
+                    "top"
+                        | "nadir"
+                        | "2d"
+                        | "front"
+                        | "south"
+                        | "back"
+                        | "north"
+                        | "left"
+                        | "west"
+                        | "right"
+                        | "east"
+                        | "iso"
+                        | "home"
+                        | "iso_ne"
+                        | "iso_nw"
+                        | "iso_se"
+                        | "iso_sw"
+                ) {
+                    return ToolExecutionOutcome::err(
+                        name,
+                        format!("Unsupported viewcube_preset '{vc}'."),
+                    );
+                }
+            }
+            let east_m = call.args.get("east_m").and_then(|v| v.as_f64());
+            let north_m = call.args.get("north_m").and_then(|v| v.as_f64());
+            let allowable_bearing_kpa = call
+                .args
+                .get("allowable_bearing_kpa")
+                .and_then(|v| v.as_f64())
+                .map(|q| q.clamp(40.0, 1200.0));
+            let groundwater_depth_m = call
+                .args
+                .get("groundwater_depth_m")
+                .and_then(|v| v.as_f64())
+                .map(|g| g.clamp(0.0, 40.0));
+            let preset = call
+                .args
+                .get("preset")
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim().to_string());
+            let bh_preset = preset
+                .as_deref()
+                .map(crate::core::geotech::BoreholePreset::from_arg)
+                .unwrap_or_default();
+            let mut ssi_preview = crate::core::geotech::SubsurfaceSsiConfig::default();
+            if borehole_action.as_deref() == Some("add") {
+                let mut bh = crate::core::geotech::SiteBoreholePoint::from_preset(
+                    1,
+                    [east_m.unwrap_or(0.0), north_m.unwrap_or(0.0)],
+                    bh_preset,
+                    groundwater_depth_m.unwrap_or(3.0),
+                );
+                if let Some(qa) = allowable_bearing_kpa {
+                    bh.allowable_bearing_kpa = qa;
+                }
+                ssi_preview.site_boreholes.push(bh);
+            } else if borehole_action.as_deref() == Some("grid") {
+                for (idx, pt) in [[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]]
+                    .into_iter()
+                    .enumerate()
+                {
+                    ssi_preview.site_boreholes.push(
+                        crate::core::geotech::SiteBoreholePoint::from_preset(
+                            idx + 1,
+                            pt,
+                            bh_preset,
+                            groundwater_depth_m.unwrap_or(3.0),
+                        ),
+                    );
+                }
+            }
+            let qa_preview = ssi_preview
+                .interpolate_bearing_kpa_at(0.0, 0.0)
+                .map(|(q, _)| q);
+            ToolExecutionOutcome {
+                name: name.to_string(),
+                ok: true,
+                summary: format!(
+                    "Site boreholes/ViewCube queued (borehole={}, viewcube={}, qa_preview={:?})",
+                    borehole_action.as_deref().unwrap_or("none"),
+                    viewcube_preset.as_deref().unwrap_or("none"),
+                    qa_preview
+                ),
+                result_json: json!({
+                    "ok": true,
+                    "borehole_action": borehole_action,
+                    "preview_borehole_count": ssi_preview.site_boreholes.len(),
+                    "interpolated_qa_kpa_origin": qa_preview,
+                    "viewcube_preset": viewcube_preset,
+                }),
+                mutated_bim: false,
+                sync_fem_and_earth: false,
+                fit_camera: false,
+                section_box_update: None,
+                fly_target: None,
+                vg_command: None,
+                cad_layer_command: None,
+                eigenflow_command: None,
+                research_command: None,
+                force_diagram_command: None,
+                measurement_command: None,
+                drift_slab_command: None,
+                loads_grids_command: None,
+                camera_sun_command: None,
+                real_earth_command: None,
+                site_parcel_command: None,
+                ortho_2d_command: None,
+                site_audit_command: None,
+                deliverable_export_command: None,
+                pareto_code_command: None,
+                collab_bcf_command: None,
+                drainage_command: None,
+                borehole_viewcube_command: Some(ToolBoreholeViewCubeCommand {
+                    borehole_action,
+                    east_m,
+                    north_m,
+                    allowable_bearing_kpa,
+                    groundwater_depth_m,
+                    preset,
+                    viewcube_preset,
+                }),
             }
         }
         _ => ToolExecutionOutcome::err(name, format!("Unknown engineering tool '{name}'.")),

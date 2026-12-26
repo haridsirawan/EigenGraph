@@ -324,7 +324,7 @@ use super::*;
 
         // 1. Registry & Gemini functionDeclarations expose all 34 tools including authoring, compositional & autopilot suite
         let names = registered_tool_names();
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 46);
         for tool in [
             "create_building",
             "design_detailed_building",
@@ -339,7 +339,7 @@ use super::*;
             assert!(names.contains(&tool), "Missing tool {tool}");
         }
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 42);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 46);
 
         let mut bus = crate::core::BimCommandBus::new();
         let site = SiteEnvironmentalCoupling::default();
@@ -651,10 +651,10 @@ use super::*;
 
         // 1. Registered tools (34 total)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 46);
         assert!(names.contains(&"run_eigen_fusion_loop"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 42);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 46);
 
         // 2. Diagnostic Eigen-Fusion run (forced non-linear escalation check)
         let mut bus = crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
@@ -916,10 +916,10 @@ use super::*;
 
         // 1. Tool #29 registered in registry & schema (34 total tools)
         let names = registered_tool_names();
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 46);
         assert!(names.contains(&"design_detailed_building"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 42);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 46);
 
         let site = SiteEnvironmentalCoupling::default();
 
@@ -1917,10 +1917,10 @@ use super::*;
 
         // 3. Tool #30 registration & deterministic headless execution
         let names = registered_tool_names();
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 46);
         assert!(names.contains(&"run_autonomous_engineering_pipeline"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 42);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 46);
 
         let mut tool_bus = BimCommandBus::new();
         let site = crate::core::lifecycle_ops::SiteEnvironmentalCoupling::default();
@@ -2644,11 +2644,11 @@ use super::*;
 
         // 1. Registered tools expanded 30 -> 34 with compositional primitives & schema lookup
         let names = registered_tool_names();
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 46);
         assert!(names.contains(&"batch_bim_commands"));
         assert!(names.contains(&"run_what_if_branch"));
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 42);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 46);
         let filtered = tool_schema_for_names(&["resize_column", "batch_bim_commands"]);
         assert_eq!(filtered.as_array().unwrap().len(), 2);
 
@@ -3115,7 +3115,7 @@ use super::*;
             "eg-hero-pills",
             "eg-hero-logo-wrap",
             "EigenThink 4B Local AI",
-            "42 deterministic solvers",
+            "46 deterministic solvers",
             "S-100 to S-123",
         ] {
             assert!(
@@ -4641,7 +4641,7 @@ use super::*;
 
         // 1. Verify 34-tool registry & targeted schema disclosure
         let names = registered_tool_names();
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 46);
         assert!(names.contains(&"query_force_diagrams"));
         assert!(names.contains(&"manage_3d_measurements"));
         let sub_schemas =
@@ -4912,13 +4912,13 @@ use super::*;
         assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
         let index_html = include_str!("../../../../index.html");
         assert!(index_html.contains("v1.0.6"));
-        assert!(index_html.contains("42 deterministic solvers"));
+        assert!(index_html.contains("46 deterministic solvers"));
         assert!(index_html.contains("S-100 to S-123"));
         assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.4 Release" && s.title.contains("34 Tools")));
-        assert_eq!(crate::core::registered_tool_names().len(), 42);
+        assert_eq!(crate::core::registered_tool_names().len(), 46);
     }
 
     #[test]
@@ -5752,7 +5752,7 @@ use super::*;
 
         // 1. Verify 37-tool registry, Gemini functionDeclarations & progressive schema disclosure
         let names = registered_tool_names();
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 46);
         for req in [
             "query_story_drift_irregularity",
             "manage_loads_and_grids",
@@ -5761,7 +5761,7 @@ use super::*;
             assert!(names.contains(&req), "Registry missing {req}");
         }
         let decls = gemini_function_declarations();
-        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 42);
+        assert_eq!(decls[0]["functionDeclarations"].as_array().unwrap().len(), 46);
         let targeted = tool_schema_for_names(&[
             "query_story_drift_irregularity",
             "manage_loads_and_grids",
@@ -5872,7 +5872,7 @@ use super::*;
             assert!(eval_py.contains(tool), "eval_eigenthink.py missing {tool}");
             assert!(ml_readme.contains(tool), "ml README missing {tool}");
         }
-        assert!(eval_py.contains("len(REGISTERED_TOOLS) == 42"));
+        assert!(eval_py.contains("len(REGISTERED_TOOLS) == 46"));
         assert!(train_py.contains("Qwen/Qwen3.5-4B"));
     }
 
@@ -6009,14 +6009,14 @@ use super::*;
         let index_html = include_str!("../../../../index.html");
         assert!(index_html.contains("v1.0.6"));
         assert!(index_html.contains("EigenThink 4B Local AI"));
-        assert!(index_html.contains("42 deterministic solvers"));
+        assert!(index_html.contains("46 deterministic solvers"));
         assert!(index_html.contains("S-100 to S-123"));
         assert!(!index_html.contains("huggingface.co"));
         assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v0.9.5 Release" && s.title.contains("37 Tools")));
-        assert_eq!(crate::core::registered_tool_names().len(), 42);
+        assert_eq!(crate::core::registered_tool_names().len(), 46);
         assert!(include_str!("../../../../README.md").contains("v1.0.6"));
         assert!(include_str!("../../../../docs/CHANGELOG.md").contains("v1.0.6"));
     }

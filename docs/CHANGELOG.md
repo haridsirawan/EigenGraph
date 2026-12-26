@@ -7,7 +7,25 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.7 (8/10)]
+## [Unreleased — Next: v1.0.7 (9/10)]
+
+### Update 9/10 (`v1.0.6` -> `v1.0.7`) — AI Tool Parity (`42 -> 46`), Discovery/EigenThink ML Sync & OpenSeesPy V&V Benchmarks (`VV-11`, `VV-12`)
+
+- **Expanded Deterministic AI Tool Registry (`42 -> 46` tools) (`src/core/agent_tools/{mod.rs, schema.rs, dispatch.rs}`, `src/core/mod.rs`, `src/views/spatial_workspace/ai_tool_loop.rs`)**:
+  - Added 4 typed, `wasm32`-safe headless engineering tools wired end-to-end across Gemini Function Calling and on-device EigenThink WebLLM:
+    1. `run_pareto_value_engineering` (`ToolParetoCodeCommand`) — evaluates 3-variant Pareto trade-offs (`Min Cost`, `Min Carbon`, `Max Safety Margin`) under `SNI 2019`, `ASCE/ACI 2022`, or `Eurocode 2023`, with optional direct variant application and Calc Trace drawer open.
+    2. `manage_ifcx_collab_and_bcf` (`ToolCollabBcfCommand`) — creates/resolves/reopens UUID-bound BCF 2.1 review pins, exports BCF 2.1 XML & signed `.ifcx-bundle.json` handovers, verifies checkpoint chains, resolves 3-way merge conflicts in batch, and commits merge checkpoints.
+    3. `run_site_drainage_analysis` (`ToolDrainageCommand`) — executes steepest-descent `D8` surface drainage, flow accumulation, ponding-sink detection, and Rational Method peak runoff (`Q = C · i · A / 3600` in L/s) on the active Real Earth DEM/TIN surface.
+    4. `manage_site_boreholes_and_viewcube` (`ToolBoreholeViewCubeCommand`) — places/seeds geotechnical site boreholes (`BH-1..BH-n`) feeding Step 7 spatial IDW `q_a` and smoothly orients the 3D Engineering ViewCube across cardinal faces and isometric corners.
+  - Extended `run_site_code_audit` (`design_code`, `roof_ll_kpa`, returning `pdelta_max_theta` & `scwb_min_ratio`), `control_ortho_2d_view` (`parcel_aligned`, `export_sheet_pack`), and `export_site_deliverables` (`ortho_pack_html`, `bcf_xml`).
+- **Discovery & EigenThink ML Pipeline Parity (`api/capabilities.json`, `llms.txt`, `index.html`, `ml/eigenthink/`)**:
+  - Synced tool counts and full tool registries from `42` to `46` across `api/capabilities.json`, `llms.txt`, `index.html` (JSON-LD & hero billboard), `ml/eigenthink/generate_dataset.py` (with bilingual English + Indonesian SFT scenarios for all 4 new tools), `ml/eigenthink/eval_eigenthink.py`, and `ml/eigenthink/README.md`, and updated Sheet `S-123` title references from `9-Step` to `11-Step`.
+- **OpenSeesPy V&V Trust Lab Expansion (`VV-11`, `VV-12`) & Dynamic Sheet `S-099` (`verification/opensees_ref/`, `src/core/vv_suite/{mod.rs, sheet_s099_cert.rs}`)**:
+  - Added `OPENSEES-PINNED-BEAM-6M` and `OPENSEES-MODAL-COL-4M` to `verification/opensees_ref/golden_cases.json` plus standalone script `verification/opensees_ref/pinned_beam_and_modal.py`.
+  - Expanded `run_open_vv_suite` from 10 to **12 live benchmarks**: **`VV-11`** validates static-condensed `FrameEndRelease` pinned-end vs fixed-fixed 6m beam deflection (`4.0×` ratio, `< 0.5%` tol) and **`VV-12`** validates Wilson-Ritz modal `T1` (`< 2.0%` tol, `MPF > 90%`) on a vertical Y-up 4m cantilever column.
+  - Updated `build_vv_certificate_sheet_s099` row spacing dynamically from `manifest.cases.len()` so all 12 rows fit cleanly inside the A3 frame with zero overlap.
+- **Targeted Verification (`src/core/agent_tools/tests.rs`, `src/core/vv_suite/mod.rs`, `src/views/spatial_workspace/tests/`)**:
+  - Updated existing 42-tool parity assertions to `46` and added `test_v107_u09_four_new_v107_tools_46_total` and `test_v107_u09_ai_tool_parity_46_ml_pipeline_and_opensees_vv12`.
 
 ### Update 8/10 (`v1.0.6` -> `v1.0.7`) — WASM Bundle Size Optimization, `legacy-pillars` Feature Gate, Modular `/js/*.js` Bridges & Split `spatial_workspace` Test Suite
 

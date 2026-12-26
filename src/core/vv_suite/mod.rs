@@ -79,10 +79,10 @@ pub struct VvSuiteManifest {
     pub cases: Vec<VvCaseResult>,
 }
 
-/// Executes all 10 canonical live V&V checks against the supplied `BimProject` (using deterministic
+/// Executes all 12 canonical live V&V checks against the supplied `BimProject` (using deterministic
 /// built-in analytical fixtures for closed-form & OpenSeesPy checks) and returns a SHA-256 signed manifest.
 pub fn run_open_vv_suite(project: &BimProject) -> VvSuiteManifest {
-    let mut cases = Vec::with_capacity(10);
+    let mut cases = Vec::with_capacity(12);
 
     // VV-01: Closed-form uniaxial bar elongation delta = PL / (EA)
     let mat = Material::steel_a36();
@@ -394,6 +394,109 @@ pub fn run_open_vv_suite(project: &BimProject) -> VvSuiteManifest {
         passed: os_ok,
     });
 
+    // VV-11: Static-condensed pinned-end beam vs fixed-fixed beam (4.0x midspan deflection)
+    let build_midspan_beam = |pinned: bool| -> StructuralModel {
+        let mut m = StructuralModel::new("vv_beam_release");
+        m.nodes.push(Node3D { id: 1, x: 0.0, y: 0.0, z: 0.0, fixity: BoundaryFixity::fixed(), spring_stiffness: [0.0; 6] });
+        m.nodes.push(Node3D { id: 2, x: 3.0, y: 0.0, z: 0.0, fixity: BoundaryFixity::free(), spring_stiffness: [0.0; 6] });
+        m.nodes.push(Node3D { id: 3, x: 6.0, y: 0.0, z: 0.0, fixity: BoundaryFixity::fixed(), spring_stiffness: [0.0; 6] });
+        let (r1, r2) = if pinned {
+            (
+                crate::core::model::FrameEndRelease::PinnedStart,
+                crate::core::model::FrameEndRelease::PinnedEnd,
+            )
+        } else {
+            (
+                crate::core::model::FrameEndRelease::FixedFixed,
+                crate::core::model::FrameEndRelease::FixedFixed,
+            )
+        };
+        m.elements.push(Element3D {
+            id: 1, name: "BL".to_string(), start_node: 1, end_node: 2,
+            element_type: ElementType::Frame3D, material: mat.clone(), section: sec.clone(),
+            end_releases: r1,
+        });
+        m.elements.push(Element3D {
+            id: 2, name: "BR".to_string(), start_node: 2, end_node: 3,
+            element_type: ElementType::Frame3D, material: mat.clone(), section: sec.clone(),
+            end_releases: r2,
+        });
+        m.loads.push(NodalLoad { node_id: 2, fx: 0.0, fy: 0.0, fz: -40_000.0, mx: 0.0, my: 0.0, mz: 0.0 });
+        m
+    };
+    let uz_pin = FemSolver::solve(&build_midspan_beam(true))
+        .map(|r| r.nodal_displacements[1][2])
+        .unwrap_or(0.0);
+    let uz_fix = FemSolver::solve(&build_midspan_beam(false))
+        .map(|r| r.nodal_displacements[1][2])
+        .unwrap_or(0.0);
+    let pin_ratio = if uz_fix.abs() > 1e-12 { uz_pin / uz_fix } else { 0.0 };
+    let (exp_pin, exp_ratio) = serde_json::from_str::<serde_json::Value>(OPENSEES_GOLDEN_JSON)
+        .ok()
+        .map(|v| {
+            let c = &v["cases"][3];
+            (
+                c["expected_disp_m"].as_f64().unwrap_or(-0.1771654),
+                c["expected_pin_to_fix_ratio"].as_f64().unwrap_or(4.0),
+            )
+        })
+        .unwrap_or((-0.1771654, 4.0));
+    let e_pin = (uz_pin - exp_pin).abs() / exp_pin.abs().max(1e-9);
+    let e_rat = (pin_ratio - exp_ratio).abs() / exp_ratio.max(1e-9);
+    let err11 = e_pin.max(e_rat);
+    cases.push(VvCaseResult {
+        id: "VV-11".to_string(),
+        category: VvCategory::OpenSeesReference,
+        title: "Pinned-End Release 6m Beam (4.0x Fixity Ratio)".to_string(),
+        reference_source: "OPENSEES-PINNED-BEAM-6M".to_string(),
+        expected_summary: format!("{exp_pin:.4} m, 4.00x"),
+        measured_summary: format!("{uz_pin:.4} m, {pin_ratio:.3}x"),
+        rel_error: err11,
+        tolerance: 0.005,
+        passed: err11 < 0.005,
+    });
+
+    // VV-12: Vertical Y-up 4m cantilever column Wilson-Ritz modal T1 vs analytical / OpenSeesPy
+    let mut col_model = StructuralModel::new("vv_modal_col_4m");
+    col_model.nodes.push(Node3D { id: 1, x: 0.0, y: 0.0, z: 0.0, fixity: BoundaryFixity::fixed(), spring_stiffness: [0.0; 6] });
+    col_model.nodes.push(Node3D { id: 2, x: 0.0, y: 4.0, z: 0.0, fixity: BoundaryFixity::free(), spring_stiffness: [0.0; 6] });
+    col_model.elements.push(Element3D {
+        id: 1, name: "MC1".to_string(), start_node: 1, end_node: 2,
+        element_type: ElementType::Frame3D, material: mat.clone(), section: sec.clone(),
+        end_releases: crate::core::model::FrameEndRelease::FixedFixed,
+    });
+    col_model.loads.push(NodalLoad { node_id: 2, fx: 0.0, fy: -98_100.0, fz: 0.0, mx: 0.0, my: 0.0, mz: 0.0 });
+    let exp_t1 = serde_json::from_str::<serde_json::Value>(OPENSEES_GOLDEN_JSON)
+        .ok()
+        .and_then(|v| v["cases"][4]["expected_t1_s"].as_f64())
+        .unwrap_or(2.8897);
+    let (err12, ok12, msg12) = match FemSolver::solve(&col_model)
+        .ok()
+        .and_then(|fea| ModalEngine::solve_fast_modes_from_fem(&col_model, &fea, 3))
+    {
+        Some(fm) => {
+            let e_t1 = (fm.fundamental_period_s - exp_t1).abs() / exp_t1.max(1e-9);
+            let mpf_ok = fm.governing_mass_pct > 90.0;
+            (
+                e_t1,
+                e_t1 < 0.02 && mpf_ok,
+                format!("T1={:.4}s, MPF={:.1}%", fm.fundamental_period_s, fm.governing_mass_pct),
+            )
+        }
+        None => (1.0, false, "Modal solve unavailable".to_string()),
+    };
+    cases.push(VvCaseResult {
+        id: "VV-12".to_string(),
+        category: VvCategory::OpenSeesReference,
+        title: "Wilson-Ritz Modal T1 (4m Cantilever Column)".to_string(),
+        reference_source: "OPENSEES-MODAL-COL-4M".to_string(),
+        expected_summary: format!("T1={exp_t1:.4}s, MPF>90%"),
+        measured_summary: msg12,
+        rel_error: err12,
+        tolerance: 0.02,
+        passed: ok12,
+    });
+
     let total_cases = cases.len();
     let passed_cases = cases.iter().filter(|c| c.passed).count();
     let failed_cases = total_cases - passed_cases;
@@ -427,7 +530,7 @@ mod tests {
     fn open_vv_suite_passes_all_canonical_and_opensees_checks() {
         let project = BimProject::sample_bimcraft_building();
         let m = run_open_vv_suite(&project);
-        assert_eq!(m.total_cases, 10);
+        assert_eq!(m.total_cases, 12);
         for c in &m.cases {
             assert!(
                 c.passed,
@@ -435,14 +538,15 @@ mod tests {
                 c.id, c.title, c.expected_summary, c.measured_summary, c.rel_error, c.tolerance
             );
         }
-        assert_eq!(m.passed_cases, 10);
+        assert_eq!(m.passed_cases, 12);
         assert_eq!(m.failed_cases, 0);
         assert_eq!(m.sha256_seal.len(), 64);
 
         let s099 = build_vv_certificate_sheet_s099("EigenGraph Sample", &m, "Rev A");
         assert_eq!(s099.sheet_code, "S-099");
         assert!(!s099.svg_content.contains("<image"));
-        assert!(s099.svg_content.contains("10/10 PASS"));
+        assert!(s099.svg_content.contains("12/12 PASS"));
         assert!(s099.svg_content.contains("OpenSeesPy"));
+        assert!(s099.svg_content.contains("VV-11") && s099.svg_content.contains("VV-12"));
     }
 }

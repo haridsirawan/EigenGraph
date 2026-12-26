@@ -61,7 +61,7 @@
   "metrics": {
     "engineering_milestones": 36,
     "studio_count": 31,
-    "ai_tool_count": 42,
+    "ai_tool_count": 46,
     "sheet_count": 32,
     "navigation_pillars": 15
   },
@@ -102,7 +102,7 @@
     "name": "EigenThink",
     "default_model": "Qwen/Qwen3.5-4B",
     "execution": "Local on-device WebGPU (WebLLM, IndexedDB cached) with optional user-supplied Gemini API",
-    "tool_count": 42,
+    "tool_count": 46,
     "tools": [
       "inspect_model",
       "run_structural_audit",
@@ -145,7 +145,11 @@
       "manage_site_parcel_and_frame",
       "control_ortho_2d_view",
       "run_site_code_audit",
-      "export_site_deliverables"
+      "export_site_deliverables",
+      "run_pareto_value_engineering",
+      "manage_ifcx_collab_and_bcf",
+      "run_site_drainage_analysis",
+      "manage_site_boreholes_and_viewcube"
     ]
   },
   "deliverables": {
@@ -187,7 +191,7 @@
       { "code": "S-120", "category": "annex", "title": "SNI 2847 Rebar BBS & Cut-List" },
       { "code": "S-121", "category": "annex", "title": "3D Force Diagrams (BMD/SFD/AFD)" },
       { "code": "S-122", "category": "annex", "title": "Story Drift & Slab Punching Audit" },
-      { "code": "S-123", "category": "annex", "title": "Site-to-Code 9-Step Structural Audit & Earthwork Trace" },
+      { "code": "S-123", "category": "annex", "title": "Site-to-Code 11-Step Structural Audit & Earthwork Trace" },
       { "code": "S-200", "category": "ded", "title": "Architectural & Structural Floor Plan" },
       { "code": "S-201", "category": "ded", "title": "Structural Framing Plan" },
       { "code": "S-202", "category": "ded", "title": "Column Schedule & Details" },

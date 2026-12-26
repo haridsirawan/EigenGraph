@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate bilingual (English + Indonesian) SFT datasets for EigenThink (Qwen 3.5 4B).
 
-Covers all 42 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
+Covers all 46 registered deterministic GeoBIM / IFCX / FEM / EigenGate / EigenFlow / Eigen-Fusion tools
 matching `src/core/agent_tools.rs` and `parse_webllm_geobim_tool_calls()` in `src/core/web_bridge.rs`.
 """
 
@@ -57,6 +57,10 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "control_ortho_2d_view",
     "run_site_code_audit",
     "export_site_deliverables",
+    "run_pareto_value_engineering",
+    "manage_ifcx_collab_and_bcf",
+    "run_site_drainage_analysis",
+    "manage_site_boreholes_and_viewcube",
 )
 
 SYSTEM_PROMPT = (
@@ -78,7 +82,7 @@ def make_tool_call_text(name: str, arguments: dict[str, Any]) -> str:
 
 
 def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
-    """Returns canonical bilingual scenarios across all 42 tools plus no-tool Q&A."""
+    """Returns canonical bilingual scenarios across all 46 tools plus no-tool Q&A."""
     col_id = rng.choice([1, 2, 3, 4])
     col_dim = rng.choice([450, 500, 550, 600])
     beam_id = rng.choice([1, 2, 5, 8])
@@ -619,6 +623,68 @@ def tool_scenario_templates(rng: random.Random) -> list[dict[str, Any]]:
             "args": {"kind": "audit_csv"},
             "obs": {"ok": True, "kind": "audit_csv"},
             "final": "Queued site-to-code audit trace CSV export.",
+        },
+        {
+            "user": "Run Pareto value engineering under Eurocode 2023 and apply the recommended option.",
+            "tool": "run_pareto_value_engineering",
+            "args": {"design_code": "eurocode", "apply_variant": "recommended", "open_calc_trace": True},
+            "obs": {"ok": True, "design_code": "EC 2023", "recommended_objective": "Min Cost"},
+            "final": "Evaluated 3 Pareto variants under Eurocode 2023 and applied the recommended Min Cost candidate.",
+        },
+        {
+            "user": "Jalankan optimasi Pareto untuk biaya dan karbon minimum dengan kode ASCE/ACI.",
+            "tool": "run_pareto_value_engineering",
+            "args": {"design_code": "asce", "apply_variant": "min_carbon", "open_calc_trace": True},
+            "obs": {"ok": True, "design_code": "ASCE 22", "applied_variant": "Min Carbon"},
+            "final": "Evaluasi Pareto selesai dan kandidat Min Carbon diterapkan di bawah ASCE/ACI 2022.",
+        },
+        {
+            "user": "Create a BCF 2.1 review pin bound to IFCX UUID for the beam splice check.",
+            "tool": "manage_ifcx_collab_and_bcf",
+            "args": {
+                "action": "create_pin",
+                "title": "Beam splice check",
+                "discipline": "STRUCT",
+                "severity": "warning",
+                "pos_enu_m": [4.0, 2.0, 3.5],
+            },
+            "obs": {"ok": True, "action": "create_pin", "discipline": "STRUCT"},
+            "final": "Created a UUID-bound BCF 2.1 structural review pin at (4.0, 2.0, 3.5) m.",
+        },
+        {
+            "user": "Simpan commit checkpoint dari hasil 3-way merge IFCX saat ini.",
+            "tool": "manage_ifcx_collab_and_bcf",
+            "args": {"action": "commit_merge_checkpoint", "label": "Structural R2 Merge"},
+            "obs": {"ok": True, "action": "commit_merge_checkpoint"},
+            "final": "Checkpoint chain diperbarui dengan hasil 3-way merge 'Structural R2 Merge'.",
+        },
+        {
+            "user": "Run D8 surface drainage analysis for 150 mm/hr rainfall and show the overlay.",
+            "tool": "run_site_drainage_analysis",
+            "args": {"rainfall_mm_hr": 150.0, "runoff_coeff_c": 0.65, "show_overlay": True},
+            "obs": {"ok": True, "rainfall_mm_hr": 150.0, "peak_discharge_l_s": 82.5},
+            "final": "D8 drainage analysis completed at 150 mm/hr with estimated peak runoff 82.5 L/s.",
+        },
+        {
+            "user": "Analisis aliran drainase permukaan D8 dan titik genangan di tapak.",
+            "tool": "run_site_drainage_analysis",
+            "args": {"rainfall_mm_hr": 120.0, "runoff_coeff_c": 0.70, "show_overlay": True},
+            "obs": {"ok": True, "rainfall_mm_hr": 120.0, "ponding_sink_count": 1},
+            "final": "Aliran D8 dan deteksi titik genangan ditampilkan pada kanvas tapak.",
+        },
+        {
+            "user": "Seed corner site boreholes (BH-1..BH-4) and snap the 3D ViewCube to northeast isometric.",
+            "tool": "manage_site_boreholes_and_viewcube",
+            "args": {"borehole_action": "grid", "preset": "stiff_alluvium", "viewcube_preset": "iso_ne"},
+            "obs": {"ok": True, "borehole_action": "grid", "preview_borehole_count": 4},
+            "final": "Seeded 4 corner site boreholes (BH-1..BH-4) and aligned the 3D ViewCube to NE isometric.",
+        },
+        {
+            "user": "Tambahkan titik bor BH-1 di (5, 5) dengan daya dukung 140 kPa dan arahkan ViewCube ke tampak atas.",
+            "tool": "manage_site_boreholes_and_viewcube",
+            "args": {"borehole_action": "add", "east_m": 5.0, "north_m": 5.0, "allowable_bearing_kpa": 140.0, "viewcube_preset": "top"},
+            "obs": {"ok": True, "borehole_action": "add", "interpolated_qa_kpa_origin": 140.0},
+            "final": "Titik bor ditambahkan pada (5, 5) m (q_a = 140 kPa) dan ViewCube diarahkan ke tampak atas (TOP).",
         },
     ]
     return scenarios

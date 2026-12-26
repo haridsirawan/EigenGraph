@@ -3624,7 +3624,7 @@ use super::*;
 
         // 1. Registered tools (32 total including autonomous pipeline & Update 2/10 compositional primitives)
         let tool_names = registered_tool_names();
-        assert_eq!(tool_names.len(), 42);
+        assert_eq!(tool_names.len(), 46);
         for req in [
             "query_ifcx_graph",
             "manage_ifcx_stack",
@@ -3648,7 +3648,7 @@ use super::*;
                 .as_array()
                 .map(|a| a.len())
                 .unwrap_or(0),
-            42
+            46
         );
 
         // 2. IFCXQL parser + deterministic query_graph + SHA-256 provenance + CSV

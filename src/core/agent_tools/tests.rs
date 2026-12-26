@@ -1,4 +1,4 @@
-//! Unit tests for the 42-tool deterministic engineering registry.
+//! Unit tests for the 46-tool deterministic engineering registry.
 
 use super::*;
 use crate::core::bim::BimProject;
@@ -9,7 +9,7 @@ fn test_v0874_headless_tool_registry_and_execution() {
     let fn_decls = decls[0]["functionDeclarations"]
         .as_array()
         .expect("functionDeclarations array");
-    assert_eq!(fn_decls.len(), 42);
+    assert_eq!(fn_decls.len(), 46);
     for expected in registered_tool_names() {
         assert!(
             fn_decls.iter().any(|d| d["name"].as_str() == Some(*expected)),
@@ -296,7 +296,7 @@ fn test_v0874_headless_tool_registry_and_execution() {
 #[test]
 fn test_v106_update08_five_new_site_ortho_audit_deliverable_tools_42_total() {
     let names = registered_tool_names();
-    assert_eq!(names.len(), 42);
+    assert_eq!(names.len(), 46);
     for t in [
         "control_real_earth",
         "manage_site_parcel_and_frame",
@@ -388,4 +388,138 @@ fn test_v106_update08_five_new_site_ortho_audit_deliverable_tools_42_total() {
         false,
     );
     assert!(!bad_ex.ok);
+}
+
+#[test]
+fn test_v107_u09_four_new_v107_tools_46_total() {
+    let names = registered_tool_names();
+    assert_eq!(names.len(), 46);
+    for t in [
+        "run_pareto_value_engineering",
+        "manage_ifcx_collab_and_bcf",
+        "run_site_drainage_analysis",
+        "manage_site_boreholes_and_viewcube",
+    ] {
+        assert!(names.contains(&t), "missing tool {t}");
+    }
+
+    let mut bus = BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+    let site = SiteEnvironmentalCoupling::default();
+
+    // Extended run_site_code_audit with design_code & roof_ll_kpa
+    let audit = execute_headless_tool(
+        &GeminiToolCall {
+            name: "run_site_code_audit".to_string(),
+            args: json!({"design_code": "eurocode", "roof_ll_kpa": 1.2, "open_calc_trace": false}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(audit.ok);
+    assert_eq!(audit.result_json["design_code"], "EC2/EC8");
+
+    // Extended control_ortho_2d_view & export_site_deliverables
+    let o2 = execute_headless_tool(
+        &GeminiToolCall {
+            name: "control_ortho_2d_view".to_string(),
+            args: json!({"mode": "plan", "parcel_aligned": true, "export_sheet_pack": true}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(o2.ok && o2.ortho_2d_command.as_ref().is_some_and(|c| c.parcel_aligned == Some(true) && c.export_sheet_pack));
+    for kind in ["ortho_pack_html", "bcf_xml"] {
+        let ex = execute_headless_tool(
+            &GeminiToolCall {
+                name: "export_site_deliverables".to_string(),
+                args: json!({"kind": kind}),
+            },
+            &mut bus,
+            &site,
+            (-6.2088, 106.8456),
+            0,
+            false,
+        );
+        assert!(ex.ok, "export_site_deliverables failed for {kind}");
+    }
+
+    // Tool 43: run_pareto_value_engineering
+    let pareto = execute_headless_tool(
+        &GeminiToolCall {
+            name: "run_pareto_value_engineering".to_string(),
+            args: json!({"design_code": "asce", "apply_variant": "none", "open_calc_trace": true}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(pareto.ok && pareto.pareto_code_command.is_some());
+    assert_eq!(pareto.result_json["design_code"], "ASCE/ACI");
+    assert_eq!(pareto.result_json["variants"].as_array().map(|a| a.len()), Some(3));
+
+    // Tool 44: manage_ifcx_collab_and_bcf
+    let bcf = execute_headless_tool(
+        &GeminiToolCall {
+            name: "manage_ifcx_collab_and_bcf".to_string(),
+            args: json!({"action": "create_pin", "title": "Shear tie spacing", "discipline": "struct", "severity": "warning", "pos_enu_m": [2.0, 3.0, 3.5]}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(bcf.ok && bcf.collab_bcf_command.is_some());
+    assert!(bcf.result_json["topic_guid_preview"].as_str().is_some());
+
+    let bad_bcf = execute_headless_tool(
+        &GeminiToolCall {
+            name: "manage_ifcx_collab_and_bcf".to_string(),
+            args: json!({"action": "invalid_action"}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(!bad_bcf.ok);
+
+    // Tool 45: run_site_drainage_analysis
+    let dr = execute_headless_tool(
+        &GeminiToolCall {
+            name: "run_site_drainage_analysis".to_string(),
+            args: json!({"rainfall_mm_hr": 150.0, "runoff_coeff_c": 0.65, "show_overlay": true}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(dr.ok && dr.drainage_command.is_some());
+    assert!(dr.result_json["peak_discharge_l_s"].as_f64().unwrap_or(0.0) > 0.0);
+
+    // Tool 46: manage_site_boreholes_and_viewcube
+    let bh = execute_headless_tool(
+        &GeminiToolCall {
+            name: "manage_site_boreholes_and_viewcube".to_string(),
+            args: json!({"borehole_action": "add", "east_m": 0.0, "north_m": 0.0, "allowable_bearing_kpa": 165.0, "viewcube_preset": "iso_ne"}),
+        },
+        &mut bus,
+        &site,
+        (-6.2088, 106.8456),
+        0,
+        false,
+    );
+    assert!(bh.ok && bh.borehole_viewcube_command.is_some());
+    assert_eq!(bh.result_json["interpolated_qa_kpa_origin"].as_f64(), Some(165.0));
 }

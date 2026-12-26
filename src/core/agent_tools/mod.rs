@@ -242,9 +242,11 @@ pub struct ToolOrtho2DCommand {
     pub show_dcr_colors: Option<bool>,
     pub show_member_tags: Option<bool>,
     pub show_auto_dimensions: Option<bool>,
+    pub parcel_aligned: Option<bool>,
     pub fit_view: bool,
     pub sync_section_mark: bool,
     pub export_svg: bool,
+    pub export_sheet_pack: bool,
 }
 
 /// Site-to-code 11-step structural audit, overrides & Auto-Size to PASS command.
@@ -256,10 +258,54 @@ pub struct ToolSiteAuditCommand {
     pub export_sheet_s123: bool,
 }
 
-/// Site deliverable export command (`s123|binder|audit_csv|audit_json|earthwork_csv|earthwork_json|ortho_svg`).
+/// Site deliverable export command (`s123|binder|audit_csv|audit_json|earthwork_csv|earthwork_json|ortho_svg|ortho_pack_html|bcf_xml`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ToolDeliverableExportCommand {
     pub kind: String,
+}
+
+/// Multi-code Pareto value-engineering optimization command (`MinCost`, `MinCarbon`, `MaxSafetyMargin`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolParetoCodeCommand {
+    pub design_code: Option<crate::core::DesignCodeStandard>,
+    pub apply_objective: Option<crate::core::ParetoObjective>,
+    pub open_calc_trace: bool,
+}
+
+/// Collaborative IFCX handover, signed bundle, 3-way merge & UUID-bound BCF 2.1 pin command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolCollabBcfCommand {
+    pub action: String,
+    pub title: Option<String>,
+    pub note: Option<String>,
+    pub discipline: Option<String>,
+    pub severity: Option<String>,
+    pub pos_enu_m: Option<[f32; 3]>,
+    pub pin_id: Option<u64>,
+    pub resolution: Option<String>,
+    pub label: Option<String>,
+    pub handover_note: Option<String>,
+}
+
+/// Real Earth steepest-descent `D8` surface drainage & Rational Method runoff command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolDrainageCommand {
+    pub rainfall_mm_hr: Option<f64>,
+    pub runoff_coeff_c: Option<f64>,
+    pub show_overlay: Option<bool>,
+    pub clear: bool,
+}
+
+/// Site borehole placement (`BH-1..BH-n`) & 3D Engineering ViewCube orientation command.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ToolBoreholeViewCubeCommand {
+    pub borehole_action: Option<String>,
+    pub east_m: Option<f64>,
+    pub north_m: Option<f64>,
+    pub allowable_bearing_kpa: Option<f64>,
+    pub groundwater_depth_m: Option<f64>,
+    pub preset: Option<String>,
+    pub viewcube_preset: Option<String>,
 }
 
 /// Deterministic outcome returned by [`execute_headless_tool`] and fed back to Gemini via `functionResponse`.
@@ -288,6 +334,10 @@ pub struct ToolExecutionOutcome {
     pub ortho_2d_command: Option<ToolOrtho2DCommand>,
     pub site_audit_command: Option<ToolSiteAuditCommand>,
     pub deliverable_export_command: Option<ToolDeliverableExportCommand>,
+    pub pareto_code_command: Option<ToolParetoCodeCommand>,
+    pub collab_bcf_command: Option<ToolCollabBcfCommand>,
+    pub drainage_command: Option<ToolDrainageCommand>,
+    pub borehole_viewcube_command: Option<ToolBoreholeViewCubeCommand>,
 }
 
 impl ToolExecutionOutcome {
@@ -317,11 +367,15 @@ impl ToolExecutionOutcome {
             ortho_2d_command: None,
             site_audit_command: None,
             deliverable_export_command: None,
+            pareto_code_command: None,
+            collab_bcf_command: None,
+            drainage_command: None,
+            borehole_viewcube_command: None,
         }
     }
 }
 
-const TOOL_NAMES: [&str; 42] = [
+const TOOL_NAMES: [&str; 46] = [
     "inspect_model",
     "run_structural_audit",
     "run_solar_ottv",
@@ -364,6 +418,10 @@ const TOOL_NAMES: [&str; 42] = [
     "control_ortho_2d_view",
     "run_site_code_audit",
     "export_site_deliverables",
+    "run_pareto_value_engineering",
+    "manage_ifcx_collab_and_bcf",
+    "run_site_drainage_analysis",
+    "manage_site_boreholes_and_viewcube",
 ];
 
 /// Returns all registered headless engineering tool names.

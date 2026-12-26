@@ -721,15 +721,15 @@ use super::*;
         assert_eq!(caps["deliverables"]["total_sheets"].as_u64(), Some(32));
         assert_eq!(caps["deliverables"]["zero_raster"].as_bool(), Some(true));
 
-        // Exact 42 AI tool parity against src/core/agent_tools/schema.rs
+        // Exact 46 AI tool parity against src/core/agent_tools/schema.rs
         let tools: Vec<&str> = caps["ai_agent"]["tools"]
             .as_array()
             .expect("ai_agent.tools array")
             .iter()
             .map(|v| v.as_str().expect("tool string"))
             .collect();
-        assert_eq!(tools.len(), 42);
-        assert_eq!(caps["ai_agent"]["tool_count"].as_u64(), Some(42));
+        assert_eq!(tools.len(), 46);
+        assert_eq!(caps["ai_agent"]["tool_count"].as_u64(), Some(46));
 
         let mut schema_tool_count = 0usize;
         for line in schema_rs.lines() {
@@ -748,7 +748,7 @@ use super::*;
                 }
             }
         }
-        assert_eq!(schema_tool_count, 42, "Expected 42 tools in schema.rs");
+        assert_eq!(schema_tool_count, 46, "Expected 46 tools in schema.rs");
 
         // llms.txt, robots.txt, sitemap.xml invariants
         for token in [
@@ -2275,7 +2275,7 @@ use super::*;
             "#FAAD3F",
             "#404041",
             "EigenThink 4B Local AI",
-            "42 deterministic solvers",
+            "46 deterministic solvers",
             "S-100 to S-123",
             "eg-webgpu-diag-card",
             "Copy Diagnostic Report",
@@ -2697,21 +2697,21 @@ use super::*;
         let style = ctx.style_of(egui::Theme::Dark);
         assert!(style.text_styles[&egui::TextStyle::Body].size >= 13.0);
 
-        // 2. 42-tool parity across Rust registry, capabilities.json, llms.txt, and ml/eigenthink
+        // 2. 46-tool parity across Rust registry, capabilities.json, llms.txt, and ml/eigenthink
         let names = registered_tool_names();
-        assert_eq!(names.len(), 42);
+        assert_eq!(names.len(), 46);
         let caps: serde_json::Value =
             serde_json::from_str(include_str!("../../../../api/capabilities.json"))
                 .expect("valid capabilities.json");
-        assert_eq!(caps["metrics"]["ai_tool_count"], 42);
-        assert_eq!(caps["ai_agent"]["tool_count"], 42);
+        assert_eq!(caps["metrics"]["ai_tool_count"], 46);
+        assert_eq!(caps["ai_agent"]["tool_count"], 46);
         assert_eq!(caps["metrics"]["sheet_count"], 32);
         let llms = include_str!("../../../../llms.txt");
-        assert!(llms.contains("42 Deterministic Rust AI Tools"));
+        assert!(llms.contains("46 Deterministic Rust AI Tools"));
         assert!(llms.contains("S-123"));
         let gen_py = include_str!("../../../../ml/eigenthink/generate_dataset.py");
         let eval_py = include_str!("../../../../ml/eigenthink/eval_eigenthink.py");
-        assert!(eval_py.contains("len(REGISTERED_TOOLS) == 42"));
+        assert!(eval_py.contains("len(REGISTERED_TOOLS) == 46"));
         for tool in [
             "control_real_earth",
             "manage_site_parcel_and_frame",
@@ -2764,7 +2764,7 @@ use super::*;
         let index_html = include_str!("../../../../index.html");
         assert!(index_html.contains("v1.0.6"));
         assert!(index_html.contains("\"softwareVersion\": \"1.0.6\""));
-        assert!(index_html.contains("42 deterministic solvers"));
+        assert!(index_html.contains("46 deterministic solvers"));
         assert!(index_html.contains("S-100 to S-123"));
         for forbidden in ["#ff2414", "#d9143f", "#511260", "#c084fc", "huggingface.co"] {
             assert!(!index_html.contains(forbidden), "index.html must not contain {forbidden}");
@@ -2782,7 +2782,7 @@ use super::*;
                 .expect("valid api/capabilities.json");
         assert_eq!(caps["version"].as_str(), Some("1.0.6"));
         assert_eq!(caps["metrics"]["engineering_milestones"], 36);
-        assert_eq!(caps["metrics"]["ai_tool_count"], 42);
+        assert_eq!(caps["metrics"]["ai_tool_count"], 46);
         assert_eq!(caps["metrics"]["sheet_count"], 32);
 
         assert_eq!(crate::views::settings::ENGINEERING_MATH_CATALOG.len(), 36);
@@ -3267,4 +3267,99 @@ use super::*;
         ] {
             assert!(mod_rs.contains(submod), "tests/mod.rs missing {submod}");
         }
+    }
+
+    #[test]
+    fn test_v107_u09_ai_tool_parity_46_ml_pipeline_and_opensees_vv12() {
+        use crate::core::agent_tools::registered_tool_names;
+        use crate::core::web_bridge::WebLlmChatReply;
+
+        // 1. Cross-file 46-tool parity
+        let names = registered_tool_names();
+        assert_eq!(names.len(), 46);
+        let caps: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../api/capabilities.json"))
+                .expect("valid capabilities.json");
+        assert_eq!(caps["version"].as_str(), Some("1.0.6"));
+        assert_eq!(caps["metrics"]["ai_tool_count"], 46);
+        assert_eq!(caps["ai_agent"]["tool_count"], 46);
+        let llms = include_str!("../../../../llms.txt");
+        assert!(llms.contains("46 Deterministic Rust AI Tools"));
+        let html = include_str!("../../../../index.html");
+        assert!(html.contains("46 deterministic solvers"));
+        assert!(html.contains("46 deterministic Rust tools"));
+        let gen_py = include_str!("../../../../ml/eigenthink/generate_dataset.py");
+        let eval_py = include_str!("../../../../ml/eigenthink/eval_eigenthink.py");
+        for t in [
+            "run_pareto_value_engineering",
+            "manage_ifcx_collab_and_bcf",
+            "run_site_drainage_analysis",
+            "manage_site_boreholes_and_viewcube",
+        ] {
+            assert!(names.contains(&t), "registry missing {t}");
+            assert!(gen_py.contains(t), "generate_dataset.py missing {t}");
+            assert!(eval_py.contains(t), "eval_eigenthink.py missing {t}");
+            assert!(llms.contains(t), "llms.txt missing {t}");
+        }
+
+        // 2. End-to-end EigenThink <tool_call> dispatch across all 4 new tools
+        let mut sp = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        sp.webllm_json_tools_enabled = true;
+        sp.webllm_tool_loop_depth = SpatialWorkspaceState::WEBLLM_MAX_TOOL_LOOP_DEPTH;
+
+        for (req_id, payload) in [
+            (
+                901,
+                r#"<tool_call>{"name":"run_pareto_value_engineering","arguments":{"design_code":"eurocode","apply_variant":"none","open_calc_trace":true}}</tool_call>"#,
+            ),
+            (
+                902,
+                r#"<tool_call>{"name":"manage_ifcx_collab_and_bcf","arguments":{"action":"create_pin","title":"Column cover","discipline":"STRUCT","severity":"warning","pos_enu_m":[1.0,2.0,3.0]}}</tool_call>"#,
+            ),
+            (
+                903,
+                r#"<tool_call>{"name":"run_site_drainage_analysis","arguments":{"rainfall_mm_hr":145,"runoff_coeff_c":0.68,"show_overlay":true}}</tool_call>"#,
+            ),
+            (
+                904,
+                r#"<tool_call>{"name":"manage_site_boreholes_and_viewcube","arguments":{"borehole_action":"grid","preset":"stiff_alluvium","viewcube_preset":"iso_ne"}}</tool_call>"#,
+            ),
+        ] {
+            let _ = sp.handle_webllm_reply(
+                WebLlmChatReply {
+                    request_id: req_id,
+                    ok: true,
+                    text: payload.to_string(),
+                    error: None,
+                    model: "EigenThink-Qwen3.5-4B-q4f16_1-MLC".to_string(),
+                },
+                &mut canvas,
+                &mut build,
+                &mut ai,
+            );
+        }
+        assert_eq!(canvas.design_overrides.design_code, crate::core::DesignCodeStandard::Eurocode2023);
+        assert!(canvas.last_pareto_report.is_some());
+        assert_eq!(canvas.review_pins_bcf.len(), 1);
+        assert!(canvas.show_drainage_overlay);
+        assert!(canvas.cached_drainage_report.is_some());
+        assert_eq!(canvas.subsurface_ssi.site_boreholes.len(), 4);
+
+        // 3. OpenSeesPy golden fixtures (5 cases) & V&V Trust Lab (12/12 PASS)
+        let golden: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../verification/opensees_ref/golden_cases.json"
+        ))
+        .expect("valid golden_cases.json");
+        assert_eq!(golden["cases"].as_array().map(|a| a.len()), Some(5));
+        assert!(include_str!("../../../../verification/opensees_ref/pinned_beam_and_modal.py")
+            .contains("OPENSEES-MODAL-COL-4M"));
+        let manifest = crate::core::run_open_vv_suite(&build.bim_bus.project);
+        assert_eq!(manifest.total_cases, 12);
+        assert_eq!(manifest.passed_cases, 12);
+        assert_eq!(manifest.failed_cases, 0);
     }
