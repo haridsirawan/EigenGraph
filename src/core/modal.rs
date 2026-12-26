@@ -215,9 +215,407 @@ pub struct ModalCombinationReport {
     pub governing_design_base_shear_kn: f64,
 }
 
+/// Fast generalized eigenmode summary extracted directly from an existing linear FEM solve
+/// via deflated inverse power iteration with a single Cholesky factorization (or sparse PCG).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FastModalSummary {
+    pub fundamental_period_s: f64,
+    pub fundamental_frequency_hz: f64,
+    pub mode_periods_s: Vec<f64>,
+    pub cumulative_mass_pct_x: f64,
+    pub cumulative_mass_pct_z: f64,
+    pub governing_mass_pct: f64,
+    pub mass_90_pct_satisfied: bool,
+    pub modes_extracted: usize,
+}
+
 pub struct ModalEngine;
 
 impl ModalEngine {
+    /// Extracts up to `num_modes` lowest generalized eigenmodes (`K*phi = omega^2*M*phi`) directly
+    /// from an already-solved linear [`crate::core::solver::AnalysisResult`] using Wilson
+    /// Load-Dependent Ritz Vectors (4–6 linear solves total, cached Cholesky or Block-Jacobi PCG
+    /// preconditioner). Uses Y-up horizontal axes (`X`, `Z`) for modal mass participation.
+    pub fn solve_fast_modes_from_fem(
+        model: &StructuralModel,
+        fea: &crate::core::solver::AnalysisResult,
+        num_modes: usize,
+    ) -> Option<FastModalSummary> {
+        let n_nodes = model.nodes.len();
+        let free_dofs = &fea.free_dofs;
+        let n_free = free_dofs.len();
+        if n_nodes < 2 || n_free == 0 {
+            return None;
+        }
+
+        let mut node_idx_map = std::collections::HashMap::with_capacity(n_nodes);
+        for (idx, n) in model.nodes.iter().enumerate() {
+            node_idx_map.insert(n.id, idx);
+        }
+
+        // Lumped diagonal mass matrix (element self-weight + vertical seismic gravity mass only)
+        let mut m_diag = vec![0.0_f64; n_nodes * 6];
+        for elem in &model.elements {
+            let (Some(&i1), Some(&i2)) = (
+                node_idx_map.get(&elem.start_node),
+                node_idx_map.get(&elem.end_node),
+            ) else {
+                continue;
+            };
+            let len = model.nodes[i1].distance_to(&model.nodes[i2]);
+            let elem_mass = elem.section.area * len * elem.material.density.max(1000.0);
+            let half = elem_mass * 0.5;
+            for d in 0..3 {
+                m_diag[i1 * 6 + d] += half;
+                m_diag[i2 * 6 + d] += half;
+            }
+            let rot = (half * 0.05).max(1e-2);
+            for d in 3..6 {
+                m_diag[i1 * 6 + d] += rot;
+                m_diag[i2 * 6 + d] += rot;
+            }
+        }
+        for load in &model.loads {
+            if let Some(&n_idx) = node_idx_map.get(&load.node_id) {
+                let grav_mass = load.fy.abs() / 9.81;
+                if grav_mass.is_finite() && grav_mass > 0.0 {
+                    for d in 0..3 {
+                        m_diag[n_idx * 6 + d] += grav_mass;
+                    }
+                }
+            }
+        }
+
+        let mut m_ff = Vec::with_capacity(n_free);
+        let mut total_free_mass_x = 0.0_f64;
+        let mut total_free_mass_z = 0.0_f64;
+        for &dof in free_dofs {
+            let mv = m_diag[dof].max(1.0);
+            m_ff.push(mv);
+            match dof % 6 {
+                0 => total_free_mass_x += mv,
+                2 => total_free_mass_z += mv,
+                _ => {}
+            }
+        }
+
+        // Single cached solver: Cholesky for n_free <= 240, cached Block-Jacobi PCG above 240.
+        let chol_opt = if n_free <= 240 {
+            fea.k_free.cholesky_decompose()
+        } else {
+            None
+        };
+        let sparse_ctx = if chol_opt.is_none() {
+            let sys = crate::core::sparse_fem::assemble_sparse_system(model).ok()?;
+            let precond = crate::core::sparse_fem::BlockJacobiPreconditioner::from_system(&sys).ok();
+            let diag = sys.k_free.diagonal();
+            let inv_diag: Vec<f64> = diag
+                .into_iter()
+                .map(|d| if d.is_finite() && d > 1e-14 { 1.0 / d } else { 0.0 })
+                .collect();
+            Some((sys.k_free, precond, inv_diag))
+        } else {
+            None
+        };
+        if chol_opt.is_none() && sparse_ctx.is_none() {
+            return None;
+        }
+
+        let csr_spmv = |k: &crate::core::linalg::CsrMatrix, x: &[f64], y: &mut [f64]| {
+            for r in 0..k.rows {
+                let mut s = 0.0_f64;
+                for idx in k.row_ptr[r]..k.row_ptr[r + 1] {
+                    s += k.values[idx] * x[k.col_idx[idx]];
+                }
+                y[r] = s;
+            }
+        };
+
+        let solve_k = |rhs: &[f64]| -> Option<Vec<f64>> {
+            if let Some(ref chol) = chol_opt {
+                return Some(chol.solve(rhs));
+            }
+            let (k_free, precond_opt, inv_diag) = sparse_ctx.as_ref()?;
+            let b_norm = rhs.iter().map(|v| v * v).sum::<f64>().sqrt();
+            if !b_norm.is_finite() || b_norm <= 1e-14 {
+                return Some(vec![0.0; n_free]);
+            }
+            let apply_m = |r: &[f64], z: &mut [f64]| {
+                if let Some(ref pre) = precond_opt {
+                    pre.apply(r, z);
+                } else {
+                    for i in 0..n_free {
+                        z[i] = r[i] * inv_diag[i];
+                    }
+                }
+            };
+            let mut x = vec![0.0_f64; n_free];
+            let mut r = rhs.to_vec();
+            let mut z = vec![0.0_f64; n_free];
+            apply_m(&r, &mut z);
+            let mut p = z.clone();
+            let mut ap = vec![0.0_f64; n_free];
+            let mut rz_old: f64 = r.iter().zip(z.iter()).map(|(a, b)| a * b).sum();
+            if !rz_old.is_finite() || rz_old <= 0.0 {
+                return None;
+            }
+            let target = 1e-5 * b_norm;
+            for _ in 0..200 {
+                csr_spmv(k_free, &p, &mut ap);
+                let p_ap: f64 = p.iter().zip(ap.iter()).map(|(a, b)| a * b).sum();
+                if !p_ap.is_finite() || p_ap <= 0.0 {
+                    break;
+                }
+                let alpha = rz_old / p_ap;
+                let mut r_sq = 0.0_f64;
+                for i in 0..n_free {
+                    x[i] += alpha * p[i];
+                    r[i] -= alpha * ap[i];
+                    r_sq += r[i] * r[i];
+                }
+                if r_sq.sqrt() <= target {
+                    break;
+                }
+                apply_m(&r, &mut z);
+                let rz_new: f64 = r.iter().zip(z.iter()).map(|(a, b)| a * b).sum();
+                if !rz_new.is_finite() || rz_new <= 0.0 {
+                    break;
+                }
+                let beta = rz_new / rz_old;
+                for i in 0..n_free {
+                    p[i] = z[i] + beta * p[i];
+                }
+                rz_old = rz_new;
+            }
+            Some(x)
+        };
+
+        let m_orthonormalize = |u: &mut [f64], basis: &[Vec<f64>]| -> bool {
+            for _pass in 0..2 {
+                for psi in basis {
+                    let mut alpha = 0.0_f64;
+                    for i in 0..n_free {
+                        alpha += u[i] * m_ff[i] * psi[i];
+                    }
+                    for i in 0..n_free {
+                        u[i] -= alpha * psi[i];
+                    }
+                }
+            }
+            let m_norm = u
+                .iter()
+                .zip(m_ff.iter())
+                .map(|(&ui, &mi)| ui * ui * mi)
+                .sum::<f64>()
+                .sqrt();
+            if !m_norm.is_finite() || m_norm <= 1e-10 {
+                return false;
+            }
+            for ui in u.iter_mut() {
+                *ui /= m_norm;
+            }
+            true
+        };
+
+        let k_ritz = if n_free > 240 {
+            num_modes.clamp(2, 4).min(n_free)
+        } else {
+            num_modes.clamp(2, 6).min(n_free)
+        };
+        let mut basis: Vec<Vec<f64>> = Vec::with_capacity(k_ritz);
+
+        // Generation 1: inertia load response along horizontal X and Z axes (2 solves)
+        let mut r_x = vec![0.0_f64; n_free];
+        let mut r_z = vec![0.0_f64; n_free];
+        for i in 0..n_free {
+            match free_dofs[i] % 6 {
+                0 => r_x[i] = m_ff[i],
+                2 => r_z[i] = m_ff[i],
+                _ => {}
+            }
+        }
+        if total_free_mass_x > 1e-6 {
+            if let Some(mut u_x) = solve_k(&r_x) {
+                if m_orthonormalize(&mut u_x, &basis) {
+                    basis.push(u_x);
+                }
+            }
+        }
+        if basis.len() < k_ritz && total_free_mass_z > 1e-6 {
+            if let Some(mut u_z) = solve_k(&r_z) {
+                if m_orthonormalize(&mut u_z, &basis) {
+                    basis.push(u_z);
+                }
+            }
+        }
+
+        // Generation 2 (and Generation 3 for smaller models): higher sway Ritz vectors
+        let mut gen_start = 0usize;
+        let max_gens = if n_free > 240 { 1 } else { 2 };
+        let mut rhs = vec![0.0_f64; n_free];
+        for _gen in 0..max_gens {
+            let gen_end = basis.len();
+            if gen_end == gen_start || gen_end >= k_ritz {
+                break;
+            }
+            for b_idx in gen_start..gen_end {
+                if basis.len() >= k_ritz {
+                    break;
+                }
+                for i in 0..n_free {
+                    rhs[i] = m_ff[i] * basis[b_idx][i];
+                }
+                if let Some(mut u_next) = solve_k(&rhs) {
+                    if m_orthonormalize(&mut u_next, &basis) {
+                        basis.push(u_next);
+                    }
+                }
+            }
+            gen_start = gen_end;
+        }
+
+        let k = basis.len();
+        if k == 0 {
+            return None;
+        }
+
+        // Reduced k x k symmetric stiffness matrix K_r = Psi^T * K_ff * Psi (with M_r = I_k)
+        let mut k_psi: Vec<Vec<f64>> = Vec::with_capacity(k);
+        for psi in &basis {
+            if let Some((ref k_free, _, _)) = sparse_ctx {
+                let mut kp = vec![0.0_f64; n_free];
+                csr_spmv(k_free, psi, &mut kp);
+                k_psi.push(kp);
+            } else {
+                k_psi.push(fea.k_free.mul_vec(psi));
+            }
+        }
+        let mut kr = vec![vec![0.0_f64; k]; k];
+        for a in 0..k {
+            for b in a..k {
+                let val: f64 = basis[a]
+                    .iter()
+                    .zip(k_psi[b].iter())
+                    .map(|(u, ku)| u * ku)
+                    .sum();
+                kr[a][b] = val;
+                kr[b][a] = val;
+            }
+        }
+
+        // Cyclic Jacobi eigensolver on the tiny k x k (k <= 6) symmetric matrix
+        let mut z = vec![vec![0.0_f64; k]; k];
+        for i in 0..k {
+            z[i][i] = 1.0;
+        }
+        for _sweep in 0..30 {
+            let mut converged = true;
+            for p in 0..k {
+                for q in (p + 1)..k {
+                    let apq = kr[p][q];
+                    if apq.abs() <= 1e-12 * (kr[p][p].abs() + kr[q][q].abs() + 1.0) {
+                        continue;
+                    }
+                    converged = false;
+                    let app = kr[p][p];
+                    let aqq = kr[q][q];
+                    let tau = (aqq - app) / (2.0 * apq);
+                    let t = if tau >= 0.0 {
+                        1.0 / (tau + (1.0 + tau * tau).sqrt())
+                    } else {
+                        -1.0 / (-tau + (1.0 + tau * tau).sqrt())
+                    };
+                    let c = 1.0 / (1.0 + t * t).sqrt();
+                    let s = t * c;
+
+                    for i in 0..k {
+                        if i != p && i != q {
+                            let aip = kr[i][p];
+                            let aiq = kr[i][q];
+                            kr[i][p] = c * aip - s * aiq;
+                            kr[p][i] = kr[i][p];
+                            kr[i][q] = s * aip + c * aiq;
+                            kr[q][i] = kr[i][q];
+                        }
+                    }
+                    kr[p][p] = app - t * apq;
+                    kr[q][q] = aqq + t * apq;
+                    kr[p][q] = 0.0;
+                    kr[q][p] = 0.0;
+
+                    for i in 0..k {
+                        let zip = z[i][p];
+                        let ziq = z[i][q];
+                        z[i][p] = c * zip - s * ziq;
+                        z[i][q] = s * zip + c * ziq;
+                    }
+                }
+            }
+            if converged {
+                break;
+            }
+        }
+
+        let mut extracted: Vec<(f64, f64, f64)> = Vec::with_capacity(k);
+        for j in 0..k {
+            let lambda = kr[j][j];
+            if !lambda.is_finite() || lambda <= 1e-10 {
+                continue;
+            }
+            let period_s = 2.0 * std::f64::consts::PI / lambda.sqrt();
+            if !period_s.is_finite() || period_s <= 1e-4 {
+                continue;
+            }
+            let mut l_x = 0.0_f64;
+            let mut l_z = 0.0_f64;
+            for i in 0..n_free {
+                let mut phi_i = 0.0_f64;
+                for a in 0..k {
+                    phi_i += z[a][j] * basis[a][i];
+                }
+                match free_dofs[i] % 6 {
+                    0 => l_x += phi_i * m_ff[i],
+                    2 => l_z += phi_i * m_ff[i],
+                    _ => {}
+                }
+            }
+            extracted.push((period_s, l_x * l_x, l_z * l_z));
+        }
+
+        if extracted.is_empty() {
+            return None;
+        }
+        extracted.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+        let fundamental_period_s = extracted[0].0;
+        let fundamental_frequency_hz = 1.0 / fundamental_period_s;
+        let mode_periods_s: Vec<f64> = extracted.iter().map(|e| e.0).collect();
+        let eff_x_sum: f64 = extracted.iter().map(|e| e.1).sum();
+        let eff_z_sum: f64 = extracted.iter().map(|e| e.2).sum();
+        let cumulative_mass_pct_x = if total_free_mass_x > 1e-6 {
+            ((eff_x_sum / total_free_mass_x) * 100.0).clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        let cumulative_mass_pct_z = if total_free_mass_z > 1e-6 {
+            ((eff_z_sum / total_free_mass_z) * 100.0).clamp(0.0, 100.0)
+        } else {
+            0.0
+        };
+        let governing_mass_pct = cumulative_mass_pct_x.max(cumulative_mass_pct_z);
+
+        Some(FastModalSummary {
+            fundamental_period_s,
+            fundamental_frequency_hz,
+            mode_periods_s,
+            cumulative_mass_pct_x,
+            cumulative_mass_pct_z,
+            governing_mass_pct,
+            mass_90_pct_satisfied: governing_mass_pct >= 90.0,
+            modes_extracted: extracted.len(),
+        })
+    }
+
     /// Runs dynamic modal analysis and computes SNI 1726:2019 / ASCE 7-16 response spectrum
     pub fn analyze(
         model: &StructuralModel,

@@ -718,12 +718,94 @@ impl FemSolver {
         t_mat.transpose().mul(&kt)
     }
 
+    /// Computes exact nodal support reactions (`R = K*u - F` for fixed DOFs, `k_s * u` for
+    /// elastic Winkler springs) from a completed linear [`AnalysisResult`].
+    pub fn compute_support_reactions(
+        model: &StructuralModel,
+        res: &AnalysisResult,
+    ) -> Vec<SupportReactionVector> {
+        let n_nodes = model.nodes.len();
+        let mut node_idx_map = std::collections::HashMap::with_capacity(n_nodes);
+        for (idx, n) in model.nodes.iter().enumerate() {
+            node_idx_map.insert(n.id, idx);
+        }
+
+        let mut f_global = vec![0.0_f64; n_nodes * 6];
+        for ld in &model.loads {
+            if let Some(&idx) = node_idx_map.get(&ld.node_id) {
+                f_global[idx * 6] += ld.fx;
+                f_global[idx * 6 + 1] += ld.fy;
+                f_global[idx * 6 + 2] += ld.fz;
+                f_global[idx * 6 + 3] += ld.mx;
+                f_global[idx * 6 + 4] += ld.my;
+                f_global[idx * 6 + 5] += ld.mz;
+            }
+        }
+
+        let mut u_flat = vec![0.0_f64; n_nodes * 6];
+        for (idx, disp) in res.nodal_displacements.iter().enumerate() {
+            let base = idx * 6;
+            for d in 0..6 {
+                u_flat[base + d] = disp[d];
+            }
+        }
+
+        let mut reactions = Vec::new();
+        for (idx, node) in model.nodes.iter().enumerate() {
+            if node.fixity.is_free() && !node.has_springs() {
+                continue;
+            }
+            let base = idx * 6;
+            let mut r_dof = [0.0_f64; 6];
+            for d in 0..6 {
+                let is_restrained = match d {
+                    0 => node.fixity.ux,
+                    1 => node.fixity.uy,
+                    2 => node.fixity.uz,
+                    3 => node.fixity.rx,
+                    4 => node.fixity.ry,
+                    5 => node.fixity.rz,
+                    _ => false,
+                };
+                if is_restrained {
+                    let mut ku = 0.0_f64;
+                    for j in 0..(n_nodes * 6) {
+                        ku += res.global_k[(base + d, j)] * u_flat[j];
+                    }
+                    r_dof[d] = ku - f_global[base + d];
+                } else if node.spring_stiffness[d].is_finite() && node.spring_stiffness[d] > 0.0 {
+                    r_dof[d] = node.spring_stiffness[d] * u_flat[base + d];
+                }
+            }
+            let resultant_n =
+                (r_dof[0] * r_dof[0] + r_dof[1] * r_dof[1] + r_dof[2] * r_dof[2]).sqrt();
+            reactions.push(SupportReactionVector {
+                node_id: node.id,
+                pos_m: [node.x, node.y, node.z],
+                force_n: [r_dof[0], r_dof[1], r_dof[2]],
+                moment_nm: [r_dof[3], r_dof[4], r_dof[5]],
+                resultant_n,
+            });
+        }
+        reactions
+    }
+
     /// Evaluates the Governing LRFD Load Combination Envelope (SNI 1727:2020 / ASCE 7-22)
     /// across all specified load combinations without re-assembling or re-factoring K_ff.
     pub fn solve_lrfd_envelope(
         model: &StructuralModel,
         combinations: &[LoadCombination],
     ) -> Result<EnvelopeAnalysisResult, String> {
+        Ok(Self::solve_lrfd_envelope_with_base(model, combinations)?.0)
+    }
+
+    /// Same as [`Self::solve_lrfd_envelope`], additionally returning the underlying linear
+    /// [`AnalysisResult`] so downstream audits reuse `K_ff`, `u`, and support reactions at zero
+    /// extra solve cost.
+    pub fn solve_lrfd_envelope_with_base(
+        model: &StructuralModel,
+        combinations: &[LoadCombination],
+    ) -> Result<(EnvelopeAnalysisResult, AnalysisResult), String> {
         let base_res = Self::solve(model)?;
         let combos = if combinations.is_empty() {
             LoadCombination::standard_sni_1727_lrfd()
@@ -785,12 +867,15 @@ impl FemSolver {
             }
         }
 
-        Ok(EnvelopeAnalysisResult {
-            combinations_evaluated: combos.len(),
-            max_envelope_displacement_mm,
-            governing_system_combination,
-            member_envelopes,
-        })
+        Ok((
+            EnvelopeAnalysisResult {
+                combinations_evaluated: combos.len(),
+                max_envelope_displacement_mm,
+                governing_system_combination,
+                member_envelopes,
+            },
+            base_res,
+        ))
     }
 
     /// Clones `model` and scales its nodal gravity (`fy`) and lateral (`fx, fz, moments`) loads
@@ -846,48 +931,10 @@ impl FemSolver {
             }
         }
 
-        let mut reactions = Vec::new();
-        let mut total_vertical_reaction_kn = 0.0_f64;
-        let mut sum_rx = 0.0_f64;
-        let mut sum_rz = 0.0_f64;
-        for (idx, node) in scaled.nodes.iter().enumerate() {
-            if node.fixity.is_free() && !node.has_springs() {
-                continue;
-            }
-            let base = idx * 6;
-            let mut r_dof = [0.0_f64; 6];
-            for d in 0..6 {
-                let is_restrained = match d {
-                    0 => node.fixity.ux,
-                    1 => node.fixity.uy,
-                    2 => node.fixity.uz,
-                    3 => node.fixity.rx,
-                    4 => node.fixity.ry,
-                    5 => node.fixity.rz,
-                    _ => false,
-                };
-                if is_restrained {
-                    let mut ku = 0.0_f64;
-                    for j in 0..(n_nodes * 6) {
-                        ku += res.global_k[(base + d, j)] * u_flat[j];
-                    }
-                    r_dof[d] = ku - f_global[base + d];
-                } else if node.spring_stiffness[d].is_finite() && node.spring_stiffness[d] > 0.0 {
-                    r_dof[d] = node.spring_stiffness[d] * u_flat[base + d];
-                }
-            }
-            let resultant_n = (r_dof[0] * r_dof[0] + r_dof[1] * r_dof[1] + r_dof[2] * r_dof[2]).sqrt();
-            total_vertical_reaction_kn += r_dof[1] * 0.001;
-            sum_rx += r_dof[0] * 0.001;
-            sum_rz += r_dof[2] * 0.001;
-            reactions.push(SupportReactionVector {
-                node_id: node.id,
-                pos_m: [node.x, node.y, node.z],
-                force_n: [r_dof[0], r_dof[1], r_dof[2]],
-                moment_nm: [r_dof[3], r_dof[4], r_dof[5]],
-                resultant_n,
-            });
-        }
+        let reactions = Self::compute_support_reactions(&scaled, &res);
+        let total_vertical_reaction_kn: f64 = reactions.iter().map(|r| r.force_n[1] * 0.001).sum();
+        let sum_rx: f64 = reactions.iter().map(|r| r.force_n[0] * 0.001).sum();
+        let sum_rz: f64 = reactions.iter().map(|r| r.force_n[2] * 0.001).sum();
         let total_base_shear_kn = sum_rx.hypot(sum_rz);
 
         // Count horizontal beams for distributed tributary midspan sag estimate in multi-member frames.

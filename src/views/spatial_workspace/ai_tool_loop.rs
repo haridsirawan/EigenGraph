@@ -2654,7 +2654,7 @@ impl SpatialWorkspaceState {
                  • Real Earth tiles, DEM contours & slope map: <tool_call>{{\"name\":\"control_real_earth\",\"arguments\":{{\"basemap\":\"hybrid\",\"contours_enabled\":true,\"slope_hazard_enabled\":true}}}}</tool_call>.\n\
                  • Site parcel & aligned BIM framing: <tool_call>{{\"name\":\"manage_site_parcel_and_frame\",\"arguments\":{{\"name\":\"Main Lot\",\"width_m\":24,\"depth_m\":18,\"stories\":5,\"system\":\"dual\",\"basement_levels\":1}}}}</tool_call>.\n\
                  • Interactive 2D Ortho sheet & SVG: <tool_call>{{\"name\":\"control_ortho_2d_view\",\"arguments\":{{\"mode\":\"plan\",\"show_dcr_colors\":true,\"show_auto_dimensions\":true,\"export_svg\":true}}}}</tool_call>.\n\
-                 • 9-step site-to-code audit & Auto-Size: <tool_call>{{\"name\":\"run_site_code_audit\",\"arguments\":{{\"auto_size_to_pass\":true,\"open_calc_trace\":true,\"export_sheet_s123\":true}}}}</tool_call>.\n\
+                 • 11-step site-to-code audit & Auto-Size: <tool_call>{{\"name\":\"run_site_code_audit\",\"arguments\":{{\"auto_size_to_pass\":true,\"open_calc_trace\":true,\"export_sheet_s123\":true}}}}</tool_call>.\n\
                  • Export S-123 / binder / CSV / JSON: <tool_call>{{\"name\":\"export_site_deliverables\",\"arguments\":{{\"kind\":\"audit_csv\"}}}}</tool_call>.\n\
                  Registered tools: {tool_list}.",
                 Self::WEBLLM_MAX_TOOL_LOOP_DEPTH

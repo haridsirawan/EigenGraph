@@ -7,7 +7,25 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.7 (1/10)]
+## [Unreleased — Next: v1.0.7 (2/10)]
+
+### Update 2/10 (`v1.0.6` -> `v1.0.7`) — 11-Step High-Fidelity Code Audit (FEM Foundation Reactions, Fast Modal T1, P-Delta & SCWB, System-Specific Step 11 & Sheet `S-123`)
+
+- **Zero-Extra-Solve Support Reactions & Envelope Reuse (`src/core/solver.rs`)**:
+  - Added `FemSolver::compute_support_reactions` (extracting fixed-DOF `K*u - F` and Winkler-spring `k_s * u` reactions) and `FemSolver::solve_lrfd_envelope_with_base` so audits reuse `K_ff`, nodal displacements, and reactions without double-solving.
+- **Fast Cholesky / Sparse-PCG Generalized Eigenmode Solver (`src/core/modal.rs`, `src/core/mod.rs`)**:
+  - Added `FastModalSummary` and `ModalEngine::solve_fast_modes_from_fem` using deflated inverse power iteration with a single Cholesky factor (or sparse Block-Jacobi PCG fallback for `n_free > 240`), eliminating dense `k_tilde.inverse()` and evaluating Y-up horizontal (`X`/`Z`) mass participation ratios against the 90% threshold.
+- **11-Step Site-to-Code Audit Engine (`src/core/site_analysis_flow.rs`)**:
+  - Extended `EndToEndStructuralAuditReport` with `#[serde(default)]` fields (`foundation_uplift_detected`, `modal_mass_participation_pct`, `max_pdelta_theta`, `pdelta_passed`, `min_scwb_ratio`, `scwb_passed`, `system_check_label`, `system_check_dcr`, `system_check_passed`).
+  - Upgraded **Step 7** to evaluate every footing against actual per-node FEM support reactions (`q_max = P/A + 6M_x/BL² + 6M_z/B²L`), biaxial uplift detection, column-matched punching perimeter `b_0`, and borehole-coupled `q_a` when SSI is enabled.
+  - Upgraded **Step 8** to compute real modal eigenvalue `T_1` and horizontal mass participation (`SNI 1726 §7.8.2 & §7.9.1.1`) via `solve_fast_modes_from_fem`.
+  - Added **Step 10** (`P-Delta & SCWB Joint Ratio`, `SNI 1726 §7.8.7 / SNI 2847 §18.7.3.2`) reusing Step 5's `StoryDriftAuditReport` and evaluating `sum(M_nc) >= 1.2 * sum(M_nb)` at beam-column joints.
+  - Added **Step 11** system-specific branch: `Basement Retaining & Uplift` (`SNI 8460:2017 §7.2`), `Steel LRFD Slenderness & H1-1` (`AISC 360-22 Ch. E/H`), `Dual Core Shear Wall Capacity` (`SNI 2847:2019 §18.10.4`), or `RC SRPMK Detailing & Axial Ratio` (`SNI 2847:2019 §18.6–18.7`).
+- **Archival Sheet `S-123` & 11-Step Copy Parity (`src/core/vector_dossier/sheets_modern_and_binder.rs`, `src/app.rs`, `src/views/spatial_workspace/`, `src/core/agent_tools/`)**:
+  - Upgraded Sheet `S-123` to fit all **11** calculation trace rows cleanly (`y = 178..663`, compact `44.5 px` pitch), adding `P-Δ θ`, `SCWB`, and `Modal MPF` readouts while preserving 0% raster and deterministic SHA-256 sealing.
+  - Updated active UI tooltips, slash descriptions, and AI tool schema strings to 11-step wording (keeping historical `v1.0.6` catalog entries untouched).
+- **Targeted Verification (`src/core/site_analysis_flow.rs`)**:
+  - Added 3 unit tests: `test_v107_u02_eleven_step_audit_modal_t1_pdelta_scwb_and_s123`, `test_v107_u02_foundation_reactions_and_ssi_qa_coupling`, and `test_v107_u02_step11_branches_basement_steel_dual_and_rc`.
 
 ### Update 1/10 (`v1.0.6` -> `v1.0.7`) — Solver & Basement Correctness Hardening, Static-Condensed Pin Releases, Steel WF/Roof-LL Override Fixes & Docs Sync
 

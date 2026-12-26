@@ -4307,13 +4307,13 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/s123",
         category: "Report",
-        description: "Export Archival A3 Sheet S-123 Site-to-Code 9-Step Audit Trace (.svg)",
+        description: "Export Archival A3 Sheet S-123 Site-to-Code 11-Step Audit Trace (.svg)",
         icon: AppIcon::Document,
     },
     SlashCommandSpec {
         cmd: "/export-audit",
         category: "Report",
-        description: "Export Site-to-Code 9-step structural audit trace [csv|json]",
+        description: "Export Site-to-Code 11-step structural audit trace [csv|json]",
         icon: AppIcon::SaveDisk,
     },
     SlashCommandSpec {

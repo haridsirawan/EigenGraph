@@ -4796,7 +4796,7 @@ impl SpatialWorkspaceState {
                 } else {
                     theme.accent_blue
                 },
-                "Iteratively upsize failing columns, beams, slabs & footings until all 9 code checks pass",
+                "Iteratively upsize failing columns, beams, slabs & footings until all 11 code checks pass",
             )
             .clicked()
             {
@@ -4811,7 +4811,7 @@ impl SpatialWorkspaceState {
                 "S-123 SVG",
                 false,
                 theme.accent_blue,
-                "Export pure-vector A3 Archival Sheet S-123 Site-to-Code 9-Step Audit Trace (.svg)",
+                "Export pure-vector A3 Archival Sheet S-123 Site-to-Code 11-Step Audit Trace (.svg)",
             )
             .clicked()
             {
@@ -4824,7 +4824,7 @@ impl SpatialWorkspaceState {
                 "CSV",
                 false,
                 theme.accent_green,
-                "Export 9-step site-to-code audit trace (.csv)",
+                "Export 11-step site-to-code audit trace (.csv)",
             )
             .clicked()
             {

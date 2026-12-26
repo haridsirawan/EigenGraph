@@ -2420,7 +2420,7 @@ impl SpatialWorkspaceState {
                                     "Solve",
                                     false,
                                     theme.accent_orange,
-                                    "Run 9-step site-to-code audit with updated parameters",
+                                    "Run 11-step site-to-code audit with updated parameters",
                                 )
                                 .clicked()
                                 {

@@ -153,9 +153,27 @@ pub struct EndToEndStructuralAuditReport {
     #[serde(default)]
     pub foundation_max_bearing_dcr: f64,
     #[serde(default)]
+    pub foundation_uplift_detected: bool,
+    #[serde(default)]
     pub fundamental_period_t1_s: f64,
     #[serde(default)]
+    pub modal_mass_participation_pct: f64,
+    #[serde(default)]
     pub min_eigengate_ari: f64,
+    #[serde(default)]
+    pub max_pdelta_theta: f64,
+    #[serde(default)]
+    pub pdelta_passed: bool,
+    #[serde(default)]
+    pub min_scwb_ratio: f64,
+    #[serde(default)]
+    pub scwb_passed: bool,
+    #[serde(default)]
+    pub system_check_label: String,
+    #[serde(default)]
+    pub system_check_dcr: f64,
+    #[serde(default)]
+    pub system_check_passed: bool,
     #[serde(default)]
     pub total_cost_idr: f64,
     #[serde(default)]
@@ -526,8 +544,17 @@ pub fn run_end_to_end_structural_audit(
             slab_passed: false,
             foundation_passed: false,
             foundation_max_bearing_dcr: 0.0,
+            foundation_uplift_detected: false,
             fundamental_period_t1_s: 0.0,
+            modal_mass_participation_pct: 0.0,
             min_eigengate_ari: 0.0,
+            max_pdelta_theta: 0.0,
+            pdelta_passed: false,
+            min_scwb_ratio: 0.0,
+            scwb_passed: false,
+            system_check_label: String::new(),
+            system_check_dcr: 0.0,
+            system_check_passed: false,
             total_cost_idr: 0.0,
             total_carbon_kgco2e: 0.0,
             top_critical_members: Vec::new(),
@@ -536,9 +563,9 @@ pub fn run_end_to_end_structural_audit(
     }
 
     let combos = LoadCombination::standard_sni_1727_lrfd();
-    let env_res = FemSolver::solve_lrfd_envelope(&model, &combos);
-    let env = match env_res {
-        Ok(e) => e,
+    let env_res = FemSolver::solve_lrfd_envelope_with_base(&model, &combos);
+    let (env, base_res) = match env_res {
+        Ok(pair) => pair,
         Err(err) => {
             calc_trace.push(CalcTraceStep {
                 step_index: 4,
@@ -575,8 +602,17 @@ pub fn run_end_to_end_structural_audit(
                 slab_passed: false,
                 foundation_passed: false,
                 foundation_max_bearing_dcr: 0.0,
+                foundation_uplift_detected: false,
                 fundamental_period_t1_s: 0.0,
+                modal_mass_participation_pct: 0.0,
                 min_eigengate_ari: 0.0,
+                max_pdelta_theta: 0.0,
+                pdelta_passed: false,
+                min_scwb_ratio: 0.0,
+                scwb_passed: false,
+                system_check_label: String::new(),
+                system_check_dcr: 0.0,
+                system_check_passed: false,
                 total_cost_idr: 0.0,
                 total_carbon_kgco2e: 0.0,
                 top_critical_members: Vec::new(),
@@ -649,34 +685,35 @@ pub fn run_end_to_end_structural_audit(
         cd_factor: (ov.seismic_r_factor * 0.6875).clamp(1.5, 6.5),
         ..StoryDriftConfig::default()
     };
-    let (max_story_drift_ratio, drift_passed) =
-        match evaluate_story_drift_and_irregularity(&model, Some(project), drift_cfg) {
-            Ok(dr) => {
-                calc_trace.push(CalcTraceStep {
-                    step_index: 5,
-                    title: "Inelastic Story Drift".to_string(),
-                    code_clause: "SNI 1726:2019 §7.12".to_string(),
-                    formula: "Delta = C_d*delta_e / I_e <= Delta_a".to_string(),
-                    substitution: format!(
-                        "{} (Cd={:.2}, Ie={:.2}) | Max disp={:.1} mm | {} stories",
-                        risk_category.short_label(),
-                        drift_cfg.cd_factor,
-                        ov.seismic_ie_factor,
-                        env.max_envelope_displacement_mm,
-                        dr.stories.len()
-                    ),
-                    result_value: format!("Δ/hs = {:.4}", dr.max_drift_ratio),
-                    limit_value: format!("<= {:.4}", dr.allowable_drift_ratio),
-                    status: if dr.overall_pass {
-                        CalcTraceStatus::Pass
-                    } else {
-                        CalcTraceStatus::Fail
-                    },
-                });
-                (Some(dr.max_drift_ratio), dr.overall_pass)
-            }
-            Err(_) => (None, true),
-        };
+    let drift_report_opt =
+        evaluate_story_drift_and_irregularity(&model, Some(project), drift_cfg).ok();
+    let (max_story_drift_ratio, drift_passed) = match drift_report_opt {
+        Some(ref dr) => {
+            calc_trace.push(CalcTraceStep {
+                step_index: 5,
+                title: "Inelastic Story Drift".to_string(),
+                code_clause: "SNI 1726:2019 §7.12".to_string(),
+                formula: "Delta = C_d*delta_e / I_e <= Delta_a".to_string(),
+                substitution: format!(
+                    "{} (Cd={:.2}, Ie={:.2}) | Max disp={:.1} mm | {} stories",
+                    risk_category.short_label(),
+                    drift_cfg.cd_factor,
+                    ov.seismic_ie_factor,
+                    env.max_envelope_displacement_mm,
+                    dr.stories.len()
+                ),
+                result_value: format!("Δ/hs = {:.4}", dr.max_drift_ratio),
+                limit_value: format!("<= {:.4}", dr.allowable_drift_ratio),
+                status: if dr.overall_pass {
+                    CalcTraceStatus::Pass
+                } else {
+                    CalcTraceStatus::Fail
+                },
+            });
+            (Some(dr.max_drift_ratio), dr.overall_pass)
+        }
+        None => (None, true),
+    };
 
     // Slab serviceability & punching audit (forwarding user fc', fy, SDL & LL overrides)
     let slab_cfg = SlabAuditConfig {
@@ -713,63 +750,147 @@ pub fn run_end_to_end_structural_audit(
         },
     });
 
-    // Step 7: Foundation Geotechnical Bearing & Two-Way Punching (SNI 8460:2017 §9.2 / SNI 2847 §22.6)
-    let qa_kpa = match site_spectrum.site_class_code.as_str() {
-        "SA" => 600.0,
-        "SB" => 420.0,
-        "SC" => 280.0,
-        "SD" => 180.0,
-        "SE" => 110.0,
-        _ => 180.0,
+    // Step 7: Foundation Bearing, Biaxial Eccentricity, Uplift & Punching from actual FEM reactions
+    let reactions = FemSolver::compute_support_reactions(&model, &base_res);
+    let (qa_kpa, qa_source) = if let Some(cfg) = ssi.filter(|c| c.ssi_coupling_enabled) {
+        let pga = (site.seismic_pga_ss_g as f64 * 0.40).clamp(0.10, 1.20);
+        let (strata, _, _, _, _) = crate::core::geotech::GeotechEngine::build_borehole_strata(
+            cfg.borehole_preset,
+            cfg.groundwater_depth_m,
+            pga,
+            cfg.liquefaction_trigger_active,
+        );
+        let shallow = &strata[0];
+        let liq_fac = if shallow.liquefiable && cfg.liquefaction_trigger_active {
+            0.45
+        } else {
+            1.0
+        };
+        let qa = (shallow.n_spt * 10.0).clamp(75.0, 650.0) * liq_fac;
+        (qa, cfg.borehole_preset.short_label().to_string())
+    } else {
+        let qa = match site_spectrum.site_class_code.as_str() {
+            "SA" => 600.0,
+            "SB" => 420.0,
+            "SC" => 280.0,
+            "SD" => 180.0,
+            "SE" => 110.0,
+            _ => 180.0,
+        };
+        (qa, site_spectrum.site_class_code.clone())
     };
-    let n_supports = project.footings.len().max(1);
-    let (ftg_w_m, ftg_l_m, ftg_h_m) = project
-        .footings
-        .iter()
-        .map(|f| (f.width_mm * 0.001, f.length_mm * 0.001, f.thickness_mm * 0.001))
-        .min_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)))
-        .unwrap_or((1.4, 1.4, 0.45));
-    let ftg_area_m2 = (ftg_w_m * ftg_l_m).max(0.25);
-    let d_m = (ftg_h_m - 0.075).max(0.25);
-    let p_serv_kn = (total_gravity_kn / n_supports as f64) * 1.15;
-    let q_act_kpa = p_serv_kn / ftg_area_m2;
-    let bearing_dcr = q_act_kpa / qa_kpa;
-    let c_m = project
-        .columns
-        .first()
-        .map(|c| 0.5 * (c.width_mm + c.depth_mm) * 0.001)
-        .unwrap_or(0.40);
-    let b0_m = 4.0 * (c_m + d_m);
-    let phi_vc_kn = 0.75 * 0.33 * ov.fc_mpa.sqrt() * 1000.0 * b0_m * d_m;
-    let punch_dcr = (1.35 * p_serv_kn) / phi_vc_kn.max(1.0);
-    let foundation_max_bearing_dcr = bearing_dcr.max(punch_dcr);
-    let foundation_passed = foundation_max_bearing_dcr <= 1.0;
+
+    let mut max_bearing_dcr = 0.0_f64;
+    let mut max_punch_dcr = 0.0_f64;
+    let mut max_q_act_kpa = 0.0_f64;
+    let mut min_q_edge_kpa = f64::INFINITY;
+    let mut gov_ftg_desc = "1.4×1.4×0.45m".to_string();
+    let mut foundation_uplift_detected = false;
+
+    if !project.footings.is_empty() {
+        for ftg in &project.footings {
+            let b_m = (ftg.width_mm * 0.001).max(0.5);
+            let l_m = (ftg.length_mm * 0.001).max(0.5);
+            let h_m = (ftg.thickness_mm * 0.001).max(0.25);
+            let area_m2 = b_m * l_m;
+            let d_m = (h_m - 0.075).max(0.20);
+            let fx_m = ftg.pos.0 * 0.001;
+            let fz_m = ftg.pos.1 * 0.001;
+
+            let matched = reactions
+                .iter()
+                .min_by(|a, b| {
+                    let da = (a.pos_m[0] - fx_m).hypot(a.pos_m[2] - fz_m);
+                    let db = (b.pos_m[0] - fx_m).hypot(b.pos_m[2] - fz_m);
+                    da.total_cmp(&db)
+                })
+                .filter(|r| (r.pos_m[0] - fx_m).hypot(r.pos_m[2] - fz_m) <= 2.5);
+
+            let (p_vert_kn, mx_knm, mz_knm, net_tension) = if let Some(r) = matched {
+                let py = r.force_n[1] * 0.001;
+                let mx = r.moment_nm[0].abs() * 0.001 + r.force_n[2].abs() * 0.001 * h_m;
+                let mz = r.moment_nm[2].abs() * 0.001 + r.force_n[0].abs() * 0.001 * h_m;
+                (py.max(0.0), mx, mz, py < -1.0)
+            } else {
+                let p_fb = (total_gravity_kn / project.footings.len().max(1) as f64) * 1.15;
+                (p_fb, 0.0, 0.0, false)
+            };
+
+            let q_avg = p_vert_kn / area_m2;
+            let q_ecc = (6.0 * mx_knm) / (b_m * l_m * l_m) + (6.0 * mz_knm) / (b_m * b_m * l_m);
+            let q_max = q_avg + q_ecc;
+            let q_min = q_avg - q_ecc;
+            if net_tension || (q_avg > 1.0 && q_min < -0.5 * q_avg) {
+                foundation_uplift_detected = true;
+            }
+            let b_dcr = q_max / qa_kpa.max(1.0);
+
+            let (cx_m, cz_m) = project
+                .columns
+                .iter()
+                .min_by(|a, b| {
+                    let da = (a.pos.0 * 0.001 - fx_m).hypot(a.pos.1 * 0.001 - fz_m);
+                    let db = (b.pos.0 * 0.001 - fx_m).hypot(b.pos.1 * 0.001 - fz_m);
+                    da.total_cmp(&db)
+                })
+                .map(|c| (c.width_mm * 0.001, c.depth_mm * 0.001))
+                .unwrap_or((0.40, 0.40));
+            let b0_m = 2.0 * (cx_m + d_m) + 2.0 * (cz_m + d_m);
+            let phi_vc_kn = 0.75 * 0.33 * ov.fc_mpa.sqrt() * 1000.0 * b0_m * d_m;
+            let p_dcr = (1.35 * p_vert_kn) / phi_vc_kn.max(1.0);
+
+            if b_dcr.max(p_dcr) >= max_bearing_dcr.max(max_punch_dcr) {
+                gov_ftg_desc = format!("{b_m:.1}×{l_m:.1}×{h_m:.2}m");
+            }
+            max_bearing_dcr = max_bearing_dcr.max(b_dcr);
+            max_punch_dcr = max_punch_dcr.max(p_dcr);
+            max_q_act_kpa = max_q_act_kpa.max(q_max);
+            min_q_edge_kpa = min_q_edge_kpa.min(q_min);
+        }
+    } else {
+        let n_supports = reactions.len().max(1);
+        let p_fb = (total_gravity_kn / n_supports as f64) * 1.15;
+        let q_max = p_fb / (1.4 * 1.4);
+        max_q_act_kpa = q_max;
+        min_q_edge_kpa = q_max;
+        max_bearing_dcr = q_max / qa_kpa.max(1.0);
+        let b0_m = 4.0 * (0.40 + 0.375);
+        let phi_vc_kn = 0.75 * 0.33 * ov.fc_mpa.sqrt() * 1000.0 * b0_m * 0.375;
+        max_punch_dcr = (1.35 * p_fb) / phi_vc_kn.max(1.0);
+    }
+    if !min_q_edge_kpa.is_finite() {
+        min_q_edge_kpa = 0.0;
+    }
+
+    let foundation_max_bearing_dcr = max_bearing_dcr.max(max_punch_dcr);
+    let foundation_passed = foundation_max_bearing_dcr <= 1.0 && !foundation_uplift_detected;
     calc_trace.push(CalcTraceStep {
         step_index: 7,
         title: "Foundation Bearing & Punching".to_string(),
         code_clause: "SNI 8460:2017 §9.2 / SNI 2847 §22.6".to_string(),
-        formula: "q = P_serv/(B*L) <= q_a ; V_u <= phi*v_c*b_0*d".to_string(),
+        formula: "q_max = P/A + 6M_x/BL^2 + 6M_z/B^2L <= q_a".to_string(),
         substitution: format!(
-            "{} ({:.1}×{:.1}×{:.2}m) | P={:.0} kN | qa={:.0} kPa",
-            site_spectrum.site_class_code, ftg_w_m, ftg_l_m, ftg_h_m, p_serv_kn, qa_kpa
+            "{qa_source} ({gov_ftg_desc}) | {} rxns | qa={qa_kpa:.0} kPa | qmin={min_q_edge_kpa:.0}",
+            reactions.len(),
         ),
         result_value: format!(
-            "q={:.0} kPa ({:.0}%) | Punch={:.0}%",
-            q_act_kpa,
-            bearing_dcr * 100.0,
-            punch_dcr * 100.0
+            "q={:.0} ({:.0}%) | Pn={:.0}%{}",
+            max_q_act_kpa,
+            max_bearing_dcr * 100.0,
+            max_punch_dcr * 100.0,
+            if foundation_uplift_detected { " UPLIFT" } else { "" }
         ),
-        limit_value: "<= 100.0%".to_string(),
-        status: if foundation_max_bearing_dcr <= 0.90 {
-            CalcTraceStatus::Pass
-        } else if foundation_max_bearing_dcr <= 1.0 {
+        limit_value: "<= 100% (No Uplift)".to_string(),
+        status: if foundation_uplift_detected || foundation_max_bearing_dcr > 1.0 {
+            CalcTraceStatus::Fail
+        } else if foundation_max_bearing_dcr > 0.90 {
             CalcTraceStatus::Warn
         } else {
-            CalcTraceStatus::Fail
+            CalcTraceStatus::Pass
         },
     });
 
-    // Step 8: Fundamental Period T1 & Lateral System Check (SNI 1726:2019 §7.8.2.1)
+    // Step 8: Modal Eigenvalue Fundamental Period T1 & Mass Participation (SNI 1726 §7.8.2 & §7.9.1.1)
     let hn_m = project
         .levels
         .iter()
@@ -791,26 +912,41 @@ pub fn run_end_to_end_structural_audit(
         1.7
     };
     let t_max_s = cu * ta_s;
-    let fundamental_period_t1_s = if env.max_envelope_displacement_mm > 0.1 {
-        let cs = (site_spectrum.cs_approx as f64).max(0.04);
-        let t_est = 2.0
-            * std::f64::consts::PI
-            * ((env.max_envelope_displacement_mm * 0.001) / (9.81 * cs)).sqrt();
-        t_est.clamp(ta_s * 0.65, t_max_s * 1.15)
-    } else {
-        ta_s
-    };
+    let fast_modal = crate::core::ModalEngine::solve_fast_modes_from_fem(&model, &base_res, 6);
+    let (fundamental_period_t1_s, modal_mass_participation_pct, modal_modes_cnt) =
+        if let Some(ref ms) = fast_modal {
+            if ms.fundamental_period_s.is_finite() && ms.fundamental_period_s > 0.02 {
+                (
+                    ms.fundamental_period_s,
+                    ms.governing_mass_pct,
+                    ms.modes_extracted,
+                )
+            } else {
+                (ta_s, 0.0, 0)
+            }
+        } else if env.max_envelope_displacement_mm > 0.1 {
+            let cs = (site_spectrum.cs_approx as f64).max(0.04);
+            let t_est = 2.0
+                * std::f64::consts::PI
+                * ((env.max_envelope_displacement_mm * 0.001) / (9.81 * cs)).sqrt();
+            (t_est.clamp(ta_s * 0.65, t_max_s * 1.15), 0.0, 0)
+        } else {
+            (ta_s, 0.0, 0)
+        };
     calc_trace.push(CalcTraceStep {
         step_index: 8,
-        title: "Fundamental Period T1".to_string(),
-        code_clause: "SNI 1726:2019 §7.8.2.1".to_string(),
-        formula: "T_a = C_t*h_n^x ; T_1 <= C_u*T_a".to_string(),
+        title: "Modal Period T1 & Mass Part.".to_string(),
+        code_clause: "SNI 1726:2019 §7.8.2 & §7.9.1.1".to_string(),
+        formula: "K*phi = omega^2*M*phi ; T_1 <= C_u*T_a ; sum(MPF) >= 90%".to_string(),
         substitution: format!(
-            "{sys_label} | hn={hn_m:.1}m, Ct={ct:.4}, x={exp_x:.2}, Cu={cu:.1}"
+            "{sys_label} | hn={hn_m:.1}m, Ta={ta_s:.2}s, Cu={cu:.1} | {modal_modes_cnt} modes"
         ),
-        result_value: format!("T1 = {:.2} s (Ta = {:.2} s)", fundamental_period_t1_s, ta_s),
-        limit_value: format!("<= {:.2} s", t_max_s),
-        status: if fundamental_period_t1_s <= t_max_s {
+        result_value: format!(
+            "T1={:.2}s | MPF={:.0}%",
+            fundamental_period_t1_s, modal_mass_participation_pct
+        ),
+        limit_value: format!("T1<={:.2}s, MPF>=90%", t_max_s),
+        status: if fundamental_period_t1_s <= t_max_s && modal_mass_participation_pct >= 90.0 {
             CalcTraceStatus::Pass
         } else {
             CalcTraceStatus::Warn
@@ -849,20 +985,302 @@ pub fn run_end_to_end_structural_audit(
         },
     });
 
-    let overall_passed =
-        failing_member_count == 0 && drift_passed && slab_passed && foundation_passed;
+    // Step 10: Second-Order P-Delta Stability & Strong-Column Weak-Beam (SCWB)
+    let (max_pdelta_theta, theta_max_limit) = if let Some(ref dr) = drift_report_opt {
+        let lim = dr
+            .stories
+            .iter()
+            .map(|s| s.pdelta_theta_max)
+            .fold(0.25_f64, f64::min)
+            .clamp(0.10, 0.25);
+        (dr.max_pdelta_theta, lim)
+    } else {
+        (0.0, 0.25)
+    };
+    let pdelta_passed = max_pdelta_theta <= theta_max_limit;
+
+    let mut min_scwb_ratio = f64::INFINITY;
+    let mut scwb_joints_checked = 0usize;
+    let min_level_elev_mm = project
+        .levels
+        .iter()
+        .map(|l| l.elevation_mm)
+        .fold(f64::INFINITY, f64::min);
+    for lvl in &project.levels {
+        if lvl.elevation_mm <= min_level_elev_mm + 200.0 {
+            continue;
+        }
+        let lvl_beams: Vec<_> = project
+            .runs
+            .iter()
+            .filter(|r| r.level_id == lvl.id)
+            .collect();
+        if lvl_beams.is_empty() {
+            continue;
+        }
+        let mut seen_xy: Vec<(f64, f64)> = Vec::new();
+        for col in &project.columns {
+            if col.top_level_id != lvl.id && col.base_level_id != lvl.id {
+                continue;
+            }
+            if seen_xy
+                .iter()
+                .any(|&(sx, sy)| (sx - col.pos.0).hypot(sy - col.pos.1) < 250.0)
+            {
+                continue;
+            }
+            seen_xy.push((col.pos.0, col.pos.1));
+
+            let mut sum_m_nc = 0.0_f64;
+            for c in &project.columns {
+                if (c.top_level_id == lvl.id || c.base_level_id == lvl.id)
+                    && (c.pos.0 - col.pos.0).hypot(c.pos.1 - col.pos.1) <= 250.0
+                {
+                    let b_m = c.width_mm * 0.001;
+                    let h_m = c.depth_mm * 0.001;
+                    sum_m_nc += if c.is_wf_profile {
+                        0.22 * b_m * h_m * h_m * ov.steel_fy_mpa * 1.0e3
+                    } else {
+                        0.18 * ov.fc_mpa * 1.0e3 * b_m * h_m * h_m
+                    };
+                }
+            }
+            let mut sum_m_nb = 0.0_f64;
+            for r in &lvl_beams {
+                let d_s = (r.start.0 - col.pos.0).hypot(r.start.1 - col.pos.1);
+                let d_e = (r.end.0 - col.pos.0).hypot(r.end.1 - col.pos.1);
+                if d_s <= 250.0 || d_e <= 250.0 {
+                    let b_m = r.width_mm * 0.001;
+                    let h_m = r.depth_mm * 0.001;
+                    sum_m_nb += if r.is_wf_profile {
+                        0.20 * b_m * h_m * h_m * ov.steel_fy_mpa * 1.0e3
+                    } else {
+                        0.14 * ov.fc_mpa * 1.0e3 * b_m * (0.9 * h_m).powi(2)
+                    };
+                }
+            }
+            if sum_m_nb > 1e-3 && sum_m_nc > 1e-3 {
+                min_scwb_ratio = min_scwb_ratio.min(sum_m_nc / sum_m_nb);
+                scwb_joints_checked += 1;
+            }
+        }
+    }
+    if !min_scwb_ratio.is_finite() {
+        min_scwb_ratio = 1.25;
+    }
+    let scwb_passed = min_scwb_ratio >= 1.20;
+    calc_trace.push(CalcTraceStep {
+        step_index: 10,
+        title: "P-Delta & SCWB Joint Ratio".to_string(),
+        code_clause: "SNI 1726 §7.8.7 / SNI 2847 §18.7.3.2".to_string(),
+        formula: "theta = P_x*Delta/(V_x*h_sx) ; sum(M_nc) >= 1.2*sum(M_nb)".to_string(),
+        substitution: format!(
+            "theta_max={theta_max_limit:.2} | {scwb_joints_checked} beam-col joint(s) evaluated"
+        ),
+        result_value: format!(
+            "θ={:.3} | SCWB={:.2}",
+            max_pdelta_theta, min_scwb_ratio
+        ),
+        limit_value: format!("θ<={theta_max_limit:.2}, SCWB>=1.20"),
+        status: if !pdelta_passed || min_scwb_ratio < 1.00 {
+            CalcTraceStatus::Fail
+        } else if max_pdelta_theta <= 0.10 && scwb_passed {
+            CalcTraceStatus::Pass
+        } else {
+            CalcTraceStatus::Warn
+        },
+    });
+
+    // Step 11: System-Specific Code Audit (Basement / Steel WF / Dual Shear Wall / RC SRPMK)
+    let min_level_elev_m = if min_level_elev_mm.is_finite() {
+        min_level_elev_mm * 0.001
+    } else {
+        0.0
+    };
+    let has_steel_sys = project.columns.iter().any(|c| c.is_wf_profile)
+        || project.runs.iter().any(|r| r.is_wf_profile);
+
+    let (system_check_label, sys_clause, sys_formula, sys_sub, sys_res, sys_lim, system_check_dcr) =
+        if min_level_elev_m < -0.05 {
+            let h_b = min_level_elev_m.abs();
+            let gamma = 18.0_f64;
+            let k0 = 0.50_f64; // 1 - sin(30 deg)
+            let zw = ssi.map(|s| s.groundwater_depth_m).unwrap_or(2.5).max(0.0);
+            let h_w = (h_b - zw).max(0.0);
+            let ph_kn_m = 0.5 * k0 * gamma * h_b * h_b + 0.5 * 9.81 * h_w * h_w;
+            let mu_knm_m = 1.6 * ph_kn_m * (h_b / 3.0);
+            let tw_m = project
+                .walls
+                .iter()
+                .map(|w| w.thickness_mm * 0.001)
+                .fold(0.30_f64, f64::max)
+                .clamp(0.20, 0.80);
+            let phi_mn_knm_m = 0.90 * 0.12 * ov.fc_mpa * 1.0e3 * (0.85 * tw_m).powi(2);
+            let wall_dcr = mu_knm_m / phi_mn_knm_m.max(1.0);
+            let (xs_min, xs_max, ys_min, ys_max) = project.columns.iter().fold(
+                (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY),
+                |acc, c| {
+                    (
+                        acc.0.min(c.pos.0 * 0.001),
+                        acc.1.max(c.pos.0 * 0.001),
+                        acc.2.min(c.pos.1 * 0.001),
+                        acc.3.max(c.pos.1 * 0.001),
+                    )
+                },
+            );
+            let a_base_m2 = if xs_min.is_finite() {
+                ((xs_max - xs_min).max(4.0)) * ((ys_max - ys_min).max(4.0))
+            } else {
+                100.0
+            };
+            let fs_uplift = if h_w > 0.05 {
+                total_gravity_kn / (9.81 * h_w * a_base_m2).max(1.0)
+            } else {
+                9.9
+            };
+            let uplift_dcr = if h_w > 0.05 { 1.15 / fs_uplift.max(0.05) } else { 0.0 };
+            let dcr = wall_dcr.max(uplift_dcr);
+            (
+                "Basement Retaining & Uplift".to_string(),
+                "SNI 8460:2017 §7.2".to_string(),
+                "P_h = 0.5*K_0*gamma*H_b^2 + 0.5*gamma_w*h_w^2".to_string(),
+                format!("Hb={h_b:.1}m, zw={zw:.1}m, tw={tw_m:.2}m | Ph={ph_kn_m:.0} kN/m"),
+                format!("M_DCR={:.0}% | FS_up={fs_uplift:.2}", wall_dcr * 100.0),
+                "DCR<=100%, FS>=1.15".to_string(),
+                dcr,
+            )
+        } else if has_steel_sys {
+            let e_mpa = 205_000.0_f64;
+            let fy_mpa = ov.steel_fy_mpa;
+            let mut max_kl_r = 0.0_f64;
+            let mut min_fcr_mpa = fy_mpa;
+            for c in &project.columns {
+                let len_m = (project.level_elevation(c.top_level_id)
+                    - project.level_elevation(c.base_level_id))
+                .abs()
+                    * 0.001;
+                let r_m = (0.25 * c.width_mm.min(c.depth_mm) * 0.001).max(0.02);
+                let kl_r = len_m / r_m;
+                max_kl_r = max_kl_r.max(kl_r);
+                let fe_mpa = std::f64::consts::PI * std::f64::consts::PI * e_mpa / (kl_r * kl_r).max(1.0);
+                let fcr = if kl_r <= 4.71 * (e_mpa / fy_mpa).sqrt() {
+                    0.658_f64.powf(fy_mpa / fe_mpa) * fy_mpa
+                } else {
+                    0.877 * fe_mpa
+                };
+                min_fcr_mpa = min_fcr_mpa.min(fcr);
+            }
+            let slender_dcr = max_kl_r / 200.0;
+            let dcr = slender_dcr.max(max_dcr);
+            (
+                "Steel LRFD Slenderness & H1-1".to_string(),
+                "AISC 360-22 Ch. E/H / SNI 1729".to_string(),
+                "KL/r <= 200 ; P_u/(phi*P_n) + M_u/(phi*M_n) <= 1.0".to_string(),
+                format!("Fy={fy_mpa:.0} MPa, E=205 GPa | Fcr_min={min_fcr_mpa:.0} MPa"),
+                format!("KL/r={max_kl_r:.0} | H1-1={:.0}%", max_dcr * 100.0),
+                "KL/r<=200, DCR<=100%".to_string(),
+                dcr,
+            )
+        } else if !project.walls.is_empty() {
+            let acv_m2: f64 = project
+                .walls
+                .iter()
+                .filter(|w| w.is_structural && project.level_elevation(w.base_level_id) <= min_level_elev_mm + 200.0)
+                .map(|w| (w.length_mm() * 0.001) * (w.thickness_mm * 0.001))
+                .sum();
+            let acv_eff = acv_m2.max(
+                project
+                    .walls
+                    .iter()
+                    .map(|w| (w.length_mm() * 0.001) * (w.thickness_mm * 0.001))
+                    .sum::<f64>()
+                    .max(0.2),
+            );
+            let phi_vn_raw = 0.75 * acv_eff * (0.17 * ov.fc_mpa.sqrt() + 0.0025 * ov.fy_mpa) * 1.0e3;
+            let phi_vn_cap = 0.75 * 0.66 * ov.fc_mpa.sqrt() * acv_eff * 1.0e3;
+            let phi_vn_kn = phi_vn_raw.min(phi_vn_cap).max(1.0);
+            let dcr = seismic_base_shear_kn / phi_vn_kn;
+            (
+                "Dual Core Shear Wall Capacity".to_string(),
+                "SNI 2847:2019 §18.10.4".to_string(),
+                "phi*V_n = phi*A_cv*(0.17*sqrt(f'_c) + rho_t*f_y)".to_string(),
+                format!("Acv={acv_eff:.2} m2 | V_seis={seismic_base_shear_kn:.0} kN"),
+                format!("phiVn={phi_vn_kn:.0} kN ({:.0}%)", dcr * 100.0),
+                "<= 100.0%".to_string(),
+                dcr,
+            )
+        } else {
+            let b_min_mm = project
+                .columns
+                .iter()
+                .map(|c| c.width_mm.min(c.depth_mm))
+                .fold(f64::INFINITY, f64::min);
+            let b_min_mm = if b_min_mm.is_finite() { b_min_mm } else { 300.0 };
+            let min_aspect = project
+                .columns
+                .iter()
+                .map(|c| c.width_mm.min(c.depth_mm) / c.width_mm.max(c.depth_mm).max(1.0))
+                .fold(1.0_f64, f64::min);
+            let min_ag_m2 = project
+                .columns
+                .iter()
+                .map(|c| (c.width_mm * 0.001) * (c.depth_mm * 0.001))
+                .fold(f64::INFINITY, f64::min);
+            let min_ag_m2 = if min_ag_m2.is_finite() { min_ag_m2.max(0.04) } else { 0.16 };
+            let max_col_pu_kn = rows.iter().map(|r| r.pu_kn).fold(0.0_f64, f64::max);
+            let axial_ratio = max_col_pu_kn / (ov.fc_mpa * 1.0e3 * min_ag_m2).max(1.0);
+            let dim_dcr = 300.0 / b_min_mm.max(1.0);
+            let aspect_dcr = 0.40 / min_aspect.max(0.05);
+            let ax_dcr = axial_ratio / 0.40;
+            let dcr = dim_dcr.max(aspect_dcr).max(ax_dcr);
+            (
+                "RC SRPMK Detailing & Axial Ratio".to_string(),
+                "SNI 2847:2019 §18.6–18.7".to_string(),
+                "b_min >= 300mm ; b/h >= 0.40 ; P_u/(f'_c*A_g) <= 0.40".to_string(),
+                format!("b_min={b_min_mm:.0}mm, b/h={min_aspect:.2}, Pu_max={max_col_pu_kn:.0} kN"),
+                format!("Nu={axial_ratio:.2} ({:.0}%)", dcr * 100.0),
+                "<= 100.0%".to_string(),
+                dcr,
+            )
+        };
+    let system_check_passed = system_check_dcr <= 1.0;
+    calc_trace.push(CalcTraceStep {
+        step_index: 11,
+        title: system_check_label.clone(),
+        code_clause: sys_clause,
+        formula: sys_formula,
+        substitution: sys_sub,
+        result_value: sys_res,
+        limit_value: sys_lim,
+        status: if system_check_dcr <= 0.90 {
+            CalcTraceStatus::Pass
+        } else if system_check_dcr <= 1.0 {
+            CalcTraceStatus::Warn
+        } else {
+            CalcTraceStatus::Fail
+        },
+    });
+
+    let overall_passed = failing_member_count == 0
+        && drift_passed
+        && slab_passed
+        && foundation_passed
+        && pdelta_passed
+        && min_scwb_ratio >= 1.00
+        && system_check_passed;
     let summary_verdict = if overall_passed {
         format!(
-            "PASS • Max DCR {:.1}% ({governing_member_name}) • T1 {fundamental_period_t1_s:.2}s • ARI {min_eigengate_ari:.2} • Ftg OK",
+            "PASS • Max DCR {:.1}% ({governing_member_name}) • T1 {fundamental_period_t1_s:.2}s ({modal_mass_participation_pct:.0}%) • ARI {min_eigengate_ari:.2} • θ {max_pdelta_theta:.3}",
             max_dcr * 100.0
         )
     } else {
         format!(
-            "FAIL • DCR {:.1}% ({failing_member_count} fail) • Drift {} • Slab {} • Ftg {}",
+            "FAIL • DCR {:.1}% ({failing_member_count} fail) • Drift {} • Slab {} • Ftg {} • Sys {}",
             max_dcr * 100.0,
             if drift_passed { "OK" } else { "NG" },
             if slab_passed { "OK" } else { "NG" },
-            if foundation_passed { "OK" } else { "NG" }
+            if foundation_passed { "OK" } else { "NG" },
+            if system_check_passed { "OK" } else { "NG" }
         )
     };
 
@@ -891,8 +1309,17 @@ pub fn run_end_to_end_structural_audit(
         slab_passed,
         foundation_passed,
         foundation_max_bearing_dcr,
+        foundation_uplift_detected,
         fundamental_period_t1_s,
+        modal_mass_participation_pct,
         min_eigengate_ari,
+        max_pdelta_theta,
+        pdelta_passed,
+        min_scwb_ratio,
+        scwb_passed,
+        system_check_label,
+        system_check_dcr,
+        system_check_passed,
         total_cost_idr,
         total_carbon_kgco2e,
         top_critical_members: rows,
@@ -901,7 +1328,7 @@ pub fn run_end_to_end_structural_audit(
 }
 
 /// Closed-loop 1-click Auto-Size to PASS optimizer iteratively upsizing columns, beams,
-/// slabs, and footings until all 9 code checks pass (or `max_iters` is reached).
+/// slabs, and footings until all 11 code checks pass (or `max_iters` is reached).
 pub fn auto_size_bim_to_pass(
     project: &mut BimProject,
     site: &SiteEnvironmentalCoupling,
@@ -1028,7 +1455,7 @@ fn csv_escape(raw: &str) -> String {
     }
 }
 
-/// Exports the 9-step site-to-code structural audit trace & critical members as RFC-4180 CSV.
+/// Exports the 11-step site-to-code structural audit trace & critical members as RFC-4180 CSV.
 pub fn export_audit_report_csv(report: &EndToEndStructuralAuditReport) -> String {
     use std::fmt::Write as _;
     let mut out = String::with_capacity(2048);
@@ -1439,5 +1866,200 @@ mod tests {
             r_high.seismic_base_shear_kn > r_low.seismic_base_shear_kn,
             "Increasing roof_ll_kpa must increase seismic_base_shear_kn"
         );
+    }
+
+    #[test]
+    fn test_v107_u02_eleven_step_audit_modal_t1_pdelta_scwb_and_s123() {
+        let parcel =
+            build_rectangular_site_parcel("Lot 11S", (-6.2088, 106.8456), 24.0, 18.0, 0.0, 3.0)
+                .expect("parcel");
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(15.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let cfg = SiteFrameConfig {
+            stories: 4,
+            bay_span_m: 6.0,
+            story_height_m: 3.6,
+            system: SiteFrameSystem::RcMomentFrame,
+            basement_levels: 0,
+            align_to_parcel_edge: false,
+            auto_size_sections: true,
+        };
+        let (bim, _) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+        let rep = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides::default(),
+        );
+        assert!(rep.solver_converged);
+        assert_eq!(rep.calc_trace.len(), 11);
+        assert!(rep.fundamental_period_t1_s > 0.0);
+        assert!(rep.modal_mass_participation_pct > 50.0);
+        assert!(rep.max_pdelta_theta >= 0.0);
+        assert!(rep.min_scwb_ratio > 0.0);
+        assert!(!rep.system_check_label.is_empty());
+
+        let s1 = crate::core::vector_dossier::build_site_to_code_audit_dossier_svg(
+            &bim,
+            &rep,
+            Some(&parcel),
+            Some("u02"),
+        );
+        let s2 = crate::core::vector_dossier::build_site_to_code_audit_dossier_svg(
+            &bim,
+            &rep,
+            Some(&parcel),
+            Some("u02"),
+        );
+        assert_eq!(s1.sha256_seal, s2.sha256_seal);
+        assert!(!s1.svg_content.contains("<image"));
+        assert!(s1.svg_content.contains("11-STEP"));
+        for step in &rep.calc_trace {
+            assert!(
+                s1.svg_content.contains(&step.title.replace('&', "&amp;")),
+                "S-123 missing step title: {}",
+                step.title
+            );
+        }
+    }
+
+    #[test]
+    fn test_v107_u02_foundation_reactions_and_ssi_qa_coupling() {
+        let parcel =
+            build_rectangular_site_parcel("Lot SSI", (-6.2088, 106.8456), 18.0, 12.0, 0.0, 3.0)
+                .expect("parcel");
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(10.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let cfg = SiteFrameConfig {
+            stories: 3,
+            bay_span_m: 6.0,
+            story_height_m: 3.5,
+            system: SiteFrameSystem::RcMomentFrame,
+            basement_levels: 0,
+            align_to_parcel_edge: false,
+            auto_size_sections: true,
+        };
+        let (bim, _) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+
+        // Verify exact vertical reaction equilibrium
+        let (model, _, lsum) = bim.to_structural_model_with_site_loads(&site);
+        let res = FemSolver::solve(&model).expect("solve");
+        let rxns = FemSolver::compute_support_reactions(&model, &res);
+        assert!(!rxns.is_empty());
+        let sum_ry_kn: f64 = rxns.iter().map(|r| r.force_n[1] * 0.001).sum();
+        let sum_load_kn: f64 = model.loads.iter().map(|l| -l.fy * 0.001).sum();
+        assert!(
+            ((sum_ry_kn - sum_load_kn).abs() / sum_load_kn.max(1.0)) < 0.02,
+            "vertical reaction equilibrium mismatch: rxn={sum_ry_kn:.1} vs load={sum_load_kn:.1}, g={:.1}",
+            lsum.total_gravity_kn
+        );
+
+        let soft_ssi = SubsurfaceSsiConfig {
+            ssi_coupling_enabled: true,
+            borehole_preset: BoreholePreset::AlluvialSoftClay,
+            groundwater_depth_m: 1.5,
+            liquefaction_trigger_active: false,
+            ..SubsurfaceSsiConfig::default()
+        };
+        let rock_ssi = SubsurfaceSsiConfig {
+            ssi_coupling_enabled: true,
+            borehole_preset: BoreholePreset::DenseGravelBedrock,
+            groundwater_depth_m: 10.0,
+            liquefaction_trigger_active: false,
+            ..SubsurfaceSsiConfig::default()
+        };
+        let r_soft = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            Some(&soft_ssi),
+            &StructuralDesignOverrides::default(),
+        );
+        let r_rock = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            Some(&rock_ssi),
+            &StructuralDesignOverrides::default(),
+        );
+        assert!(
+            r_soft.foundation_max_bearing_dcr > r_rock.foundation_max_bearing_dcr,
+            "Soft clay SSI bearing DCR ({:.3}) must exceed dense rock ({:.3})",
+            r_soft.foundation_max_bearing_dcr,
+            r_rock.foundation_max_bearing_dcr
+        );
+    }
+
+    #[test]
+    fn test_v107_u02_step11_branches_basement_steel_dual_and_rc() {
+        let parcel =
+            build_rectangular_site_parcel("Lot Sys", (-6.2088, 106.8456), 24.0, 18.0, 0.0, 3.0)
+                .expect("parcel");
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(12.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let cases = [
+            (
+                SiteFrameSystem::RcMomentFrame,
+                1usize,
+                "Basement Retaining & Uplift",
+            ),
+            (
+                SiteFrameSystem::SteelWfFrame,
+                0usize,
+                "Steel LRFD Slenderness & H1-1",
+            ),
+            (
+                SiteFrameSystem::DualShearWallCore,
+                0usize,
+                "Dual Core Shear Wall Capacity",
+            ),
+            (
+                SiteFrameSystem::RcMomentFrame,
+                0usize,
+                "RC SRPMK Detailing & Axial Ratio",
+            ),
+        ];
+        for (system, basement_levels, expected_label) in cases {
+            let cfg = SiteFrameConfig {
+                stories: 3,
+                bay_span_m: 6.0,
+                story_height_m: 3.5,
+                system,
+                basement_levels,
+                align_to_parcel_edge: false,
+                auto_size_sections: true,
+            };
+            let (bim, _) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+            let rep = run_end_to_end_structural_audit(
+                &bim,
+                &site,
+                true,
+                None,
+                &StructuralDesignOverrides::default(),
+            );
+            assert!(rep.solver_converged);
+            assert_eq!(rep.calc_trace.len(), 11);
+            assert_eq!(rep.system_check_label, expected_label);
+            assert_eq!(rep.calc_trace[10].title, expected_label);
+        }
     }
 }

@@ -161,7 +161,7 @@ pub use geotech::{
     SubsurfaceSsiConfig, WinklerSpringMatrix, NS_EG_GEOTECH_SSI, NS_EG_GEOTECH_STRATIGRAPHY,
 };
 pub use modal::{
-    ModalAnalysisReport, ModalEngine, ModeShape, SiteClass, Sni1726Spectrum,
+    FastModalSummary, ModalAnalysisReport, ModalEngine, ModeShape, SiteClass, Sni1726Spectrum,
 };
 pub use reliability::{
     FragilityCurvePoint, MemberReliabilityResult, ReliabilityAndClashReport, ReliabilityEngine,

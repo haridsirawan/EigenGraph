@@ -903,7 +903,7 @@ fn benchmark_v106_nine_step_audit_overrides_period_t1_and_s123_determinism() {
         ..Default::default()
     };
     let rep4 = run_end_to_end_structural_audit(&bim, &site, true, None, &ov_cat4);
-    assert_eq!(rep4.calc_trace.len(), 9);
+    assert_eq!(rep4.calc_trace.len(), 11);
     assert!(rep4.calc_trace[4].limit_value.contains("0.0100"));
     assert!(rep4.fundamental_period_t1_s >= ta_expected * 0.60);
 

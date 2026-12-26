@@ -247,7 +247,7 @@ pub struct ToolOrtho2DCommand {
     pub export_svg: bool,
 }
 
-/// Site-to-code 9-step structural audit, overrides & Auto-Size to PASS command.
+/// Site-to-code 11-step structural audit, overrides & Auto-Size to PASS command.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ToolSiteAuditCommand {
     pub overrides: Option<crate::core::StructuralDesignOverrides>,

@@ -662,7 +662,7 @@ pub fn evaluate_master_dossier_entries(
                 .count();
             MasterDossierSheetEntry {
                 sheet_code: "S-123".to_string(),
-                title: "Site-to-Code 9-Step Structural Audit & Earthwork Trace".to_string(),
+                title: "Site-to-Code 11-Step Structural Audit & Earthwork Trace".to_string(),
                 standard: "SNI 1726/1727/2847/8460 & EN 15978".to_string(),
                 key_metric: format!(
                     "DCR {:.0}% | T1 {:.2}s | EigenGate {:.2} | {}/{} PASS",
@@ -1518,7 +1518,7 @@ pub fn build_drift_and_slab_audit_dossier_svg(
     }
 }
 
-/// Generates Archival A3 Landscape Sheet `S-123` — Site-to-Code 9-Step Structural Audit,
+/// Generates Archival A3 Landscape Sheet `S-123` — Site-to-Code 11-Step Structural Audit,
 /// Critical Member Summary & Geodetic Earthwork Balance (`0%` raster, zero `<image>`).
 pub fn build_site_to_code_audit_dossier_svg(
     project: &crate::core::bim::BimProject,
@@ -1535,7 +1535,7 @@ pub fn build_site_to_code_audit_dossier_svg(
         r###"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1131" width="1600" height="1131" style="background:#ffffff;font-family:'Segoe UI',Arial,sans-serif;">
 <rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
 <rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#f48120" stroke-width="1.1"/>
-<text x="32" y="42" font-size="15.2" font-weight="bold" fill="#0b1427">EIGENGRAPH ARCHIVAL SHEET S-123 — SITE-TO-CODE 9-STEP STRUCTURAL AUDIT TRACE ({})</text>
+<text x="32" y="42" font-size="15.2" font-weight="bold" fill="#0b1427">EIGENGRAPH ARCHIVAL SHEET S-123 — SITE-TO-CODE 11-STEP STRUCTURAL AUDIT TRACE ({})</text>
 <text x="1568" y="42" font-size="10.8" font-weight="bold" text-anchor="end" fill="#c2410c">SHEET S-123 • SNI 1726/1727/2847/8460 • 100% PURE VECTOR</text>"###,
         escape_xml(&project.project_name),
     );
@@ -1584,15 +1584,15 @@ pub fn build_site_to_code_audit_dossier_svg(
         );
     }
 
-    // Main panel: 9-step calculation trace table (y = 138..680)
+    // Main panel: 11-step calculation trace table (y = 138..680, rows y = 178..663)
     let _ = writeln!(
         svg,
         r###"<rect x="32" y="138" width="1536" height="542" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
 <rect x="32" y="138" width="1536" height="36" rx="6" fill="#0f172a"/>
 <text x="48" y="161" font-size="10.2" font-weight="bold" font-family="monospace" fill="#ffffff">#   STAGE                               GOVERNING CLAUSE          FORMULA / SUBSTITUTION                                             RESULT                 LIMIT                  STATUS</text>"###,
     );
-    for (idx, step) in report.calc_trace.iter().take(10).enumerate() {
-        let ry = 180.0 + idx as f64 * 50.0;
+    for (idx, step) in report.calc_trace.iter().take(11).enumerate() {
+        let ry = 178.0 + idx as f64 * 44.5;
         let bg = if idx % 2 == 0 { "#ffffff" } else { "#f8fafc" };
         let (scol, slbl) = match step.status {
             CalcTraceStatus::Pass => ("#059669", "PASS"),
@@ -1601,32 +1601,32 @@ pub fn build_site_to_code_audit_dossier_svg(
         };
         let _ = writeln!(
             svg,
-            r###"<rect x="40" y="{ry:.1}" width="1520" height="44" rx="4" fill="{bg}" stroke="#e2e8f0" stroke-width="0.9"/>
-<text x="52" y="{:.1}" font-size="10.0" font-weight="bold" font-family="monospace" fill="#0369a1">{}</text>
-<text x="78" y="{:.1}" font-size="10.0" font-weight="bold" fill="#0f172a">{}</text>
-<text x="364" y="{:.1}" font-size="8.6" font-family="monospace" fill="#475569">{}</text>
-<text x="572" y="{:.1}" font-size="8.2" font-family="monospace" fill="#334155">{}</text>
-<text x="572" y="{:.1}" font-size="7.8" font-family="monospace" fill="#64748b">{}</text>
-<text x="1084" y="{:.1}" font-size="8.8" font-weight="bold" font-family="monospace" fill="#0f172a">{}</text>
-<text x="1264" y="{:.1}" font-size="8.5" font-family="monospace" fill="#475569">{}</text>
+            r###"<rect x="40" y="{ry:.1}" width="1520" height="40" rx="4" fill="{bg}" stroke="#e2e8f0" stroke-width="0.9"/>
+<text x="52" y="{:.1}" font-size="9.6" font-weight="bold" font-family="monospace" fill="#0369a1">{}</text>
+<text x="78" y="{:.1}" font-size="9.5" font-weight="bold" fill="#0f172a">{}</text>
+<text x="364" y="{:.1}" font-size="8.2" font-family="monospace" fill="#475569">{}</text>
+<text x="572" y="{:.1}" font-size="8.0" font-family="monospace" fill="#334155">{}</text>
+<text x="572" y="{:.1}" font-size="7.5" font-family="monospace" fill="#64748b">{}</text>
+<text x="1084" y="{:.1}" font-size="8.5" font-weight="bold" font-family="monospace" fill="#0f172a">{}</text>
+<text x="1264" y="{:.1}" font-size="8.2" font-family="monospace" fill="#475569">{}</text>
 <rect x="1474" y="{:.1}" width="72" height="22" rx="4" fill="{scol}"/>
-<text x="1510" y="{:.1}" font-size="8.6" font-weight="bold" text-anchor="middle" fill="#ffffff">{slbl}</text>"###,
-            ry + 25.0,
+<text x="1510" y="{:.1}" font-size="8.4" font-weight="bold" text-anchor="middle" fill="#ffffff">{slbl}</text>"###,
+            ry + 23.0,
             step.step_index,
-            ry + 25.0,
+            ry + 23.0,
             escape_xml(&truncate_clean(&step.title, 34)),
-            ry + 25.0,
-            escape_xml(&truncate_clean(&step.code_clause, 24)),
-            ry + 18.0,
+            ry + 23.0,
+            escape_xml(&truncate_clean(&step.code_clause, 26)),
+            ry + 16.5,
             crate::core::format_equation_svg_tspans(&truncate_clean(&step.formula, 64)),
-            ry + 33.5,
+            ry + 30.5,
             escape_xml(&truncate_clean(&step.substitution, 68)),
-            ry + 25.0,
-            escape_xml(&truncate_clean(&step.result_value, 22)),
-            ry + 25.0,
+            ry + 23.0,
+            escape_xml(&truncate_clean(&step.result_value, 24)),
+            ry + 23.0,
             escape_xml(&truncate_clean(&step.limit_value, 24)),
-            ry + 11.0,
-            ry + 25.5,
+            ry + 9.0,
+            ry + 23.0,
         );
     }
 
@@ -1670,7 +1670,7 @@ pub fn build_site_to_code_audit_dossier_svg(
     let ov = &report.applied_overrides;
     let _ = writeln!(
         svg,
-        r###"<text x="48" y="934" font-size="8.8" font-family="monospace" fill="#334155">OVERRIDES: SDL={:.1} kPa • LL={:.1} kPa • R={:.1} • Ie={:.2} • f'c={:.0} MPa • fy={:.0} MPa • Ig(col)={:.2} • Ig(bm)={:.2}</text>"###,
+        r###"<text x="48" y="934" font-size="8.4" font-family="monospace" fill="#334155">OVERRIDES: SDL={:.1} • LL={:.1} • R={:.1} • Ie={:.2} • f'c={:.0} • fy={:.0} • Ig={:.2}/{:.2} • P-Δ θ={:.3} • SCWB={:.2}</text>"###,
         ov.floor_sdl_kpa,
         ov.floor_ll_kpa,
         ov.seismic_r_factor,
@@ -1679,6 +1679,8 @@ pub fn build_site_to_code_audit_dossier_svg(
         ov.fy_mpa,
         ov.col_ig_modifier,
         ov.beam_ig_modifier,
+        report.max_pdelta_theta,
+        report.min_scwb_ratio,
     );
 
     // Lower-right panel: Geodetic Site Parcel & Earthwork Balance (x=988, y=692, w=580, h=262)
@@ -1720,7 +1722,7 @@ pub fn build_site_to_code_audit_dossier_svg(
             ("Gravity Load", format!("{:.0} kN", report.total_gravity_kn)),
             ("Seismic Base Shear", format!("{:.0} kN", report.seismic_base_shear_kn)),
             ("Wind Base Shear", format!("{:.0} kN", report.wind_base_shear_kn)),
-            ("Max Displacement", format!("{:.2} mm", report.max_displacement_mm)),
+            ("Max Disp. / Modal MPF", format!("{:.2} mm / {:.0}%", report.max_displacement_mm, report.modal_mass_participation_pct)),
             ("Foundation Max DCR", format!("{:.2}", report.foundation_max_bearing_dcr)),
             ("Min EigenGate Index", format!("{:.2}", report.min_eigengate_ari)),
         ];

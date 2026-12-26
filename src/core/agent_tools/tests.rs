@@ -361,7 +361,7 @@ fn test_v106_update08_five_new_site_ortho_audit_deliverable_tools_42_total() {
         false,
     );
     assert!(sa.ok && sa.site_audit_command.is_some());
-    assert_eq!(sa.result_json["calc_trace_count"], 9);
+    assert_eq!(sa.result_json["calc_trace_count"], 11);
 
     let ex = execute_headless_tool(
         &GeminiToolCall {

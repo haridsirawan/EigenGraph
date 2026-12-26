@@ -6635,8 +6635,8 @@ use crate::core::ifcx::IfcxDocument;
         };
         let rep2 = run_end_to_end_structural_audit(&bim, &site, true, None, &ov_cat2);
         let rep4 = run_end_to_end_structural_audit(&bim, &site, true, None, &ov_cat4);
-        assert_eq!(rep2.calc_trace.len(), 9);
-        assert_eq!(rep4.calc_trace.len(), 9);
+        assert_eq!(rep2.calc_trace.len(), 11);
+        assert_eq!(rep4.calc_trace.len(), 11);
         assert!(rep2.fundamental_period_t1_s > 0.0);
         assert!(rep2.total_cost_idr > 0.0);
         assert!(rep2.total_carbon_kgco2e > 0.0);
@@ -6747,13 +6747,13 @@ use crate::core::ifcx::IfcxDocument;
         let audit_csv = export_audit_report_csv(&rep);
         assert!(audit_csv.starts_with("RecordType,IndexOrId,TitleOrName"));
         assert!(audit_csv.contains("TRACE,1,"));
-        assert!(audit_csv.contains("TRACE,9,"));
+        assert!(audit_csv.contains("TRACE,11,"));
 
         let audit_json = export_audit_report_json(&rep, Some(&parcel));
         let parsed_a: serde_json::Value =
             serde_json::from_str(&audit_json).expect("audit json must parse");
         assert_eq!(parsed_a["schema"], "eigengraph.site_audit.v1");
-        assert_eq!(parsed_a["report"]["calc_trace"].as_array().unwrap().len(), 9);
+        assert_eq!(parsed_a["report"]["calc_trace"].as_array().unwrap().len(), 11);
 
         let ew_csv = export_parcel_earthwork_csv(&parcel);
         assert!(ew_csv.starts_with("RecordType,NameOrIndex,LatDeg,LonDeg"));

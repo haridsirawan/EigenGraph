@@ -20136,7 +20136,7 @@ use crate::theme::MacTheme;
         assert!(canvas
             .last_e2e_audit
             .as_ref()
-            .is_some_and(|r| r.calc_trace.len() == 9));
+            .is_some_and(|r| r.calc_trace.len() == 11));
 
         // Verify upgraded initial loading page retains all invariants + adds new telemetry/polish
         let html = include_str!("../../../index.html");

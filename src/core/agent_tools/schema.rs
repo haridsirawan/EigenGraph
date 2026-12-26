@@ -992,7 +992,7 @@ pub fn gemini_function_declarations() -> Value {
                 }),
                 json!({
                     "name": "run_site_code_audit",
-                    "description": "Execute the 9-step site-to-code structural audit (SNI 1726/1727/2847/8460 & EN 15978) with optional load/material overrides, 1-click Auto-Size to PASS optimization, Calc Trace drawer open, and Archival Sheet S-123 export.",
+                    "description": "Execute the 11-step site-to-code structural audit (SNI 1726/1727/2847/8460, AISC 360 & EN 15978) with optional load/material overrides, 1-click Auto-Size to PASS optimization, Calc Trace drawer open, and Archival Sheet S-123 export.",
                     "parameters": {
                         "type": "OBJECT",
                         "properties": {

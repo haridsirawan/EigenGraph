@@ -6366,7 +6366,7 @@ impl SpatialWorkspaceState {
                         "Audit S-123",
                         false,
                         theme.accent_blue,
-                        "Export Archival A3 Sheet S-123 Site-to-Code 9-Step Audit Trace (.svg)",
+                        "Export Archival A3 Sheet S-123 Site-to-Code 11-Step Audit Trace (.svg)",
                     )
                     .clicked()
                     {
@@ -6379,7 +6379,7 @@ impl SpatialWorkspaceState {
                         "Audit CSV",
                         false,
                         theme.accent_green,
-                        "Export Site-to-Code 9-step audit trace (.csv)",
+                        "Export Site-to-Code 11-step audit trace (.csv)",
                     )
                     .clicked()
                     {
@@ -6392,7 +6392,7 @@ impl SpatialWorkspaceState {
                         "Audit JSON",
                         false,
                         theme.accent_blue,
-                        "Export Site-to-Code 9-step audit trace (.json)",
+                        "Export Site-to-Code 11-step audit trace (.json)",
                     )
                     .clicked()
                     {
