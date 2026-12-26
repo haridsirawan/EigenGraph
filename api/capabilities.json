@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "name": "EigenGraph",
   "tagline": "Pure-Rust, Pure WebGPU, Native IFCX Civil & Structural Engineering Workstation",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "url": "https://eigengraph.net/",
   "mirror_url": "https://www.eigengraph.net/",
   "repository": "https://github.com/haridsirawan/EigenGraph",
@@ -59,7 +59,7 @@
     "BCF 2.1"
   ],
   "metrics": {
-    "engineering_milestones": 36,
+    "engineering_milestones": 37,
     "studio_count": 31,
     "ai_tool_count": 46,
     "sheet_count": 32,

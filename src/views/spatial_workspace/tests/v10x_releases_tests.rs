@@ -2,47 +2,47 @@ use super::*;
 
     #[test]
     fn test_v1000_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
-        assert!(include_str!("../../../../index.html").contains("v1.0.6"));
-        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.7");
+        assert!(include_str!("../../../../index.html").contains("v1.0.7"));
+        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.7-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.0 Release"
                 && s.title.contains("Fluid BIM Stage 1")));
-        assert!(include_str!("../../../../README.md").contains("v1.0.6"));
+        assert!(include_str!("../../../../README.md").contains("v1.0.7"));
         let ifcx_earth = include_str!("../../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.6"));
+        assert!(ifcx_earth.contains("v1.0.7"));
         assert!(ifcx_earth.contains("Phase 100"));
         assert!(ifcx_earth.contains("Fluid BIM"));
     }
 
     #[test]
     fn test_v1010_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
-        assert!(include_str!("../../../../index.html").contains("v1.0.6"));
-        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.7");
+        assert!(include_str!("../../../../index.html").contains("v1.0.7"));
+        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.7-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.1 Release"
                 && s.title.contains("Fluid BIM Stage 2")));
-        assert!(include_str!("../../../../README.md").contains("v1.0.6"));
+        assert!(include_str!("../../../../README.md").contains("v1.0.7"));
         let ifcx_earth = include_str!("../../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.6"));
+        assert!(ifcx_earth.contains("v1.0.7"));
         assert!(ifcx_earth.contains("Phase 101"));
     }
 
     #[test]
     fn test_v1020_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
-        assert!(include_str!("../../../../index.html").contains("v1.0.6"));
-        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.7");
+        assert!(include_str!("../../../../index.html").contains("v1.0.7"));
+        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.7-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.2 Release"
                 && s.title.contains("Fluid BIM Stage 3")));
-        assert!(include_str!("../../../../README.md").contains("v1.0.6"));
+        assert!(include_str!("../../../../README.md").contains("v1.0.7"));
         let ifcx_earth = include_str!("../../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.6"));
+        assert!(ifcx_earth.contains("v1.0.7"));
         assert!(ifcx_earth.contains("Phase 102"));
     }
 
@@ -394,16 +394,16 @@ use super::*;
 
     #[test]
     fn test_v1030_milestone_release_version_bump_and_capabilities() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
-        assert!(include_str!("../../../../index.html").contains("v1.0.6"));
-        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.7");
+        assert!(include_str!("../../../../index.html").contains("v1.0.7"));
+        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.7-cf1"));
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.3 Release"
                 && s.title.contains("A3 Previewer")));
-        assert!(include_str!("../../../../README.md").contains("v1.0.6"));
+        assert!(include_str!("../../../../README.md").contains("v1.0.7"));
         let ifcx_earth = include_str!("../../../../docs/CHANGELOG.md");
-        assert!(ifcx_earth.contains("v1.0.6"));
+        assert!(ifcx_earth.contains("v1.0.7"));
         assert!(ifcx_earth.contains("Phase 103"));
     }
 
@@ -1764,16 +1764,16 @@ use super::*;
         use crate::views::{AiAssistantView, BuildView};
 
         // 1. Version, discovery, roadmap & Cloudflare metadata parity
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
-        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
-        assert!(include_str!("../../../../index.html").contains("v1.0.6"));
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.7");
+        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.7-cf1"));
+        assert!(include_str!("../../../../index.html").contains("v1.0.7"));
         assert!(include_str!("../../../../index.html").contains("href=\"_headers\""));
-        assert!(include_str!("../../../../README.md").contains("v1.0.6"));
-        assert!(include_str!("../../../../llms.txt").contains("v1.0.6"));
+        assert!(include_str!("../../../../README.md").contains("v1.0.7"));
+        assert!(include_str!("../../../../llms.txt").contains("v1.0.7"));
         let caps: serde_json::Value =
             serde_json::from_str(include_str!("../../../../api/capabilities.json"))
                 .expect("valid capabilities.json");
-        assert_eq!(caps["version"].as_str(), Some("1.0.6"));
+        assert_eq!(caps["version"].as_str(), Some("1.0.7"));
         assert_eq!(caps["architecture"]["hybrid_real_earth_tiles"].as_bool(), Some(true));
         assert!(include_str!("../../../../docs/CHANGELOG.md").contains("[v1.0.5]"));
         assert!(include_str!("../../../../docs/CHANGELOG.md").contains("Phase 105"));
@@ -2266,7 +2266,7 @@ use super::*;
         // Verify upgraded initial loading page retains all invariants + adds new telemetry/polish
         let html = include_str!("../../../../index.html");
         for tok in [
-            "v1.0.6",
+            "v1.0.7",
             "ICON_GRAPH_NODES",
             "ICON_GRAPH_EDGES",
             "artFront",
@@ -2760,19 +2760,19 @@ use super::*;
 
     #[test]
     fn test_v1060_milestone_release_version_catalog_responsive_and_ci_parity() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.7");
         let index_html = include_str!("../../../../index.html");
-        assert!(index_html.contains("v1.0.6"));
-        assert!(index_html.contains("\"softwareVersion\": \"1.0.6\""));
+        assert!(index_html.contains("v1.0.7"));
+        assert!(index_html.contains("\"softwareVersion\": \"1.0.7\""));
         assert!(index_html.contains("46 deterministic solvers"));
         assert!(index_html.contains("S-100 to S-123"));
         for forbidden in ["#ff2414", "#d9143f", "#511260", "#c084fc", "huggingface.co"] {
             assert!(!index_html.contains(forbidden), "index.html must not contain {forbidden}");
         }
-        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.6-cf1"));
-        assert!(include_str!("../../../../README.md").contains("v1.0.6"));
-        assert!(include_str!("../../../../llms.txt").contains("v1.0.6"));
-        assert!(include_str!("../../../../docs/README.md").contains("v1.0.6"));
+        assert!(include_str!("../../../../sw.js").contains("eigengraph-pwa-v1.0.7-cf1"));
+        assert!(include_str!("../../../../README.md").contains("v1.0.7"));
+        assert!(include_str!("../../../../llms.txt").contains("v1.0.7"));
+        assert!(include_str!("../../../../docs/README.md").contains("v1.0.7"));
         let changelog = include_str!("../../../../docs/CHANGELOG.md");
         assert!(changelog.contains("[v1.0.6]"));
         assert!(changelog.contains("Phase 106"));
@@ -2780,12 +2780,12 @@ use super::*;
         let caps: serde_json::Value =
             serde_json::from_str(include_str!("../../../../api/capabilities.json"))
                 .expect("valid api/capabilities.json");
-        assert_eq!(caps["version"].as_str(), Some("1.0.6"));
-        assert_eq!(caps["metrics"]["engineering_milestones"], 36);
+        assert_eq!(caps["version"].as_str(), Some("1.0.7"));
+        assert_eq!(caps["metrics"]["engineering_milestones"], 37);
         assert_eq!(caps["metrics"]["ai_tool_count"], 46);
         assert_eq!(caps["metrics"]["sheet_count"], 32);
 
-        assert_eq!(crate::views::settings::ENGINEERING_MATH_CATALOG.len(), 36);
+        assert_eq!(crate::views::settings::ENGINEERING_MATH_CATALOG.len(), 37);
         assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
             .iter()
             .any(|s| s.category_badge == "v1.0.6 Release"));
@@ -3200,7 +3200,7 @@ use super::*;
         );
         assert!(!index_html.contains("huggingface.co"));
         let sw_js = include_str!("../../../../sw.js");
-        assert!(sw_js.contains("eigengraph-pwa-v1.0.6-cf1"));
+        assert!(sw_js.contains("eigengraph-pwa-v1.0.7-cf1"));
         for js_rel in [
             "js/vault_bridge.js",
             "js/worker_webllm_bridge.js",
@@ -3240,7 +3240,7 @@ use super::*;
 
         // 3. Cargo.toml WASM optimization profile, native-scoped backends & legacy-pillars feature
         let cargo_toml = include_str!("../../../../Cargo.toml");
-        assert!(cargo_toml.contains("version = \"1.0.6\""));
+        assert!(cargo_toml.contains("version = \"1.0.7\""));
         assert!(cargo_toml.contains("default = [\"legacy-pillars\"]"));
         assert!(cargo_toml.contains("legacy-pillars = []"));
         assert!(cargo_toml.contains("opt-level = \"s\""));
@@ -3280,7 +3280,7 @@ use super::*;
         let caps: serde_json::Value =
             serde_json::from_str(include_str!("../../../../api/capabilities.json"))
                 .expect("valid capabilities.json");
-        assert_eq!(caps["version"].as_str(), Some("1.0.6"));
+        assert_eq!(caps["version"].as_str(), Some("1.0.7"));
         assert_eq!(caps["metrics"]["ai_tool_count"], 46);
         assert_eq!(caps["ai_agent"]["tool_count"], 46);
         let llms = include_str!("../../../../llms.txt");
@@ -3362,4 +3362,89 @@ use super::*;
         assert_eq!(manifest.total_cases, 12);
         assert_eq!(manifest.passed_cases, 12);
         assert_eq!(manifest.failed_cases, 0);
+    }
+
+    #[test]
+    fn test_v1070_milestone_release_version_catalog_responsive_and_ci_parity() {
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.7");
+        let index_html = include_str!("../../../../index.html");
+        assert!(index_html.contains("v1.0.7"));
+        assert!(index_html.contains("\"softwareVersion\": \"1.0.7\""));
+        assert!(index_html.contains("46 deterministic solvers"));
+        assert!(index_html.contains("S-100 to S-123"));
+        for forbidden in ["#ff2414", "#d9143f", "#511260", "#c084fc", "huggingface.co"] {
+            assert!(!index_html.contains(forbidden), "index.html must not contain {forbidden}");
+        }
+        let sw_js = include_str!("../../../../sw.js");
+        assert!(sw_js.contains("eigengraph-pwa-v1.0.7-cf1"));
+        for js_rel in ["/js/vault_bridge.js", "/js/worker_webllm_bridge.js", "/js/earth_tiles_bridge.js"] {
+            assert!(sw_js.contains(js_rel), "sw.js missing {js_rel}");
+        }
+        assert!(include_str!("../../../../README.md").contains("v1.0.7"));
+        assert!(include_str!("../../../../llms.txt").contains("v1.0.7"));
+        assert!(include_str!("../../../../docs/README.md").contains("v1.0.7"));
+        let changelog = include_str!("../../../../docs/CHANGELOG.md");
+        assert!(changelog.contains("[v1.0.7]"));
+        assert!(changelog.contains("Phase 107"));
+
+        let caps: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../api/capabilities.json"))
+                .expect("valid api/capabilities.json");
+        assert_eq!(caps["version"].as_str(), Some("1.0.7"));
+        assert_eq!(caps["metrics"]["engineering_milestones"], 37);
+        assert_eq!(caps["metrics"]["ai_tool_count"], 46);
+        assert_eq!(caps["metrics"]["sheet_count"], 32);
+
+        assert_eq!(crate::views::settings::ENGINEERING_MATH_CATALOG.len(), 37);
+        assert!(crate::views::settings::ENGINEERING_MATH_CATALOG
+            .iter()
+            .any(|s| s.category_badge == "v1.0.7 Release"));
+
+        let mut build = crate::views::build::BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let vv = crate::core::run_open_vv_suite(&build.bim_bus.project);
+        assert_eq!(vv.total_cases, 12);
+        assert_eq!(vv.passed_cases, 12);
+        assert_eq!(vv.failed_cases, 0);
+
+        let theme = MacTheme::for_mode(crate::theme::ThemeMode::ProDark);
+        let mut ai = crate::views::ai_assistant::AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+        for (win_w, win_h) in [(1280.0_f32, 800.0_f32), (768.0, 900.0), (390.0, 844.0)] {
+            let ctx = egui::Context::default();
+            let mut sp = SpatialWorkspaceState::default();
+            sp.mobile_deck_pinned = true;
+            let mut canvas = UniversalCanvasState::default();
+            for _ in 0..2 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(win_w, win_h),
+                    )),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let _ = sp.render_hud_overlays(
+                        ui.ctx(),
+                        &theme,
+                        &mut canvas,
+                        &mut build,
+                        &mut ai,
+                        &members,
+                        &projects,
+                        &mut db_components,
+                    );
+                });
+                out.textures_delta.clear();
+            }
+            assert_eq!(sp.hud_rects.len(), 1);
+            let r = sp.hud_rects[0];
+            assert!(
+                r.left() >= -1.0 && r.right() <= win_w + 1.0,
+                "Dynamic Island overflowed {win_w}: {r:?}"
+            );
+        }
     }

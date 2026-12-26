@@ -510,6 +510,14 @@ pub const ENGINEERING_MATH_CATALOG: &[AboutFeatureMathSpec] = &[
         capabilities: "Delivers 10 sequential production upgrades: persistent IndexedDB LRU Real Earth tile cache with inline /fly search and direct 3D OSM building click-picking; Marching Squares live DEM contours, SNI 8460 slope hazard heatmap, and cut/fill profile transects; OBB parcel-aligned framing across RC Moment Frame, Dual Shear-Wall Core, and Steel WF with 0B-2B basement retaining walls; 9-step site-to-code audit with override forwarding and 1-click Auto-Size to PASS; upgraded WebGPU pre-boot loading page; interactive 2D ortho BIM picking, DCR coloring, member tags, auto dimensions, SectionMark sync & A3 SVG export; removed startup Welcome banner with layered 4-Domain Navigation Hub, middle-toolbox Controls, and above-toolbox Info/Parametric strips; SHA-256 sealed Archival Sheet S-123 & RFC-4180 CSV/JSON site deliverables; 42-tool EigenThink/Gemini parity with modernized typography and pure-Rust equation cards; modularized commands/mesh_builders with expanded Open V&V benchmarks.",
         math_logic: "S_DS = (2/3)*F_a*S_s | T_a = C_t*h_n^x | q = P_serv/(B*L) <= q_a | Marching Squares + OBB Azimuth (-45°, 45°] | 42 AI Tools | 32 Pure-Vector A3 Sheets (0% Raster)",
     },
+    AboutFeatureMathSpec {
+        category_idx: 6,
+        category_badge: "v1.0.7 Release",
+        title: "11-Step Multi-Code Audit, Pareto Value-Engineering, Parcel-Aligned 2D, BCF 2.1 Handover, 3D ViewCube, D8 Drainage, BH-1..n SSI, Modular WASM/JS & 46 AI Tools",
+        modules_and_codes: "core/{site_analysis_flow,ifcx_collab,tabular_exports,geotech,modal}.rs, core/gis/tin_surface.rs, core/agent_tools/*, core/vv_suite/*, views/universal_canvas/{ortho_2d_view,interaction}.rs, js/*.js, verification/opensees_ref/",
+        capabilities: "Delivers 10 sequential production upgrades: hardened basement supports & static-condensed FrameEndRelease pin releases with Steel WF vs RC cracking separation and roof_ll_kpa; upgraded 11-step site-to-code audit with FEM footing reactions, fast Wilson-Ritz modal T1/MPF, P-Delta theta, SCWB & Sheet S-123 11-row layout; targeted member-group Auto-Size & 3-variant Pareto value-engineering (Min Cost, Min Carbon, Max Safety Margin); multi-code design standard switcher (SNI 2019, ASCE/ACI 2022, Eurocode 2023); parcel-aligned 2D ortho (U-V), live X-X/Y-Y section drag, direct 2D quick edit, 7-sheet pure-vector HTML5/SVG pack & natural horse gallop splash; signed .ifcx-bundle.json handover with UUID-bound BCF 2.1 XML codec & 3-way merge commit UX; interactive 3D Engineering ViewCube, Real Earth D8 surface drainage & BH-1..n spatial IDW SSI bearing; WASM opt-level='s' + panic='abort' + native-scoped backends + legacy-pillars feature gate + modular /js/*.js precached bridges + split spatial_workspace tests; 46-tool EigenThink/Gemini parity with synced capabilities/llms/ML & OpenSeesPy VV-11/VV-12 benchmarks (12/12 PASS on dynamic Sheet S-099).",
+        math_logic: "Wilson-Ritz T_1 | P-Delta theta = P*Delta/(V*h*C_d) | SCWB >= 1.2 | Q = C*i*A/3600 (D8) | IDW p=2 q_a(BH) | 46 AI Tools | 12/12 Open V&V",
+    },
 ];
 
 impl SettingsView {
@@ -3031,7 +3039,7 @@ mod tests {
 
     #[test]
     fn test_v0863_about_feature_catalog_and_math_logic_filters() {
-        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 36);
+        assert_eq!(ENGINEERING_MATH_CATALOG.len(), 37);
         for spec in ENGINEERING_MATH_CATALOG {
             assert!(!spec.title.is_empty());
             assert!(!spec.modules_and_codes.is_empty());
@@ -3095,7 +3103,7 @@ mod tests {
 
     #[test]
     fn test_v088_milestone_release_version_and_about_catalog() {
-        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.6");
+        assert_eq!(env!("CARGO_PKG_VERSION"), "1.0.7");
         assert!(ENGINEERING_MATH_CATALOG.len() >= 22);
         assert!(ENGINEERING_MATH_CATALOG
             .iter()

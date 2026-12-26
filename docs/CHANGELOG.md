@@ -7,7 +7,15 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.7 (9/10)]
+## [v1.0.7] — 2026-12-26 (Phase 107: 11-Step Multi-Code Audit, Pareto VE, Parcel-Aligned 2D, BCF 2.1 Handover, 3D ViewCube, D8 Drainage, BH-1..n SSI, Modular WASM/JS & 46 AI Tools)
+
+### Update 10/10 (`v1.0.7` Milestone Release — Phase 107)
+
+- **Version Bump & Manifest Parity (`1.0.6 -> 1.0.7`)**:
+  - Bumped `Cargo.toml`, `Cargo.lock`, `sw.js` (`eigengraph-pwa-v1.0.7-cf1`), `index.html`, `api/capabilities.json` (`engineering_milestones: 37`, `ai_tool_count: 46`, `sheet_count: 32`), `llms.txt`, `README.md`, `docs/README.md`, `docs/CHANGELOG.md`, pure-vector SVG title/footer banners (`S-000`, `S-120`), `Settings -> About EigenGraph` (`v1.0.7 Release`, 37 catalog entries), and all live version/catalog parity assertions.
+- **Milestone Release Verification & Deployment**:
+  - Added `test_v1070_milestone_release_version_catalog_responsive_and_ci_parity` verifying `v1.0.7` cross-manifest parity, `46` AI tools, `37` About catalog milestones, `12/12` Open V&V Trust Lab checks, and responsive zero-overflow HUD across Desktop (`1280x800`), Tablet (`768x900`), and Mobile (`390x844`).
+  - Published `main` to trigger GitHub Actions CI (`cargo test --lib`, `wasm32` check, `trunk build --release`, and 25 MiB WASM budget gate) and deploy to Cloudflare Workers (`eigengraph.net` / `www.eigengraph.net`).
 
 ### Update 9/10 (`v1.0.6` -> `v1.0.7`) — AI Tool Parity (`42 -> 46`), Discovery/EigenThink ML Sync & OpenSeesPy V&V Benchmarks (`VV-11`, `VV-12`)
 

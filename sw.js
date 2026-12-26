@@ -1,5 +1,5 @@
-// EigenGraph Progressive Web App Service Worker (v1.0.6-cf1)
-const CACHE_NAME = 'eigengraph-pwa-v1.0.6-cf1';
+// EigenGraph Progressive Web App Service Worker (v1.0.7-cf1)
+const CACHE_NAME = 'eigengraph-pwa-v1.0.7-cf1';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
