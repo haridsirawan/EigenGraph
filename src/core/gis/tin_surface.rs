@@ -258,6 +258,43 @@ pub struct SiteTerraformIfcxOverlay {
     pub revision: u64,
 }
 
+/// Single continuous steepest-descent `D8` surface runoff streamline on a DEM/TIN surface.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DrainageFlowPath {
+    /// 3D polyline points `[east_m, north_m, elev_m]` lifted slightly above terrain for clear rendering.
+    pub points_enu_m: Vec<[f32; 3]>,
+    pub peak_accumulation_cells: u32,
+    pub contributing_area_m2: f64,
+    pub max_slope_pct: f32,
+    pub terminates_in_sink: bool,
+}
+
+/// Interior topographic depression where `D8` runoff accumulates without an outlet (ponding risk).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DrainagePondingSink {
+    pub pos_enu_m: [f32; 3],
+    pub contributing_area_m2: f64,
+    pub depression_depth_m: f32,
+    pub severity: String,
+}
+
+/// Complete Real Earth `D8` surface drainage, ponding-sink, and Rational-Method runoff summary.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SiteDrainageReport {
+    pub rainfall_intensity_mm_hr: f64,
+    pub runoff_coeff_c: f64,
+    pub grid_cols: usize,
+    pub grid_rows: usize,
+    pub cell_area_m2: f64,
+    pub flow_paths: Vec<DrainageFlowPath>,
+    pub ponding_sinks: Vec<DrainagePondingSink>,
+    pub peak_runoff_l_s: f64,
+    pub max_contributing_area_m2: f64,
+    pub parcel_ponding_risk: bool,
+    pub tin_revision: u64,
+    pub summary: String,
+}
+
 /// Phase 25 Topographic TIN Surface Mesh (`src/core/gis/tin_surface.rs`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TinSurfaceMesh {
@@ -931,6 +968,276 @@ impl TinSurfaceMesh {
     }
 
     /// Samples interpolated ground elevation `z` (m MSL) and local slope (deg) at `(x, y)`.
+    /// Computes Real Earth steepest-descent `D8` drainage flow directions, topological flow
+    /// accumulation, primary runoff streamlines, interior ponding sinks, and Rational Method peak
+    /// discharge (`Q = C * i * A / 3600` in L/s) directly over this DEM/TIN surface.
+    pub fn compute_d8_drainage(
+        &self,
+        rainfall_intensity_mm_hr: f64,
+        runoff_coeff_c: f64,
+        parcel_enu_m: Option<&[[f64; 2]]>,
+    ) -> SiteDrainageReport {
+        let i_mm = rainfall_intensity_mm_hr.clamp(10.0, 400.0);
+        let c_val = runoff_coeff_c.clamp(0.10, 0.98);
+        let (cols, rows, xs, ys, zs): (usize, usize, Vec<f32>, Vec<f32>, Vec<f32>) =
+            if self.grid_cols >= 4
+                && self.grid_rows >= 4
+                && self.points.len() == self.grid_cols * self.grid_rows
+            {
+                let mut vx = Vec::with_capacity(self.points.len());
+                let mut vy = Vec::with_capacity(self.points.len());
+                let mut vz = Vec::with_capacity(self.points.len());
+                for p in &self.points {
+                    vx.push(p.x);
+                    vy.push(p.y);
+                    vz.push(p.z);
+                }
+                (self.grid_cols, self.grid_rows, vx, vy, vz)
+            } else {
+                let cols = 24usize;
+                let rows = 24usize;
+                let hx = self.extent_x_m.max(10.0) * 0.5;
+                let hy = self.extent_y_m.max(10.0) * 0.5;
+                let mut vx = Vec::with_capacity(cols * rows);
+                let mut vy = Vec::with_capacity(cols * rows);
+                let mut vz = Vec::with_capacity(cols * rows);
+                for r in 0..rows {
+                    let y = -hy + (r as f32 / (rows - 1) as f32) * (2.0 * hy);
+                    for c in 0..cols {
+                        let x = -hx + (c as f32 / (cols - 1) as f32) * (2.0 * hx);
+                        vx.push(x);
+                        vy.push(y);
+                        vz.push(self.sample_elevation_and_slope(x, y).0);
+                    }
+                }
+                (cols, rows, vx, vy, vz)
+            };
+
+        let n = cols * rows;
+        let dx_m = (self.extent_x_m as f64 / (cols - 1).max(1) as f64).max(0.5);
+        let dy_m = (self.extent_y_m as f64 / (rows - 1).max(1) as f64).max(0.5);
+        let cell_area_m2 = dx_m * dy_m;
+
+        const DIRS: [(isize, isize); 8] = [
+            (-1, -1),
+            (0, -1),
+            (1, -1),
+            (-1, 0),
+            (1, 0),
+            (-1, 1),
+            (0, 1),
+            (1, 1),
+        ];
+
+        // 1. D8 steepest-descent pointer pass
+        let mut down_idx: Vec<Option<usize>> = vec![None; n];
+        let mut down_slope_pct: Vec<f32> = vec![0.0; n];
+        let mut inflow_lists: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for r in 0..rows {
+            for c in 0..cols {
+                let idx = r * cols + c;
+                let z0 = zs[idx];
+                let mut best_slope = 1e-5_f32;
+                let mut best_nbr: Option<usize> = None;
+                for &(dc, dr) in &DIRS {
+                    let nc = c as isize + dc;
+                    let nr = r as isize + dr;
+                    if nc < 0 || nr < 0 || nc >= cols as isize || nr >= rows as isize {
+                        continue;
+                    }
+                    let nidx = (nr as usize) * cols + (nc as usize);
+                    let dist = (xs[nidx] - xs[idx]).hypot(ys[nidx] - ys[idx]).max(0.1);
+                    let slope = (z0 - zs[nidx]) / dist;
+                    if slope > best_slope {
+                        best_slope = slope;
+                        best_nbr = Some(nidx);
+                    }
+                }
+                if let Some(nxt) = best_nbr {
+                    down_idx[idx] = Some(nxt);
+                    down_slope_pct[idx] = best_slope * 100.0;
+                    inflow_lists[nxt].push(idx);
+                }
+            }
+        }
+
+        // 2. Topological flow accumulation (descending elevation order guarantees DAG ordering)
+        let mut order: Vec<usize> = (0..n).collect();
+        order.sort_by(|&a, &b| zs[b].total_cmp(&zs[a]));
+        let mut acc: Vec<u32> = vec![1; n];
+        for idx in order {
+            if let Some(nxt) = down_idx[idx] {
+                acc[nxt] = acc[nxt].saturating_add(acc[idx]);
+            }
+        }
+
+        // 3. Interior ponding sinks (local depressions with no downhill outlet)
+        let mut ponding_sinks: Vec<DrainagePondingSink> = Vec::new();
+        for r in 1..(rows - 1) {
+            for c in 1..(cols - 1) {
+                let idx = r * cols + c;
+                if down_idx[idx].is_some() || acc[idx] < 6 {
+                    continue;
+                }
+                let mut min_nbr_z = f32::INFINITY;
+                for &(dc, dr) in &DIRS {
+                    let nidx = ((r as isize + dr) as usize) * cols + ((c as isize + dc) as usize);
+                    min_nbr_z = min_nbr_z.min(zs[nidx]);
+                }
+                let depth_m = (min_nbr_z - zs[idx]).max(0.0);
+                let area_m2 = acc[idx] as f64 * cell_area_m2;
+                let severity = if area_m2 >= 400.0 || depth_m >= 0.6 {
+                    "HIGH"
+                } else if area_m2 >= 120.0 || depth_m >= 0.25 {
+                    "MODERATE"
+                } else {
+                    "LOW"
+                };
+                ponding_sinks.push(DrainagePondingSink {
+                    pos_enu_m: [xs[idx], ys[idx], zs[idx] + 0.15],
+                    contributing_area_m2: area_m2,
+                    depression_depth_m: depth_m,
+                    severity: severity.to_string(),
+                });
+            }
+        }
+        ponding_sinks.sort_by(|a, b| b.contributing_area_m2.total_cmp(&a.contributing_area_m2));
+        ponding_sinks.truncate(12);
+
+        // 4. Primary runoff streamlines traced from high-accumulation headwaters downhill
+        let mut seeds: Vec<usize> = (0..n)
+            .filter(|&i| down_idx[i].is_some() && acc[i] >= 4)
+            .collect();
+        seeds.sort_by(|&a, &b| acc[b].cmp(&acc[a]));
+        let mut used_cells = vec![false; n];
+        let mut flow_paths: Vec<DrainageFlowPath> = Vec::new();
+        for seed in seeds {
+            if flow_paths.len() >= 14 {
+                break;
+            }
+            if used_cells[seed] {
+                continue;
+            }
+            // Walk upstream along the dominant tributary to reach the channel headwater
+            let mut head = seed;
+            let mut seen_up = vec![head];
+            for _ in 0..16 {
+                let Some(&up_best) = inflow_lists[head]
+                    .iter()
+                    .max_by_key(|&&u| acc[u])
+                else {
+                    break;
+                };
+                if seen_up.contains(&up_best) {
+                    break;
+                }
+                head = up_best;
+                seen_up.push(head);
+            }
+            // Trace downstream strictly descending
+            let mut cur = head;
+            let mut pts: Vec<[f32; 3]> = Vec::new();
+            let mut chain: Vec<usize> = Vec::new();
+            let mut peak_acc = 1u32;
+            let mut max_slope_pct = 0.0_f32;
+            let mut terminates_in_sink = false;
+            for _ in 0..(cols + rows) {
+                if chain.contains(&cur) {
+                    break;
+                }
+                chain.push(cur);
+                pts.push([xs[cur], ys[cur], zs[cur] + 0.15]);
+                peak_acc = peak_acc.max(acc[cur]);
+                max_slope_pct = max_slope_pct.max(down_slope_pct[cur]);
+                match down_idx[cur] {
+                    Some(nxt) => cur = nxt,
+                    None => {
+                        let r = cur / cols;
+                        let c = cur % cols;
+                        terminates_in_sink = r > 0 && r + 1 < rows && c > 0 && c + 1 < cols;
+                        break;
+                    }
+                }
+            }
+            if pts.len() < 2 {
+                continue;
+            }
+            let overlap = chain.iter().filter(|&&i| used_cells[i]).count();
+            if overlap * 4 > chain.len() * 3 {
+                continue;
+            }
+            for &i in &chain {
+                used_cells[i] = true;
+            }
+            flow_paths.push(DrainageFlowPath {
+                points_enu_m: pts,
+                peak_accumulation_cells: peak_acc,
+                contributing_area_m2: peak_acc as f64 * cell_area_m2,
+                max_slope_pct,
+                terminates_in_sink,
+            });
+        }
+
+        // 5. Rational Method peak runoff Q = C * i * A / 3600 (L/s) & parcel ponding check
+        let max_contributing_area_m2 =
+            acc.iter().copied().max().unwrap_or(1) as f64 * cell_area_m2;
+        let mut parcel_area_m2: Option<f64> = None;
+        let mut parcel_ponding_risk = false;
+        if let Some(poly) = parcel_enu_m {
+            if poly.len() >= 3 {
+                let mut sum = 0.0_f64;
+                for k in 0..poly.len() {
+                    let a = poly[k];
+                    let b = poly[(k + 1) % poly.len()];
+                    sum += a[0] * b[1] - b[0] * a[1];
+                }
+                let area = (sum.abs() * 0.5).max(cell_area_m2);
+                parcel_area_m2 = Some(area);
+                for sink in &ponding_sinks {
+                    let px = sink.pos_enu_m[0] as f64;
+                    let py = sink.pos_enu_m[1] as f64;
+                    if crate::core::gis::site_parcel::point_in_polygon_enu(px, py, poly)
+                        || crate::core::gis::site_parcel::min_distance_to_polygon_edge_m(px, py, poly)
+                            <= 8.0
+                    {
+                        parcel_ponding_risk = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let eval_area_m2 = parcel_area_m2.unwrap_or(max_contributing_area_m2).max(cell_area_m2);
+        let peak_runoff_l_s = c_val * i_mm * eval_area_m2 / 3600.0;
+        let risk_suffix = if parcel_ponding_risk {
+            " | PARCEL PONDING RISK"
+        } else {
+            ""
+        };
+        let summary = format!(
+            "D8 Drainage ({} channels, {} sinks) | Q_peak = {:.1} L/s @ {:.0} mm/hr (C={:.2}){risk_suffix}",
+            flow_paths.len(),
+            ponding_sinks.len(),
+            peak_runoff_l_s,
+            i_mm,
+            c_val
+        );
+
+        SiteDrainageReport {
+            rainfall_intensity_mm_hr: i_mm,
+            runoff_coeff_c: c_val,
+            grid_cols: cols,
+            grid_rows: rows,
+            cell_area_m2,
+            flow_paths,
+            ponding_sinks,
+            peak_runoff_l_s,
+            max_contributing_area_m2,
+            parcel_ponding_risk,
+            tin_revision: self.revision,
+            summary,
+        }
+    }
+
     pub fn sample_elevation_and_slope(&self, x: f32, y: f32) -> (f32, f32) {
         if self.grid_cols >= 2 && self.grid_rows >= 2 {
             let half_x = self.extent_x_m * 0.5;
@@ -1264,5 +1571,67 @@ mod tests {
         assert!(tin.restore_elevations_snapshot(&snap_orig));
         let (z_restored, _) = tin.sample_elevation_and_slope(0.0, 0.0);
         assert!((z_restored - orig_center).abs() < 1e-4);
+    }
+
+    #[test]
+    fn test_v107_u07_d8_drainage_runoff_and_ponding_detection() {
+        let tin = TinSurfaceMesh::generate_from_dem_preset(
+            DemTerrainPreset::VolcanicFoothillsRidge,
+            240.0,
+            240.0,
+            24,
+            24,
+            1.0,
+        );
+        let parcel = [[-40.0, -40.0], [40.0, -40.0], [40.0, 40.0], [-40.0, 40.0]];
+        let rep = tin.compute_d8_drainage(120.0, 0.65, Some(&parcel));
+        assert!(!rep.flow_paths.is_empty(), "expected non-empty D8 flow paths on ridge DEM");
+        let expected_q = 0.65 * 120.0 * (80.0 * 80.0) / 3600.0;
+        assert!(
+            (rep.peak_runoff_l_s - expected_q).abs() < 1e-3,
+            "Rational Method Q_peak mismatch: got {:.3}, expected {:.3}",
+            rep.peak_runoff_l_s,
+            expected_q
+        );
+        for fp in &rep.flow_paths {
+            assert!(fp.points_enu_m.len() >= 2);
+            for w in fp.points_enu_m.windows(2) {
+                assert!(
+                    w[1][2] <= w[0][2] + 1e-3,
+                    "D8 flow path must descend monotonically: {} -> {}",
+                    w[0][2],
+                    w[1][2]
+                );
+            }
+        }
+
+        // Carve a sharp interior depression pit on a flat surface and verify sink detection
+        let mut flat = TinSurfaceMesh::generate_from_dem_preset(
+            DemTerrainPreset::TerracedCutFillPad,
+            160.0,
+            160.0,
+            16,
+            16,
+            1.0,
+        );
+        let mut pit_zs: Vec<f32> = vec![10.0; flat.points.len()];
+        let cr = 8usize;
+        let cc = 8usize;
+        for r in 0..16 {
+            for c in 0..16 {
+                let d = ((r as f32 - cr as f32).hypot(c as f32 - cc as f32)).min(8.0);
+                pit_zs[r * 16 + c] = 8.0 + d * 0.45;
+            }
+        }
+        assert!(flat.restore_elevations_snapshot(&pit_zs));
+        let pit_rep = flat.compute_d8_drainage(100.0, 0.70, Some(&parcel));
+        assert!(
+            !pit_rep.ponding_sinks.is_empty(),
+            "expected interior ponding sink at carved basin"
+        );
+        assert!(
+            pit_rep.parcel_ponding_risk,
+            "expected parcel_ponding_risk=true when pit sits inside parcel"
+        );
     }
 }

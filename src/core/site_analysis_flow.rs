@@ -1076,11 +1076,11 @@ pub fn run_end_to_end_structural_audit(
 
     // Step 7: Foundation Bearing, Biaxial Eccentricity, Uplift & Punching from actual FEM reactions
     let reactions = FemSolver::compute_support_reactions(&model, &base_res);
-    let (qa_kpa, qa_source) = if let Some(cfg) = ssi.filter(|c| c.ssi_coupling_enabled) {
+    let (mut qa_kpa, mut qa_source) = if let Some(cfg) = ssi.filter(|c| c.ssi_coupling_enabled) {
         let pga = (site.seismic_pga_ss_g as f64 * 0.40).clamp(0.10, 1.20);
         let (strata, _, _, _, _) = crate::core::geotech::GeotechEngine::build_borehole_strata(
             cfg.borehole_preset,
-            cfg.groundwater_depth_m,
+            cfg.effective_mean_groundwater_depth_m(),
             pga,
             cfg.liquefaction_trigger_active,
         );
@@ -1109,6 +1109,8 @@ pub fn run_end_to_end_structural_audit(
     let mut max_q_act_kpa = 0.0_f64;
     let mut min_q_edge_kpa = f64::INFINITY;
     let mut gov_ftg_desc = "1.4×1.4×0.45m".to_string();
+    let mut gov_qa_kpa = qa_kpa;
+    let mut gov_bh_label: Option<String> = None;
     let mut foundation_uplift_detected = false;
     let mut failing_footing_ids: Vec<usize> = Vec::new();
 
@@ -1149,7 +1151,12 @@ pub fn run_end_to_end_structural_audit(
             if ftg_uplift {
                 foundation_uplift_detected = true;
             }
-            let b_dcr = q_max / qa_kpa.max(1.0);
+            let (local_qa_kpa, local_bh_lbl) = ssi
+                .filter(|c| c.ssi_coupling_enabled)
+                .and_then(|cfg| cfg.interpolate_bearing_kpa_at(fx_m, fz_m))
+                .map(|(q, lbl)| (q, Some(lbl)))
+                .unwrap_or((qa_kpa, None));
+            let b_dcr = q_max / local_qa_kpa.max(1.0);
 
             let (cx_m, cz_m) = project
                 .columns
@@ -1170,11 +1177,21 @@ pub fn run_end_to_end_structural_audit(
 
             if b_dcr.max(p_dcr) >= max_bearing_dcr.max(max_punch_dcr) {
                 gov_ftg_desc = format!("{b_m:.1}×{l_m:.1}×{h_m:.2}m");
+                gov_qa_kpa = local_qa_kpa;
+                gov_bh_label = local_bh_lbl;
             }
             max_bearing_dcr = max_bearing_dcr.max(b_dcr);
             max_punch_dcr = max_punch_dcr.max(p_dcr);
             max_q_act_kpa = max_q_act_kpa.max(q_max);
             min_q_edge_kpa = min_q_edge_kpa.min(q_min);
+        }
+        if let Some(cfg) = ssi.filter(|c| c.ssi_coupling_enabled && !c.site_boreholes.is_empty()) {
+            qa_kpa = gov_qa_kpa;
+            qa_source = format!(
+                "BH-IDW ({} pts, gov {})",
+                cfg.site_boreholes.len(),
+                gov_bh_label.unwrap_or_else(|| "BH-1".to_string())
+            );
         }
     } else {
         let n_supports = reactions.len().max(1);
@@ -2950,5 +2967,91 @@ mod tests {
         assert!(!svg_a.svg_content.contains("<image"));
         assert!(svg_a.svg_content.contains("EN 1990/EC2/EC3/EC8"));
         assert!(svg_a.svg_content.contains("CODE=EC2/EC8"));
+    }
+
+    #[test]
+    fn test_v107_u07_site_borehole_idw_bearing_feeds_step7_audit() {
+        use crate::core::geotech::SiteBoreholePoint;
+        let parcel =
+            build_rectangular_site_parcel("Lot BH", (-6.2088, 106.8456), 18.0, 12.0, 0.0, 2.0)
+                .expect("parcel");
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(12.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let cfg = SiteFrameConfig {
+            stories: 2,
+            bay_span_m: 6.0,
+            story_height_m: 3.5,
+            system: SiteFrameSystem::RcMomentFrame,
+            basement_levels: 0,
+            align_to_parcel_edge: false,
+            auto_size_sections: true,
+        };
+        let (bim, _) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+        let f0 = &bim.footings[0];
+        let f_pos = [f0.pos.0 * 0.001, f0.pos.1 * 0.001];
+
+        let mut bh_stiff = SiteBoreholePoint::from_preset(
+            1,
+            [f_pos[0] + 15.0, f_pos[1] + 10.0],
+            BoreholePreset::DenseGravelBedrock,
+            8.0,
+        );
+        bh_stiff.allowable_bearing_kpa = 320.0;
+        let mut bh_weak =
+            SiteBoreholePoint::from_preset(2, f_pos, BoreholePreset::AlluvialSoftClay, 1.5);
+        bh_weak.allowable_bearing_kpa = 55.0;
+
+        let ssi_uniform = SubsurfaceSsiConfig {
+            ssi_coupling_enabled: true,
+            borehole_preset: BoreholePreset::DenseGravelBedrock,
+            groundwater_depth_m: 8.0,
+            site_boreholes: vec![bh_stiff.clone()],
+            ..Default::default()
+        };
+        let ssi_idw = SubsurfaceSsiConfig {
+            ssi_coupling_enabled: true,
+            borehole_preset: BoreholePreset::DenseGravelBedrock,
+            groundwater_depth_m: 8.0,
+            site_boreholes: vec![bh_stiff.clone(), bh_weak],
+            ..Default::default()
+        };
+
+        let (q_at_weak, lbl_weak) = ssi_idw
+            .interpolate_bearing_kpa_at(f_pos[0], f_pos[1])
+            .expect("idw weak");
+        let (q_at_stiff, lbl_stiff) = ssi_idw
+            .interpolate_bearing_kpa_at(bh_stiff.pos_enu_m[0], bh_stiff.pos_enu_m[1])
+            .expect("idw stiff");
+        assert!((q_at_weak - 55.0).abs() < 1.0 && lbl_weak == "BH-2");
+        assert!((q_at_stiff - 320.0).abs() < 1.0 && lbl_stiff == "BH-1");
+
+        let r_unif = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            Some(&ssi_uniform),
+            &StructuralDesignOverrides::default(),
+        );
+        let r_idw = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            Some(&ssi_idw),
+            &StructuralDesignOverrides::default(),
+        );
+        assert!(r_idw.calc_trace[6].substitution.contains("BH-IDW"));
+        assert!(r_idw.calc_trace[6].substitution.contains("BH-2"));
+        assert!(
+            r_idw.foundation_max_bearing_dcr > r_unif.foundation_max_bearing_dcr,
+            "local weak borehole BH-2 must raise Step 7 bearing DCR: idw={:.3} vs unif={:.3}",
+            r_idw.foundation_max_bearing_dcr,
+            r_unif.foundation_max_bearing_dcr
+        );
     }
 }

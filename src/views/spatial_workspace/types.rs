@@ -3747,8 +3747,14 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/compass",
         category: "Canvas",
-        description: "Align camera to True North, set heading/tilt, or toggle 2D/3D view (`/compass [north|2d|3d|tilt <deg>|heading <deg>]`)",
+        description: "Control 3D ViewCube / camera orientation (`/viewcube [north|top|2d|3d|front|back|left|right|iso|home|tilt <deg>|heading <deg>]`)",
         icon: AppIcon::Compass,
+    },
+    SlashCommandSpec {
+        cmd: "/drainage",
+        category: "Site",
+        description: "Compute D8 DEM surface drainage flow paths, ponding sinks & peak runoff (`/drainage [on|off|rain <mm/h>|clear]`)",
+        icon: AppIcon::Layers,
     },
     SlashCommandSpec {
         cmd: "/view2d",
@@ -4845,7 +4851,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/borehole",
         category: "Geotech",
-        description: "Switch borehole stratigraphy preset (soft|liquefy|stiff|rock)",
+        description: "Switch stratigraphy preset or place spatial IDW boreholes (`[soft|liquefy|stiff|rock|add <e> <n> [qa] [gwt]|grid|list|clear]`)",
         icon: AppIcon::Database,
     },
     SlashCommandSpec {

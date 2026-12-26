@@ -384,6 +384,7 @@ use crate::core::ifcx::IfcxDocument;
             borehole_preset: BoreholePreset::CoastalLiquefiableSand,
             groundwater_depth_m: 1.5,
             liquefaction_trigger_active: true,
+            ..Default::default()
         };
         let hidden = build_rtc_subsurface_ssi_mesh(&SubsurfaceSsiGpuInput {
             project: &proj,

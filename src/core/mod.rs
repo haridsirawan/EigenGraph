@@ -156,9 +156,10 @@ pub use pushover::{
 };
 pub use geotech::{
     evaluate_coupled_subsurface_ssi_for_bim, BoreholePreset, FootingSsiCouplingResult,
-    GeotechEngine, GeotechSsiReport, PileElement, PileGroupReport, PunchingShearAudit, SoilLayer,
-    SoilType, SsiModalShiftReport, StratigraphyStratum, SubsurfaceSsiAnalysisReport,
-    SubsurfaceSsiConfig, WinklerSpringMatrix, NS_EG_GEOTECH_SSI, NS_EG_GEOTECH_STRATIGRAPHY,
+    GeotechEngine, GeotechSsiReport, PileElement, PileGroupReport, PunchingShearAudit,
+    SiteBoreholePoint, SoilLayer, SoilType, SsiModalShiftReport, StratigraphyStratum,
+    SubsurfaceSsiAnalysisReport, SubsurfaceSsiConfig, WinklerSpringMatrix, NS_EG_GEOTECH_SSI,
+    NS_EG_GEOTECH_STRATIGRAPHY,
 };
 pub use modal::{
     FastModalSummary, ModalAnalysisReport, ModalEngine, ModeShape, SiteClass, Sni1726Spectrum,
@@ -514,6 +515,7 @@ pub use gis::earth_osm_tiles::{
     OsmTileKey, OsmTilePayload, OSM_MIN_DISPLAY_ZOOM, OSM_MIN_STREAM_ZOOM,
     OSM_TILE_CACHE_CAPACITY, OSM_TILE_ZOOM,
 };
+pub use gis::tin_surface::{DrainageFlowPath, DrainagePondingSink, SiteDrainageReport};
 pub use gis::earth_globe::nice_metric_scale_bar;
 pub use math_equation::{
     format_equation_svg_tspans, format_equation_unicode, normalize_equation_symbols,

@@ -7,7 +7,23 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.7 (6/10)]
+## [Unreleased — Next: v1.0.7 (7/10)]
+
+### Update 7/10 (`v1.0.6` -> `v1.0.7`) — Interactive 3D Engineering ViewCube, Real Earth `D8` Drainage Flow & Site Borehole (`BH-1..BH-n`) Spatial SSI
+
+- **Interactive 3D Engineering ViewCube (`src/views/universal_canvas/{interaction.rs, mod.rs}`)**:
+  - Replaced the top-right 2D Compass Rose with a pure-vector, canvas-native **3D ViewCube** (zero `egui::Area`) synced live to `heading_deg` and `tilt_deg`.
+  - Added `ViewCubeFace`, `ViewCubeHitTarget`, `ProjectedViewCubeFace`, `project_viewcube_faces`, and `hit_test_viewcube` with depth-sorted perspective faces (`TOP`, `S`, `N`, `E`, `W`, `BOT`), directional lighting, hover highlights, 4 clickable upper isometric corners (`SW`, `SE`, `NE`, `NW`), orbiting cardinal ring (`N` red, `E`, `S`, `W`), Home reset button, drag-to-orbit, and responsive top-left scale-bar clearance on mobile (`< 460 px`).
+  - Added `/viewcube` alias and face presets (`front`/`south`, `back`, `left`/`west`, `right`/`east`, `iso`/`home`) to `/compass`.
+- **Real Earth `D8` Surface Drainage & Runoff Engine (`src/core/gis/tin_surface.rs`, `src/core/gis/mod.rs`, `src/core/mod.rs`)**:
+  - Added `DrainageFlowPath`, `DrainagePondingSink`, `SiteDrainageReport`, and `TinSurfaceMesh::compute_d8_drainage` computing steepest-descent `D8` flow pointers, topological flow accumulation, primary runoff streamlines, interior ponding/retention sinks, parcel ponding risk, and Rational Method peak discharge (`Q = C · i · A / 3600` in L/s).
+  - Rendered live `D8` streamlines with downstream arrows and ponding-sink rings on the viewport painter (`render_drainage_and_borehole_overlay`), wired to `/drainage [on|off|rain <mm/h>|clear]`.
+- **Site Borehole Placement (`BH-1..BH-n`) & Step 7 Spatial IDW `q_a` (`src/core/geotech.rs`, `src/core/site_analysis_flow.rs`, `src/views/universal_canvas/mod.rs`, `src/views/spatial_workspace/{commands.rs, types.rs}`)**:
+  - Added `SiteBoreholePoint`, `SubsurfaceSsiConfig::site_boreholes` (`#[serde(default)]`), `interpolate_bearing_kpa_at` (IDW `p = 2` with liquefaction attenuation), and `effective_mean_groundwater_depth_m`.
+  - Wired per-footing spatial IDW bearing capacity `q_a(fx, fz)` directly into **Step 7 (`Foundation Bearing & Punching`)** of `run_end_to_end_structural_audit`, reporting `BH-IDW (N pts, gov BH-k)`.
+  - Rendered vertical `BH-k · q_a kPa` markers on the canvas and extended `/borehole` with `add <e> <n> [qa] [gwt] | grid | list | clear` (preserving all existing preset behaviors).
+- **Targeted Verification (`src/core/gis/tin_surface.rs`, `src/core/site_analysis_flow.rs`, `src/views/spatial_workspace/tests.rs`)**:
+  - Added `test_v107_u07_d8_drainage_runoff_and_ponding_detection`, `test_v107_u07_site_borehole_idw_bearing_feeds_step7_audit`, and `test_v107_u07_viewcube_projection_hit_test_and_drainage_borehole_commands`.
 
 ### Update 6/10 (`v1.0.6` -> `v1.0.7`) — Collaborative IFCX Review Hub, Signed Handover Bundle w/ BCF 2.1 Pins & Interactive 3-Way Merge Commit
 

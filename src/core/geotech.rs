@@ -117,6 +117,42 @@ pub struct StratigraphyStratum {
     pub color_rgba: [f32; 4],
 }
 
+/// Placed geotechnical borehole point (`BH-1..BH-n`) feeding spatial IDW allowable bearing `q_a`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteBoreholePoint {
+    pub id: usize,
+    pub label: String,
+    pub pos_enu_m: [f64; 2],
+    pub preset: BoreholePreset,
+    pub groundwater_depth_m: f64,
+    pub spt_n60: f64,
+    pub allowable_bearing_kpa: f64,
+}
+
+impl SiteBoreholePoint {
+    /// Constructs a site borehole seeded from a stratigraphy preset's shallow bearing stratum.
+    pub fn from_preset(
+        id: usize,
+        pos_enu_m: [f64; 2],
+        preset: BoreholePreset,
+        gwt_m: f64,
+    ) -> Self {
+        let (strata, _, _, _, _) =
+            GeotechEngine::build_borehole_strata(preset, gwt_m, 0.30, false);
+        let shallow_n = strata.first().map(|s| s.n_spt).unwrap_or(18.0);
+        let qa = (shallow_n * 10.0).clamp(75.0, 650.0);
+        Self {
+            id,
+            label: format!("BH-{id}"),
+            pos_enu_m,
+            preset,
+            groundwater_depth_m: gwt_m.clamp(0.0, 40.0),
+            spt_n60: shallow_n,
+            allowable_bearing_kpa: qa,
+        }
+    }
+}
+
 /// Interactive Subsurface Geotechnical & 6-DOF Winkler SSI Configuration persisted in `.eigen.json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SubsurfaceSsiConfig {
@@ -130,6 +166,8 @@ pub struct SubsurfaceSsiConfig {
     pub groundwater_depth_m: f64,
     #[serde(default)]
     pub liquefaction_trigger_active: bool,
+    #[serde(default)]
+    pub site_boreholes: Vec<SiteBoreholePoint>,
 }
 
 impl Default for SubsurfaceSsiConfig {
@@ -140,6 +178,7 @@ impl Default for SubsurfaceSsiConfig {
             borehole_preset: BoreholePreset::default(),
             groundwater_depth_m: default_gwt_m(),
             liquefaction_trigger_active: false,
+            site_boreholes: Vec::new(),
         }
     }
 }
@@ -156,7 +195,67 @@ impl SubsurfaceSsiConfig {
         mix(&mut h, self.borehole_preset as u64 + 1);
         mix(&mut h, (self.groundwater_depth_m * 100.0).round() as i64 as u64);
         mix(&mut h, u64::from(self.liquefaction_trigger_active));
+        mix(&mut h, self.site_boreholes.len() as u64);
+        for bh in &self.site_boreholes {
+            mix(&mut h, bh.id as u64);
+            mix(&mut h, (bh.pos_enu_m[0] * 100.0).round() as i64 as u64);
+            mix(&mut h, (bh.pos_enu_m[1] * 100.0).round() as i64 as u64);
+            mix(&mut h, (bh.allowable_bearing_kpa * 10.0).round() as i64 as u64);
+            mix(&mut h, (bh.groundwater_depth_m * 100.0).round() as i64 as u64);
+        }
         h
+    }
+
+    /// Evaluates Inverse-Distance-Weighted (`p = 2`) allowable bearing capacity `q_a` (kPa) at
+    /// `(east_m, north_m)` from placed `site_boreholes`, returning `(qa_kpa, nearest_label)`.
+    pub fn interpolate_bearing_kpa_at(&self, east_m: f64, north_m: f64) -> Option<(f64, String)> {
+        if self.site_boreholes.is_empty() {
+            return None;
+        }
+        let mut w_sum = 0.0_f64;
+        let mut w_qa = 0.0_f64;
+        let mut min_d = f64::INFINITY;
+        let mut nearest = String::new();
+        for bh in &self.site_boreholes {
+            let liq_fac = if self.liquefaction_trigger_active
+                && (bh.preset == BoreholePreset::CoastalLiquefiableSand
+                    || (bh.spt_n60 < 12.0 && bh.groundwater_depth_m <= 4.0))
+            {
+                0.45
+            } else {
+                1.0
+            };
+            let qa_bh = bh.allowable_bearing_kpa.clamp(40.0, 1200.0) * liq_fac;
+            let d = (bh.pos_enu_m[0] - east_m)
+                .hypot(bh.pos_enu_m[1] - north_m)
+                .max(0.25);
+            let w = 1.0 / (d * d);
+            w_sum += w;
+            w_qa += w * qa_bh;
+            if d < min_d {
+                min_d = d;
+                nearest = bh.label.clone();
+            }
+        }
+        if w_sum <= 1e-12 {
+            None
+        } else {
+            Some(((w_qa / w_sum).clamp(40.0, 1200.0), nearest))
+        }
+    }
+
+    /// Returns mean groundwater depth (m) across placed boreholes, falling back to config GWT.
+    pub fn effective_mean_groundwater_depth_m(&self) -> f64 {
+        if self.site_boreholes.is_empty() {
+            self.groundwater_depth_m
+        } else {
+            let sum: f64 = self
+                .site_boreholes
+                .iter()
+                .map(|b| b.groundwater_depth_m)
+                .sum();
+            sum / self.site_boreholes.len() as f64
+        }
     }
 }
 
@@ -1658,6 +1757,7 @@ mod tests {
             borehole_preset: BoreholePreset::CoastalLiquefiableSand,
             groundwater_depth_m: 1.5,
             liquefaction_trigger_active: true,
+            ..Default::default()
         };
         let rep = evaluate_coupled_subsurface_ssi_for_bim(&project, &site, &cfg)
             .expect("Coupled Subsurface SSI report should succeed");

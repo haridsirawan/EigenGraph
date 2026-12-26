@@ -8,6 +8,331 @@ use crate::core::BimProject;
 use crate::models::NavigationPillar;
 use crate::theme::MacTheme;
 
+/// Canonical face of the interactive top-right 3D Engineering ViewCube.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewCubeFace {
+    Top,
+    South,
+    North,
+    East,
+    West,
+    Bottom,
+}
+
+impl ViewCubeFace {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Top => "TOP",
+            Self::South => "S",
+            Self::North => "N",
+            Self::East => "E",
+            Self::West => "W",
+            Self::Bottom => "BOT",
+        }
+    }
+}
+
+/// Interactive hit target on the top-right 3D ViewCube widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewCubeHitTarget {
+    Face(ViewCubeFace),
+    CornerSw,
+    CornerSe,
+    CornerNe,
+    CornerNw,
+    CardinalNorth,
+    CardinalEast,
+    CardinalSouth,
+    CardinalWest,
+    Home,
+}
+
+impl ViewCubeHitTarget {
+    /// Returns target `(heading_deg, tilt_deg)` for smooth camera snapping.
+    pub fn target_orientation(self) -> (Option<f32>, Option<f32>) {
+        match self {
+            Self::Face(ViewCubeFace::Top) => (None, Some(0.0)),
+            Self::Face(ViewCubeFace::South) => (Some(0.0), Some(60.0)),
+            Self::Face(ViewCubeFace::North) => (Some(180.0), Some(60.0)),
+            Self::Face(ViewCubeFace::West) => (Some(90.0), Some(60.0)),
+            Self::Face(ViewCubeFace::East) => (Some(270.0), Some(60.0)),
+            Self::Face(ViewCubeFace::Bottom) => (None, Some(65.0)),
+            Self::CornerSw => (Some(45.0), Some(38.0)),
+            Self::CornerSe => (Some(315.0), Some(38.0)),
+            Self::CornerNe => (Some(225.0), Some(38.0)),
+            Self::CornerNw => (Some(135.0), Some(38.0)),
+            Self::CardinalNorth => (Some(0.0), None),
+            Self::CardinalEast => (Some(90.0), None),
+            Self::CardinalSouth => (Some(180.0), None),
+            Self::CardinalWest => (Some(270.0), None),
+            Self::Home => (Some(35.0), Some(38.0)),
+        }
+    }
+
+    pub fn status_label(self) -> &'static str {
+        match self {
+            Self::Face(ViewCubeFace::Top) => "ViewCube: TOP (2D Plan)",
+            Self::Face(ViewCubeFace::South) => "ViewCube: SOUTH Elevation",
+            Self::Face(ViewCubeFace::North) => "ViewCube: NORTH Elevation",
+            Self::Face(ViewCubeFace::East) => "ViewCube: EAST Elevation",
+            Self::Face(ViewCubeFace::West) => "ViewCube: WEST Elevation",
+            Self::Face(ViewCubeFace::Bottom) => "ViewCube: LOW Orbit",
+            Self::CornerSw => "ViewCube: SW Isometric",
+            Self::CornerSe => "ViewCube: SE Isometric",
+            Self::CornerNe => "ViewCube: NE Isometric",
+            Self::CornerNw => "ViewCube: NW Isometric",
+            Self::CardinalNorth => "ViewCube: Aligned to True North",
+            Self::CardinalEast => "ViewCube: Heading East (90°)",
+            Self::CardinalSouth => "ViewCube: Heading South (180°)",
+            Self::CardinalWest => "ViewCube: Heading West (270°)",
+            Self::Home => "ViewCube: Home 3D",
+        }
+    }
+}
+
+/// Perspective-projected face polygon of the 3D Engineering ViewCube.
+#[derive(Debug, Clone)]
+pub struct ProjectedViewCubeFace {
+    pub face: ViewCubeFace,
+    pub label: &'static str,
+    pub corners: [Pos2; 4],
+    pub center: Pos2,
+    pub normal_depth: f32,
+    pub shade_01: f32,
+}
+
+fn project_viewcube_point(
+    p: [f32; 3],
+    center: Pos2,
+    radius: f32,
+    heading_deg: f32,
+    tilt_deg: f32,
+) -> (Pos2, f32) {
+    let h = heading_deg.to_radians();
+    let t = tilt_deg.clamp(0.0, 65.0).to_radians();
+    let (sh, ch) = h.sin_cos();
+    let (st, ct) = t.sin_cos();
+    let vx = p[0] * ch - p[1] * sh;
+    let vy = p[0] * sh + p[1] * ch;
+    let vz = p[2];
+    let screen_up = vy * ct + vz * st;
+    let depth = -vy * st + vz * ct;
+    let persp = 4.6 / (4.6 - depth).max(1.2);
+    (
+        Pos2::new(
+            center.x + vx * radius * persp,
+            center.y - screen_up * radius * persp,
+        ),
+        depth,
+    )
+}
+
+fn rotate_viewcube_normal(n: [f32; 3], heading_deg: f32, tilt_deg: f32) -> (f32, f32, f32) {
+    let h = heading_deg.to_radians();
+    let t = tilt_deg.clamp(0.0, 65.0).to_radians();
+    let (sh, ch) = h.sin_cos();
+    let (st, ct) = t.sin_cos();
+    let vx = n[0] * ch - n[1] * sh;
+    let vy = n[0] * sh + n[1] * ch;
+    let vz = n[2];
+    let screen_up = vy * ct + vz * st;
+    let depth = -vy * st + vz * ct;
+    (vx, screen_up, depth)
+}
+
+fn point_in_quad_2d(p: Pos2, q: &[Pos2; 4]) -> bool {
+    let mut pos_cnt = 0i32;
+    let mut neg_cnt = 0i32;
+    for i in 0..4 {
+        let a = q[i];
+        let b = q[(i + 1) % 4];
+        let cross = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+        if cross >= -0.05 {
+            pos_cnt += 1;
+        }
+        if cross <= 0.05 {
+            neg_cnt += 1;
+        }
+    }
+    pos_cnt == 4 || neg_cnt == 4
+}
+
+/// Projects all visible front-facing faces of the 3D Engineering ViewCube, sorted back-to-front.
+pub fn project_viewcube_faces(
+    center: Pos2,
+    radius: f32,
+    heading_deg: f32,
+    tilt_deg: f32,
+) -> Vec<ProjectedViewCubeFace> {
+    let defs: [(ViewCubeFace, [f32; 3], [[f32; 3]; 4]); 6] = [
+        (
+            ViewCubeFace::Top,
+            [0.0, 0.0, 1.0],
+            [[-1.0, -1.0, 1.0], [1.0, -1.0, 1.0], [1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]],
+        ),
+        (
+            ViewCubeFace::Bottom,
+            [0.0, 0.0, -1.0],
+            [[-1.0, 1.0, -1.0], [1.0, 1.0, -1.0], [1.0, -1.0, -1.0], [-1.0, -1.0, -1.0]],
+        ),
+        (
+            ViewCubeFace::South,
+            [0.0, -1.0, 0.0],
+            [[-1.0, -1.0, -1.0], [1.0, -1.0, -1.0], [1.0, -1.0, 1.0], [-1.0, -1.0, 1.0]],
+        ),
+        (
+            ViewCubeFace::North,
+            [0.0, 1.0, 0.0],
+            [[1.0, 1.0, -1.0], [-1.0, 1.0, -1.0], [-1.0, 1.0, 1.0], [1.0, 1.0, 1.0]],
+        ),
+        (
+            ViewCubeFace::East,
+            [1.0, 0.0, 0.0],
+            [[1.0, -1.0, -1.0], [1.0, 1.0, -1.0], [1.0, 1.0, 1.0], [1.0, -1.0, 1.0]],
+        ),
+        (
+            ViewCubeFace::West,
+            [-1.0, 0.0, 0.0],
+            [[-1.0, 1.0, -1.0], [-1.0, -1.0, -1.0], [-1.0, -1.0, 1.0], [-1.0, 1.0, 1.0]],
+        ),
+    ];
+
+    let mut out = Vec::with_capacity(4);
+    for (face, n, pts) in defs {
+        let (nx, ny, nd) = rotate_viewcube_normal(n, heading_deg, tilt_deg);
+        if nd <= 0.04 {
+            continue;
+        }
+        let mut corners = [Pos2::ZERO; 4];
+        let mut cx = 0.0_f32;
+        let mut cy = 0.0_f32;
+        for (i, pt) in pts.iter().enumerate() {
+            let (sp, _) = project_viewcube_point(*pt, center, radius, heading_deg, tilt_deg);
+            corners[i] = sp;
+            cx += sp.x;
+            cy += sp.y;
+        }
+        // Subtle directional studio lighting from upper-left front
+        let light = (-0.30 * nx + 0.55 * ny + 0.78 * nd).clamp(0.0, 1.0);
+        let shade_01 = (0.35 + 0.65 * light).clamp(0.0, 1.0);
+        out.push(ProjectedViewCubeFace {
+            face,
+            label: face.label(),
+            corners,
+            center: Pos2::new(cx * 0.25, cy * 0.25),
+            normal_depth: nd,
+            shade_01,
+        });
+    }
+    out.sort_by(|a, b| a.normal_depth.total_cmp(&b.normal_depth));
+    out
+}
+
+fn earth_viewcube_rects(rect: Rect) -> (Rect, Rect, Rect) {
+    if rect.width() < 460.0 {
+        let size = 58.0;
+        let cube_rect = Rect::from_min_size(
+            Pos2::new(rect.right() - size - 10.0, rect.top() + 12.0),
+            Vec2::splat(size),
+        );
+        let home_rect = Rect::from_min_size(
+            Pos2::new(cube_rect.left() - 2.0, cube_rect.top()),
+            Vec2::splat(16.0),
+        );
+        let tilt_rect = Rect::from_min_size(
+            Pos2::new(cube_rect.center().x - 21.0, cube_rect.bottom() + 4.0),
+            Vec2::new(42.0, 18.0),
+        );
+        (cube_rect, home_rect, tilt_rect)
+    } else {
+        let size = 74.0;
+        let cube_rect = Rect::from_min_size(
+            Pos2::new(rect.right() - size - 12.0, rect.top() + 14.0),
+            Vec2::splat(size),
+        );
+        let home_rect = Rect::from_min_size(
+            Pos2::new(cube_rect.left() - 4.0, cube_rect.top()),
+            Vec2::splat(18.0),
+        );
+        let tilt_rect = Rect::from_min_size(
+            Pos2::new(cube_rect.center().x - 23.0, cube_rect.bottom() + 4.0),
+            Vec2::new(46.0, 18.0),
+        );
+        (cube_rect, home_rect, tilt_rect)
+    }
+}
+
+fn viewcube_upper_corners(
+    center: Pos2,
+    radius: f32,
+    heading_deg: f32,
+    tilt_deg: f32,
+) -> [(ViewCubeHitTarget, Pos2, f32); 4] {
+    let defs = [
+        (ViewCubeHitTarget::CornerSw, [-1.0, -1.0, 1.0]),
+        (ViewCubeHitTarget::CornerSe, [1.0, -1.0, 1.0]),
+        (ViewCubeHitTarget::CornerNe, [1.0, 1.0, 1.0]),
+        (ViewCubeHitTarget::CornerNw, [-1.0, 1.0, 1.0]),
+    ];
+    defs.map(|(t, p)| {
+        let (sp, d) = project_viewcube_point(p, center, radius, heading_deg, tilt_deg);
+        (t, sp, d)
+    })
+}
+
+fn viewcube_cardinals(
+    center: Pos2,
+    ring_r: f32,
+    heading_deg: f32,
+) -> [(ViewCubeHitTarget, &'static str, Pos2); 4] {
+    let defs = [
+        (ViewCubeHitTarget::CardinalNorth, "N", 0.0_f32),
+        (ViewCubeHitTarget::CardinalEast, "E", 90.0_f32),
+        (ViewCubeHitTarget::CardinalSouth, "S", 180.0_f32),
+        (ViewCubeHitTarget::CardinalWest, "W", 270.0_f32),
+    ];
+    defs.map(|(t, lbl, az)| {
+        let ang = (az - heading_deg).to_radians();
+        let p = Pos2::new(center.x + ang.sin() * ring_r, center.y - ang.cos() * ring_r);
+        (t, lbl, p)
+    })
+}
+
+/// Hit-tests the top-right 3D ViewCube (`Home` -> upper isometric corners -> front faces -> cardinals).
+pub fn hit_test_viewcube(
+    pos: Pos2,
+    cube_rect: Rect,
+    home_rect: Rect,
+    heading_deg: f32,
+    tilt_deg: f32,
+) -> Option<ViewCubeHitTarget> {
+    if home_rect.expand(1.5).contains(pos) {
+        return Some(ViewCubeHitTarget::Home);
+    }
+    let center = cube_rect.center();
+    let cube_r = cube_rect.width() * 0.24;
+    if tilt_deg > 5.0 {
+        for (target, sp, depth) in viewcube_upper_corners(center, cube_r, heading_deg, tilt_deg) {
+            if depth > -0.25 && (pos - sp).length() <= 6.5 {
+                return Some(target);
+            }
+        }
+    }
+    let faces = project_viewcube_faces(center, cube_r, heading_deg, tilt_deg);
+    for f in faces.iter().rev() {
+        if point_in_quad_2d(pos, &f.corners) {
+            return Some(ViewCubeHitTarget::Face(f.face));
+        }
+    }
+    let ring_r = cube_rect.width() * 0.43;
+    for (target, _, cp) in viewcube_cardinals(center, ring_r, heading_deg) {
+        if (pos - cp).length() <= 8.5 {
+            return Some(target);
+        }
+    }
+    None
+}
+
 impl UniversalCanvasState {
     /// Samples terrain height relative to the current floating-origin datum (meters),
     /// matching `tile_pass.rs` priority (`active_site_tin` -> live `earth_dem_cache` -> `0.0`).
@@ -1895,36 +2220,44 @@ impl UniversalCanvasState {
         }
     }
 
-    /// Handles pointer interaction for the canvas-native top-right Compass Rose & `3D`/`2D` tilt pill.
-    /// Returns `(pointer_in_nav_hud, compass_hovered, tilt_hovered)` without allocating any `egui::Area`.
+    /// Handles pointer interaction for the canvas-native top-right 3D Engineering ViewCube &
+    /// `3D`/`2D` tilt pill. Returns `(pointer_in_nav_hud, viewcube_hovered, tilt_hovered)` with
+    /// zero detached `egui::Area`.
     pub(super) fn interact_earth_nav_hud(&mut self, ui: &Ui, rect: Rect) -> (bool, bool, bool) {
         if !self.globe_mode || rect.width() < 280.0 || rect.height() < 220.0 {
+            self.viewcube_hovered_target = None;
             return (false, false, false);
         }
-        let compass_rect = Rect::from_min_size(
-            Pos2::new(rect.right() - 48.0, rect.top() + 14.0),
-            Vec2::splat(34.0),
-        );
-        let tilt_rect = Rect::from_min_size(
-            Pos2::new(rect.right() - 48.0, rect.top() + 52.0),
-            Vec2::new(34.0, 18.0),
-        );
-
-        let compass_resp = ui.interact(
-            compass_rect,
-            egui::Id::new("eg_earth_nav_compass_rose"),
+        let (cube_rect, home_rect, tilt_rect) = earth_viewcube_rects(rect);
+        let full_rect = cube_rect.union(home_rect);
+        let cube_resp = ui.interact(
+            full_rect,
+            egui::Id::new("eg_earth_nav_viewcube"),
             egui::Sense::click_and_drag(),
         );
-        if compass_resp.dragged() {
-            let d = compass_resp.drag_delta();
+        let heading = self.earth_world.camera.heading_deg;
+        let tilt = self.earth_world.camera.tilt_deg;
+        let hover_pos = ui.ctx().pointer_latest_pos();
+        self.viewcube_hovered_target =
+            hover_pos.and_then(|p| hit_test_viewcube(p, cube_rect, home_rect, heading, tilt));
+
+        if cube_resp.dragged() {
+            let d = cube_resp.drag_delta();
             self.earth_world.camera.cancel_smooth_orientation();
-            self.earth_world.camera.heading_deg =
-                (self.earth_world.camera.heading_deg + d.x * 0.55).rem_euclid(360.0);
-            self.earth_world.camera.tilt_deg =
-                (self.earth_world.camera.tilt_deg - d.y * 0.40).clamp(0.0, 65.0);
-        } else if compass_resp.clicked() {
-            self.earth_world.camera.reset_north_smooth();
-            self.status_message = Some("Compass aligned to True North".to_string());
+            self.earth_world.camera.heading_deg = (heading + d.x * 0.60).rem_euclid(360.0);
+            self.earth_world.camera.tilt_deg = (tilt - d.y * 0.45).clamp(0.0, 65.0);
+        } else if cube_resp.clicked() {
+            let click_pos = cube_resp.interact_pointer_pos().or(hover_pos);
+            let target = click_pos
+                .and_then(|p| hit_test_viewcube(p, cube_rect, home_rect, heading, tilt))
+                .unwrap_or(ViewCubeHitTarget::CardinalNorth);
+            if target == ViewCubeHitTarget::CardinalNorth {
+                self.earth_world.camera.reset_north_smooth();
+            } else {
+                let (h_opt, t_opt) = target.target_orientation();
+                self.earth_world.camera.set_orientation_smooth(h_opt, t_opt);
+            }
+            self.status_message = Some(target.status_label().to_string());
         }
 
         let tilt_resp = ui.interact(
@@ -1941,17 +2274,14 @@ impl UniversalCanvasState {
             });
         }
 
-        let hover_pos = ui.ctx().pointer_latest_pos();
-        let compass_hov = compass_resp.hovered()
-            || hover_pos.is_some_and(|p| compass_rect.contains(p));
-        let tilt_hov = tilt_resp.hovered()
-            || hover_pos.is_some_and(|p| tilt_rect.contains(p));
-        let pointer_in = compass_hov || tilt_hov || compass_resp.dragged();
-        (pointer_in, compass_hov, tilt_hov)
+        let cube_hov = cube_resp.hovered() || hover_pos.is_some_and(|p| full_rect.contains(p));
+        let tilt_hov = tilt_resp.hovered() || hover_pos.is_some_and(|p| tilt_rect.contains(p));
+        let pointer_in = cube_hov || tilt_hov || cube_resp.dragged();
+        (pointer_in, cube_hov, tilt_hov)
     }
 
     /// Paints the canvas-native top-left Metric Scale Bar (+ Eye Altitude) and top-right
-    /// interactive Compass Rose + `3D`/`2D` tilt pill directly onto the viewport painter.
+    /// interactive 3D Engineering ViewCube + `3D`/`2D` tilt pill directly onto the viewport painter.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_earth_nav_hud(
         &self,
@@ -1960,13 +2290,14 @@ impl UniversalCanvasState {
         theme: &MacTheme,
         xform: &GlobeScreenTransform,
         freeze_pill_rect: Rect,
-        compass_hovered: bool,
+        viewcube_hovered: bool,
         tilt_hovered: bool,
     ) {
         if !self.globe_mode || rect.width() < 280.0 || rect.height() < 220.0 {
             return;
         }
         let clip = painter.with_clip_rect(rect);
+        let (cube_rect, home_rect, tilt_rect) = earth_viewcube_rects(rect);
 
         // 1. Top-Left Metric Scale Bar + Eye Altitude capsule
         let scale_x = if freeze_pill_rect.width() > 0.0 {
@@ -1991,7 +2322,9 @@ impl UniversalCanvasState {
             } else {
                 0.0
             };
-        let cap_w = (bar_px.max(text_w) + 18.0).min((rect.right() - scale_x - 62.0).max(60.0));
+        let right_reserve = cube_rect.width() + 28.0;
+        let cap_w =
+            (bar_px.max(text_w) + 18.0).min((rect.right() - scale_x - right_reserve).max(60.0));
         if cap_w >= 58.0 {
             let cap_rect = Rect::from_min_size(Pos2::new(scale_x, scale_y), Vec2::new(cap_w, 28.0));
             clip.rect_filled(
@@ -2031,66 +2364,198 @@ impl UniversalCanvasState {
             }
         }
 
-        // 2. Top-Right Interactive Compass Rose
-        let compass_rect = Rect::from_min_size(
-            Pos2::new(rect.right() - 48.0, rect.top() + 14.0),
-            Vec2::splat(34.0),
-        );
-        let c_center = compass_rect.center();
-        let c_r = 16.5;
+        // 2. Top-Right Interactive 3D Engineering ViewCube
+        let c_center = cube_rect.center();
+        let disc_r = cube_rect.width() * 0.47;
+        let cube_r = cube_rect.width() * 0.24;
+        let heading = self.earth_world.camera.heading_deg;
+        let tilt = self.earth_world.camera.tilt_deg;
+        let hov = self.viewcube_hovered_target;
+
+        // Frosted orbital base disc & cardinal ring
         clip.circle_filled(
             c_center,
-            c_r,
-            if compass_hovered {
-                theme.bg_card.gamma_multiply(0.96)
+            disc_r,
+            if viewcube_hovered {
+                theme.bg_card.gamma_multiply(0.90)
             } else {
-                theme.bg_card.gamma_multiply(0.84)
+                theme.bg_card.gamma_multiply(0.72)
             },
         );
         clip.circle_stroke(
             c_center,
-            c_r,
+            disc_r,
             Stroke::new(
-                if compass_hovered { 1.5 } else { 1.0 },
-                if compass_hovered {
-                    theme.accent_blue
+                if viewcube_hovered { 1.3 } else { 0.9 },
+                if viewcube_hovered {
+                    theme.accent_blue.gamma_multiply(0.75)
+                } else {
+                    theme.border_subtle.gamma_multiply(0.8)
+                },
+            ),
+        );
+        let ring_r = cube_rect.width() * 0.43;
+        clip.circle_stroke(
+            c_center,
+            ring_r - 2.0,
+            Stroke::new(0.7, theme.border_subtle.gamma_multiply(0.42)),
+        );
+
+        // Orbiting Cardinal Badges (`N`, `E`, `S`, `W`)
+        for (target, lbl, cp) in viewcube_cardinals(c_center, ring_r, heading) {
+            let is_n = target == ViewCubeHitTarget::CardinalNorth;
+            let is_hov = hov == Some(target);
+            let badge_r = if is_n { 6.6 } else { 5.4 };
+            let bg = if is_hov {
+                theme.accent_blue
+            } else if is_n {
+                theme.accent_red
+            } else {
+                theme.bg_card.gamma_multiply(0.92)
+            };
+            let fg = if is_n || is_hov {
+                Color32::WHITE
+            } else {
+                theme.text_secondary
+            };
+            clip.circle_filled(cp, badge_r, bg);
+            clip.circle_stroke(
+                cp,
+                badge_r,
+                Stroke::new(0.8, if is_n { theme.accent_red } else { theme.border_subtle }),
+            );
+            clip.text(
+                cp,
+                Align2::CENTER_CENTER,
+                lbl,
+                egui::FontId::monospace(if is_n { 7.6 } else { 6.6 }),
+                fg,
+            );
+        }
+
+        // Subtle soft drop shadow below the 3D cube
+        clip.circle_filled(
+            c_center + Vec2::new(0.0, cube_r * 0.55),
+            cube_r * 0.85,
+            Color32::from_rgba_unmultiplied(0, 0, 0, if theme.is_dark() { 64 } else { 28 }),
+        );
+
+        // Perspective depth-sorted 3D ViewCube faces
+        let is_dark = theme.is_dark();
+        for f in project_viewcube_faces(c_center, cube_r, heading, tilt) {
+            let face_hov = hov == Some(ViewCubeHitTarget::Face(f.face));
+            let base_l = if is_dark {
+                (38.0 + f.shade_01 * 56.0) as u8
+            } else {
+                (206.0 + f.shade_01 * 42.0) as u8
+            };
+            let fill = if face_hov {
+                theme.accent_blue.gamma_multiply(0.82)
+            } else if f.face == ViewCubeFace::Top {
+                if is_dark {
+                    Color32::from_rgba_unmultiplied(base_l + 10, base_l + 18, base_l + 30, 238)
+                } else {
+                    Color32::from_rgba_unmultiplied(245, 248, 252, 242)
+                }
+            } else if is_dark {
+                Color32::from_rgba_unmultiplied(base_l, base_l + 6, base_l + 16, 232)
+            } else {
+                Color32::from_rgba_unmultiplied(base_l - 8, base_l - 4, base_l + 4, 236)
+            };
+            let border = if face_hov {
+                Color32::WHITE
+            } else if is_dark {
+                Color32::from_rgba_unmultiplied(148, 163, 184, 200)
+            } else {
+                Color32::from_rgba_unmultiplied(71, 85, 105, 195)
+            };
+            clip.add(egui::Shape::convex_polygon(
+                f.corners.to_vec(),
+                fill,
+                Stroke::new(if face_hov { 1.5 } else { 1.05 }, border),
+            ));
+            let fg = if face_hov {
+                Color32::WHITE
+            } else if f.face == ViewCubeFace::Top {
+                theme.accent_blue
+            } else {
+                theme.text_primary
+            };
+            clip.text(
+                f.center,
+                Align2::CENTER_CENTER,
+                f.label,
+                egui::FontId::monospace(if f.label.len() >= 3 { 7.6 } else { 8.6 }),
+                fg,
+            );
+        }
+
+        // Interactive upper isometric corner dots (`SW`, `SE`, `NE`, `NW`)
+        if tilt > 5.0 {
+            for (target, sp, depth) in viewcube_upper_corners(c_center, cube_r, heading, tilt) {
+                if depth <= -0.25 {
+                    continue;
+                }
+                let is_hov = hov == Some(target);
+                clip.circle_filled(
+                    sp,
+                    if is_hov { 4.2 } else { 2.0 },
+                    if is_hov {
+                        theme.accent_blue
+                    } else {
+                        theme.text_muted.gamma_multiply(0.45)
+                    },
+                );
+                if is_hov {
+                    clip.circle_stroke(sp, 5.2, Stroke::new(1.0, Color32::WHITE));
+                }
+            }
+        }
+
+        // Compact `Home` reset icon pill (top-left corner of ViewCube frame)
+        let home_hov = hov == Some(ViewCubeHitTarget::Home);
+        clip.rect_filled(
+            home_rect,
+            CornerRadius::same(5),
+            if home_hov {
+                theme.accent_blue.gamma_multiply(0.88)
+            } else {
+                theme.bg_card.gamma_multiply(0.86)
+            },
+        );
+        clip.rect_stroke(
+            home_rect,
+            CornerRadius::same(5),
+            Stroke::new(
+                1.0,
+                if home_hov {
+                    Color32::WHITE
                 } else {
                     theme.border_subtle.gamma_multiply(0.9)
                 },
             ),
+            egui::StrokeKind::Inside,
         );
-        let angle = -self.earth_world.camera.heading_deg.to_radians();
-        let (sa, ca) = angle.sin_cos();
-        let rot = |lx: f32, ly: f32| -> Pos2 {
-            Pos2::new(c_center.x + lx * ca - ly * sa, c_center.y + lx * sa + ly * ca)
+        let hc = home_rect.center();
+        let hf = if home_hov {
+            Color32::WHITE
+        } else {
+            theme.text_primary
         };
-        // Red North needle half
-        clip.add(egui::Shape::convex_polygon(
-            vec![rot(0.0, -10.5), rot(3.4, 0.0), rot(-3.4, 0.0)],
-            theme.accent_red,
-            Stroke::NONE,
-        ));
-        // Muted South needle half
-        clip.add(egui::Shape::convex_polygon(
-            vec![rot(0.0, 10.0), rot(-3.4, 0.0), rot(3.4, 0.0)],
-            theme.text_muted.gamma_multiply(0.8),
-            Stroke::NONE,
-        ));
-        clip.circle_filled(c_center, 1.8, Color32::WHITE);
-        clip.text(
-            rot(0.0, -13.0),
-            Align2::CENTER_CENTER,
-            "N",
-            egui::FontId::monospace(7.5),
-            Color32::WHITE,
+        let roof = vec![
+            Pos2::new(hc.x, hc.y - 4.8),
+            Pos2::new(hc.x - 4.8, hc.y - 0.3),
+            Pos2::new(hc.x + 4.8, hc.y - 0.3),
+        ];
+        clip.add(egui::Shape::convex_polygon(roof, hf, Stroke::NONE));
+        clip.rect_filled(
+            Rect::from_center_size(Pos2::new(hc.x, hc.y + 2.3), Vec2::new(6.8, 5.2)),
+            CornerRadius::ZERO,
+            hf,
         );
 
-        // 3. Compact `3D` / `2D` Tilt Pill right below Compass Rose
-        let tilt_rect = Rect::from_min_size(
-            Pos2::new(rect.right() - 48.0, rect.top() + 52.0),
-            Vec2::new(34.0, 18.0),
-        );
-        let is_3d = self.earth_world.camera.tilt_deg > 8.0;
+        // 3. Compact `3D` / `2D` Tilt Pill right below ViewCube
+        let is_3d = tilt > 8.0;
         let pill_border = if tilt_hovered {
             theme.accent_blue
         } else if is_3d {
@@ -2124,6 +2589,136 @@ impl UniversalCanvasState {
                 theme.text_primary
             },
         );
+    }
+
+    /// Renders Real Earth `D8` drainage runoff streamlines, ponding sink rings, and placed
+    /// geotechnical borehole (`BH-1..BH-n`) markers directly on the viewport painter.
+    pub fn render_drainage_and_borehole_overlay(
+        &self,
+        painter: &egui::Painter,
+        rect: Rect,
+        theme: &MacTheme,
+        lat_lon_to_screen: &impl Fn(f64, f64) -> Pos2,
+    ) {
+        let show_drain = self.show_drainage_overlay && self.cached_drainage_report.is_some();
+        let show_bh = self.show_borehole_markers && !self.subsurface_ssi.site_boreholes.is_empty();
+        if !show_drain && !show_bh {
+            return;
+        }
+        let clip = painter.with_clip_rect(rect);
+        let origin = if self.ground_origin_anchored {
+            self.ground_origin_lat_lon
+        } else {
+            self.world_map.center_lat_lon
+        };
+
+        if show_drain {
+            if let Some(ref dr) = self.cached_drainage_report {
+                let flow_col = Color32::from_rgb(14, 165, 233);
+                for fp in &dr.flow_paths {
+                    let w = (1.5 + (fp.peak_accumulation_cells as f32 / 14.0).min(1.8)).clamp(1.5, 3.3);
+                    let pts: Vec<Pos2> = fp
+                        .points_enu_m
+                        .iter()
+                        .map(|p| {
+                            let (la, lo) = SlippyMapState::world_mm_to_lat_lon(
+                                origin,
+                                [p[0] as f64 * 1000.0, p[1] as f64 * 1000.0],
+                            );
+                            lat_lon_to_screen(la, lo)
+                        })
+                        .collect();
+                    for seg in pts.windows(2) {
+                        if seg[0].x < -1e5 || seg[1].x < -1e5 {
+                            continue;
+                        }
+                        if !rect.expand(18.0).contains(seg[0]) && !rect.expand(18.0).contains(seg[1]) {
+                            continue;
+                        }
+                        clip.line_segment(
+                            [seg[0], seg[1]],
+                            Stroke::new(w, flow_col.gamma_multiply(0.86)),
+                        );
+                    }
+                    if pts.len() >= 2 {
+                        let p_end = pts[pts.len() - 1];
+                        let p_prev = pts[pts.len() - 2];
+                        let dv = p_end - p_prev;
+                        if p_end.x > -1e5 && dv.length() >= 4.0 && rect.expand(12.0).contains(p_end) {
+                            let dir = dv.normalized();
+                            let n = Vec2::new(-dir.y, dir.x);
+                            let tri = vec![
+                                p_end,
+                                p_end - dir * 7.5 + n * 3.8,
+                                p_end - dir * 7.5 - n * 3.8,
+                            ];
+                            clip.add(egui::Shape::convex_polygon(tri, flow_col, Stroke::NONE));
+                        }
+                    }
+                }
+                for sink in &dr.ponding_sinks {
+                    let (la, lo) = SlippyMapState::world_mm_to_lat_lon(
+                        origin,
+                        [
+                            sink.pos_enu_m[0] as f64 * 1000.0,
+                            sink.pos_enu_m[1] as f64 * 1000.0,
+                        ],
+                    );
+                    let sp = lat_lon_to_screen(la, lo);
+                    if sp.x < -1e5 || !rect.expand(16.0).contains(sp) {
+                        continue;
+                    }
+                    let scol = if sink.severity == "HIGH" {
+                        theme.accent_red
+                    } else {
+                        theme.accent_orange
+                    };
+                    clip.circle_filled(sp, 7.0, scol.gamma_multiply(0.28));
+                    clip.circle_stroke(sp, 7.0, Stroke::new(1.4, scol));
+                    clip.circle_stroke(sp, 12.0, Stroke::new(0.9, scol.gamma_multiply(0.65)));
+                    clip.text(
+                        sp + Vec2::new(0.0, -14.0),
+                        Align2::CENTER_BOTTOM,
+                        format!("POND {:.0}m²", sink.contributing_area_m2),
+                        egui::FontId::monospace(8.2),
+                        scol,
+                    );
+                }
+            }
+        }
+
+        if show_bh {
+            for bh in &self.subsurface_ssi.site_boreholes {
+                let (la, lo) = SlippyMapState::world_mm_to_lat_lon(
+                    origin,
+                    [bh.pos_enu_m[0] * 1000.0, bh.pos_enu_m[1] * 1000.0],
+                );
+                let bp = lat_lon_to_screen(la, lo);
+                if bp.x < -1e5 || !rect.expand(20.0).contains(bp) {
+                    continue;
+                }
+                let col = if bh.allowable_bearing_kpa < 120.0 {
+                    theme.accent_red
+                } else if bh.allowable_bearing_kpa < 220.0 {
+                    theme.accent_orange
+                } else {
+                    theme.accent_green
+                };
+                clip.line_segment(
+                    [bp, bp + Vec2::new(0.0, -18.0)],
+                    Stroke::new(1.8, col),
+                );
+                clip.circle_filled(bp, 4.2, col);
+                clip.circle_stroke(bp, 4.2, Stroke::new(1.1, Color32::WHITE));
+                clip.text(
+                    bp + Vec2::new(0.0, -21.0),
+                    Align2::CENTER_BOTTOM,
+                    format!("{} · {:.0} kPa", bh.label, bh.allowable_bearing_kpa),
+                    egui::FontId::monospace(8.2),
+                    theme.text_primary,
+                );
+            }
+        }
     }
 
     /// Renders live DEM topographic contours, SNI 8460 slope hazard cells, and cut/fill terrain

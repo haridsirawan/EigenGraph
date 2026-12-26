@@ -28,6 +28,7 @@ pub use terrain_analysis::{
     sample_terrain_elevation_profile, LiveContourSegment, LiveContourSet, SlopeHazardCell,
     SlopeHazardClass, SlopeHazardGridReport, TerrainElevationProfile, TerrainProfileSample,
 };
+pub use tin_surface::{DrainageFlowPath, DrainagePondingSink, SiteDrainageReport};
 
 pub use site_parcel::{
     build_parcel_from_osm_building, build_rectangular_site_parcel, build_site_fitted_bim_project,

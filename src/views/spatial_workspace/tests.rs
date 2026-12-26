@@ -20953,3 +20953,113 @@ use crate::theme::MacTheme;
             }
         }
     }
+
+    #[test]
+    fn test_v107_u07_viewcube_projection_hit_test_and_drainage_borehole_commands() {
+        use crate::views::universal_canvas::{
+            hit_test_viewcube, project_viewcube_faces, ViewCubeFace, ViewCubeHitTarget,
+        };
+
+        let center = egui::Pos2::new(100.0, 100.0);
+        let cube_rect = Rect::from_center_size(center, Vec2::splat(74.0));
+        let home_rect = Rect::from_min_size(
+            egui::Pos2::new(cube_rect.left() - 4.0, cube_rect.top()),
+            Vec2::splat(18.0),
+        );
+
+        // 1. Nadir top-down shows ONLY TOP face
+        let nadir_faces = project_viewcube_faces(center, 18.0, 0.0, 0.0);
+        assert_eq!(nadir_faces.len(), 1);
+        assert_eq!(nadir_faces[0].face, ViewCubeFace::Top);
+
+        // 2. Front oblique shows TOP + SOUTH
+        let front_faces = project_viewcube_faces(center, 18.0, 0.0, 60.0);
+        assert_eq!(front_faces.len(), 2);
+        assert!(front_faces.iter().any(|f| f.face == ViewCubeFace::Top));
+        assert!(front_faces.iter().any(|f| f.face == ViewCubeFace::South));
+
+        // 3. Isometric 45 deg shows 3 faces (Top, South, West)
+        let iso_faces = project_viewcube_faces(center, 18.0, 45.0, 38.0);
+        assert_eq!(iso_faces.len(), 3);
+        assert!(iso_faces.iter().any(|f| f.face == ViewCubeFace::Top));
+        assert!(iso_faces.iter().any(|f| f.face == ViewCubeFace::South));
+        assert!(iso_faces.iter().any(|f| f.face == ViewCubeFace::West));
+
+        // 4. Hit-testing Home, Top face, South face, and North cardinal badge
+        assert_eq!(
+            hit_test_viewcube(home_rect.center(), cube_rect, home_rect, 45.0, 38.0),
+            Some(ViewCubeHitTarget::Home)
+        );
+        assert_eq!(
+            hit_test_viewcube(center, cube_rect, home_rect, 0.0, 0.0),
+            Some(ViewCubeHitTarget::Face(ViewCubeFace::Top))
+        );
+        let south_c = front_faces
+            .iter()
+            .find(|f| f.face == ViewCubeFace::South)
+            .unwrap()
+            .center;
+        assert_eq!(
+            hit_test_viewcube(south_c, cube_rect, home_rect, 0.0, 60.0),
+            Some(ViewCubeHitTarget::Face(ViewCubeFace::South))
+        );
+        let north_badge = egui::Pos2::new(center.x, center.y - cube_rect.width() * 0.43);
+        assert_eq!(
+            hit_test_viewcube(north_badge, cube_rect, home_rect, 0.0, 0.0),
+            Some(ViewCubeHitTarget::CardinalNorth)
+        );
+        assert_eq!(
+            ViewCubeHitTarget::Face(ViewCubeFace::Top).target_orientation(),
+            (None, Some(0.0))
+        );
+        assert_eq!(
+            ViewCubeHitTarget::Home.target_orientation(),
+            (Some(35.0), Some(38.0))
+        );
+
+        // 5. Slash commands: /viewcube, /drainage, and /borehole add|grid|list|clear
+        let mut sp = SpatialWorkspaceState::default();
+        let mut canvas = UniversalCanvasState::default();
+        let mut build = BuildView::default();
+        build.bim_bus =
+            crate::core::BimCommandBus::from_project(BimProject::sample_bimcraft_building());
+        let mut ai = AiAssistantView::default();
+        let members = Vec::new();
+        let projects = Vec::new();
+        let mut db_components = Vec::new();
+
+        for cmd in [
+            "/viewcube iso",
+            "/viewcube front",
+            "/drainage rain 150",
+            "/borehole add 5 5 120 2.0",
+            "/borehole grid",
+            "/borehole list",
+        ] {
+            let _ = sp.execute_spatial_input(
+                cmd,
+                &mut canvas,
+                &mut build,
+                &mut ai,
+                &members,
+                &projects,
+                &mut db_components,
+            );
+        }
+        assert!(canvas.show_drainage_overlay);
+        assert!((canvas.drainage_rainfall_mm_hr - 150.0).abs() < 1e-6);
+        assert!(canvas.cached_drainage_report.is_some());
+        assert_eq!(canvas.subsurface_ssi.site_boreholes.len(), 5);
+        assert!((canvas.subsurface_ssi.site_boreholes[0].allowable_bearing_kpa - 120.0).abs() < 1e-6);
+
+        let _ = sp.execute_spatial_input(
+            "/borehole clear",
+            &mut canvas,
+            &mut build,
+            &mut ai,
+            &members,
+            &projects,
+            &mut db_components,
+        );
+        assert!(canvas.subsurface_ssi.site_boreholes.is_empty());
+    }

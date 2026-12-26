@@ -15,6 +15,7 @@ fn test_phase72_pure_vector_engineering_dossier_svg_and_sha256_seal() {
         borehole_preset: BoreholePreset::CoastalLiquefiableSand,
         groundwater_depth_m: 1.5,
         liquefaction_trigger_active: true,
+        ..Default::default()
     };
     let ssi_rep = crate::core::geotech::evaluate_coupled_subsurface_ssi_for_bim(
         &proj,

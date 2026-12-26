@@ -1859,23 +1859,53 @@ impl SpatialWorkspaceState {
                         }
                     }
                 }
-                "/compass" | "/north" | "/tilt" => {
+                "/compass" | "/north" | "/tilt" | "/viewcube" => {
                     let arg_l = arg.trim().to_ascii_lowercase();
                     if arg_l.is_empty() || arg_l == "north" || arg_l == "reset" {
                         universal_canvas.earth_world.camera.reset_north_smooth();
-                        self.push_trace("Aligning compass heading smoothly to True North (0°)", true);
+                        self.push_trace("ViewCube aligned smoothly to True North (0°)", true);
                     } else if arg_l == "2d" || arg_l == "top" || arg_l == "nadir" {
                         universal_canvas
                             .earth_world
                             .camera
                             .set_orientation_smooth(None, Some(0.0));
-                        self.push_trace("Transitioning smoothly to top-down 2D nadir view (0° tilt)", true);
+                        self.push_trace("ViewCube: TOP (2D nadir, 0° tilt)", true);
                     } else if arg_l == "3d" || arg_l == "oblique" {
                         universal_canvas
                             .earth_world
                             .camera
                             .set_orientation_smooth(None, Some(38.0));
-                        self.push_trace("Transitioning smoothly to 3D oblique view (38° tilt)", true);
+                        self.push_trace("ViewCube: 3D oblique view (38° tilt)", true);
+                    } else if arg_l == "front" || arg_l == "south" {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_orientation_smooth(Some(0.0), Some(60.0));
+                        self.push_trace("ViewCube: SOUTH elevation (0°, 60° tilt)", true);
+                    } else if arg_l == "back" {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_orientation_smooth(Some(180.0), Some(60.0));
+                        self.push_trace("ViewCube: NORTH elevation (180°, 60° tilt)", true);
+                    } else if arg_l == "left" || arg_l == "west" {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_orientation_smooth(Some(90.0), Some(60.0));
+                        self.push_trace("ViewCube: WEST elevation (90°, 60° tilt)", true);
+                    } else if arg_l == "right" || arg_l == "east" {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_orientation_smooth(Some(270.0), Some(60.0));
+                        self.push_trace("ViewCube: EAST elevation (270°, 60° tilt)", true);
+                    } else if arg_l == "iso" || arg_l == "home" {
+                        universal_canvas
+                            .earth_world
+                            .camera
+                            .set_orientation_smooth(Some(35.0), Some(38.0));
+                        self.push_trace("ViewCube: Home 3D isometric (35°, 38° tilt)", true);
                     } else if let Some(rest) = arg_l.strip_prefix("tilt") {
                         if let Ok(deg) = rest.trim().parse::<f32>() {
                             let clamped = deg.clamp(0.0, 65.0);
@@ -1888,7 +1918,7 @@ impl SpatialWorkspaceState {
                                 true,
                             );
                         } else {
-                            self.push_trace("Usage: /compass tilt <0..65>", false);
+                            self.push_trace("Usage: /viewcube tilt <0..65>", false);
                         }
                     } else if let Some(rest) = arg_l.strip_prefix("heading") {
                         if let Ok(deg) = rest.trim().parse::<f32>() {
@@ -1902,7 +1932,7 @@ impl SpatialWorkspaceState {
                                 true,
                             );
                         } else {
-                            self.push_trace("Usage: /compass heading <0..360>", false);
+                            self.push_trace("Usage: /viewcube heading <0..360>", false);
                         }
                     } else if let Ok(deg) = arg_l.parse::<f32>() {
                         let h = deg.rem_euclid(360.0);
@@ -1916,9 +1946,38 @@ impl SpatialWorkspaceState {
                         );
                     } else {
                         self.push_trace(
-                            "Usage: /compass [north|2d|3d|tilt <deg>|heading <deg>]",
+                            "Usage: /viewcube [north|top|2d|3d|front|back|left|right|iso|home|tilt <deg>|heading <deg>]",
                             false,
                         );
+                    }
+                }
+                "/drainage" | "/runoff" | "/d8" => {
+                    let toks: Vec<String> = arg
+                        .split_whitespace()
+                        .map(|t| t.to_ascii_lowercase())
+                        .collect();
+                    let sub = toks.first().map(String::as_str).unwrap_or("");
+                    match sub {
+                        "off" | "hide" => {
+                            universal_canvas.show_drainage_overlay = false;
+                            self.push_trace("D8 surface drainage overlay OFF", true);
+                        }
+                        "clear" => {
+                            universal_canvas.show_drainage_overlay = false;
+                            universal_canvas.cached_drainage_report = None;
+                            self.push_trace("Cleared D8 surface drainage analysis", true);
+                        }
+                        "rain" => {
+                            if let Some(mm) = toks.get(1).and_then(|s| s.parse::<f64>().ok()) {
+                                universal_canvas.drainage_rainfall_mm_hr = mm.clamp(10.0, 400.0);
+                            }
+                            let rep = universal_canvas.refresh_site_drainage();
+                            self.push_trace(rep.summary, true);
+                        }
+                        _ => {
+                            let rep = universal_canvas.refresh_site_drainage();
+                            self.push_trace(rep.summary, true);
+                        }
                     }
                 }
                 "/site-parcel" | "/parcel" | "/pick-site" | "/set-site" => {
@@ -6034,14 +6093,81 @@ impl SpatialWorkspaceState {
                     actions.run_subsurface_ssi_sync = true;
                 }
                 "/borehole" | "/soil" | "/strata" => {
-                    universal_canvas.subsurface_ssi.borehole_preset = if arg.trim().is_empty() {
-                        universal_canvas.subsurface_ssi.borehole_preset.cycle_next()
-                    } else {
-                        crate::core::geotech::BoreholePreset::from_arg(arg)
-                    };
-                    universal_canvas.subsurface_ssi.xray_subsurface_visible = true;
-                    universal_canvas.subsurface_ssi.ssi_coupling_enabled = true;
-                    actions.run_subsurface_ssi_sync = true;
+                    let toks: Vec<&str> = arg.trim().split_whitespace().collect();
+                    let sub = toks.first().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+                    match sub.as_str() {
+                        "add" => {
+                            let e_m = toks.get(1).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+                            let n_m = toks.get(2).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+                            let qa_ov = toks.get(3).and_then(|s| s.parse::<f64>().ok());
+                            let gwt_ov = toks.get(4).and_then(|s| s.parse::<f64>().ok());
+                            let preset = universal_canvas.subsurface_ssi.borehole_preset;
+                            let bh = universal_canvas
+                                .add_site_borehole(e_m, n_m, preset, qa_ov, gwt_ov);
+                            actions.run_subsurface_ssi_sync = true;
+                            self.push_trace(
+                                format!(
+                                    "Placed {} at ({:.1}, {:.1})m | qa={:.0} kPa | GWT={:.1}m",
+                                    bh.label,
+                                    bh.pos_enu_m[0],
+                                    bh.pos_enu_m[1],
+                                    bh.allowable_bearing_kpa,
+                                    bh.groundwater_depth_m
+                                ),
+                                true,
+                            );
+                        }
+                        "grid" | "auto" => {
+                            let cnt = universal_canvas.seed_parcel_corner_boreholes();
+                            actions.run_subsurface_ssi_sync = true;
+                            self.push_trace(
+                                format!("Seeded {cnt} parcel-corner geotechnical boreholes for IDW Step 7 SSI"),
+                                true,
+                            );
+                        }
+                        "list" => {
+                            if universal_canvas.subsurface_ssi.site_boreholes.is_empty() {
+                                self.push_trace(
+                                    "No site boreholes placed yet — use /borehole add <e> <n> [qa] [gwt] or /borehole grid",
+                                    true,
+                                );
+                            } else {
+                                let msg = universal_canvas
+                                    .subsurface_ssi
+                                    .site_boreholes
+                                    .iter()
+                                    .map(|b| {
+                                        format!(
+                                            "{} ({:.1},{:.1})m qa={:.0}kPa GWT={:.1}m",
+                                            b.label,
+                                            b.pos_enu_m[0],
+                                            b.pos_enu_m[1],
+                                            b.allowable_bearing_kpa,
+                                            b.groundwater_depth_m
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(" | ");
+                                self.push_trace(format!("Site Boreholes: {msg}"), true);
+                            }
+                        }
+                        "clear" => {
+                            let cnt = universal_canvas.subsurface_ssi.site_boreholes.len();
+                            universal_canvas.subsurface_ssi.site_boreholes.clear();
+                            actions.run_subsurface_ssi_sync = true;
+                            self.push_trace(format!("Cleared {cnt} placed site borehole(s)"), true);
+                        }
+                        _ => {
+                            universal_canvas.subsurface_ssi.borehole_preset = if arg.trim().is_empty() {
+                                universal_canvas.subsurface_ssi.borehole_preset.cycle_next()
+                            } else {
+                                crate::core::geotech::BoreholePreset::from_arg(arg)
+                            };
+                            universal_canvas.subsurface_ssi.xray_subsurface_visible = true;
+                            universal_canvas.subsurface_ssi.ssi_coupling_enabled = true;
+                            actions.run_subsurface_ssi_sync = true;
+                        }
+                    }
                 }
                 "/liquefaction" | "/liquefy" => {
                     let sub = arg.trim().to_ascii_lowercase();

@@ -21,6 +21,10 @@ pub mod ortho_2d_view;
 mod render_layers;
 mod toolbars;
 mod types;
+pub use interaction::{
+    hit_test_viewcube, project_viewcube_faces, ProjectedViewCubeFace, ViewCubeFace,
+    ViewCubeHitTarget,
+};
 pub use ortho_2d_view::{
     pick_bim_element_in_ortho_2d, project_bim_elevation_or_section,
     project_bim_elevation_or_section_aligned, quick_resize_bim_element_mm,
@@ -412,6 +416,12 @@ pub struct UniversalCanvasState {
     pub last_auto_size_report: Option<crate::core::AutoSizeToPassReport>,
     // Update v1.0.7 (3/10): 3-variant Pareto value-engineering study report
     pub last_pareto_report: Option<crate::core::ParetoValueEngineeringReport>,
+    // Update v1.0.7 (7/10): 3D ViewCube hover state, D8 DEM drainage flow & borehole markers
+    pub viewcube_hovered_target: Option<ViewCubeHitTarget>,
+    pub show_drainage_overlay: bool,
+    pub drainage_rainfall_mm_hr: f64,
+    pub cached_drainage_report: Option<crate::core::gis::SiteDrainageReport>,
+    pub show_borehole_markers: bool,
 }
 
 /// Result of clicking a planetary cluster beacon or 3D neighbor building on Earth 3D.
@@ -732,11 +742,97 @@ impl Default for UniversalCanvasState {
             last_site_frame_report: None,
             last_auto_size_report: None,
             last_pareto_report: None,
+            viewcube_hovered_target: None,
+            show_drainage_overlay: false,
+            drainage_rainfall_mm_hr: 120.0,
+            cached_drainage_report: None,
+            show_borehole_markers: true,
         }
     }
 }
 
 impl UniversalCanvasState {
+    /// Recomputes Real Earth `D8` surface drainage flow paths, ponding sinks & peak runoff.
+    pub fn refresh_site_drainage(&mut self) -> crate::core::gis::SiteDrainageReport {
+        if self.active_site_tin.is_none() {
+            self.active_site_tin = Some(crate::core::gis::TinSurfaceMesh::generate_from_dem_preset(
+                self.site_tin_preset,
+                300.0,
+                300.0,
+                32,
+                32,
+                1.0,
+            ));
+        }
+        let parcel_enu = self
+            .active_site_parcel
+            .as_ref()
+            .map(|p| p.local_enu_m.as_slice());
+        let rep = self
+            .active_site_tin
+            .as_ref()
+            .expect("active_site_tin initialized")
+            .compute_d8_drainage(self.drainage_rainfall_mm_hr, 0.65, parcel_enu);
+        self.status_message = Some(rep.summary.clone());
+        self.cached_drainage_report = Some(rep.clone());
+        self.show_drainage_overlay = true;
+        rep
+    }
+
+    /// Places a geotechnical borehole (`BH-k`) in local ENU meters feeding Step 7 spatial IDW `q_a`.
+    pub fn add_site_borehole(
+        &mut self,
+        east_m: f64,
+        north_m: f64,
+        preset: crate::core::geotech::BoreholePreset,
+        qa_override: Option<f64>,
+        gwt_override: Option<f64>,
+    ) -> crate::core::geotech::SiteBoreholePoint {
+        let next_id = self
+            .subsurface_ssi
+            .site_boreholes
+            .iter()
+            .map(|b| b.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        let gwt = gwt_override.unwrap_or(self.subsurface_ssi.groundwater_depth_m);
+        let mut bh = crate::core::geotech::SiteBoreholePoint::from_preset(
+            next_id,
+            [east_m, north_m],
+            preset,
+            gwt,
+        );
+        if let Some(qa) = qa_override {
+            bh.allowable_bearing_kpa = qa.clamp(40.0, 1200.0);
+        }
+        self.subsurface_ssi.site_boreholes.push(bh.clone());
+        self.subsurface_ssi.ssi_coupling_enabled = true;
+        self.show_borehole_markers = true;
+        bh
+    }
+
+    /// Seeds 4 boreholes at the active site parcel's corners (or `±10 m` fallback corners).
+    pub fn seed_parcel_corner_boreholes(&mut self) -> usize {
+        let pts: Vec<[f64; 2]> = if let Some(ref p) = self.active_site_parcel {
+            if p.local_enu_m.len() >= 3 {
+                p.local_enu_m.iter().copied().take(4).collect()
+            } else {
+                vec![[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]]
+            }
+        } else {
+            vec![[-10.0, -10.0], [10.0, -10.0], [10.0, 10.0], [-10.0, 10.0]]
+        };
+        let preset = self.subsurface_ssi.borehole_preset;
+        let gwt = self.subsurface_ssi.groundwater_depth_m;
+        let mut count = 0usize;
+        for pt in pts {
+            let _ = self.add_site_borehole(pt[0], pt[1], preset, None, Some(gwt));
+            count += 1;
+        }
+        count
+    }
+
     /// Fits the active orthographic 2D sheet camera to the current BIM & site parcel extents.
     pub fn fit_active_ortho_2d_view(&mut self, bim_project: &BimProject) {
         let fit_rect = self
@@ -8816,6 +8912,7 @@ impl UniversalCanvasState {
         self.render_geodetic_measure_overlay(&painter, rect, theme, &geo_to_screen);
         self.render_live_terrain_analysis_overlay(&painter, rect, theme, &geo_to_screen);
         self.render_site_parcel_overlay(&painter, rect, theme, &geo_to_screen);
+        self.render_drainage_and_borehole_overlay(&painter, rect, theme, &geo_to_screen);
         self.render_fluid_authoring_overlay(&painter, rect, theme, &world_to_screen);
         if let Some(ref xf) = active_globe_xform {
             self.paint_earth_nav_hud(
