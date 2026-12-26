@@ -3767,7 +3767,7 @@ pub const SLASH_COMMANDS: &[SlashCommandSpec] = &[
     SlashCommandSpec {
         cmd: "/solve-audit",
         category: "Analysis",
-        description: "1-click Site->Frame->Solve->Code Audit, Targeted Auto-Size & Pareto 3x (`/solve-audit [run|trace|fix|pareto [cost|carbon|margin]|ll <kPa>|sdl <kPa>|r <val>|ie <val>|fc <MPa>|ig-col <k>|ig-beam <k>|pin on|off]`)",
+        description: "1-click Site->Frame->Solve->Code Audit, Multi-Code Switcher & Pareto 3x (`/solve-audit [run|trace|fix|code <sni|asce|ec>|pareto [cost|carbon|margin]|ll <kPa>|sdl <kPa>|r <val>|ie <val>|fc <MPa>|ig-col <k>|ig-beam <k>|pin on|off]`)",
         icon: AppIcon::Shield,
     },
     SlashCommandSpec {

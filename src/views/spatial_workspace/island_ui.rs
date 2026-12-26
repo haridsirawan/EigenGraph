@@ -2416,6 +2416,22 @@ impl SpatialWorkspaceState {
                                 if Self::glass_pill_button(
                                     ui,
                                     theme,
+                                    Some(AppIcon::Shield),
+                                    &format!("Code: {}", universal_canvas.design_overrides.design_code.short_badge()),
+                                    false,
+                                    theme.accent_blue,
+                                    "Cycle design code standard (SNI / ASCE-ACI / Eurocode 2-8)",
+                                )
+                                .clicked()
+                                {
+                                    universal_canvas.design_overrides.design_code =
+                                        universal_canvas.design_overrides.design_code.cycle_next();
+                                    let lbl = universal_canvas.design_overrides.design_code.label();
+                                    self.push_trace(format!("Design code set to {lbl}"), true);
+                                }
+                                if Self::glass_pill_button(
+                                    ui,
+                                    theme,
                                     Some(AppIcon::Bolt),
                                     "Solve",
                                     false,

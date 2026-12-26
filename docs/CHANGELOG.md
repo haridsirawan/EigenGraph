@@ -7,7 +7,19 @@ The project strictly adheres to sequential versioning and strict 1-to-1 phase ma
 
 ---
 
-## [Unreleased — Next: v1.0.7 (3/10)]
+## [Unreleased — Next: v1.0.7 (4/10)]
+
+### Update 4/10 (`v1.0.6` -> `v1.0.7`) — Multi-Code Design Standard Switcher (`SNI`, `ASCE 7-22 / ACI 318-19 / AISC 360`, `Eurocode 2/3/8`)
+
+- **ASCE 7-22 & Eurocode 0 Load Combinations (`src/core/model.rs`)**:
+  - Added `LoadCombination::standard_asce_7_22_lrfd` and `LoadCombination::standard_eurocode_0_uls` alongside `standard_sni_1727_lrfd`.
+- **Code-Aware 11-Step Audit Engine (`src/core/site_analysis_flow.rs`, `src/core/mod.rs`)**:
+  - Added `DesignCodeStandard` (`Sni2019` default, `AsceAci2022`, `Eurocode2023`) on `StructuralDesignOverrides` (`#[serde(default)]`) with code-specific load combinations, concrete modulus (`4700√f'c` vs EC2 `22((f_ck+8)/10)^0.3 GPa`), strength reduction factors (`φ_v/φ_f` vs `1/γ_c, 1/γ_s`), EC8 damage-limitation drift scaling (`0.50×`), SCWB threshold (`1.20` vs EC8 `1.30`), and authoritative clause citations across all 11 steps.
+- **Sheet `S-123`, Dynamic Island & `/solve-audit code` (`src/core/vector_dossier/sheets_modern_and_binder.rs`, `src/views/spatial_workspace/{ribbon_decks.rs, island_ui.rs, commands.rs, types.rs}`)**:
+  - Stamped active design code banner tag & `CODE=...` readout into Archival Sheet `S-123` (`0%` raster, deterministic SHA-256).
+  - Added **`Code: {badge}`** pill switcher inside both the Calc Trace drawer and the Parametric Edit strip above the toolbox, updated the stale Beam Pin tooltip to static condensation (`M_end = 0`), and added `/solve-audit code [sni|asce|aci|ec|eurocode]`.
+- **Targeted Verification (`src/core/site_analysis_flow.rs`, `src/views/spatial_workspace/tests.rs`)**:
+  - Added `test_v107_u04_multicode_sni_asce_eurocode_clauses_limits_and_s123` and `test_v107_u04_slash_solve_audit_code_switcher`.
 
 ### Update 3/10 (`v1.0.6` -> `v1.0.7`) — Targeted Auto-Size Optimizer & 3-Variant Pareto Value-Engineering (`Min Cost`, `Min Carbon`, `Max Safety Margin`)
 

@@ -15,6 +15,177 @@ fn default_steel_fy_mpa() -> f64 {
     355.0
 }
 
+/// Governing structural design code standard selectable for the 11-step site-to-code audit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum DesignCodeStandard {
+    #[default]
+    Sni2019,
+    AsceAci2022,
+    Eurocode2023,
+}
+
+impl DesignCodeStandard {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sni2019 => "SNI 1726/2847/1727",
+            Self::AsceAci2022 => "ASCE 7-22 / ACI 318-19 / AISC 360",
+            Self::Eurocode2023 => "Eurocode 2/3/8 (EN 1990–1998)",
+        }
+    }
+
+    pub fn short_badge(self) -> &'static str {
+        match self {
+            Self::Sni2019 => "SNI",
+            Self::AsceAci2022 => "ASCE/ACI",
+            Self::Eurocode2023 => "EC2/EC8",
+        }
+    }
+
+    pub fn banner_tag(self) -> &'static str {
+        match self {
+            Self::Sni2019 => "SNI 1726/1727/2847/8460",
+            Self::AsceAci2022 => "ASCE 7-22/ACI 318-19/AISC 360",
+            Self::Eurocode2023 => "EN 1990/EC2/EC3/EC8",
+        }
+    }
+
+    pub fn cycle_next(self) -> Self {
+        match self {
+            Self::Sni2019 => Self::AsceAci2022,
+            Self::AsceAci2022 => Self::Eurocode2023,
+            Self::Eurocode2023 => Self::Sni2019,
+        }
+    }
+
+    pub fn from_arg(raw: &str) -> Option<Self> {
+        let t = raw.trim().to_ascii_lowercase();
+        match t.as_str() {
+            "sni" | "sni2019" | "id" => Some(Self::Sni2019),
+            "asce" | "aci" | "aisc" | "us" | "asce7" | "aci318" => Some(Self::AsceAci2022),
+            "ec" | "ec2" | "ec3" | "ec8" | "eurocode" | "en" | "eu" => Some(Self::Eurocode2023),
+            _ => None,
+        }
+    }
+
+    pub fn load_combinations(self) -> Vec<LoadCombination> {
+        match self {
+            Self::Sni2019 => LoadCombination::standard_sni_1727_lrfd(),
+            Self::AsceAci2022 => LoadCombination::standard_asce_7_22_lrfd(),
+            Self::Eurocode2023 => LoadCombination::standard_eurocode_0_uls(),
+        }
+    }
+
+    /// Concrete secant elastic modulus (MPa) per governing design code.
+    pub fn ec_mpa(self, fc_mpa: f64) -> f64 {
+        match self {
+            Self::Sni2019 | Self::AsceAci2022 => 4700.0 * fc_mpa.sqrt(),
+            Self::Eurocode2023 => 22_000.0 * ((fc_mpa + 8.0) / 10.0).powf(0.3),
+        }
+    }
+
+    pub fn ec_formula(self) -> &'static str {
+        match self {
+            Self::Sni2019 | Self::AsceAci2022 => "E_c = 4700*sqrt(f'_c) MPa ; I_eff = k*I_g",
+            Self::Eurocode2023 => "E_cm = 22*((f_ck+8)/10)^0.3 GPa ; I_eff = k*I_g",
+        }
+    }
+
+    /// Shear strength reduction factor (`phi_v` for SNI/ACI, `1/gamma_c` for Eurocode 2).
+    pub fn shear_phi(self) -> f64 {
+        match self {
+            Self::Sni2019 | Self::AsceAci2022 => 0.75,
+            Self::Eurocode2023 => 1.0 / 1.50,
+        }
+    }
+
+    /// Flexural strength reduction factor (`phi_f` for SNI/ACI, `1/gamma_s` for Eurocode 2).
+    pub fn flexure_phi(self) -> f64 {
+        match self {
+            Self::Sni2019 | Self::AsceAci2022 => 0.90,
+            Self::Eurocode2023 => 1.0 / 1.15,
+        }
+    }
+
+    /// Drift limit scale factor (EC8 EN 1998-1 §4.4.3.2 damage limitation tightens allowable drift).
+    pub fn drift_limit_scale(self) -> f64 {
+        match self {
+            Self::Sni2019 | Self::AsceAci2022 => 1.0,
+            Self::Eurocode2023 => 0.50,
+        }
+    }
+
+    /// Minimum Strong-Column Weak-Beam flexural capacity ratio (`sum M_nc / sum M_nb`).
+    pub fn scwb_min_ratio(self) -> f64 {
+        match self {
+            Self::Sni2019 | Self::AsceAci2022 => 1.20,
+            Self::Eurocode2023 => 1.30,
+        }
+    }
+
+    /// Authoritative clause citation for audit Steps 1–10.
+    pub fn clause(self, step: usize) -> &'static str {
+        match (self, step) {
+            (Self::Sni2019, 1) => "SNI 1726:2019 Tables 6 & 7",
+            (Self::AsceAci2022, 1) => "ASCE 7-22 §11.4.4 / Tables 11.4",
+            (Self::Eurocode2023, 1) => "EN 1998-1:2004 §3.2.2",
+
+            (Self::Sni2019, 2) => "SNI 2847:2019 §6.6.3.1.1",
+            (Self::AsceAci2022, 2) => "ACI 318-19 §6.6.3.1.1",
+            (Self::Eurocode2023, 2) => "EN 1992-1-1 Table 3.1 / §5.4",
+
+            (Self::Sni2019, 3) => "SNI 1726:2019 §7.8.1",
+            (Self::AsceAci2022, 3) => "ASCE 7-22 §12.8.1",
+            (Self::Eurocode2023, 3) => "EN 1998-1 §4.3.3.2",
+
+            (Self::Sni2019, 4) => "SNI 1727:2020 §2.3 / SNI 2847",
+            (Self::AsceAci2022, 4) => "ASCE 7-22 §2.3.1 / ACI 318-19",
+            (Self::Eurocode2023, 4) => "EN 1990 §6.4.3 / EN 1992-1-1",
+
+            (Self::Sni2019, 5) => "SNI 1726:2019 §7.12",
+            (Self::AsceAci2022, 5) => "ASCE 7-22 §12.12.1",
+            (Self::Eurocode2023, 5) => "EN 1998-1 §4.4.3.2 (DLS)",
+
+            (Self::Sni2019, 6) => "SNI 2847:2019 §8.4 / §22.6",
+            (Self::AsceAci2022, 6) => "ACI 318-19 §24.2 / §22.6",
+            (Self::Eurocode2023, 6) => "EN 1992-1-1 §7.4 / §6.4",
+
+            (Self::Sni2019, 7) => "SNI 8460:2017 §9.2 / SNI 2847 §22.6",
+            (Self::AsceAci2022, 7) => "ASCE 7-22 Ch. 12 / ACI 318-19 §13.3",
+            (Self::Eurocode2023, 7) => "EN 1997-1 §6.5 / EN 1992-1-1 §6.4",
+
+            (Self::Sni2019, 8) => "SNI 1726:2019 §7.8.2 & §7.9.1.1",
+            (Self::AsceAci2022, 8) => "ASCE 7-22 §12.8.2 & §12.9.1.1",
+            (Self::Eurocode2023, 8) => "EN 1998-1 §4.3.3.2 & §4.3.3.3.1",
+
+            (Self::Sni2019, 10) => "SNI 1726 §7.8.7 / SNI 2847 §18.7.3.2",
+            (Self::AsceAci2022, 10) => "ASCE 7-22 §12.8.7 / ACI 318-19 §18.7.3",
+            (Self::Eurocode2023, 10) => "EN 1998-1 §4.4.2.2 & §4.4.2.3 (Eq 4.29)",
+
+            _ => "EigenGate / EN 15978",
+        }
+    }
+
+    pub fn step11_clause(self, branch: &str) -> &'static str {
+        match (self, branch) {
+            (Self::Sni2019, "basement") => "SNI 8460:2017 §7.2",
+            (Self::AsceAci2022, "basement") => "ASCE 7-22 Ch. 3 / ACI 318-19 Ch. 11",
+            (Self::Eurocode2023, "basement") => "EN 1997-1 §9.5 / EN 1992-1-1",
+
+            (Self::Sni2019, "steel") => "AISC 360-22 Ch. E/H / SNI 1729",
+            (Self::AsceAci2022, "steel") => "AISC 360-22 Ch. E & H",
+            (Self::Eurocode2023, "steel") => "EN 1993-1-1 §6.3.1 / §6.2.9",
+
+            (Self::Sni2019, "wall") => "SNI 2847:2019 §18.10.4",
+            (Self::AsceAci2022, "wall") => "ACI 318-19 §18.10.4",
+            (Self::Eurocode2023, "wall") => "EN 1998-1 §5.4.2.4 / EN 1992-1-1 §6.2",
+
+            (Self::Sni2019, _) => "SNI 2847:2019 §18.6–18.7",
+            (Self::AsceAci2022, _) => "ACI 318-19 §18.6–18.7",
+            (Self::Eurocode2023, _) => "EN 1998-1 §5.4.3 / EN 1992-1-1 §9.5",
+        }
+    }
+}
+
 /// Editable engineering load, seismic, material, and cracked-stiffness modifier overrides
 /// applied immediately prior to 6-DOF FEM envelope analysis & code audits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -31,6 +202,8 @@ pub struct StructuralDesignOverrides {
     pub fy_mpa: f64,
     #[serde(default = "default_steel_fy_mpa")]
     pub steel_fy_mpa: f64,
+    #[serde(default)]
+    pub design_code: DesignCodeStandard,
 }
 
 impl Default for StructuralDesignOverrides {
@@ -47,6 +220,7 @@ impl Default for StructuralDesignOverrides {
             fc_mpa: 30.0,
             fy_mpa: 420.0,
             steel_fy_mpa: default_steel_fy_mpa(),
+            design_code: DesignCodeStandard::default(),
         }
     }
 }
@@ -66,6 +240,7 @@ impl StructuralDesignOverrides {
             fc_mpa: self.fc_mpa.clamp(20.0, 60.0),
             fy_mpa: self.fy_mpa.clamp(280.0, 550.0),
             steel_fy_mpa: self.steel_fy_mpa.clamp(235.0, 550.0),
+            design_code: self.design_code,
         }
     }
 }
@@ -371,7 +546,7 @@ fn apply_design_overrides_to_model_with_context(
         .map(|n| (n.id, [n.x, n.y, n.z]))
         .collect();
 
-    let ec_pa = 4700.0 * ov.fc_mpa.sqrt() * 1.0e6;
+    let ec_pa = ov.design_code.ec_mpa(ov.fc_mpa) * 1.0e6;
     let fy_scale = (ov.fy_mpa / 420.0).clamp(0.6, 1.5);
     let col_i_scale = (ov.col_ig_modifier / 0.70).clamp(0.25, 2.0);
     let beam_i_scale = (ov.beam_ig_modifier / 0.35).clamp(0.25, 3.0);
@@ -520,10 +695,15 @@ pub fn run_end_to_end_structural_audit(
     let wind_base_shear_kn = load_sum.wind_base_shear_kn;
 
     let mut calc_trace = Vec::new();
+    let code = ov.design_code;
     calc_trace.push(CalcTraceStep {
         step_index: 1,
-        title: "SNI 1726 Site Spectrum".to_string(),
-        code_clause: "SNI 1726:2019 Tables 6 & 7".to_string(),
+        title: if code == DesignCodeStandard::Sni2019 {
+            "SNI 1726 Site Spectrum".to_string()
+        } else {
+            format!("{} Site Spectrum", code.short_badge())
+        },
+        code_clause: code.clause(1).to_string(),
         formula: "S_DS = (2/3)*F_a*S_s ; S_D1 = (2/3)*F_v*S_1".to_string(),
         substitution: format!(
             "Site {} (Class {}): Fa={:.2}, Ss={:.2}g | Fv={:.2}, S1={:.2}g",
@@ -546,11 +726,12 @@ pub fn run_end_to_end_structural_audit(
         },
     });
 
+    let ec_val_mpa = code.ec_mpa(ov.fc_mpa);
     calc_trace.push(CalcTraceStep {
         step_index: 2,
         title: "Materials & Effective Stiffness".to_string(),
-        code_clause: "SNI 2847:2019 §6.6.3.1.1".to_string(),
-        formula: "E_c = 4700*sqrt(f'_c) MPa ; I_eff = k*I_g".to_string(),
+        code_clause: code.clause(2).to_string(),
+        formula: code.ec_formula().to_string(),
         substitution: format!(
             "fc'={:.0} MPa, fy={:.0} MPa{}, Ig_col={:.2}, Ig_beam={:.2}{}",
             ov.fc_mpa,
@@ -568,7 +749,7 @@ pub fn run_end_to_end_structural_audit(
                 ""
             }
         ),
-        result_value: format!("Ec = {:.0} MPa", 4700.0 * ov.fc_mpa.sqrt()),
+        result_value: format!("Ec = {:.0} MPa", ec_val_mpa),
         limit_value: "0.35 <= k_beam <= 1.00".to_string(),
         status: CalcTraceStatus::Pass,
     });
@@ -576,7 +757,7 @@ pub fn run_end_to_end_structural_audit(
     calc_trace.push(CalcTraceStep {
         step_index: 3,
         title: "Gravity & ELF Base Shear".to_string(),
-        code_clause: "SNI 1726:2019 §7.8.1".to_string(),
+        code_clause: code.clause(3).to_string(),
         formula: "V = C_s*W ; C_s ~= S_DS / (R / I_e)".to_string(),
         substitution: format!(
             "SDL={:.2} kPa, LL={:.2} kPa, Lr={:.2} kPa, W={:.0} kN, R={:.1}, Ie={:.2}",
@@ -642,7 +823,7 @@ pub fn run_end_to_end_structural_audit(
         };
     }
 
-    let combos = LoadCombination::standard_sni_1727_lrfd();
+    let combos = code.load_combinations();
     let env_res = FemSolver::solve_lrfd_envelope_with_base(&model, &combos);
     let (env, base_res) = match env_res {
         Ok(pair) => pair,
@@ -763,9 +944,17 @@ pub fn run_end_to_end_structural_audit(
     };
     calc_trace.push(CalcTraceStep {
         step_index: 4,
-        title: "LRFD Envelope Strength DCR".to_string(),
-        code_clause: "SNI 1727:2020 §2.3 / SNI 2847".to_string(),
-        formula: "DCR = max(P_u/(phi*P_n), M_u/(phi*M_n), V_u/(phi*V_n))".to_string(),
+        title: if code == DesignCodeStandard::Eurocode2023 {
+            "ULS Envelope Strength DCR".to_string()
+        } else {
+            "LRFD Envelope Strength DCR".to_string()
+        },
+        code_clause: code.clause(4).to_string(),
+        formula: if code == DesignCodeStandard::Eurocode2023 {
+            "DCR = max(N_Ed/N_Rd, M_Ed/M_Rd, V_Ed/V_Rd)".to_string()
+        } else {
+            "DCR = max(P_u/(phi*P_n), M_u/(phi*M_n), V_u/(phi*V_n))".to_string()
+        },
         substitution: format!(
             "{} combos across {} members | Gov: {}",
             env.combinations_evaluated,
@@ -810,10 +999,16 @@ pub fn run_end_to_end_structural_audit(
             }
             critical_drift_level_ids.sort_unstable();
             critical_drift_level_ids.dedup();
+            let code_drift_limit = dr.allowable_drift_ratio * code.drift_limit_scale();
+            let code_drift_ok = if (code.drift_limit_scale() - 1.0).abs() < 1e-6 {
+                dr.overall_pass
+            } else {
+                dr.max_drift_ratio <= code_drift_limit
+            };
             calc_trace.push(CalcTraceStep {
                 step_index: 5,
                 title: "Inelastic Story Drift".to_string(),
-                code_clause: "SNI 1726:2019 §7.12".to_string(),
+                code_clause: code.clause(5).to_string(),
                 formula: "Delta = C_d*delta_e / I_e <= Delta_a".to_string(),
                 substitution: format!(
                     "{} (Cd={:.2}, Ie={:.2}) | Max disp={:.1} mm | {} stories",
@@ -824,14 +1019,14 @@ pub fn run_end_to_end_structural_audit(
                     dr.stories.len()
                 ),
                 result_value: format!("Δ/hs = {:.4}", dr.max_drift_ratio),
-                limit_value: format!("<= {:.4}", dr.allowable_drift_ratio),
-                status: if dr.overall_pass {
+                limit_value: format!("<= {:.4}", code_drift_limit),
+                status: if code_drift_ok {
                     CalcTraceStatus::Pass
                 } else {
                     CalcTraceStatus::Fail
                 },
             });
-            (Some(dr.max_drift_ratio), dr.overall_pass)
+            (Some(dr.max_drift_ratio), code_drift_ok)
         }
         None => (None, true),
     };
@@ -857,7 +1052,7 @@ pub fn run_end_to_end_structural_audit(
     calc_trace.push(CalcTraceStep {
         step_index: 6,
         title: "Slab Deflection & Punching".to_string(),
-        code_clause: "SNI 2847:2019 §8.4 / §22.6".to_string(),
+        code_clause: code.clause(6).to_string(),
         formula: "delta_lt <= L/240 ; v_u <= phi*v_c".to_string(),
         substitution: format!(
             "fc'={:.0} MPa, DL={:.1}, LL={:.1} kPa | {} panel(s)",
@@ -967,7 +1162,7 @@ pub fn run_end_to_end_structural_audit(
                 .map(|c| (c.width_mm * 0.001, c.depth_mm * 0.001))
                 .unwrap_or((0.40, 0.40));
             let b0_m = 2.0 * (cx_m + d_m) + 2.0 * (cz_m + d_m);
-            let phi_vc_kn = 0.75 * 0.33 * ov.fc_mpa.sqrt() * 1000.0 * b0_m * d_m;
+            let phi_vc_kn = code.shear_phi() * 0.33 * ov.fc_mpa.sqrt() * 1000.0 * b0_m * d_m;
             let p_dcr = (1.35 * p_vert_kn) / phi_vc_kn.max(1.0);
             if b_dcr > 1.0 || p_dcr > 1.0 || ftg_uplift {
                 failing_footing_ids.push(ftg.id);
@@ -989,7 +1184,7 @@ pub fn run_end_to_end_structural_audit(
         min_q_edge_kpa = q_max;
         max_bearing_dcr = q_max / qa_kpa.max(1.0);
         let b0_m = 4.0 * (0.40 + 0.375);
-        let phi_vc_kn = 0.75 * 0.33 * ov.fc_mpa.sqrt() * 1000.0 * b0_m * 0.375;
+        let phi_vc_kn = code.shear_phi() * 0.33 * ov.fc_mpa.sqrt() * 1000.0 * b0_m * 0.375;
         max_punch_dcr = (1.35 * p_fb) / phi_vc_kn.max(1.0);
     }
     if !min_q_edge_kpa.is_finite() {
@@ -1001,7 +1196,7 @@ pub fn run_end_to_end_structural_audit(
     calc_trace.push(CalcTraceStep {
         step_index: 7,
         title: "Foundation Bearing & Punching".to_string(),
-        code_clause: "SNI 8460:2017 §9.2 / SNI 2847 §22.6".to_string(),
+        code_clause: code.clause(7).to_string(),
         formula: "q_max = P/A + 6M_x/BL^2 + 6M_z/B^2L <= q_a".to_string(),
         substitution: format!(
             "{qa_source} ({gov_ftg_desc}) | {} rxns | qa={qa_kpa:.0} kPa | qmin={min_q_edge_kpa:.0}",
@@ -1070,7 +1265,7 @@ pub fn run_end_to_end_structural_audit(
     calc_trace.push(CalcTraceStep {
         step_index: 8,
         title: "Modal Period T1 & Mass Part.".to_string(),
-        code_clause: "SNI 1726:2019 §7.8.2 & §7.9.1.1".to_string(),
+        code_clause: code.clause(8).to_string(),
         formula: "K*phi = omega^2*M*phi ; T_1 <= C_u*T_a ; sum(MPF) >= 90%".to_string(),
         substitution: format!(
             "{sys_label} | hn={hn_m:.1}m, Ta={ta_s:.2}s, Cu={cu:.1} | {modal_modes_cnt} modes"
@@ -1211,12 +1406,16 @@ pub fn run_end_to_end_structural_audit(
     if !min_scwb_ratio.is_finite() {
         min_scwb_ratio = 1.25;
     }
-    let scwb_passed = min_scwb_ratio >= 1.20;
+    let scwb_req = code.scwb_min_ratio();
+    let scwb_passed = min_scwb_ratio >= scwb_req;
     calc_trace.push(CalcTraceStep {
         step_index: 10,
         title: "P-Delta & SCWB Joint Ratio".to_string(),
-        code_clause: "SNI 1726 §7.8.7 / SNI 2847 §18.7.3.2".to_string(),
-        formula: "theta = P_x*Delta/(V_x*h_sx) ; sum(M_nc) >= 1.2*sum(M_nb)".to_string(),
+        code_clause: code.clause(10).to_string(),
+        formula: format!(
+            "theta = P_x*Delta/(V_x*h_sx) ; sum(M_nc) >= {:.1}*sum(M_nb)",
+            scwb_req
+        ),
         substitution: format!(
             "theta_max={theta_max_limit:.2} | {scwb_joints_checked} beam-col joint(s) evaluated"
         ),
@@ -1224,7 +1423,7 @@ pub fn run_end_to_end_structural_audit(
             "θ={:.3} | SCWB={:.2}",
             max_pdelta_theta, min_scwb_ratio
         ),
-        limit_value: format!("θ<={theta_max_limit:.2}, SCWB>=1.20"),
+        limit_value: format!("θ<={theta_max_limit:.2}, SCWB>={scwb_req:.2}"),
         status: if !pdelta_passed || min_scwb_ratio < 1.00 {
             CalcTraceStatus::Fail
         } else if max_pdelta_theta <= 0.10 && scwb_passed {
@@ -1258,7 +1457,7 @@ pub fn run_end_to_end_structural_audit(
                 .map(|w| w.thickness_mm * 0.001)
                 .fold(0.30_f64, f64::max)
                 .clamp(0.20, 0.80);
-            let phi_mn_knm_m = 0.90 * 0.12 * ov.fc_mpa * 1.0e3 * (0.85 * tw_m).powi(2);
+            let phi_mn_knm_m = code.flexure_phi() * 0.12 * ov.fc_mpa * 1.0e3 * (0.85 * tw_m).powi(2);
             let wall_dcr = mu_knm_m / phi_mn_knm_m.max(1.0);
             let (xs_min, xs_max, ys_min, ys_max) = project.columns.iter().fold(
                 (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY),
@@ -1285,7 +1484,7 @@ pub fn run_end_to_end_structural_audit(
             let dcr = wall_dcr.max(uplift_dcr);
             (
                 "Basement Retaining & Uplift".to_string(),
-                "SNI 8460:2017 §7.2".to_string(),
+                code.step11_clause("basement").to_string(),
                 "P_h = 0.5*K_0*gamma*H_b^2 + 0.5*gamma_w*h_w^2".to_string(),
                 format!("Hb={h_b:.1}m, zw={zw:.1}m, tw={tw_m:.2}m | Ph={ph_kn_m:.0} kN/m"),
                 format!("M_DCR={:.0}% | FS_up={fs_uplift:.2}", wall_dcr * 100.0),
@@ -1317,7 +1516,7 @@ pub fn run_end_to_end_structural_audit(
             let dcr = slender_dcr.max(max_dcr);
             (
                 "Steel LRFD Slenderness & H1-1".to_string(),
-                "AISC 360-22 Ch. E/H / SNI 1729".to_string(),
+                code.step11_clause("steel").to_string(),
                 "KL/r <= 200 ; P_u/(phi*P_n) + M_u/(phi*M_n) <= 1.0".to_string(),
                 format!("Fy={fy_mpa:.0} MPa, E=205 GPa | Fcr_min={min_fcr_mpa:.0} MPa"),
                 format!("KL/r={max_kl_r:.0} | H1-1={:.0}%", max_dcr * 100.0),
@@ -1339,13 +1538,14 @@ pub fn run_end_to_end_structural_audit(
                     .sum::<f64>()
                     .max(0.2),
             );
-            let phi_vn_raw = 0.75 * acv_eff * (0.17 * ov.fc_mpa.sqrt() + 0.0025 * ov.fy_mpa) * 1.0e3;
-            let phi_vn_cap = 0.75 * 0.66 * ov.fc_mpa.sqrt() * acv_eff * 1.0e3;
+            let phi_vn_raw =
+                code.shear_phi() * acv_eff * (0.17 * ov.fc_mpa.sqrt() + 0.0025 * ov.fy_mpa) * 1.0e3;
+            let phi_vn_cap = code.shear_phi() * 0.66 * ov.fc_mpa.sqrt() * acv_eff * 1.0e3;
             let phi_vn_kn = phi_vn_raw.min(phi_vn_cap).max(1.0);
             let dcr = seismic_base_shear_kn / phi_vn_kn;
             (
                 "Dual Core Shear Wall Capacity".to_string(),
-                "SNI 2847:2019 §18.10.4".to_string(),
+                code.step11_clause("wall").to_string(),
                 "phi*V_n = phi*A_cv*(0.17*sqrt(f'_c) + rho_t*f_y)".to_string(),
                 format!("Acv={acv_eff:.2} m2 | V_seis={seismic_base_shear_kn:.0} kN"),
                 format!("phiVn={phi_vn_kn:.0} kN ({:.0}%)", dcr * 100.0),
@@ -1378,7 +1578,7 @@ pub fn run_end_to_end_structural_audit(
             let dcr = dim_dcr.max(aspect_dcr).max(ax_dcr);
             (
                 "RC SRPMK Detailing & Axial Ratio".to_string(),
-                "SNI 2847:2019 §18.6–18.7".to_string(),
+                code.step11_clause("rc").to_string(),
                 "b_min >= 300mm ; b/h >= 0.40 ; P_u/(f'_c*A_g) <= 0.40".to_string(),
                 format!("b_min={b_min_mm:.0}mm, b/h={min_aspect:.2}, Pu_max={max_col_pu_kn:.0} kN"),
                 format!("Nu={axial_ratio:.2} ({:.0}%)", dcr * 100.0),
@@ -2662,5 +2862,93 @@ mod tests {
             rep.variants[1].audit.total_carbon_kgco2e,
             rep.variants[2].audit.total_carbon_kgco2e
         );
+    }
+
+    #[test]
+    fn test_v107_u04_multicode_sni_asce_eurocode_clauses_limits_and_s123() {
+        let parcel =
+            build_rectangular_site_parcel("Lot MC", (-6.2088, 106.8456), 18.0, 12.0, 0.0, 3.0)
+                .expect("parcel");
+        let world = PlanetaryWorldState::default();
+        let site = compute_site_environmental_coupling_with_elevation(
+            parcel.anchor_lat_lon.0,
+            parcel.anchor_lat_lon.1,
+            Some(12.0),
+            Some(&parcel.name),
+            &world,
+        );
+        let cfg = SiteFrameConfig {
+            stories: 2,
+            bay_span_m: 6.0,
+            story_height_m: 3.5,
+            system: SiteFrameSystem::RcMomentFrame,
+            basement_levels: 0,
+            align_to_parcel_edge: false,
+            auto_size_sections: true,
+        };
+        let (bim, _) = build_site_fitted_bim_project_with_config(&parcel, &cfg);
+
+        let r_sni = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides {
+                design_code: DesignCodeStandard::Sni2019,
+                ..Default::default()
+            },
+        );
+        let r_asce = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides {
+                design_code: DesignCodeStandard::AsceAci2022,
+                ..Default::default()
+            },
+        );
+        let r_ec = run_end_to_end_structural_audit(
+            &bim,
+            &site,
+            true,
+            None,
+            &StructuralDesignOverrides {
+                design_code: DesignCodeStandard::Eurocode2023,
+                ..Default::default()
+            },
+        );
+
+        assert!(r_sni.calc_trace[4].limit_value.contains("0.0200"));
+        assert!(r_asce.calc_trace[0].code_clause.contains("ASCE 7-22"));
+        assert!(r_asce.calc_trace[1].code_clause.contains("ACI 318-19"));
+        assert!(r_asce.governing_combo.starts_with("ASCE-"));
+
+        assert!(r_ec.calc_trace[1].code_clause.contains("EN 1992"));
+        assert!(r_ec.calc_trace[3].code_clause.contains("EN 1990"));
+        assert!(r_ec.calc_trace[4].limit_value.contains("0.0100"));
+        assert!(r_ec.calc_trace[9].limit_value.contains("1.30"));
+        assert_ne!(
+            r_ec.calc_trace[1].result_value,
+            r_sni.calc_trace[1].result_value,
+            "Eurocode 2 E_cm must differ from ACI/SNI 4700*sqrt(f'c)"
+        );
+
+        let svg_a = crate::core::vector_dossier::build_site_to_code_audit_dossier_svg(
+            &bim,
+            &r_ec,
+            Some(&parcel),
+            Some("u04"),
+        );
+        let svg_b = crate::core::vector_dossier::build_site_to_code_audit_dossier_svg(
+            &bim,
+            &r_ec,
+            Some(&parcel),
+            Some("u04"),
+        );
+        assert_eq!(svg_a.sha256_seal, svg_b.sha256_seal);
+        assert!(!svg_a.svg_content.contains("<image"));
+        assert!(svg_a.svg_content.contains("EN 1990/EC2/EC3/EC8"));
+        assert!(svg_a.svg_content.contains("CODE=EC2/EC8"));
     }
 }

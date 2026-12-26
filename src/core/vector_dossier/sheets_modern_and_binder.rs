@@ -1536,8 +1536,9 @@ pub fn build_site_to_code_audit_dossier_svg(
 <rect x="14" y="14" width="1572" height="1103" fill="#ffffff" stroke="#0b1427" stroke-width="2.6"/>
 <rect x="19" y="19" width="1562" height="1093" fill="none" stroke="#f48120" stroke-width="1.1"/>
 <text x="32" y="42" font-size="15.2" font-weight="bold" fill="#0b1427">EIGENGRAPH ARCHIVAL SHEET S-123 — SITE-TO-CODE 11-STEP STRUCTURAL AUDIT TRACE ({})</text>
-<text x="1568" y="42" font-size="10.8" font-weight="bold" text-anchor="end" fill="#c2410c">SHEET S-123 • SNI 1726/1727/2847/8460 • 100% PURE VECTOR</text>"###,
+<text x="1568" y="42" font-size="10.8" font-weight="bold" text-anchor="end" fill="#c2410c">SHEET S-123 • {} • 100% PURE VECTOR</text>"###,
         escape_xml(&project.project_name),
+        escape_xml(report.applied_overrides.design_code.banner_tag()),
     );
 
     // 5-box KPI ribbon (y = 58..126)
@@ -1670,7 +1671,8 @@ pub fn build_site_to_code_audit_dossier_svg(
     let ov = &report.applied_overrides;
     let _ = writeln!(
         svg,
-        r###"<text x="48" y="934" font-size="8.4" font-family="monospace" fill="#334155">OVERRIDES: SDL={:.1} • LL={:.1} • R={:.1} • Ie={:.2} • f'c={:.0} • fy={:.0} • Ig={:.2}/{:.2} • P-Δ θ={:.3} • SCWB={:.2}</text>"###,
+        r###"<text x="48" y="934" font-size="8.2" font-family="monospace" fill="#334155">CODE={} • SDL={:.1} • LL={:.1} • R={:.1} • Ie={:.2} • f'c={:.0} • fy={:.0} • Ig={:.2}/{:.2} • P-Δ θ={:.3} • SCWB={:.2}</text>"###,
+        ov.design_code.short_badge(),
         ov.floor_sdl_kpa,
         ov.floor_ll_kpa,
         ov.seismic_r_factor,

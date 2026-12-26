@@ -4705,6 +4705,20 @@ impl SpatialWorkspaceState {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(6.0, 4.0);
             let ov = &mut universal_canvas.design_overrides;
+            if Self::glass_pill_button(
+                ui,
+                theme,
+                Some(AppIcon::Shield),
+                &format!("Code: {}", ov.design_code.short_badge()),
+                true,
+                theme.accent_blue,
+                "Cycle active design code standard: SNI 1726/2847 -> ASCE 7-22/ACI 318 -> Eurocode 2/3/8",
+            )
+            .clicked()
+            {
+                ov.design_code = ov.design_code.cycle_next();
+                trigger_resolve = true;
+            }
             ui.label(RichText::new("SDL").size(9.0).color(theme.text_muted));
             ui.add(
                 egui::DragValue::new(&mut ov.floor_sdl_kpa)
@@ -4761,7 +4775,7 @@ impl SpatialWorkspaceState {
                 },
                 ov.beam_end_pin_release,
                 theme.accent_orange,
-                "Toggle flexural end-pin stiffness modifier (0.50x) on frame beams",
+                "Toggle static-condensed beam end-pin release (M_end = 0)",
             )
             .clicked()
             {

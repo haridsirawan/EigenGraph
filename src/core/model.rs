@@ -494,6 +494,114 @@ impl LoadCombination {
         ]
     }
 
+    /// Generates the 6 canonical LRFD Load Combinations per ASCE 7-22 Section 2.3.1.
+    pub fn standard_asce_7_22_lrfd() -> Vec<Self> {
+        vec![
+            Self {
+                name: "ASCE-1: 1.4D".to_string(),
+                factor_dead: 1.4,
+                factor_live: 0.0,
+                factor_roof_live: 0.0,
+                factor_wind: 0.0,
+                factor_seismic: 0.0,
+            },
+            Self {
+                name: "ASCE-2: 1.2D + 1.6L + 0.5Lr".to_string(),
+                factor_dead: 1.2,
+                factor_live: 1.6,
+                factor_roof_live: 0.5,
+                factor_wind: 0.0,
+                factor_seismic: 0.0,
+            },
+            Self {
+                name: "ASCE-3: 1.2D + 1.0W + 1.0L + 0.5Lr".to_string(),
+                factor_dead: 1.2,
+                factor_live: 1.0,
+                factor_roof_live: 0.5,
+                factor_wind: 1.0,
+                factor_seismic: 0.0,
+            },
+            Self {
+                name: "ASCE-4: 1.2D + 1.0E + 1.0L".to_string(),
+                factor_dead: 1.2,
+                factor_live: 1.0,
+                factor_roof_live: 0.0,
+                factor_wind: 0.0,
+                factor_seismic: 1.0,
+            },
+            Self {
+                name: "ASCE-5: 0.9D + 1.0W".to_string(),
+                factor_dead: 0.9,
+                factor_live: 0.0,
+                factor_roof_live: 0.0,
+                factor_wind: 1.0,
+                factor_seismic: 0.0,
+            },
+            Self {
+                name: "ASCE-6: 0.9D + 1.0E".to_string(),
+                factor_dead: 0.9,
+                factor_live: 0.0,
+                factor_roof_live: 0.0,
+                factor_wind: 0.0,
+                factor_seismic: 1.0,
+            },
+        ]
+    }
+
+    /// Generates the 6 canonical ULS Load Combinations per Eurocode 0 (EN 1990 §6.4.3 / EN 1998).
+    pub fn standard_eurocode_0_uls() -> Vec<Self> {
+        vec![
+            Self {
+                name: "EC0-1: 1.35G".to_string(),
+                factor_dead: 1.35,
+                factor_live: 0.0,
+                factor_roof_live: 0.0,
+                factor_wind: 0.0,
+                factor_seismic: 0.0,
+            },
+            Self {
+                name: "EC0-2: 1.35G + 1.50Q".to_string(),
+                factor_dead: 1.35,
+                factor_live: 1.50,
+                factor_roof_live: 0.0,
+                factor_wind: 0.0,
+                factor_seismic: 0.0,
+            },
+            Self {
+                name: "EC0-3: 1.35G + 1.50W + 1.05Q".to_string(),
+                factor_dead: 1.35,
+                factor_live: 1.05,
+                factor_roof_live: 0.0,
+                factor_wind: 1.50,
+                factor_seismic: 0.0,
+            },
+            Self {
+                name: "EC0-4: 1.00G + 0.30Q + 1.00A_Ed".to_string(),
+                factor_dead: 1.00,
+                factor_live: 0.30,
+                factor_roof_live: 0.0,
+                factor_wind: 0.0,
+                factor_seismic: 1.00,
+            },
+            Self {
+                name: "EC0-5: 1.00G + 1.50W".to_string(),
+                factor_dead: 1.00,
+                factor_live: 0.0,
+                factor_roof_live: 0.0,
+                factor_wind: 1.50,
+                factor_seismic: 0.0,
+            },
+            Self {
+                name: "EC0-6: 1.00G + 1.00A_Ed".to_string(),
+                factor_dead: 1.00,
+                factor_live: 0.0,
+                factor_roof_live: 0.0,
+                factor_wind: 0.0,
+                factor_seismic: 1.00,
+            },
+        ]
+    }
+
     /// Computes the combined scalar multiplier when applied to a nominal design load vector
     /// assuming typical structural breakdown (65% Dead, 25% Live, 10% Lateral/Environmental)
     pub fn effective_load_multiplier(&self) -> f64 {
